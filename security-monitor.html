@@ -156,6 +156,10 @@
             transform: none !important;
         }
 
+        .btn-reset-date {
+            display: none;
+        }
+
         /* شريط الترقيم والتنقل السريع لجدول الرصد اللحظي */
         .soc-pagination-bar {
             display: none;
@@ -1728,18 +1732,10 @@
 
                 <div class="soc-date-filter soc-date-filter-row">
                     <input type="text" id="socDatePicker" placeholder="📅 التاريخ (الكل)">
-                    <button type="button" id="btnResetDate" class="soc-action-btn btn-reset-date" title="الرجوع إلى اليوم">
+                    <button type="button" id="btnResetDate" class="soc-action-btn btn-reset-date" title="مسح فلتر التاريخ (عرض الكل)">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
-
-                <button type="button" class="soc-action-btn btn-banned-manager" id="btnOpenBannedModal" title="عرض وإدارة قائمة المستخدمين والأجهزة المحظورة">
-                    <i class="fas fa-user-shield"></i> قائمة المحظورين (<span id="btnBannedCount">0</span>)
-                </button>
-
-                <button type="button" class="soc-action-btn btn-test-event" id="btnTestLog" title="إرسال حركة تجريبية فورية">
-                    <i class="fas fa-satellite"></i> فحص أمني للرادار
-                </button>
 
                 <button type="button" class="soc-action-btn btn-export" id="btnExportCsv" title="تصدير السجل إلى Excel">
                     <i class="fas fa-file-excel"></i> تصدير Excel
@@ -1755,12 +1751,12 @@
         </div>
 
         <!-- حاوية وجدول السجلات الحية -->
-        <!-- يظهر فقط حين يتجاوز اليوم 1500 حركة: الأرقام والجدول حينها لا يغطيان اليوم كاملاً -->
+        <!-- يظهر فقط حين يتجاوز اليوم 500 حركة: الأرقام والجدول حينها لا يغطيان اليوم كاملاً -->
         <div class="soc-truncation-notice soc-truncation-notice--hidden" id="socTruncationNotice">
             <i class="fas fa-triangle-exclamation"></i>
             <div>
                 <strong>اليوم أكبر من نافذة البث الحي.</strong>
-                الجدول وأرقام «اليوم» تغطي آخر 1500 حركة فقط، أي منذ الساعة <span id="socTruncationFrom">--</span>.
+                الجدول وأرقام «اليوم» تغطي آخر 500 حركة فقط، أي منذ الساعة <span id="socTruncationFrom">--</span>.
                 ما قبلها (ومنه أي محاولة اختراق مبكرة) لا يظهر هنا — اختر تاريخ اليوم من التقويم لجلب اليوم كاملاً.
             </div>
         </div>

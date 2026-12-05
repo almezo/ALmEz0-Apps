@@ -348,6 +348,12 @@
         </div>
         <!-- MAIN APP: DASHBOARD -->
         <div class="app-screen-container dashboard-content hidden" id="dashboard-screen" dir="rtl">
+            <!-- تنبيه قرب انتهاء الاشتراك (7 أيام فأقل) مع زر تجديد عبر واتساب -->
+            <div id="mzExpiryBar" class="mz-expiry-bar" style="display:none;">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span id="mzExpiryText"></span>
+                <button type="button" id="mzExpiryRenew" class="mz-expiry-renew" tabindex="0"><i class="fab fa-whatsapp"></i> تجديد الاشتراك</button>
+            </div>
             <div class="dash-cards-wrapper">
                 <!-- 1. كارت البث المباشر مع زر التحديث الأبيض وشاشات التحديث الذكي -->
                 <div class="dash-card card-live" id="cardLive" onclick="switchTab('live', null)">
@@ -565,7 +571,8 @@
                         <div class="channel-info-header">
                             <img alt="Channel Icon" id="playingChannelIcon" onerror="this.src='photo/logo.ico'"
                                 src="" />
-                            <span id="playingChannelName">اسم القناة</span>
+                            <span id="playingChannelName">اسم القناة</span><span id="playingChannelEpg" style="display:none; color:#fbbf24; font-size:0.8em; margin-inline-start:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:55vw;"></span>
+                            <button type="button" id="btnLastChannel" class="mz-last-channel-btn" style="display:none;" onclick="mzSwitchToLastChannel()" title="آخر قناة"><i class="fas fa-history"></i> <span>آخر قناة</span></button>
                             <button class="action-btn-fav live-channel-fav" id="btnLiveFav" title="المفضلة"
                                 onclick="toggleCurrentLiveFavorite()">
                                 <i class="fas fa-heart"></i>
@@ -614,6 +621,7 @@
                                 <div class="tv-osd-text">
                                     <h4 id="tvOsdChannelName">اسم القناة</h4>
                                     <span id="tvOsdCategoryName">البث المباشر</span>
+                                    <span id="tvOsdEpg" class="tv-osd-epg" style="display:none; color:#fbbf24; font-size:0.85em; margin-top:2px;"></span>
                                 </div>
                             </div>
                             <div class="tv-osd-hints">

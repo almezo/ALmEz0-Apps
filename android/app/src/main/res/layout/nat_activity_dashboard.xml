@@ -7,12 +7,89 @@
     android:background="@drawable/nat_bg_app"
     android:layoutDirection="rtl">
 
+    <!-- خلفية الموقع (بوسترات أفلام) بتمويه خفيف وتعتيم قوي فوقها: أجواء سينمائية لا تنافس البطاقات.
+         الصورة مُصغّرة ومموهة مسبقاً (67KB) فلا تثقل الأجهزة الضعيفة. -->
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/nat_player_bg" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/nat_player_bg_scrim" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
         <include layout="@layout/nat_navbar" />
+
+        <!-- تنبيه قرب انتهاء الاشتراك (7 أيام فأقل) مع زر تجديد عبر واتساب -->
+        <LinearLayout
+            android:id="@+id/dash_expiry_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="30dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="30dp"
+            android:background="@drawable/nat_bg_expiry_bar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="12dp"
+                android:src="@drawable/fa_triangle_exclamation"
+                app:tint="#FFFBBF24" />
+
+            <TextView
+                android:id="@+id/dash_expiry_text"
+                style="@style/NatText.Bold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#FFFDE68A"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/dash_expiry_renew"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/nat_btn_renew"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="8dp"
+                    android:src="@drawable/fa_b_whatsapp"
+                    app:tint="#FFFFFFFF" />
+
+                <TextView
+                    android:id="@+id/dash_expiry_renew_label"
+                    style="@style/NatText.ExtraBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="تجديد الاشتراك"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -191,14 +268,20 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- الزر العائم لمساعد الميزو الذكي (#aiFloatingTrigger) -->
+    <!-- مساعد الميزو وبجانبه زر الإشعارات (الجرس) -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginBottom="18dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
     <LinearLayout
         android:id="@+id/dash_btn_ai"
         android:layout_width="wrap_content"
         android:layout_height="58dp"
-        android:layout_gravity="bottom|start"
-        android:layout_marginStart="24dp"
-        android:layout_marginBottom="18dp"
         android:background="@drawable/nat_btn_ai"
         android:clickable="true"
         android:focusable="true"
@@ -221,6 +304,40 @@
             android:text="مساعد الميزو"
             android:textColor="#FFFFFFFF"
             android:textSize="18sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/dash_btn_notif"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:layout_marginStart="12dp"
+        android:background="@drawable/nat_btn_social"
+        android:clickable="true"
+        android:contentDescription="الإشعارات"
+        android:focusable="true">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="center"
+            android:src="@drawable/fa_bell"
+            app:tint="@color/nat_gold" />
+
+        <TextView
+            android:id="@+id/dash_notif_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:layout_gravity="top|end"
+            android:background="@drawable/nat_badge_red"
+            android:gravity="center"
+            android:minWidth="22dp"
+            android:paddingStart="5dp"
+            android:paddingEnd="5dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
     </LinearLayout>
 
     <!-- حاوية أزرار التحكم السفلية: قياس السرعة وتغيير اللغة -->

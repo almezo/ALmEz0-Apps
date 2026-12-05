@@ -66,6 +66,10 @@ public class DashboardActivity extends BaseActivity {
         nav.downloads.setOnClickListener(v -> startActivity(new Intent(this, DownloadsActivity.class)));
         Downloads.get(this).resumePending();
 
+        // الترويسة شفافة هنا فقط (فوق خلفية البوسترات)، وتبقى مصمتة في بقية الشاشات
+        View navbarView = findViewById(R.id.nat_navbar);
+        if (navbarView != null) navbarView.setBackgroundResource(R.drawable.nat_bg_navbar_glass);
+
         cardLive = findViewById(R.id.card_live);
         cardMovies = findViewById(R.id.card_movies);
         cardSeries = findViewById(R.id.card_series);
@@ -77,6 +81,13 @@ public class DashboardActivity extends BaseActivity {
         if (aiBtn != null) {
             applyFocusScale(aiBtn, 1.08f);
             aiBtn.setOnClickListener(v -> AiAssistantDialog.show(this));
+        }
+
+        // زر الإشعارات بجانب المساعد: الصفحة الرئيسية للموقع صارت اختيارية، فالإشعارات هنا أيضاً
+        View notifBtn = findViewById(R.id.dash_btn_notif);
+        if (notifBtn != null) {
+            applyFocusScale(notifBtn, 1.1f);
+            notifBtn.setOnClickListener(v -> NotificationsDialog.show(this, () -> setNotifBadge(0)));
         }
 
         // زر قياس سرعة الإنترنت (Speed Test)
@@ -108,7 +119,7 @@ public class DashboardActivity extends BaseActivity {
         boolean accountChanged = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_ACCOUNT_CHANGED, false);
         boolean freshOpen = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_FRESH_OPEN, false);
         if (accountChanged || (freshOpen && packagesStale())) refreshAllOnOpen();
-        else prefetchAll();
+        else prefetchAll(quietRefreshStale());
     }
 
     @Override
@@ -263,11 +274,44 @@ public class DashboardActivity extends BaseActivity {
         }
     }
 
+    /** عمر الباقة الذي يُحدَّث بعده بهدوء في الخلفية (بلا طبقة تحميل ولا حجب للبطاقات). */
+    private static final long QUIET_REFRESH_AFTER_MS = 12L * 60 * 60 * 1000;
+
+    /**
+     * تحديث هادئ في الخلفية للباقات الأقدم من 12 ساعة، حين لا يمر العميل بالتحديث الكامل عند الفتح
+     * (رجوع من الرئيسية، أو بقاء البرنامج مفتوحاً أياماً). متسلسل على OPEN_REFRESH بخيط واحد، فلا يزيد
+     * الاتصالات المتوازية بلوحة السيرفر عن الحد المتفق عليه.
+     */
+    private java.util.Set<String> quietRefreshStale() {
+        final java.util.Set<String> scheduled = new java.util.HashSet<>();
+        final long now = System.currentTimeMillis();
+        final Xtream api = new Xtream(this, account);
+        for (final String t : new String[]{Models.LIVE, Models.VOD, Models.SERIES}) {
+            long last = store.lastUpdated(t);
+            if (last > 0 && now - last < QUIET_REFRESH_AFTER_MS) continue;
+            if (refreshing.contains(t)) continue;
+            scheduled.add(t);
+            OPEN_REFRESH.execute(() -> {
+                try {
+                    api.categories(t, true);
+                    api.streams(t, true);
+                    store.setLastUpdated(t, System.currentTimeMillis());
+                } catch (Exception ignored) { }
+                ui.post(() -> { if (!isFinishing()) updateStatuses(); });
+            });
+        }
+        return scheduled;
+    }
+
     /** تحميل مسبق هادئ للقوائم الثلاث (من الكاش إن كان صالحاً) لتُفتح الشاشات فوراً. */
-    private void prefetchAll() {
+    private void prefetchAll() { prefetchAll(java.util.Collections.emptySet()); }
+
+    /** @param skip باقات يتولاها التحديث الهادئ، فلا تُطلب مرتين بالتوازي. */
+    private void prefetchAll(final java.util.Set<String> skip) {
         final Xtream api = new Xtream(this, account);
         Xtream.IO.execute(() -> {
             for (String t : new String[]{Models.LIVE, Models.VOD, Models.SERIES}) {
+                if (skip.contains(t)) continue;
                 try {
                     api.categories(t, false);
                     api.streams(t, false);
@@ -286,6 +330,49 @@ public class DashboardActivity extends BaseActivity {
         call.setOnClickListener(v -> open("tel:0945772649"));
         fb.setOnClickListener(v -> open("https://facebook.com/ALMEZ0SERVERS"));
         wa.setOnClickListener(v -> open("https://wa.me/218945772649"));
+    }
+
+    /** شارة عدد الإشعارات غير المقروءة على زر الجرس. */
+    private void setNotifBadge(int n) {
+        android.widget.TextView badge = findViewById(R.id.dash_notif_badge);
+        if (badge == null) return;
+        if (n <= 0) { badge.setVisibility(View.GONE); return; }
+        badge.setText(n > 9 ? "9+" : String.valueOf(n));
+        badge.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * شريط قرب انتهاء الاشتراك: يظهر قبل الانتهاء بـ 7 أيام فأقل (وبعد الانتهاء)، مع زر تجديد يفتح واتساب
+     * برسالة جاهزة فيها اسم المستخدم والسيرفر. الاشتراك غير المحدود أو بلا تاريخ لا يُظهر شيئاً.
+     */
+    private void updateExpiryBar() {
+        View bar = findViewById(R.id.dash_expiry_bar);
+        if (bar == null) return;
+        Models.Account acc = store.active();
+        long expSec = 0;
+        try {
+            if (acc != null) expSec = Long.parseLong(new org.json.JSONObject(acc.userInfoJson == null ? "{}" : acc.userInfoJson).optString("exp_date", "0").trim());
+        } catch (Exception ignored) { }
+        if (acc == null || expSec <= 0) { bar.setVisibility(View.GONE); return; }
+        long msLeft = expSec * 1000L - System.currentTimeMillis();
+        long days = (long) Math.ceil(msLeft / 86400000.0);
+        if (days > 7) { bar.setVisibility(View.GONE); return; }
+
+        Servers.Server srv = Servers.find(acc.serverCode);
+        String serverName = srv != null ? srv.name : "IPTV";
+        boolean en = Lang.isEnglish(this);
+        String text;
+        if (msLeft <= 0) text = en ? "Your " + serverName + " subscription has expired" : "انتهى اشتراكك في " + serverName;
+        else if (days <= 1) text = en ? "Your " + serverName + " subscription ends within a day" : "اشتراكك في " + serverName + " ينتهي خلال يوم";
+        else text = en ? "Your " + serverName + " subscription ends in " + days + " days" : "اشتراكك في " + serverName + " ينتهي بعد " + days + (days <= 10 ? " أيام" : " يوماً");
+        ((android.widget.TextView) findViewById(R.id.dash_expiry_text)).setText(text);
+        ((android.widget.TextView) findViewById(R.id.dash_expiry_renew_label)).setText(en ? "Renew" : "تجديد الاشتراك");
+
+        View renew = findViewById(R.id.dash_expiry_renew);
+        applyFocusScale(renew, 1.06f);
+        final String msg = "مرحباً، أريد تجديد اشتراكي في " + serverName + " — اسم المستخدم: " + acc.username;
+        renew.setOnClickListener(v -> open("https://wa.me/218945772649?text=" + Uri.encode(msg)));
+        bar.setVisibility(View.VISIBLE);
     }
 
     private void open(String uri) {
@@ -309,6 +396,7 @@ public class DashboardActivity extends BaseActivity {
         applyFocusScale(cancel, 1.08f);
         confirm.setOnClickListener(v -> {
             dialog.dismiss();
+            PlayerPresence.ping(this, false, "");
             store.logout();
             Intent i = new Intent(this, AuthActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -344,7 +432,10 @@ public class DashboardActivity extends BaseActivity {
         if (account != null && (now == null || !now.id.equals(account.id))) {
             // تم تبديل الحساب من نافذة الحسابات: إعادة فتح اللوحة بالحساب الجديد
             recreate();
+            return;
         }
+        updateExpiryBar();
+        NotificationsDialog.unreadCount(this, this::setNotifBadge);
     }
 
     @Override

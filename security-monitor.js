@@ -7,8 +7,8 @@
 (function () {
     const ADMIN_TARGET_UID = '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1';
 
-    // حد البث الحي المباشر (1500 سجل لتغطية شاملة لليوم مع الحفاظ على سرعة الريل-تايم الفائقة بفضل الترقيم)
-    const LIVE_LOGS_LIMIT = 1500;
+    // حد البث الحي المباشر (500 سجل لتغطية شاملة لليوم مع الحفاظ على سرعة الريل-تايم الفائقة بفضل الترقيم)
+    const LIVE_LOGS_LIMIT = 500;
     const PAGE_SIZE = 50;
     let currentPage = 1;
     let isRefreshingFeed = false;
@@ -265,7 +265,7 @@
         trySubscribeLogs(true);
     }
 
-    function trySubscribeLogs() {
+    function trySubscribeLogs(useOrderBy = true) {
         if (logsUnsubscribe) {
             try { logsUnsubscribe(); } catch (e) { }
             logsUnsubscribe = null;
@@ -273,8 +273,10 @@
 
         if (typeof db === 'undefined' || !db) return;
 
-        // استماع فوري لأحدث 1500 سجل للبث الحي
-        const logsRef = db.collection('activity_logs').orderBy('timestamp', 'desc').limit(LIVE_LOGS_LIMIT);
+        // استماع فوري لأحدث 500 سجل للبث الحي
+        const logsRef = useOrderBy
+            ? db.collection('activity_logs').orderBy('timestamp', 'desc').limit(LIVE_LOGS_LIMIT)
+            : db.collection('activity_logs').limit(LIVE_LOGS_LIMIT);
 
         logsUnsubscribe = logsRef.onSnapshot(function (snapshot) {
             const rulesAlertEl = document.getElementById('socRulesAlert');
@@ -300,6 +302,12 @@
             scheduleRenderTable();
         }, function (error) {
             console.warn('⚠️ Error on activity_logs stream:', error);
+
+            if (useOrderBy && error && error.code !== 'permission-denied') {
+                console.warn('⚠️ Retrying activity_logs without orderBy...');
+                trySubscribeLogs(false);
+                return;
+            }
 
             // إذا كان خطأ أذونات الصلاحيات
             const rulesAlertEl = document.getElementById('socRulesAlert');
@@ -410,7 +418,7 @@
     }
 
     /**
-     * البث الحي آخر 1500 حركة فقط، ومنذ تتبّع المشغل (كل قناة وفيلم وبحث) قد يتجاوز اليوم
+     * البث الحي آخر 500 حركة فقط، ومنذ تتبّع المشغل (كل قناة وفيلم وبحث) قد يتجاوز اليوم
      * ذلك. حينها كانت أرقام "اليوم" والجدول ناقصة بصمت: كل ما قبل أقدم حركة محمّلة يختفي،
      * ومنه محاولات اختراق الصباح. هذا التنبيه يقول ذلك صراحةً بدل أرقام تبدو كاملة.
      */
@@ -465,7 +473,7 @@
         return allLogs.concat(full.filter(l => getLogMillis(l) < oldestLive));
     }
 
-    /** هل نافذة البث الحي (آخر 1500) لا تصل إلى منتصف ليل اليوم؟ */
+    /** هل نافذة البث الحي (آخر 500) لا تصل إلى منتصف ليل اليوم؟ */
     function isLiveTruncatedToday() {
         const n = new Date();
         const start = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
@@ -643,16 +651,18 @@
                 if (log._hay.indexOf(q) === -1) return false;
             }
 
-            // 3. فلترة التاريخ (عرض نتائج اليوم فقط كافتراضي)
-            const logMillis = log._millis || (log._millis = getLogMillis(log));
-            const logDate = new Date(logMillis);
-            const targetDate = selectedDayStart();
+            // 3. فلترة التاريخ (عند اختيار تاريخ محدد فقط؛ وإلا تُعرض آخر الحركات الحية مباشرة)
+            if (currentSelectedDate) {
+                const logMillis = log._millis || (log._millis = getLogMillis(log));
+                const logDate = new Date(logMillis);
+                const targetDate = selectedDayStart();
 
-            const isSameDay = logDate.getFullYear() === targetDate.getFullYear() &&
-                logDate.getMonth() === targetDate.getMonth() &&
-                logDate.getDate() === targetDate.getDate();
+                const isSameDay = logDate.getFullYear() === targetDate.getFullYear() &&
+                    logDate.getMonth() === targetDate.getMonth() &&
+                    logDate.getDate() === targetDate.getDate();
 
-            if (!isSameDay) return false;
+                if (!isSameDay) return false;
+            }
 
             return true;
         });
@@ -689,7 +699,6 @@
                     <td colspan="7" style="text-align:center; padding: 45px 20px; color:var(--text-secondary);">
                         <i class="fas fa-inbox fa-3x" style="opacity:0.3; margin-bottom:10px;"></i>
                         <p style="font-size:1.05rem;">لا توجد حركات تطابق معايير البحث والفلترة المحددة</p>
-                        <p style="font-size:0.85rem; color:#7c4dff; margin-top:8px;">اضغط على زر "فحص أمني للرادار" بالأعلى لاختبار التسجيل فوراً</p>
                     </td>
                 </tr>
             `;
@@ -2034,44 +2043,7 @@
     }
 
     // =============================================
-    // 8. تجربة تسجيل حركة حية فورية
-    // =============================================
-    async function triggerTestLogEvent() {
-        const btn = document.getElementById('btnTestLog');
-        const originalText = btn ? btn.innerHTML : '';
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الإرسال...';
-        }
-
-        try {
-            if (typeof logActivity === 'function') {
-                await logActivity({
-                    action: 'admin_test_ping',
-                    category: 'admin',
-                    severity: 'success',
-                    title: '🛰️ فحص أمني للرادار',
-                    details: { test: 'فحص الاتصال اللحظي', time: new Date().toLocaleTimeString('ar-LY') }
-                });
-                currentPage = 1;
-                renderLogsTable();
-                if (typeof showToast === 'function') {
-                    showToast('✅ تم إرسال الحركة التجريبية بنجاح. راقب ظهورها فوراً بأعلى الجدول ⚡', 'success');
-                }
-            }
-        } catch (e) {
-            console.error('Error sending test log:', e);
-            if (typeof showToast === 'function') {
-                showToast('❌ فشل إرسال الحركة: ' + e.message, 'error');
-            }
-        } finally {
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = originalText;
-            }
-        }
-    }
-    // 9. تصدير السجل بصيغة CSV / Excel
+    // تصدير السجلات
     // =============================================
     function exportLogsToCsv() {
         // يُصدَّر ما يعرضه الجدول بالفلاتر والتاريخ والبحث الحالية، لا آخر 500 حركة كيفما كانت
@@ -2235,31 +2207,10 @@
                 delete dayLogsCache[currentSelectedDate];
                 await loadSelectedDay();
             } else {
-                // 2. تحديث البث المباشر لليوم: جلب فوري من السيرفر لكسر أي كاش محلي
-                if (typeof db !== 'undefined' && db) {
-                    try {
-                        const snap = await db.collection('activity_logs')
-                            .orderBy('timestamp', 'desc')
-                            .limit(LIVE_LOGS_LIMIT)
-                            .get({ source: 'server' })
-                            .catch(() => db.collection('activity_logs').orderBy('timestamp', 'desc').limit(LIVE_LOGS_LIMIT).get());
-
-                        if (snap && !snap.empty) {
-                            allLogs = [];
-                            snap.forEach(doc => {
-                                allLogs.push({ id: doc.id, ...doc.data() });
-                            });
-                            allLogs.sort((a, b) => getLogMillis(b) - getLogMillis(a));
-                            allLogsStamp++;
-                        }
-                    } catch (e) {
-                        console.warn('⚠️ Server force-fetch error:', e);
-                    }
-                }
-
-                // إعادة تفعيل المستمع اللحظي للسجلات وقائمة الحظر
-                startRealtimeLogsFeed();
-                startLockoutsFeed();
+                // 2. البث المباشر لحظي أصلاً: لا نعيد جلب السجلات (كان كل ضغط يكلّف ~3000 قراءة)،
+                //    ونعيد تشغيل المستمع فقط إن كان متوقفاً (بعد خطأ أو حذف).
+                if (!logsUnsubscribe) startRealtimeLogsFeed();
+                if (!lockoutsUnsubscribe) startLockoutsFeed();
                 updateKpiMetrics();
             }
 
@@ -2354,12 +2305,6 @@
             renderLogsTable();
         });
 
-        // زر إرسال حركة تجريبية
-        const btnTest = document.getElementById('btnTestLog');
-        if (btnTest) {
-            btnTest.addEventListener('click', triggerTestLogEvent);
-        }
-
         // زر التصدير
         const btnExport = document.getElementById('btnExportCsv');
         if (btnExport) {
@@ -2379,9 +2324,6 @@
         // نافذة قائمة المحظورين إدارياً
         const kpiBannedCard = document.getElementById('kpiBannedCard');
         if (kpiBannedCard) kpiBannedCard.addEventListener('click', window.openBannedModal);
-
-        const btnOpenBanned = document.getElementById('btnOpenBannedModal');
-        if (btnOpenBanned) btnOpenBanned.addEventListener('click', window.openBannedModal);
 
         const closeBannedBtn = document.getElementById('closeBannedModalBtn');
         if (closeBannedBtn) closeBannedBtn.addEventListener('click', window.closeBannedModal);

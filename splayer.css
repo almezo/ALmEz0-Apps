@@ -8856,3 +8856,272 @@ html.lang-en .auto-style-36 { direction: ltr; }
     .speed-test-card { max-width: 520px; }
     .speed-test-body { grid-template-columns: 1fr; }
 }
+
+/* ===== صندوق الإشعارات داخل المشغل (منسوخ من style.css لأن صفحة المشغل لا تحمّله) ===== */
+    border: 1px solid rgba(255,255,255,.07); }
+.alert-item.sec { border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.08); }
+.alert-item-icon { color: #fbbf24; font-size: 1.05rem; padding-top: 2px; }
+.alert-item.sec .alert-item-icon { color: #f87171; }
+.alert-item-title { color: #fff; font-weight: 700; font-size: .93rem; }
+.alert-item-msg { color: #cbd5e1; font-size: .84rem; margin-top: 3px; line-height: 1.6; }
+.alert-item-time { color: #64748b; font-size: .76rem; margin-top: 4px; }
+.alerts-empty, .alerts-loading { padding: 26px; text-align: center; color: #94a3b8; font-size: .9rem; }
+.alerts-modal-footer { padding: 12px 16px; border-top: 1px solid rgba(255,255,255,.08); text-align: center; }
+.alerts-open-monitor { padding: 9px 16px; border-radius: 10px; border: 1px solid rgba(34,197,94,.45);
+    background: rgba(34,197,94,.14); color: #86efac; font-family: inherit; font-size: .88rem; cursor: pointer; }
+.alerts-open-monitor:hover { background: rgba(34,197,94,.26); color: #fff; }
+
+/* ===== زر الإشعارات لجميع المستخدمين (أسفل يمين) ===== */
+/* أسفل أزرار المدير والمناديب (bottom:90px) حتى لا يختفي خلفها */
+.mz-notif-fab {
+    position: fixed;
+    bottom: 90px;
+    right: 20px;
+    width: 46px;
+    height: 46px;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    background: linear-gradient(135deg, #ef4444, #b91c1c);
+    color: #fff;
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 1001;
+    box-shadow: 0 4px 16px rgba(239, 68, 68, 0.5), 0 0 14px rgba(248, 113, 113, 0.35);
+    transition: box-shadow 0.2s ease;
+    animation: notifPulseGlow 2.5s infinite ease-in-out;
+}
+.mz-notif-fab:hover, .mz-notif-fab:focus-visible {
+    transform: translateY(-3px) scale(1.06);
+    box-shadow: 0 8px 24px rgba(239, 68, 68, 0.7), 0 0 18px rgba(248, 113, 113, 0.5);
+    outline: none;
+    animation: none;
+}
+@keyframes notifPulseGlow {
+    0%, 100% {
+        box-shadow: 0 4px 16px rgba(239, 68, 68, 0.5), 0 0 14px rgba(248, 113, 113, 0.35);
+        transform: scale(1);
+    }
+    50% {
+        box-shadow: 0 6px 22px rgba(239, 68, 68, 0.75), 0 0 18px rgba(248, 113, 113, 0.6);
+        transform: scale(1.05);
+    }
+}
+.mz-notif-badge {
+    position: absolute;
+    top: -4px;
+    inset-inline-start: -4px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: #fbbf24;
+    color: #1f2937;
+    font-size: 11px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #0a0d12;
+}
+.mz-notif-badge.hidden { display: none; }
+@media (max-width: 768px) {
+    .mz-notif-fab { bottom: 85px; right: 14px; width: 44px; height: 44px; }
+}
+
+.mz-notif-panel {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 5, 10, 0.72);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000000;
+    padding: 16px;
+}
+.mz-notif-panel.open { display: flex; }
+.mz-notif-card {
+    width: min(560px, 96vw);
+    max-height: 84vh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(160deg, #111826, #090d14);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.mz-notif-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mz-notif-head h3 { margin: 0; font-size: 1rem; color: #fff; }
+.mz-notif-head i { color: #f87171; }
+.mz-notif-close { background: transparent; border: 0; color: #94a3b8; font-size: 1.05rem; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+.mz-notif-close:hover, .mz-notif-close:focus-visible { color: #fff; background: rgba(255,255,255,.1); outline: none; }
+.mz-notif-list { overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+.mz-notif-item { display: flex; gap: 10px; padding: 12px; border-radius: 13px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.07); }
+.mz-notif-item.is-new { background: rgba(34,197,94,.09); border-color: rgba(34,197,94,.35); }
+.mz-notif-item.is-sec { background: rgba(239,68,68,.1); border-color: rgba(239,68,68,.4); }
+.mz-notif-ic { color: #38bdf8; font-size: 1.05rem; padding-top: 2px; }
+.mz-notif-item.is-sec .mz-notif-ic { color: #f87171; }
+.mz-notif-body { min-width: 0; flex: 1; }
+.mz-notif-title { color: #fff; font-weight: 700; font-size: .94rem; }
+.mz-notif-msg { color: #cbd5e1; font-size: .85rem; margin-top: 4px; line-height: 1.65; word-break: break-word; }
+.mz-notif-img { display: block; width: 100%; max-height: 150px; object-fit: cover; border-radius: 10px; margin-top: 8px; }
+.mz-notif-time { color: #64748b; font-size: .76rem; margin-top: 6px; }
+.mz-notif-new { color: #4ade80; font-weight: 700; }
+.mz-notif-link { display: inline-block; margin-top: 8px; font-size: .82rem; color: #9ecbff; text-decoration: none; }
+.mz-notif-link:hover { text-decoration: underline; }
+.mz-notif-empty { padding: 28px; text-align: center; color: #94a3b8; font-size: .9rem; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.mz-notif-empty i { font-size: 1.6rem; opacity: .6; }
+
+.mz-notif-del-btn {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    color: #f87171;
+    cursor: pointer;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    transition: all 0.2s ease;
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.mz-notif-del-btn:hover {
+    background: #ef4444;
+    color: #fff;
+    border-color: #ef4444;
+    transform: scale(1.08);
+}
+
+/* ===== تبويبا نافذة الإشعارات في لوحة المدير (إرسال / وارد) ===== */
+.broadcast-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+.broadcast-tab {
+    position: relative;
+    flex: 1;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: #cbd5e1;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.18s;
+}
+.broadcast-tab:hover, .broadcast-tab:focus-visible { background: rgba(255, 255, 255, 0.1); color: #fff; outline: none; }
+.broadcast-tab.active { background: linear-gradient(135deg, rgba(34,197,94,.26), rgba(22,163,74,.16)); border-color: rgba(34,197,94,.55); color: #fff; }
+.broadcast-tab-badge {
+    position: absolute; top: -6px; inset-inline-end: -6px; min-width: 20px; height: 20px; padding: 0 5px;
+    border-radius: 10px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; border: 2px solid #0f1622;
+}
+.broadcast-tab-badge.hidden { display: none; }
+#broadcastInboxView { display: none; }
+#broadcastInboxView .mz-notif-list { max-height: 58vh; padding: 0; }
+
+/* تذييل الإرسال يختفي في تبويب "الإشعارات الواردة" (التنسيق الأصلي يستعمل !important) */
+.broadcast-modal-footer.bc-footer-hidden { display: none !important; }
+
+/* تركيز الريموت داخل نافذة الإشعارات */
+.mz-notif-item:focus, .mz-notif-item:focus-visible {
+    outline: none;
+    border-color: #fff;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 18px rgba(34, 197, 94, 0.35);
+    transform: scale(1.01);
+}
+.mz-notif-item { transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease; }
+
+/* زر الإشعارات بجانب مساعد الميزو (الصفحة الرئيسية صارت اختيارية، فالإشعارات هنا أيضاً) */
+.mz-player-fab-row {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    direction: rtl;
+}
+.mz-player-fab-row .ai-floating-trigger,
+.mz-player-fab-row .mz-notif-fab {
+    position: static !important;
+    bottom: auto !important;
+    right: auto !important;
+}
+.mz-player-fab-row .mz-notif-fab { width: 46px; height: 46px; flex: 0 0 auto; }
+body.in-live-fullscreen .mz-player-fab-row { display: none !important; }
+
+/* شريط قرب انتهاء الاشتراك في لوحة المشغل */
+.mz-expiry-bar {
+    display: flex; align-items: center; gap: 12px;
+    margin: 10px 30px 0; padding: 8px 10px 8px 18px;
+    background: rgba(245, 158, 11, 0.15); border: 1.5px solid rgba(245, 158, 11, 0.55); border-radius: 14px;
+    color: #fde68a; font-weight: 700; font-size: 16px;
+}
+.mz-expiry-bar > i { color: #fbbf24; font-size: 20px; }
+.mz-expiry-bar > span { flex: 1; }
+.mz-expiry-renew {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;
+    background: #16a34a; color: #fff; border: 0; border-radius: 12px; font-weight: 800; font-size: 15px; cursor: pointer; font-family: inherit;
+}
+.mz-expiry-renew:hover, .mz-expiry-renew:focus { outline: 3px solid #fff; }
+
+/* خلفية الموقع (بوسترات أفلام) في الشاشة الرئيسية للمشغل فقط، بتمويه مسبق وتعتيم قوي
+   حتى لا تنافس البطاقات. الصورة مصغّرة (67KB) فلا تثقل الأجهزة الضعيفة. */
+/* الخلفية على الحاوية الأم (تحت الشريط العلوي والمحتوى معاً) حتى يظهر الشريط العلوي مضبباً فوقها
+   مثل الشريط السفلي، بدل أن يبقى فوق لون داكن مصمت */
+body.screen-is-dashboard #app-scaler {
+    background:
+        linear-gradient(to bottom, rgba(10, 13, 18, 0.45) 0%, rgba(10, 13, 18, 0.7) 45%, rgba(10, 13, 18, 0.88) 100%),
+        url('photo/player-bg.jpg') center / cover no-repeat;
+}
+body.screen-is-dashboard #dashboard-nav {
+    background: rgba(0, 0, 0, 0.2);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+}
+
+/* زر آخر قناة في شريط القناة */
+.mz-last-channel-btn {
+    display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 10px;
+    max-width: 220px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.08); color: #fff; font-family: inherit; font-size: 0.8em; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mz-last-channel-btn span { overflow: hidden; text-overflow: ellipsis; }
+.mz-last-channel-btn:hover, .mz-last-channel-btn:focus { background: rgba(255,255,255,0.18); outline: 2px solid #fff; }
+
+/* عدّاد الحلقة التالية */
+.mz-next-overlay {
+    position: absolute; bottom: 90px; left: 30px; z-index: 50; direction: rtl;
+    min-width: 280px; max-width: 420px; padding: 16px 18px; border-radius: 16px;
+    background: rgba(10, 13, 18, 0.92); border: 1px solid rgba(255,255,255,0.2); color: #fff;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+}
+.mz-next-title { color: #94a3b8; font-size: 13px; margin-bottom: 4px; }
+.mz-next-name { font-weight: 800; font-size: 17px; margin-bottom: 12px; }
+.mz-next-actions { display: flex; gap: 10px; }
+.mz-next-actions button { font-family: inherit; font-weight: 800; border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+.mz-next-play { background: #16a34a; color: #fff; }
+.mz-next-cancel { background: rgba(255,255,255,0.12); color: #fff; }
+.mz-next-actions button:focus { outline: 3px solid #fff; }
+
+/* زر مؤقت النوم في شريط المشغل */
+.video-js .mz-sleep-btn { cursor: pointer; width: auto !important; padding: 0 10px; font-size: 1.1em; display: inline-flex; align-items: center; gap: 4px; }
+.video-js .mz-sleep-btn.active { color: #fbbf24; }
+.video-js .mz-sleep-btn .mz-sleep-left { font-size: 0.8em; font-weight: 700; }

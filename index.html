@@ -262,7 +262,7 @@
     <script src="ui.js?v=4099.2"></script>
     <script src="whatsapp.js?v=4070.0"></script>
     <script>
-        function openPlayerExclusiveModal() {
+        function openPlayerExclusiveModal(autoDownload) {
             let overlay = document.getElementById('player-exclusive-overlay');
             if (!overlay) {
                 overlay = document.createElement('div');
@@ -327,6 +327,9 @@
                     <p style="color: #a0aab5; font-size: 14px; line-height: 1.8; margin-bottom: 24px; text-align: center;">
                         للحصول على أعلى دقة مشاهدة بدون تقطيع وبث مباشر سلس بدون قيود المتصفح، يرجى تنزيل وتثبيت تطبيق <b>ALmEz0</b> المخصص لجهازك.
                     </p>
+                    <p style="color: #4ade80; font-size: 13.5px; line-height: 1.8; margin: -10px 0 20px; text-align: center;">
+                        <i class="fas fa-user-check"></i> بعد التثبيت افتح البرنامج وادخل بنفس رقم الهاتف وكلمة المرور، وسيفتح لك مشغل الميزو مباشرة.
+                    </p>
                     ${btnHtml}
                     <button id="btnClosePlayerExclusiveModal" style="background: transparent; border: none; color: #888; font-size: 13.5px; cursor: pointer; padding: 8px 20px; margin: 0 auto; transition: color 0.2s; text-align: center;">
                         إغلاق
@@ -369,6 +372,25 @@
             }
 
             setTimeout(() => overlay.classList.add('active'), 10);
+
+            // بعد تسجيل الدخول من زر المشغل يبدأ تنزيل البرنامج المناسب للجهاز تلقائياً
+            if (autoDownload && dlBtn && (isAndroid || isWindows)) {
+                setTimeout(() => dlBtn.click(), 700);
+            }
+        }
+
+        function mzIsSiteLoggedIn() {
+            if (typeof isUserLoggedIn === 'function' && isUserLoggedIn()) return true;
+            var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
+            if (!cached) return false;
+            try { var u = JSON.parse(cached); return !!(u && (u.uid || u.phone || u.name)); } catch (e) { return false; }
+        }
+
+        /** طلب تسجيل الدخول أو إنشاء حساب، ثم يكمل نحو المشغل (أو تنزيل البرنامج في المتصفح) تلقائياً. */
+        function mzRequireLoginForPlayer(message) {
+            sessionStorage.setItem('almezo_redirect_to_player', '1');
+            if (typeof openLoginModal === 'function') openLoginModal('login');
+            if (typeof showToast === 'function') showToast(message, 'info', 6000);
         }
 
         function handlePlayerCardClick(event) {
@@ -398,8 +420,12 @@
                 return false;
             }
 
-            // إذا كان في متصفح الويب (كمبيوتر أو هاتف)، تخرج الرسالة المخصصة لتنزيل برنامج ALmEz0!
-            openPlayerExclusiveModal();
+            // في المتصفح: تسجيل الدخول أو إنشاء حساب أولاً، ثم يبدأ تنزيل البرنامج تلقائياً
+            if (!mzIsSiteLoggedIn()) {
+                mzRequireLoginForPlayer('سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥');
+                return false;
+            }
+            openPlayerExclusiveModal(true);
             return false;
         }
 
@@ -428,7 +454,10 @@
             }
 
             if (isAppReq) {
-                setTimeout(openPlayerExclusiveModal, 300);
+                setTimeout(function () {
+                    if (mzIsSiteLoggedIn()) openPlayerExclusiveModal(true);
+                    else mzRequireLoginForPlayer('سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥');
+                }, 300);
             }
             if (hasRedirect) {
                 sessionStorage.removeItem('almezo_redirect_to_player');
@@ -439,6 +468,28 @@
                     showToast('⏳ انتهت مدة تجربة مشغل الميزو (10 دقائق). يرجى استخدام حسابك في السيرفر الأصلي، ويمكنك إعادة المحاولة في المشغل بعد ساعة واحدة.', 'info', 6000);
                 }
             }
+
+            // داخل البرنامج (أندرويد / ويندوز): أول فتح للبرنامج يذهب لمشغل الميزو مباشرة، أو لتسجيل
+            // الدخول أولاً إن لم يكن مسجلاً. الصفحة الرئيسية تبقى متاحة اختيارياً من زر الهوم في المشغل
+            // (العلامة في sessionStorage تُصفَّر فقط عند إغلاق البرنامج، فالرجوع للهوم لا يعيد التحويل).
+            (function mzAppOpensPlayerFirst() {
+                var inApp = (window.AlMeZ0App && window.AlMeZ0App.isNative) ||
+                    !!(window.electronAPI && window.electronAPI.isElectron) ||
+                    !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+                    !!(window.AndroidNativeBridge) ||
+                    window.location.protocol === 'file:';
+                if (!inApp) return;
+                if (sessionStorage.getItem('almezo_app_started') === '1') return;
+                sessionStorage.setItem('almezo_app_started', '1');
+                if (isAppReq || isAuthReq || isPlayerLimit || hasRedirect) return;
+                if (mzIsSiteLoggedIn()) {
+                    handlePlayerCardClick(null);
+                } else {
+                    setTimeout(function () {
+                        mzRequireLoginForPlayer('أهلاً بك في الميزو 👋 سجّل الدخول بنفس حسابك في الموقع أو أنشئ حساباً جديداً، وسيفتح مشغل الميزو مباشرة');
+                    }, 300);
+                }
+            })();
 
             if (isAuthReq || hasRedirect) {
                 var isAuth = false;

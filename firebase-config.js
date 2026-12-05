@@ -2067,9 +2067,14 @@ async function logActivity(logData) {
     try {
         if (typeof db === 'undefined') return;
 
-        // التأكد من جلب الـ IP العام أولاً
+        // التأكد من جلب الـ IP العام دون حجب الإرسال طويلاً (السيرفر يلتقط الـ IP من الاتصال أصلاً)
         if (!cachedClientIpData) {
-            await fetchClientPublicIp();
+            try {
+                await Promise.race([
+                    fetchClientPublicIp(),
+                    new Promise((resolve) => setTimeout(resolve, 600))
+                ]);
+            } catch (e) { }
         }
 
         const user = logData.userOverride || getCurrentUser();

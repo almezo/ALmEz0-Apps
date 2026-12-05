@@ -118,15 +118,23 @@ public class BrowseActivity extends BaseActivity {
         if (!Models.LIVE.equals(type)) {
             LinearLayout gridActions = findViewById(R.id.grid_actions);
             LinearLayout sideActions = findViewById(R.id.sidebar_actions);
+            View voiceBtn = findViewById(R.id.browse_btn_voice);
             gridActions.removeView(search);
+            if (voiceBtn != null) gridActions.removeView(voiceBtn);
             gridActions.removeView(menu);
             sideActions.addView(search);
+            if (voiceBtn != null) sideActions.addView(voiceBtn);
             sideActions.addView(menu);
             View gridHeader = findViewById(R.id.browse_grid_header);
             if (gridHeader != null) gridHeader.setVisibility(View.GONE);
         }
 
         search.setOnClickListener(v -> toggleSearch());
+        ImageButton voice = findViewById(R.id.browse_btn_voice);
+        if (voice != null) {
+            applyFocusScale(voice, 1.1f);
+            voice.setOnClickListener(v -> startVoiceSearch());
+        }
         menu.setOnClickListener(v -> showOptions());
         searchInput.setHint(Models.LIVE.equals(type) ? "ابحث في جميع القنوات..." : "ابحث في جميع الأفلام والمسلسلات (الكل)...");
         searchInput.addTextChangedListener(new TextWatcher() {
@@ -162,6 +170,41 @@ public class BrowseActivity extends BaseActivity {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (imm != null) imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
         }
+    }
+
+    private static final int REQ_VOICE_SEARCH = 4071;
+
+    /** البحث بالصوت: نافذة التعرف على الكلام في أندرويد، ثم يُكتب ما قيل في خانة البحث. */
+    private void startVoiceSearch() {
+        Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Lang.isEnglish(this) ? "en" : "ar");
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
+                Models.LIVE.equals(type) ? Lang.t(this, "قل اسم القناة...") : Lang.t(this, "قل اسم الفيلم أو المسلسل..."));
+        try {
+            startActivityForResult(intent, REQ_VOICE_SEARCH);
+        } catch (android.content.ActivityNotFoundException ex) {
+            Ui.toast(this, Lang.t(this, "ميزة الإدخال الصوتي غير مدعومة على هذا الجهاز"));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_VOICE_SEARCH || resultCode != RESULT_OK || data == null) return;
+        java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        if (r == null || r.isEmpty() || r.get(0) == null) return;
+        String spoken = r.get(0).trim();
+        if (spoken.isEmpty()) return;
+        searchBox.setVisibility(View.VISIBLE);
+        searchInput.setText(spoken);
+        searchInput.setSelection(spoken.length());
+        hideKeyboard();
+        ui.removeCallbacks(applySearch);
+        query = normalize(spoken);
+        applyFilter();
+        grid.requestFocus();
     }
 
     private void hideKeyboard() {
@@ -225,6 +268,7 @@ public class BrowseActivity extends BaseActivity {
                 cats = api.categories(type, force);
                 items = api.streams(type, force);
             } catch (Exception e) {
+                android.util.Log.w("BrowseActivity", "load failed (" + type + ")", e);
                 error = "تعذر تحميل المحتوى من السيرفر، تحقق من الاتصال وحاول مجدداً";
             }
             final List<Models.Category> fc = cats;
@@ -242,6 +286,8 @@ public class BrowseActivity extends BaseActivity {
     private void onData(List<Models.Category> serverCats, List<Models.Item> items) {
         allItems.clear();
         allItems.addAll(items);
+        normNames = new java.util.IdentityHashMap<>();
+        if (!items.isEmpty()) warmSearchNames(items);
         byId.clear();
         Map<String, Integer> counts = new HashMap<>();
         for (Models.Item it : items) {
@@ -294,7 +340,7 @@ public class BrowseActivity extends BaseActivity {
         List<Models.Item> base = new ArrayList<>();
         if (!query.isEmpty()) {
             // البحث يشمل كل عناصر النوع (الكل) كما في مشغل الويب
-            for (Models.Item it : allItems) if (normalize(it.safeName()).contains(query)) base.add(it);
+            for (Models.Item it : allItems) if (normName(it).contains(query)) base.add(it);
         } else if ("all".equals(activeCatId)) {
             base.addAll(allItems);
         } else if ("favs".equals(activeCatId)) {
@@ -334,7 +380,9 @@ public class BrowseActivity extends BaseActivity {
         for (int i = 0; i < categories.size(); i++) {
             if (categories.get(i).id.equals(activeCatId)) {
                 final int pos = i;
-                catList.scrollToPosition(pos);
+                // الأقسام الخاصة في الأعلى (الكل، المفضلة، متابعة المشاهدة، المضافة حديثاً): تبقى القائمة من
+                // أولها فتظهر كلها، بدل أن تُمرَّر إلى "المضافة حديثاً" وتختفي الأقسام فوقها
+                catList.scrollToPosition(pos < 6 ? 0 : pos);
                 catList.post(() -> {
                     RecyclerView.ViewHolder vh = catList.findViewHolderForAdapterPosition(pos);
                     if (vh != null) vh.itemView.requestFocus();
@@ -345,16 +393,41 @@ public class BrowseActivity extends BaseActivity {
     }
 
     /** نفس تطبيع النص العربي في مساعد الميزو/البحث بالويب. */
+    // الأنماط مُجمَّعة مرة واحدة: replaceAll كان يعيد تجميع 4 تعابير لكل اسم مع كل حرف يُكتب في البحث
+    private static final java.util.regex.Pattern P_ALEF = java.util.regex.Pattern.compile("[أإآ]");
+    private static final java.util.regex.Pattern P_TASHKEEL = java.util.regex.Pattern.compile("[\\u064B-\\u0652]");
+    private static final java.util.regex.Pattern P_PUNCT = java.util.regex.Pattern.compile("[-_.:]");
+    private static final java.util.regex.Pattern P_SPACES = java.util.regex.Pattern.compile("\\s+");
+
     static String normalize(String s) {
         if (s == null) return "";
-        String t = s.trim().toLowerCase(Locale.ROOT)
-                .replaceAll("[أإآ]", "ا")
-                .replace('ة', 'ه')
-                .replace('ى', 'ي')
-                .replaceAll("[\\u064B-\\u0652]", "")
-                .replaceAll("[-_.:]", " ")
-                .replaceAll("\\s+", " ");
-        return t;
+        String t = s.trim().toLowerCase(Locale.ROOT).replace('ة', 'ه').replace('ى', 'ي');
+        t = P_ALEF.matcher(t).replaceAll("ا");
+        t = P_TASHKEEL.matcher(t).replaceAll("");
+        t = P_PUNCT.matcher(t).replaceAll(" ");
+        return P_SPACES.matcher(t).replaceAll(" ");
+    }
+
+    /** الأسماء المطبَّعة تُحسب مرة واحدة لكل عنصر، لا لكل العناصر مع كل حرف يُكتب في البحث. */
+    private java.util.IdentityHashMap<Models.Item, String> normNames = new java.util.IdentityHashMap<>();
+
+    private String normName(Models.Item it) {
+        String n = normNames.get(it);
+        if (n == null) { n = normalize(it.safeName()); normNames.put(it, n); }
+        return n;
+    }
+
+    /** تُجهَّز الأسماء المطبَّعة في الخلفية فور التحميل، فلا يتحمل أول حرف في البحث كلفتها على أجهزة TV الضعيفة. */
+    private void warmSearchNames(final List<Models.Item> items) {
+        final List<Models.Item> copy = new ArrayList<>(items);
+        Xtream.IO.execute(() -> {
+            final java.util.IdentityHashMap<Models.Item, String> m = new java.util.IdentityHashMap<>(copy.size() * 2);
+            for (Models.Item it : copy) m.put(it, normalize(it.safeName()));
+            ui.post(() -> {
+                if (isFinishing() || allItems.isEmpty() || allItems.get(0) != copy.get(0)) return;
+                normNames = m;
+            });
+        });
     }
 
     // ------------------------------------------------------------------ الإجراءات

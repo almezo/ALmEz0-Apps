@@ -31,6 +31,8 @@ public final class AppScale {
      */
     public static final float TOUCH_CANVAS_HEIGHT = 580f;
     public static final float TOUCH_FONT_SCALE = 1.18f;
+    /** أقل عرض للكانفاس: عرض تصميم الهاتف تقريباً، حتى لا تنضغط الواجهة على التابلت. */
+    public static final float MIN_CANVAS_WIDTH = 1240f;
 
     private AppScale() { }
 
@@ -53,7 +55,10 @@ public final class AppScale {
 
         float aspect = longSide / shortSide;
         float clampedAspect = Math.max(1.33f, Math.min(2.45f, aspect));
-        float canvasWidth = canvasHeight * clampedAspect;
+        // التابلت (نسبة قريبة من 4:3 أو 16:10) كان يعطي كانفاساً عرضه ~930 فقط بدل ~1290 في الهاتف،
+        // فتتداخل أزرار الشريط العلوي والساعة وتُقصّ عناوين البطاقات. عرض الكانفاس لا يقل عن عرض
+        // تصميم الهاتف؛ الارتفاع الزائد على التابلت مساحة إضافية لا تكسر شيئاً.
+        float canvasWidth = Math.max(MIN_CANVAS_WIDTH, canvasHeight * clampedAspect);
         return Math.min(shortSide / canvasHeight, longSide / canvasWidth);
     }
 

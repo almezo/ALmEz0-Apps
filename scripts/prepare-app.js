@@ -36,7 +36,8 @@ const excludedFileNames = [
     'package-lock.json',
     'firebase.json',
     'firestore.indexes.json',
-    'capacitor.config.json'
+    'capacitor.config.json',
+    'jsconfig.json'
 ];
 
 const rootFiles = fs.readdirSync(rootDir, { withFileTypes: true });

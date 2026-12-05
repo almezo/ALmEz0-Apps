@@ -613,12 +613,21 @@ const LOG_ALERT_PER_SOURCE_LIMIT = 5;   // لكل مصدر (جهاز/IP) في ا
 // سقف إضافي بعنوان IP للزوار، واسع عمداً لأن شبكات الجوال تشارك العنوان بين كثيرين (CGNAT).
 const LOG_DAILY_LIMIT_ANON_IP = 1500;
 
+/**
+ * عنوان IP الحقيقي للجهاز. ترويسة X-Forwarded-For يبدأها الجهاز نفسه بما يشاء، والبنية التحتية لـ Google
+ * تضيف عنوان الاتصال الفعلي في آخرها؛ لذلك يُؤخذ آخر عنوان لا أوله (أوله كان يسمح بتزوير الـ IP
+ * لتجاوز الحظر وحدود الاستخدام وتشويه سجلات الرادار).
+ */
 function logClientIp(request) {
     try {
         const req = request.rawRequest || {};
         const fwd = String((req.headers && (req.headers["x-forwarded-for"] || req.headers["X-Forwarded-For"])) || "");
-        const ip = fwd.split(",")[0].trim() || req.ip || "";
-        return ip.replace(/^::ffff:/, "").slice(0, 45);
+        const parts = fwd.split(",").map((x) => x.trim()).filter(Boolean);
+        // إن مرّ الطلب بموازن تحميل من Google يضيف عنوانه هو في الآخر: نتجاوز عناوين Google الداخلية
+        const isGoogleHop = (x) => /^(35\.191\.|130\.211\.[0-3]\.|169\.254\.|10\.|192\.168\.)/.test(x);
+        while (parts.length > 1 && isGoogleHop(parts[parts.length - 1])) parts.pop();
+        const ip = parts.length ? parts[parts.length - 1] : (req.socket && req.socket.remoteAddress) || "";
+        return ip.replace(/^::ffff:/, "").replace(/[^0-9a-fA-F:.]/g, "").slice(0, 45);
     } catch (e) {
         return "";
     }
@@ -661,8 +670,23 @@ function alertSafeText(v, n) {
         .slice(0, n);
 }
 
-/** بيانات صاحب الحركة من قاعدة البيانات نفسها، لا من الجهاز. */
+// ذاكرة مؤقتة داخل النسخة: كل حركة كانت تقرأ وثيقتين (customers + admins) لنفس المستخدم
+const logUserCache = new Map();
+const LOG_USER_CACHE_MS = 10 * 60 * 1000;
+
 async function logResolveUser(uid) {
+    const hit = uid && logUserCache.get(uid);
+    if (hit && Date.now() - hit.at < LOG_USER_CACHE_MS) return hit.user;
+    const user = await logResolveUserFresh(uid);
+    if (uid && user.name !== "مستخدم") {
+        logUserCache.set(uid, { at: Date.now(), user: user });
+        if (logUserCache.size > 500) logUserCache.delete(logUserCache.keys().next().value);
+    }
+    return user;
+}
+
+/** بيانات صاحب الحركة من قاعدة البيانات نفسها، لا من الجهاز. */
+async function logResolveUserFresh(uid) {
     if (!uid) return { uid: "", name: "زائر غير مسجل", phone: "", role: "visitor" };
     const { getFirestore: fs } = require("firebase-admin/firestore");
     if (uid === AI_ADMIN_UID) return { uid: uid, name: "المدير", phone: "", role: "admin" };
@@ -906,6 +930,64 @@ exports.logEvent = onCall(async (request) => {
         await logAlertAdmin(Object.assign({}, payload, { title: trustedTitle }), ip || quotaKey);
     }
     return { ok: true, id: ref.id };
+});
+
+/**
+ * حضور مستخدمي المشغل (مركز العملاء ← مستخدمو المشغل):
+ * وثيقة واحدة لكل يوزرنيم في player_users تُحدَّث عند الفتح والتشغيل وكل بضع دقائق،
+ * بدل استنتاج الحالة من آلاف السجلات. يناديها مشغل الويب وويندوز وتطبيق أندرويد الأصلي.
+ */
+const PLAYER_PING_IP_DAILY_LIMIT = 2000;
+const PLAYER_PING_MIN_GAP_MS = 60 * 1000;
+
+exports.playerPing = onCall(async (request) => {
+    const d = request.data || {};
+    const pick = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+    const username = pick(d.username, 64);
+    if (!username || username === "غير محدد") return { ok: false, reason: "no_user" };
+
+    const ip = logClientIp(request);
+    if (ip && !(await logEnforceQuota("pp_" + ip.replace(/[.:]/g, "_"), PLAYER_PING_IP_DAILY_LIMIT))) {
+        return { ok: false, reason: "quota" };
+    }
+
+    const { getFirestore: fs, FieldValue } = require("firebase-admin/firestore");
+    const key = username.toLowerCase().replace(/[\/\s]+/g, "_").replace(/^\.+/, "_").slice(0, 120);
+    const ref = fs().collection("player_users").doc(key);
+    const now = Date.now();
+    const active = d.active !== false;
+
+    // تاريخ الانتهاء من السيرفر يأتي بالثواني (Xtream exp_date)؛ نقبل الثواني أو الملي ثانية
+    let expMs = 0;
+    const expRaw = Number(d.expDate);
+    if (isFinite(expRaw) && expRaw > 0) expMs = expRaw < 1e12 ? expRaw * 1000 : expRaw;
+    const unlimited = d.expDate === null || d.expDate === "unlimited";
+
+    const snap = await ref.get();
+    const prev = snap.exists ? snap.data() : null;
+    if (prev && active && prev.active && (now - (prev.lastSeenMs || 0)) < PLAYER_PING_MIN_GAP_MS &&
+        pick(d.server, 80) === (prev.server || "")) {
+        return { ok: true, skipped: true };
+    }
+
+    const doc = {
+        username: username,
+        server: pick(d.server, 80) || (prev && prev.server) || "",
+        serverCode: pick(d.serverCode, 20) || (prev && prev.serverCode) || "",
+        platform: pick(d.platform, 20) || "web",
+        lastSeenMs: now,
+        lastSeen: FieldValue.serverTimestamp(),
+        active: active,
+        lastIp: ip,
+        lastUid: request.auth ? request.auth.uid : "",
+        lastContent: pick(d.content, 120) || (prev && prev.lastContent) || "",
+        pings: FieldValue.increment(1)
+    };
+    if (expMs) doc.expMs = expMs;
+    else if (unlimited) doc.expMs = -1;
+    if (!prev) doc.firstSeenMs = now;
+    await ref.set(doc, { merge: true });
+    return { ok: true };
 });
 
 exports.cleanLegacySecurityAlerts = onCall(async (request) => {
@@ -1569,9 +1651,7 @@ exports.registerCustomer = onCall(async (request) => {
     if (city.length < 2 || city.length > 40) throw new HttpsError("invalid-argument", "bad-city");
 
     // حد يومي لكل IP: يمنع إغراق قاعدة العملاء بحسابات وهمية من مكان واحد
-    const raw = request.rawRequest;
-    const ip = String((raw && (raw.ip || (raw.headers && raw.headers["x-forwarded-for"]))) || "unknown")
-        .split(",")[0].trim().replace(/[^0-9a-fA-F:.]/g, "").slice(0, 45) || "unknown";
+    const ip = logClientIp(request) || "unknown";
     const day = new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 10);
     const usageRef = fs().collection("reg_usage").doc(ip.replace(/[:.]/g, "_") + "_" + day);
     const used = await fs().runTransaction(async (tx) => {

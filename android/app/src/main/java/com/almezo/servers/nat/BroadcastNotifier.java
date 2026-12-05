@@ -81,6 +81,41 @@ public final class BroadcastNotifier {
     }
 
     /** فحص متزامن: يُستدعى من خيط خلفي فقط. */
+    /**
+     * آخر الإشعارات العامة لصندوق الإشعارات داخل المشغل (الأحدث أولاً): {id, ts, title, message, url}.
+     * نفس شروط العرض في checkNow (لا مجدول قبل موعده ولا موقوف)، بلا حد نافذة الـ48 ساعة.
+     * يُستدعى من خيط خلفي فقط.
+     */
+    public static List<JSONObject> fetchRecent(int limit) throws Exception {
+        JSONArray rows = new JSONArray(post(queryUrl(),
+                "{\"structuredQuery\":{\"from\":[{\"collectionId\":\"broadcast_notifications\"}],"
+                        + "\"where\":{\"fieldFilter\":{\"field\":{\"fieldPath\":\"targetUid\"},"
+                        + "\"op\":\"EQUAL\",\"value\":{\"stringValue\":\"\"}}},"
+                        + "\"orderBy\":[{\"field\":{\"fieldPath\":\"timestamp\"},\"direction\":\"DESCENDING\"}],"
+                        + "\"limit\":" + Math.max(1, Math.min(50, limit)) + "}}"));
+        List<JSONObject> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject doc = rows.getJSONObject(i).optJSONObject("document");
+            if (doc == null) continue;
+            JSONObject f = doc.optJSONObject("fields");
+            if (f == null) continue;
+            long ts = longField(f, "timestamp");
+            if (ts <= 0 || ts > now + 60_000L) continue;
+            if (f.has("pending") && f.getJSONObject("pending").optBoolean("booleanValue", false)) continue;
+            if (f.has("active") && !f.getJSONObject("active").optBoolean("booleanValue", true)) continue;
+            String name = doc.optString("name");
+            JSONObject item = new JSONObject();
+            item.put("id", name.substring(name.lastIndexOf('/') + 1));
+            item.put("ts", ts);
+            item.put("title", stringField(f, "title"));
+            item.put("message", stringField(f, "message"));
+            item.put("url", stringField(f, "actionUrl"));
+            out.add(item);
+        }
+        return out;
+    }
+
     static void checkNow(Context context) {
         try {
             // الإشعارات العامة فقط (targetUid فارغ). بدون هذا المرشّح كان الفحص الدوري يعرض

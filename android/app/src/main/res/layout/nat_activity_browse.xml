@@ -96,6 +96,19 @@
                         android:src="@drawable/fa_magnifying_glass"
                         app:tint="#FFE2E8F0" />
 
+                    <!-- البحث بالصوت: مفيد جداً على TV Box بالريموت (يفتح البحث ويملؤه بما قيل) -->
+                    <ImageButton
+                        android:id="@+id/browse_btn_voice"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/nat_btn_icon"
+                        android:contentDescription="بحث بالصوت"
+                        android:padding="13dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/fa_microphone"
+                        app:tint="#FFE2E8F0" />
+
                     <ImageButton
                         android:id="@+id/browse_btn_menu"
                         android:layout_width="48dp"

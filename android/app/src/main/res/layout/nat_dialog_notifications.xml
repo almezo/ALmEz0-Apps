@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- صندوق الإشعارات داخل المشغل (زر الجرس بجانب مساعد الميزو) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="620dp"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center"
+    android:layout_margin="24dp"
+    android:background="@drawable/nat_bg_dialog_card"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="26dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="12dp"
+            android:src="@drawable/fa_bell"
+            app:tint="@color/nat_gold" />
+
+        <TextView
+            android:id="@+id/notif_title"
+            style="@style/NatText.ExtraBold"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="الإشعارات"
+            android:textSize="22sp" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_close"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/nat_btn_social"
+            android:contentDescription="إغلاق"
+            android:focusable="true"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/fa_xmark"
+            app:tint="@color/nat_muted" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/notif_progress"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center"
+        android:layout_marginTop="30dp"
+        android:layout_marginBottom="20dp" />
+
+    <TextView
+        android:id="@+id/notif_empty"
+        style="@style/NatText.Muted"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="30dp"
+        android:layout_marginBottom="20dp"
+        android:gravity="center"
+        android:text="لا توجد إشعارات حالياً"
+        android:textSize="17sp"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/notif_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="400dp"
+        android:layout_marginTop="16dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/notif_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+</LinearLayout>

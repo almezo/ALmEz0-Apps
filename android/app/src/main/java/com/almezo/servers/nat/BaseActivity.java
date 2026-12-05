@@ -107,6 +107,8 @@ public abstract class BaseActivity extends AppCompatActivity {
         BroadcastNotifier.schedule(this);
         // الحظر الإداري يسري داخل المشغل الأصلي أيضاً، لا في صفحة الويب وحدها
         DeviceBan.checkAsync(this);
+        // حضور المستخدم في صفحة "مستخدمو المشغل" لدى المدير
+        PlayerPresence.ping(this, true, "");
         enterImmersive();
     }
 

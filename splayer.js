@@ -132,11 +132,18 @@ function applyAutoScaling() {
         stableLandscapeHeight = 0;
     }
 
-    const baseHeight = BASE_CANVAS_HEIGHT;
     // حساب النسبة العرضية الفعلية للشاشة لتفادي أي حواف سوداء تماماً على الشاشات العريضة والأجهزة اللوحية
     const rawAspect = (effectiveH > 0) ? (effectiveW / effectiveH) : (1650 / 750);
     const clampedAspect = Math.max(1.33, Math.min(2.45, rawAspect));
-    const baseWidth = Math.round(baseHeight * clampedAspect);
+    // التابلت (نسبة 4:3 أو 16:10) كان يعطي كانفاساً عرضه ~1000-1200 فقط بدل ~1650 في الهاتف، فتتداخل
+    // الأزرار والنصوص. العرض لا يقل عن عرض تصميم الهاتف، ويزيد الارتفاع بدلاً منه (مساحة إضافية لا تكسر شيئاً).
+    const MIN_CANVAS_WIDTH = 1600;
+    let baseWidth = Math.round(BASE_CANVAS_HEIGHT * clampedAspect);
+    let baseHeight = BASE_CANVAS_HEIGHT;
+    if (baseWidth < MIN_CANVAS_WIDTH) {
+        baseWidth = MIN_CANVAS_WIDTH;
+        baseHeight = Math.round(MIN_CANVAS_WIDTH / clampedAspect);
+    }
 
     scaler.style.width = baseWidth + 'px';
     scaler.style.height = baseHeight + 'px';
@@ -365,6 +372,59 @@ function handleTvNumericKey(digit) {
     }, 1200);
 }
 
+
+/**
+ * دليل البرامج (EPG): الآن/التالي للقناة المعروضة فقط، بطلب واحد بعد ثبات القناة ثانية واحدة
+ * (التقليب السريع بين القنوات لا يرسل طلبات)، ومحفوظ 10 دقائق لكل قناة. لا يُطلب لكل قنوات القائمة
+ * حتى لا تُحظر الـIP من لوحة السيرفر (حدود الاتصالات المتفق عليها).
+ */
+const mzEpgCache = {};
+let mzEpgTimer = null;
+function mzEpgDecode(t) {
+    if (!t) return '';
+    try { return decodeURIComponent(escape(atob(t))).trim(); } catch (e) { return String(t).trim(); }
+}
+function mzEpgLine(o) {
+    if (!o) return '';
+    const title = mzEpgDecode(o.title);
+    if (!title) return '';
+    const st = Number(o.start_timestamp), en = Number(o.stop_timestamp || o.end_timestamp);
+    if (st > 0 && en > 0) {
+        const f = (x) => new Date(x * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        return `${title}  (${f(st)} - ${f(en)})`;
+    }
+    return title;
+}
+function mzRenderEpg(id, data) {
+    if (!currentStreamInfo || String(currentStreamInfo.id) !== String(id)) return;
+    const txt = data && data.now ? `الآن: ${data.now}` + (data.next ? `  •  التالي: ${data.next}` : '') : '';
+    ['tvOsdEpg', 'playingChannelEpg'].forEach((elId) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.textContent = txt;
+        el.style.display = txt ? '' : 'none';
+    });
+}
+function mzLoadEpg(id) {
+    clearTimeout(mzEpgTimer);
+    mzRenderEpg(id, null);
+    if (!id) return;
+    const c = mzEpgCache[id];
+    if (c && Date.now() - c.time < 10 * 60 * 1000) { mzRenderEpg(id, c.data); return; }
+    mzEpgTimer = setTimeout(async () => {
+        try {
+            const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
+            if (!host || !state.username) return;
+            const url = `${host}/player_api.php?username=${encodeURIComponent(state.username)}&password=${encodeURIComponent(state.password)}&action=get_short_epg&stream_id=${encodeURIComponent(id)}&limit=2`;
+            const res = await proxyFetch(url, false);
+            const list = (res && Array.isArray(res.epg_listings)) ? res.epg_listings : [];
+            const data = { now: mzEpgLine(list[0]), next: mzEpgLine(list[1]) };
+            mzEpgCache[id] = { time: Date.now(), data: data };
+            mzRenderEpg(id, data);
+        } catch (e) { }
+    }, 1000);
+}
+
 function showTvLiveOsd(name, icon) {
     const osd = document.getElementById('tvLiveOsdBar');
     if (!osd) return;
@@ -468,6 +528,7 @@ function mizoAccKey(base) {
 }
 
 function mizoPlayAdjacent(delta) {
+    if (typeof mzCancelNextCountdown === 'function' && mzNextTimer) mzCancelNextCountdown();
     const q = window.mizoQueue;
     if (!q) return;
     let i = q.index + delta;
@@ -618,6 +679,36 @@ function initForceLandscapeButton() {
 }
 
 let isPlayerSessionInitialized = false;
+/**
+ * يبلغ السيرفر أن هذا اليوزرنيم يستخدم المشغل الآن (أو خرج منه)، لصفحة "مستخدمو المشغل".
+ * السيرفر يحفظ وثيقة واحدة لكل يوزرنيم، فلا تكرار ولا ضغط على سجل الرادار.
+ */
+function mizoPlayerPing(active, content) {
+    try {
+        if (typeof functions === 'undefined' || !functions || !state || !state.username) return;
+        let srvName = '';
+        try {
+            const srvInfo = JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}');
+            srvName = srvInfo.name || '';
+        } catch (e) { }
+        let exp = state.userInfo ? state.userInfo.exp_date : undefined;
+        if (exp === undefined) {
+            try { exp = (JSON.parse(localStorage.getItem('sp_user') || '{}')).exp_date; } catch (e) { }
+        }
+        const isApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+        const platform = window.electronAPI || /Electron/i.test(navigator.userAgent) ? 'windows' : (isApp ? 'android' : 'web');
+        functions.httpsCallable('playerPing')({
+            username: state.username,
+            server: srvName || state.serverCode || '',
+            serverCode: state.serverCode || '',
+            expDate: (exp === null || exp === '' || exp === 'null') ? 'unlimited' : (exp || ''),
+            platform: platform,
+            active: active !== false,
+            content: content || ''
+        }).catch(() => { });
+    } catch (e) { }
+}
+
 function initPlayerSession() {
     if (isPlayerSessionInitialized) return;
     isPlayerSessionInitialized = true;
@@ -687,6 +778,26 @@ function initPlayerSession() {
             updateActiveServerBanner();
         }
 
+        // دالة مساعدة لجلب تاريخ انتهاء الاشتراك الحالي بشكل موثوق
+        const getActiveExpDate = () => {
+            try {
+                if (state.userInfo && state.userInfo.exp_date && typeof formatSubscriptionDate === 'function') {
+                    return formatSubscriptionDate(state.userInfo.exp_date);
+                }
+                const savedAccId = localStorage.getItem('sp_active_acc_id');
+                if (savedAccId) {
+                    const accs = JSON.parse(localStorage.getItem('sp_accounts') || '[]');
+                    const found = accs.find(a => a && a.id === savedAccId);
+                    if (found && found.expDateText) return found.expDateText;
+                }
+                const spUser = JSON.parse(localStorage.getItem('sp_user') || '{}');
+                if (spUser && spUser.exp_date && typeof formatSubscriptionDate === 'function') {
+                    return formatSubscriptionDate(spUser.exp_date);
+                }
+            } catch (e) { }
+            return 'غير متوفر';
+        };
+
         // تسجيل جلسة المشغل النشطة للرادار الأمني ومركز الذكاء (مرة واحدة لكل جلسة)
         if (!sessionStorage.getItem('sp_session_logged') && typeof logActivity === 'function') {
             sessionStorage.setItem('sp_session_logged', '1');
@@ -697,9 +808,22 @@ function initPlayerSession() {
                     category: 'iptv',
                     severity: 'info',
                     title: `جلسة نشطة في مشغل الميزو: ${state.username}`,
-                    details: { server: srvInfo.name || state.serverCode || 'سيرفر IPTV', username: state.username }
+                    details: {
+                        server: srvInfo.name || state.serverCode || 'سيرفر IPTV',
+                        username: state.username,
+                        expDate: getActiveExpDate()
+                    }
                 });
             } catch (e) { }
+        }
+
+        // حضور المشغل لمركز العملاء: وثيقة واحدة لكل يوزرنيم (playerPing) عند الفتح ثم كل 3 دقائق
+        mizoPlayerPing(true);
+        if (!window._mzPlayerHeartbeatTimer) {
+            window._mzPlayerHeartbeatTimer = setInterval(() => {
+                if (document.visibilityState === 'hidden') return;
+                mizoPlayerPing(true);
+            }, 3 * 60 * 1000);
         }
 
         // إذا كان مسجلاً مسبقاً، اذهب مباشرة للرئيسية
@@ -740,6 +864,7 @@ let currentScreenId = null;
 let isInitialRoute = true;
 
 function showScreen(screenId, isBackNavigation = false) {
+    if (screenId === 'dashboard-screen' && typeof mzUpdateExpiryBar === 'function') setTimeout(mzUpdateExpiryBar, 0);
     // حماية أمنية ومنع أخطاء التوجيه: إذا كان المستخدم غير مسجل الدخول، امنع فتح أي شاشة سوى شاشات الدخول
     const isAuthed = !!(state.username || (localStorage.getItem('sp_user') && !localStorage.getItem('sp_logged_out')) || sessionStorage.getItem('sp_user'));
     if (!isAuthed && screenId !== 'auth1-screen' && screenId !== 'auth2-screen') {
@@ -1918,7 +2043,8 @@ function mizoReleaseVideos() {
             try {
                 if (window.vjsPlayer && streamInfo) {
                     const savedTime = window.vjsPlayer.currentTime ? window.vjsPlayer.currentTime() : 0;
-                    playStream(streamInfo.type, streamInfo.id, streamInfo.name, streamInfo.category, streamInfo.container);
+                    // كان يمرّر المعاملات بترتيب خاطئ (النوع مكان المعرّف...) فلم يكن الاستئناف يعمل أبداً
+                    playStream(streamInfo.id, streamInfo.type, streamInfo.extension, streamInfo.name, streamInfo.icon);
                     // إعادة التقديم للوقت الذي كان واصل له إذا كان فيلم/مسلسل
                     if (savedTime > 2 && streamInfo.type !== 'live') {
                         setTimeout(() => {
@@ -1988,7 +2114,7 @@ function playStream(id, type, extension, name, icon) {
             const lastLogTime = window._mizoStreamLogCache[cacheKey] || 0;
             const lastAnyLogTime = window._mizoLastAnyStreamLogTime || 0;
 
-            if ((now - lastLogTime > 35000) && (now - lastAnyLogTime > 3000)) {
+            if ((now - lastLogTime > 10 * 60 * 1000) && (now - lastAnyLogTime > 60 * 1000)) {
                 window._mizoStreamLogCache[cacheKey] = now;
                 window._mizoLastAnyStreamLogTime = now;
 
@@ -2013,6 +2139,15 @@ function playStream(id, type, extension, name, icon) {
                 }
 
                 if (activeUser) actDetails.username = activeUser;
+                mizoPlayerPing(true, name || '');
+                try {
+                    const expVal = (state.userInfo && state.userInfo.exp_date && typeof formatSubscriptionDate === 'function')
+                        ? formatSubscriptionDate(state.userInfo.exp_date)
+                        : ((JSON.parse(localStorage.getItem('sp_user') || '{}')).exp_date && typeof formatSubscriptionDate === 'function'
+                            ? formatSubscriptionDate((JSON.parse(localStorage.getItem('sp_user') || '{}')).exp_date)
+                            : '');
+                    if (expVal) actDetails.expDate = expVal;
+                } catch (e) { }
 
                 logActivity({
                     action: actAction,
@@ -2161,7 +2296,13 @@ function playStream(id, type, extension, name, icon) {
         }
     } else {
         // Track current live channel info for TV navigation & OSD
-        currentStreamInfo = { type: 'live', id, name, icon };
+        // آخر قناة شوهدت: للتنقل بين قناتين بضغطة (زر "آخر قناة" في شريط القناة)
+        if (currentStreamInfo && currentStreamInfo.type === 'live' && String(currentStreamInfo.id) !== String(id)) {
+            window.mzLastChannel = Object.assign({}, currentStreamInfo);
+        }
+        currentStreamInfo = { type: 'live', id, name, icon, extension };
+        mzUpdateLastChannelBtn();
+        mzLoadEpg(id);
 
         const wrapper = document.getElementById('liveVideoContainer') || document.getElementById('livePlayerWrapper');
         wrapper.innerHTML = '<video id="mizoPlayer" class="video-js vjs-default-skin vjs-big-play-centered" controls preload="auto" playsinline webkit-playsinline style="width:100%;height:100%;"></video>';
@@ -2296,6 +2437,11 @@ function playStream(id, type, extension, name, icon) {
                 }
             });
 
+            // نهاية الحلقة: عدّاد 10 ثوانٍ للحلقة التالية (مثل مشغل أندرويد)
+            if (type === 'series') {
+                window.vjsPlayer.on('ended', mzOnEpisodeEnded);
+            }
+
             if (type === 'live') {
                 window.vjsPlayer.on('playing', hideLiveChannelLoading);
                 window.vjsPlayer.on('canplay', hideLiveChannelLoading);
@@ -2389,6 +2535,7 @@ function playStream(id, type, extension, name, icon) {
             window.vjsPlayer.ready(function () {
                 const player = this;
                 try { mizoInstallQueueButtons(); } catch (e) { }
+                try { mzInstallSleepButton(); } catch (e) { }
 
                 /*
                  * بعض مضيفات الملفات ترسل مقطعاً بديلاً مدته ثوانٍ فيه رسالة حظر (مثل رسالة
@@ -3015,6 +3162,8 @@ function logout() {
             modal.style.opacity = '0';
             setTimeout(() => modal.remove(), 120);
         }
+
+        mizoPlayerPing(false);
 
         // 1. إيقاف أي مشغل فيديو شغال فوراً
         if (typeof closeLivePlayer === 'function') closeLivePlayer();
@@ -4429,6 +4578,7 @@ document.addEventListener('touchstart', resetCloseBtnInactivityTimer);
 document.addEventListener('click', resetCloseBtnInactivityTimer);
 
 function closeFullscreenPlayer(isFromPopState = false) {
+    if (typeof mzCancelNextCountdown === 'function') mzCancelNextCountdown();
     clearTimeout(closeBtnTimeout);
     clearTimeout(mizoPlayAdjacent.pending); // حلقة تالية مؤجلة لا تُفتح بعد إغلاق المشغل
     mizoPlayToken++; // ولا محاولة مؤجلة (رابط بديل/إعادة بعد انشغال) لتشغيل أُغلق
@@ -5837,6 +5987,24 @@ window.clearLiveSearch = clearLiveSearch;
 window.toggleVodSearch = toggleVodSearch;
 window.clearVodSearch = clearVodSearch;
 
+
+// تطبيع البحث (مثل مشغل أندرويد): أ/إ/آ=ا، ة=ه، ى=ي، بلا تشكيل. الاسم المطبَّع يُحفظ على العنصر
+// فيُحسب مرة واحدة، ونتيجة بحث قديمة لا تُرسم فوق بحث أحدث.
+function mzSearchNorm(s) {
+    return String(s || '').toLowerCase()
+        .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+        .replace(/[\u064B-\u0652]/g, '').replace(/[-_.:]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function mzSearchFilter(list, term) {
+    const q = mzSearchNorm(term);
+    return (Array.isArray(list) ? list : []).filter(i => {
+        if (!i) return false;
+        if (i._sn === undefined) { try { Object.defineProperty(i, '_sn', { value: mzSearchNorm(i.name), enumerable: false }); } catch (e) { return mzSearchNorm(i.name).includes(q); } }
+        return i._sn.includes(q);
+    });
+}
+let mzSearchSeq = 0;
+
 document.addEventListener('DOMContentLoaded', () => {
     const searchLiveItems = document.getElementById('searchLiveItems');
     if (searchLiveItems) {
@@ -5846,6 +6014,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const term = e.target.value.trim().toLowerCase();
             liveSearchTimer = setTimeout(async () => {
                 if (!term) {
+                    ++mzSearchSeq;
                     renderItems(currentItemsArray, 'live');
                     const titleEl = document.getElementById('liveItemsCategoryTitle');
                     if (titleEl && state.activeCategory) {
@@ -5855,13 +6024,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     const titleEl = document.getElementById('liveItemsCategoryTitle');
                     if (titleEl) titleEl.innerText = `نتائج البحث: "${term}"`;
                     if (term.length >= 2) logPlayerSearchDebounced(term, 'قنوات البث المباشر');
+                    const seq = ++mzSearchSeq;
                     try {
                         const allLive = await getAllStreamsForType('live', 'get_live_streams');
-                        const filtered = (Array.isArray(allLive) ? allLive : []).filter(i => (i.name || '').toLowerCase().includes(term));
-                        renderItems(filtered, 'live');
+                        if (seq !== mzSearchSeq) return;
+                        renderItems(mzSearchFilter(allLive, term), 'live');
                     } catch (err) {
-                        const filtered = currentItemsArray.filter(i => (i.name || '').toLowerCase().includes(term));
-                        renderItems(filtered, 'live');
+                        if (seq !== mzSearchSeq) return;
+                        renderItems(mzSearchFilter(currentItemsArray, term), 'live');
                     }
                 }
             }, 180);
@@ -5878,16 +6048,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const action = ctx === 'vod' ? 'get_vod_streams' : 'get_series';
             vodSearchTimer = setTimeout(async () => {
                 if (!term) {
+                    ++mzSearchSeq;
                     renderItems(currentItemsArray, ctx);
                 } else {
                     if (term.length >= 2) logPlayerSearchDebounced(term, ctx === 'vod' ? 'مكتبة الأفلام' : 'مكتبة المسلسلات');
+                    const seq = ++mzSearchSeq;
                     try {
                         const allItems = await getAllStreamsForType(ctx, action);
-                        const filtered = (Array.isArray(allItems) ? allItems : []).filter(i => (i.name || '').toLowerCase().includes(term));
-                        renderItems(filtered, ctx);
+                        if (seq !== mzSearchSeq) return;
+                        renderItems(mzSearchFilter(allItems, term), ctx);
                     } catch (err) {
-                        const filtered = currentItemsArray.filter(i => (i.name || '').toLowerCase().includes(term));
-                        renderItems(filtered, ctx);
+                        if (seq !== mzSearchSeq) return;
+                        renderItems(mzSearchFilter(currentItemsArray, term), ctx);
                     }
                 }
             }, 180);
@@ -7621,3 +7793,171 @@ window.MizoSpeedTest = (function () {
     };
 })();
 
+
+
+// =========================================================
+// تنبيه قرب انتهاء الاشتراك + زر الإشعارات بجانب مساعد الميزو
+// =========================================================
+function mzUpdateExpiryBar() {
+    const bar = document.getElementById('mzExpiryBar');
+    if (!bar) return;
+    let exp = state.userInfo ? state.userInfo.exp_date : undefined;
+    if (exp === undefined) { try { exp = (JSON.parse(localStorage.getItem('sp_user') || '{}')).exp_date; } catch (e) { } }
+    const expSec = Number(exp);
+    if (!state.username || !expSec || expSec <= 0) { bar.style.display = 'none'; return; }
+    const msLeft = expSec * 1000 - Date.now();
+    const days = Math.ceil(msLeft / 86400000);
+    if (days > 7) { bar.style.display = 'none'; return; }
+    let srvName = '';
+    try { srvName = (JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}')).name || ''; } catch (e) { }
+    srvName = srvName || 'IPTV';
+    const text = msLeft <= 0 ? `انتهى اشتراكك في ${srvName}`
+        : (days <= 1 ? `اشتراكك في ${srvName} ينتهي خلال يوم` : `اشتراكك في ${srvName} ينتهي بعد ${days} ${days <= 10 ? 'أيام' : 'يوماً'}`);
+    document.getElementById('mzExpiryText').textContent = text;
+    const btn = document.getElementById('mzExpiryRenew');
+    btn.onclick = () => {
+        const msg = `مرحباً، أريد تجديد اشتراكي في ${srvName} — اسم المستخدم: ${state.username}`;
+        const url = 'https://wa.me/218945772649?text=' + encodeURIComponent(msg);
+        if (window.AlMeZ0App && typeof window.AlMeZ0App.openExternal === 'function') window.AlMeZ0App.openExternal(url);
+        else window.open(url, '_blank');
+    };
+    bar.style.display = '';
+}
+
+(function mzPlayerFabRow() {
+    function place() {
+        const ai = document.getElementById('aiFloatingTrigger');
+        const bell = document.getElementById('mzNotifBtn');
+        if (!ai || !bell) return false;
+        let row = document.getElementById('mzPlayerFabRow');
+        if (!row) {
+            row = document.createElement('div');
+            row.id = 'mzPlayerFabRow';
+            row.className = 'mz-player-fab-row';
+            ai.parentNode.insertBefore(row, ai);
+        }
+        if (ai.parentNode !== row) row.appendChild(ai);
+        if (bell.parentNode !== row) row.appendChild(bell);
+        return true;
+    }
+    function start() {
+        let tries = 0;
+        const t = setInterval(() => { if (place() || ++tries > 40) clearInterval(t); }, 250);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})();
+
+
+// زر "آخر قناة" (البث المباشر): يظهر بعد أول تبديل ويحمل اسم القناة التي سيعود إليها
+function mzUpdateLastChannelBtn() {
+    const b = document.getElementById('btnLastChannel');
+    if (!b) return;
+    const last = window.mzLastChannel;
+    if (!last) { b.style.display = 'none'; return; }
+    b.style.display = '';
+    b.title = 'آخر قناة: ' + (last.name || '');
+    const t = b.querySelector('span');
+    if (t) t.textContent = last.name || 'آخر قناة';
+}
+function mzSwitchToLastChannel() {
+    const last = window.mzLastChannel;
+    if (!last) { if (typeof showToast === 'function') showToast('لا توجد قناة سابقة بعد', 'info'); return; }
+    playStream(last.id, 'live', last.extension, last.name, last.icon);
+}
+
+
+// =========================================================
+// عدّاد الحلقة التالية (برنامج الكمبيوتر)
+// =========================================================
+let mzNextTimer = null;
+function mzCancelNextCountdown() {
+    clearInterval(mzNextTimer);
+    mzNextTimer = null;
+    const o = document.getElementById('mzNextOverlay');
+    if (o) o.remove();
+}
+function mzOnEpisodeEnded() {
+    const q = window.mizoQueue;
+    if (!q || q.kind === 'live' || q.index + 1 >= q.items.length) return;
+    mzCancelNextCountdown();
+    const next = q.items[q.index + 1];
+    const host = document.getElementById('fullscreenVideoContainer') || document.body;
+    const o = document.createElement('div');
+    o.id = 'mzNextOverlay';
+    o.className = 'mz-next-overlay';
+    o.innerHTML = '<div class="mz-next-title">الحلقة التالية</div>' +
+        '<div class="mz-next-name"></div>' +
+        '<div class="mz-next-actions"><button type="button" class="mz-next-play">تشغيل الآن (<b>10</b>)</button>' +
+        '<button type="button" class="mz-next-cancel">إلغاء</button></div>';
+    o.querySelector('.mz-next-name').textContent = next.title || '';
+    host.appendChild(o);
+    let left = 10;
+    const go = () => { mzCancelNextCountdown(); mizoPlayAdjacent(1); };
+    o.querySelector('.mz-next-play').onclick = go;
+    o.querySelector('.mz-next-cancel').onclick = mzCancelNextCountdown;
+    try { o.querySelector('.mz-next-play').focus(); } catch (e) { }
+    mzNextTimer = setInterval(() => {
+        left--;
+        const b = o.querySelector('.mz-next-play b');
+        if (b) b.textContent = left;
+        if (left <= 0) go();
+    }, 1000);
+}
+
+
+// =========================================================
+// مؤقت النوم (برنامج الكمبيوتر): زر القمر في شريط المشغل
+// كل ضغطة: 30 د ← ساعة ← ساعة ونصف ← ساعتان ← إيقاف. يستمر عبر القنوات والحلقات.
+// =========================================================
+const MZ_SLEEP_STEPS = [0, 30, 60, 90, 120];
+let mzSleepAt = 0, mzSleepMin = 0, mzSleepTick = null;
+function mzSleepLabel(m) { return m === 0 ? 'إيقاف' : (m === 60 ? 'ساعة' : m === 120 ? 'ساعتان' : m === 90 ? 'ساعة ونصف' : m + ' دقيقة'); }
+function mzInstallSleepButton() {
+    const bar = document.querySelector('.video-js .vjs-control-bar');
+    if (!bar || bar.querySelector('.mz-sleep-btn')) { mzPaintSleepButton(); return; }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'vjs-control mz-sleep-btn';
+    b.style.order = 10;
+    b.innerHTML = '<i class="fas fa-moon"></i><span class="mz-sleep-left"></span>';
+    b.onclick = () => {
+        const i = (MZ_SLEEP_STEPS.indexOf(mzSleepMin) + 1) % MZ_SLEEP_STEPS.length;
+        mzSetSleep(MZ_SLEEP_STEPS[i]);
+    };
+    bar.appendChild(b);
+    mzPaintSleepButton();
+}
+function mzPaintSleepButton() {
+    document.querySelectorAll('.mz-sleep-btn').forEach((b) => {
+        const left = mzSleepAt ? Math.max(1, Math.ceil((mzSleepAt - Date.now()) / 60000)) : 0;
+        b.title = mzSleepAt ? `مؤقت النوم: يتبقى ${left} دقيقة` : 'مؤقت النوم';
+        b.classList.toggle('active', !!mzSleepAt);
+        const t = b.querySelector('.mz-sleep-left');
+        if (t) t.textContent = mzSleepAt ? ` ${left}د` : '';
+    });
+}
+function mzSetSleep(m) {
+    clearInterval(mzSleepTick);
+    mzSleepMin = m;
+    mzSleepAt = m ? Date.now() + m * 60000 : 0;
+    if (typeof showToast === 'function') showToast(m ? `مؤقت النوم: سيتوقف المشغل بعد ${mzSleepLabel(m)}` : 'تم إيقاف مؤقت النوم', 'info');
+    mzPaintSleepButton();
+    if (!m) return;
+    let warned = false;
+    mzSleepTick = setInterval(() => {
+        const left = mzSleepAt - Date.now();
+        mzPaintSleepButton();
+        if (left <= 60000 && !warned) {
+            warned = true;
+            if (typeof showToast === 'function') showToast('سيتوقف المشغل خلال دقيقة (مؤقت النوم)', 'warning');
+        }
+        if (left <= 0) {
+            clearInterval(mzSleepTick);
+            mzSleepAt = 0; mzSleepMin = 0;
+            try { if (typeof closeFullscreenPlayer === 'function') closeFullscreenPlayer(); } catch (e) { }
+            try { if (typeof closeLivePlayer === 'function') closeLivePlayer(); } catch (e) { }
+            if (typeof showToast === 'function') showToast('تم إيقاف المشغل (مؤقت النوم) 🌙', 'info');
+        }
+    }, 15000);
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تعتيم فوق خلفية المشغل: أخف قليلاً في الأعلى (تظهر الأجواء) وأغمق في الأسفل (وضوح الأزرار والنصوص) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#A60A0D12"
+        android:centerColor="#B80A0D12"
+        android:endColor="#E60A0D12" />
+</shape>

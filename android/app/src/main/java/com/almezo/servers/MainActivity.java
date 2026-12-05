@@ -29,10 +29,10 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         optimizeDisplayRefreshRate();
 
-        if (!launchIntroShown) {
-            launchIntroShown = true;
-            com.almezo.servers.nat.IntroActivity.showHome(this);
-        }
+        // البرنامج يفتح مشغل الميزو مباشرة (index.html يحوّل إليه، وللمشغل افتتاحيته الخاصة)، فلم
+        // تعد افتتاحية "سيرفرات الميزو" تُعرض عند الإقلاع حتى لا تظهر افتتاحيتان متتاليتان.
+        // تبقى عند الخروج من المشغل إلى الرئيسية (DashboardActivity.exitToHome).
+        launchIntroShown = true;
 
         // Inject Native Bridge to enable immersive fullscreen and ExoPlayer playback
         if (bridge != null && bridge.getWebView() != null) {

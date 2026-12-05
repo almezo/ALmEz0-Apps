@@ -17,6 +17,11 @@ public final class DebugServers {
         return "http://10.0.2.2:8765/loginGuard";
     }
 
+    /** حضور مستخدمي المشغل إلى سيرفر الاختبار بدل playerPing الحقيقي. */
+    public static String presenceUrl() {
+        return "http://10.0.2.2:8765/playerPing";
+    }
+
     public static String[] testServer() {
         return new String[]{"999", "http://10.0.2.2:8765", "سيرفر تجريبي"};
     }
