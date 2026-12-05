@@ -420,14 +420,18 @@ public class BrowseActivity extends BaseActivity {
     /** تُجهَّز الأسماء المطبَّعة في الخلفية فور التحميل، فلا يتحمل أول حرف في البحث كلفتها على أجهزة TV الضعيفة. */
     private void warmSearchNames(final List<Models.Item> items) {
         final List<Models.Item> copy = new ArrayList<>(items);
-        Xtream.IO.execute(() -> {
+        // خيط منفصل منخفض الأولوية، لا خيوط Xtream.IO (اثنان فقط): لا يؤخر تحميل القوائم ولا التشغيل
+        Thread warm = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             final java.util.IdentityHashMap<Models.Item, String> m = new java.util.IdentityHashMap<>(copy.size() * 2);
             for (Models.Item it : copy) m.put(it, normalize(it.safeName()));
             ui.post(() -> {
                 if (isFinishing() || allItems.isEmpty() || allItems.get(0) != copy.get(0)) return;
                 normNames = m;
             });
-        });
+        }, "search-warm");
+        warm.setDaemon(true);
+        warm.start();
     }
 
     // ------------------------------------------------------------------ الإجراءات

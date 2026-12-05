@@ -990,6 +990,32 @@ exports.playerPing = onCall(async (request) => {
     return { ok: true };
 });
 
+/**
+ * حذف كل سجلات الرادار من السيرفر (زر "حذف كل السجلات" في غرفة المراقبة).
+ * كان الحذف من المتصفح على دفعات من 500 وثيقة تمر كل منها على قواعد الحماية، فيفشل بصمت مع
+ * السجلات الكبيرة. هنا: تحقق صريح أن الطالب مدير، ثم حذف مباشر بصلاحيات السيرفر.
+ */
+exports.adminClearActivityLogs = onCall({ timeoutSeconds: 540 }, async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "غير مصرح.");
+    const { getFirestore: fs } = require("firebase-admin/firestore");
+    const db = fs();
+    const uid = request.auth.uid;
+    const isAdmin = uid === AI_ADMIN_UID || (await db.collection("admins").doc(uid).get()).exists;
+    if (!isAdmin) throw new HttpsError("permission-denied", "هذه العملية للمدير فقط.");
+
+    let total = 0;
+    for (;;) {
+        const snap = await db.collection("activity_logs").limit(400).get();
+        if (snap.empty) break;
+        const batch = db.batch();
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        total += snap.size;
+    }
+    logger.info("activity_logs cleared by admin", { uid: uid, count: total });
+    return { ok: true, deleted: total };
+});
+
 exports.cleanLegacySecurityAlerts = onCall(async (request) => {
     const uid = request.auth ? request.auth.uid : "";
     const { getFirestore: fs } = require("firebase-admin/firestore");

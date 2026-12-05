@@ -124,6 +124,19 @@ public final class NotificationsDialog {
             m.setPadding(0, Math.round(4 * dp), 0, 0);
             box.addView(m);
         }
+        String img = o.optString("image", "").trim();
+        if (!img.isEmpty()) {
+            android.widget.ImageView pic = new android.widget.ImageView(a);
+            pic.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            pic.setClipToOutline(true);
+            GradientDrawable rb = new GradientDrawable();
+            rb.setCornerRadius(10 * dp);
+            pic.setBackground(rb);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(150 * dp));
+            plp.topMargin = Math.round(8 * dp);
+            box.addView(pic, plp);
+            try { com.bumptech.glide.Glide.with(a).load(img).into(pic); } catch (Throwable ignored) { }
+        }
         TextView when = new TextView(a);
         when.setText(relTime(a, o.optLong("ts")));
         when.setTextColor(0xFF94A3B8);

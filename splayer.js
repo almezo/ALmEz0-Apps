@@ -7536,7 +7536,7 @@ window.MizoSpeedTest = (function () {
             if (signal.aborted) throw e;
         }
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 8; i++) {
             if (signal.aborted) break;
             const url = withCacheBuster(PING_URL, i);
             const t0 = performance.now();
@@ -7557,7 +7557,10 @@ window.MizoSpeedTest = (function () {
         }
 
         if (pings.length === 0) return { ping: null, jitter: null };
-        const minPing = Math.min.apply(null, pings);
+        // الوسيط لا الأدنى: الأدنى رقم متفائل لا يعكس الاستجابة الفعلية أثناء الاستخدام
+        const sortedP = pings.slice().sort(function (x, y) { return x - y; });
+        const mP = Math.floor(sortedP.length / 2);
+        const minPing = sortedP.length % 2 ? sortedP[mP] : (sortedP[mP - 1] + sortedP[mP]) / 2;
         let jitter = 0;
         if (pings.length > 1) {
             // Jitter = وسيط الفروق بين النبضات المتتالية. الوسيط لا المتوسط: على خط بطيء
@@ -7603,96 +7606,86 @@ window.MizoSpeedTest = (function () {
             setPhase('phaseDl', 'active');
             if (statusText) statusText.textContent = en ? 'Testing download speed...' : 'جاري قياس سرعة التحميل...';
 
-            const testPayloads = [
-                'https://speed.cloudflare.com/__down?bytes=2000000',
-                'https://speed.cloudflare.com/__down?bytes=5000000',
-                'https://speed.cloudflare.com/__down?bytes=10000000'
-            ];
-            // سقف زمني صارم: الفحص القديم كان يتحقق من المدة بين الحِزم فقط، فحزمة
-            // 10 ميجابايت على خط بطيء تُقرأ حتى آخرها. قياس فعلي: 29 ثانية لفحص واحد.
-            const MAX_TEST_MS = 8000;
-            const MIN_BYTES_FOR_RESULT = 250000;
-            const WINDOW_MS = 500;
-            let deadlineHit = false;
-
-            let totalBytes = 0;
-            let lastSpeed = 0;
-            let lastError = null;
-            let startTime = 0;
-            // سرعات نوافذ قصيرة متتالية: منها الرسم الحي وحساب ثبات الاتصال
-            const windows = [];
-            let windowStart = 0, windowBytes = 0;
-
-            const account = (n) => {
-                totalBytes += n;
-                windowBytes += n;
-                const now = performance.now();
-                if (now - windowStart >= WINDOW_MS) {
-                    const w = (windowBytes * 8) / ((now - windowStart) / 1000 * 1000000);
-                    windows.push(w);
-                    sparkSamples.push(w);
-                    if (sparkSamples.length > 60) sparkSamples.shift();
-                    drawSpark();
-                    windowStart = now;
-                    windowBytes = 0;
-                }
-                const elapsed = (now - startTime) / 1000;
-                if (elapsed > 0.15) {
-                    lastSpeed = (totalBytes * 8) / (elapsed * 1000000);
-                    updateGauge(lastSpeed);
-                }
-                return now - startTime;
-            };
-
-            for (let k = 0; k < testPayloads.length; k++) {
-                if (signal.aborted) break;
-                const targetUrl = testPayloads[k] + '&nocache=' + Date.now();
-                try {
-                    const resp = await fetch(targetUrl, { method: 'GET', cache: 'no-store', signal: signal });
-                    if (!resp.ok) throw new Error('Status ' + resp.status);
-                    // المؤقت يبدأ بعد وصول الترويسة: زمن DNS/TLS/TTFB ليس زمن نقل بيانات
-                    if (!startTime) { startTime = performance.now(); windowStart = startTime; }
-
-                    if (resp.body && typeof resp.body.getReader === 'function') {
+            // 4 اتصالات متوازية تُحمّل باستمرار (مثل Speedtest)، وتُهمل أول 1.5 ثانية (تسارع TCP)، فتُحسب
+            // السرعة من الجزء المستقر فقط. اتصال واحد وملفات صغيرة متتالية كانت تُظهر أقل من الحقيقة بكثير
+            // على الخطوط السريعة وعالية الاستجابة. نفس الخوارزمية في مشغل أندرويد (SpeedTestDialog).
+            const STREAMS = 4, MAX_TEST_MS = 10000, MIN_TEST_MS = 5000, WARMUP_MS = 1500, SAMPLE_MS = 250;
+            const MAX_TOTAL_BYTES = 200 * 1000 * 1000;
+            const CHUNK_URL = 'https://speed.cloudflare.com/__down?bytes=25000000';
+            let bytesAll = 0, firstByteAt = 0, stopAll = false, lastError = null;
+            const streamCtl = [];
+            async function streamLoop(tag) {
+                let round = 0;
+                while (!stopAll && !signal.aborted) {
+                    const ctl = new AbortController();
+                    streamCtl[tag] = ctl;
+                    const onAbort = () => ctl.abort();
+                    signal.addEventListener('abort', onAbort, { once: true });
+                    try {
+                        const resp = await fetch(CHUNK_URL + '&nocache=' + Date.now() + '_' + tag + '_' + (round++), { cache: 'no-store', signal: ctl.signal });
+                        if (!resp.ok || !resp.body) throw new Error('Status ' + resp.status);
                         const reader = resp.body.getReader();
-                        while (true) {
+                        while (!stopAll) {
                             const { done, value } = await reader.read();
                             if (done) break;
-                            if (value) {
-                                const elapsedMs = account(value.length);
-                                if (elapsedMs > MAX_TEST_MS && totalBytes > MIN_BYTES_FOR_RESULT) {
-                                    deadlineHit = true;
-                                    try { await reader.cancel(); } catch (e) { }
-                                    break;
-                                }
-                            }
+                            if (value) { if (!firstByteAt) firstByteAt = performance.now(); bytesAll += value.length; }
                         }
-                    } else {
-                        const blob = await resp.blob();
-                        account(blob.size);
+                        if (stopAll) { try { await reader.cancel(); } catch (e) { } }
+                    } catch (e) {
+                        if (signal.aborted) return;
+                        if (!stopAll) lastError = e;
+                        if (!bytesAll) return;
+                    } finally {
+                        signal.removeEventListener('abort', onAbort);
                     }
-                } catch (fetchErr) {
-                    if (signal.aborted) throw fetchErr;
-                    // ملف محلي ليس قياساً لسرعة الإنترنت، فلا يُستخدم كبديل هنا
-                    lastError = fetchErr;
-                    break;
-                }
-
-                if (deadlineHit) break;
-                if (startTime && (performance.now() - startTime) > 4000 && totalBytes > 3000000) {
-                    break;
                 }
             }
+            const loops = [];
+            for (let i = 0; i < STREAMS; i++) loops.push(streamLoop(i));
+
+            const windows = [];
+            let lastSampleAt = 0, lastSampleBytes = 0, warmBytes = -1, warmAt = 0, lastSpeed = 0;
+            const waitStart = performance.now();
+            while (!signal.aborted) {
+                await new Promise(r => setTimeout(r, SAMPLE_MS));
+                const now = performance.now();
+                const b = bytesAll;
+                if (!firstByteAt) {
+                    if (now - waitStart > 8000 || lastError) break;
+                    continue;
+                }
+                const elapsed = now - firstByteAt;
+                if (!lastSampleAt) { lastSampleAt = firstByteAt; lastSampleBytes = 0; }
+                const w = ((b - lastSampleBytes) * 8) / (((now - lastSampleAt) / 1000) * 1000000);
+                lastSampleAt = now; lastSampleBytes = b;
+                if (elapsed >= WARMUP_MS && warmBytes < 0) { warmBytes = b; warmAt = now; }
+                if (warmBytes >= 0) {
+                    windows.push(w);
+                    lastSpeed = ((b - warmBytes) * 8) / (((now - warmAt) / 1000 + 1e-6) * 1000000);
+                } else {
+                    lastSpeed = (b * 8) / ((elapsed / 1000 + 1e-6) * 1000000);
+                }
+                sparkSamples.push(w);
+                if (sparkSamples.length > 60) sparkSamples.shift();
+                drawSpark();
+                updateGauge(lastSpeed);
+                if (elapsed >= MAX_TEST_MS || b >= MAX_TOTAL_BYTES) break;
+                // إنهاء مبكر عندما تستقر السرعة (آخر 8 عينات ضمن ±8%)
+                if (elapsed >= MIN_TEST_MS && windows.length >= 8) {
+                    const last = windows.slice(-8);
+                    const avg = last.reduce((x, y) => x + y, 0) / 8;
+                    const dev = Math.max.apply(null, last.map(x => Math.abs(x - avg)));
+                    if (avg > 0 && dev / avg < 0.08) break;
+                }
+            }
+            stopAll = true;
+            streamCtl.forEach(c => { try { c && c.abort(); } catch (e) { } });
 
             // لا بايتات = لا اتصال: خطأ صريح، لا "0.0 ميجابت" مع توصية بجودة SD
-            if (totalBytes <= 0) {
+            if (bytesAll <= 0) {
                 throw (lastError || new Error('no-bytes-received'));
             }
-
-            // نفس حساب مشغل أندرويد: إجمالي البايتات على إجمالي زمن النقل (بلا متوسطات مرجّحة)،
-            // حتى يعطي البرنامجان الرقم نفسه على نفس الخط
-            const totalDuration = (performance.now() - startTime) / 1000;
-            const finalSpeed = totalDuration > 0 ? (totalBytes * 8) / (totalDuration * 1000000) : (lastSpeed || 0);
+            const finalSpeed = lastSpeed;
             const stability = stabilityScore(windows, pingRes.jitter);
 
             updateGauge(finalSpeed);
@@ -7798,9 +7791,35 @@ window.MizoSpeedTest = (function () {
 // =========================================================
 // تنبيه قرب انتهاء الاشتراك + زر الإشعارات بجانب مساعد الميزو
 // =========================================================
-function mzUpdateExpiryBar() {
+let mzExpiryCheckedAt = 0, mzExpiryCheckedUser = '';
+async function mzUpdateExpiryBar() {
     const bar = document.getElementById('mzExpiryBar');
     if (!bar) return;
+    // التاريخ المحفوظ قد يكون من قبل تجديد الاشتراك فيظهر "انتهى اشتراكك" خطأً: يُؤكَّد من السيرفر
+    // بطلب واحد كل 30 دقيقة قبل إظهار الشريط، ويُحدَّث المحفوظ
+    if (state.username && (mzExpiryCheckedUser !== state.username || Date.now() - mzExpiryCheckedAt > 30 * 60 * 1000)) {
+        bar.style.display = 'none';
+        mzExpiryCheckedUser = state.username;
+        mzExpiryCheckedAt = Date.now();
+        try {
+            const host = (state.hostUrls && state.hostUrls[0]) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
+            const pass = state.password || sessionStorage.getItem('sp_pass') || localStorage.getItem('sp_pass');
+            if (!host || !pass) { mzExpiryCheckedAt = 0; return; }
+            const data = await proxyFetch(`${host}/player_api.php?username=${encodeURIComponent(state.username)}&password=${encodeURIComponent(pass)}`, false);
+            if (!data || !data.user_info) { mzExpiryCheckedAt = 0; return; }
+            state.userInfo = data.user_info;
+            try { sessionStorage.setItem('sp_user', JSON.stringify(data.user_info)); } catch (e) { }
+            try {
+                const accId = localStorage.getItem('sp_active_acc_id');
+                const accs = JSON.parse(localStorage.getItem('sp_accounts') || '[]');
+                const acc = accs.find(x => x && x.id === accId);
+                if (acc) { acc.userInfo = data.user_info; localStorage.setItem('sp_accounts', JSON.stringify(accs)); }
+            } catch (e) { }
+        } catch (e) {
+            mzExpiryCheckedAt = 0; // بلا اتصال: لا يظهر شريط غير مؤكد، ويُعاد التأكد لاحقاً
+            return;
+        }
+    }
     let exp = state.userInfo ? state.userInfo.exp_date : undefined;
     if (exp === undefined) { try { exp = (JSON.parse(localStorage.getItem('sp_user') || '{}')).exp_date; } catch (e) { } }
     const expSec = Number(exp);

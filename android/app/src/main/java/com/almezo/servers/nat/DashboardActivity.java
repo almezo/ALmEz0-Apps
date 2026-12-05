@@ -332,6 +332,11 @@ public class DashboardActivity extends BaseActivity {
         wa.setOnClickListener(v -> open("https://wa.me/218945772649"));
     }
 
+    /** يعيد حساب رقم الجرس من السيرفر (عند وصول إشعار جديد أو بعد فتح الصندوق). */
+    void refreshNotifBadge() {
+        NotificationsDialog.unreadCount(this, this::setNotifBadge);
+    }
+
     /** شارة عدد الإشعارات غير المقروءة على زر الجرس. */
     private void setNotifBadge(int n) {
         android.widget.TextView badge = findViewById(R.id.dash_notif_badge);
@@ -345,10 +350,33 @@ public class DashboardActivity extends BaseActivity {
      * شريط قرب انتهاء الاشتراك: يظهر قبل الانتهاء بـ 7 أيام فأقل (وبعد الانتهاء)، مع زر تجديد يفتح واتساب
      * برسالة جاهزة فيها اسم المستخدم والسيرفر. الاشتراك غير المحدود أو بلا تاريخ لا يُظهر شيئاً.
      */
+    /** آخر تحديث لبيانات الاشتراك من السيرفر في هذه الجلسة (التاريخ المحفوظ قد يكون من قبل التجديد). */
+    private static long expiryInfoCheckedAt = 0L;
+    private static String expiryInfoAccId = "";
+
     private void updateExpiryBar() {
         View bar = findViewById(R.id.dash_expiry_bar);
         if (bar == null) return;
         Models.Account acc = store.active();
+        // التاريخ المحفوظ قد يكون قديماً (قبل تجديد الاشتراك) فيظهر "انتهى اشتراكك" خطأً: يُؤكَّد من السيرفر
+        // بطلب واحد كل 30 دقيقة قبل إظهار الشريط
+        if (acc != null && (!acc.id.equals(expiryInfoAccId) || System.currentTimeMillis() - expiryInfoCheckedAt > 30 * 60_000L)) {
+            bar.setVisibility(View.GONE);
+            final Models.Account target = acc;
+            expiryInfoAccId = acc.id;
+            expiryInfoCheckedAt = System.currentTimeMillis();
+            Xtream.IO.execute(() -> {
+                try {
+                    org.json.JSONObject fresh = new Xtream(this, target).accountInfo().optJSONObject("user_info");
+                    if (fresh != null) store.updateUserInfo(target.id, fresh.toString());
+                } catch (Exception ignored) {
+                    expiryInfoCheckedAt = 0L; // بلا اتصال: يُعاد التأكد في الظهور التالي، ولا يظهر شريط غير مؤكد
+                    return;
+                }
+                ui.post(() -> { if (!isFinishing()) updateExpiryBar(); });
+            });
+            return;
+        }
         long expSec = 0;
         try {
             if (acc != null) expSec = Long.parseLong(new org.json.JSONObject(acc.userInfoJson == null ? "{}" : acc.userInfoJson).optString("exp_date", "0").trim());

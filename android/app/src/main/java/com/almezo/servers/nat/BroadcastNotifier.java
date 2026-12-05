@@ -111,6 +111,7 @@ public final class BroadcastNotifier {
             item.put("title", stringField(f, "title"));
             item.put("message", stringField(f, "message"));
             item.put("url", stringField(f, "actionUrl"));
+            item.put("image", stringField(f, "image"));
             out.add(item);
         }
         return out;
@@ -148,12 +149,14 @@ public final class BroadcastNotifier {
                 item.put("title", stringField(f, "title"));
                 item.put("message", stringField(f, "message"));
                 item.put("url", stringField(f, "actionUrl"));
+                item.put("image", stringField(f, "image"));
                 fresh.add(item);
             }
             // من الأقدم للأحدث، فيظهر آخر إشعار في أعلى الشريط
             Collections.reverse(fresh);
             for (JSONObject n : fresh) {
                 if (markSeen(context, n.getString("id"), n.getLong("ts"))) {
+                    InAppBanner.setNextImage(n.optString("image", ""));
                     show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"));
                 }
             }
@@ -188,6 +191,8 @@ public final class BroadcastNotifier {
     }
 
     public static void show(Context context, String id, String title, String message, String actionUrl) {
+        // مربع داخل المشغل لمدة 5 ثوانٍ إن كانت إحدى شاشاته ظاهرة (إضافة لإشعار شريط الحالة)
+        InAppBanner.show(title, message);
         if (appForeground) {
             // المستخدم داخل التطبيق بالفعل والواجهة تعرض البانر الداخلي: لا داعي لتكرار الإشعار في شريط الحالة
             return;

@@ -2213,9 +2213,9 @@ span.cat-count:empty {
     display: flex;
     gap: 50px;
     align-items: center;
-    background: rgba(14, 18, 27, 0.65);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: rgba(14, 18, 27, 0.45);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 28px;
     padding: 45px 50px;
@@ -2468,9 +2468,9 @@ span.cat-count:empty {
     display: flex;
     gap: 40px;
     align-items: flex-start;
-    background: rgba(14, 18, 27, 0.65);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: rgba(14, 18, 27, 0.45);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 28px;
     padding: 35px 40px;
@@ -9085,7 +9085,7 @@ body.in-live-fullscreen .mz-player-fab-row { display: none !important; }
    مثل الشريط السفلي، بدل أن يبقى فوق لون داكن مصمت */
 body.screen-is-dashboard #app-scaler {
     background:
-        linear-gradient(to bottom, rgba(10, 13, 18, 0.45) 0%, rgba(10, 13, 18, 0.7) 45%, rgba(10, 13, 18, 0.88) 100%),
+        linear-gradient(to bottom, rgba(10, 13, 18, 0.3) 0%, rgba(10, 13, 18, 0.5) 45%, rgba(10, 13, 18, 0.8) 100%),
         url('photo/player-bg.jpg') center / cover no-repeat;
 }
 body.screen-is-dashboard #dashboard-nav {

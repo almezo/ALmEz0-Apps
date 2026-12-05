@@ -76,7 +76,10 @@ if (!gotTheLock) {
     // تحديد لغة نظام المستخدم وتعيين اسم البرنامج (عربي -> "الميزو" / غير ذلك -> "ALmEz0")
     const userLocale = (app.getLocale() || '').toLowerCase();
     const isArabicSystem = userLocale.startsWith('ar');
-    const localizedAppName = isArabicSystem ? 'الميزو' : 'ALmEz0';
+    // الاسم المعروض: "مشغل الميزو" / "ALmEz0 Player". لا يغيّر مجلد البيانات (الحسابات المحفوظة) لأن
+    // requestSingleInstanceLock أعلاه يثبّت مسار userData على الاسم الافتراضي قبل setName (مقيس فعلياً).
+    // لا تنقل setName قبل طلب القفل، وإلا انتقل مجلد البيانات وفقد العملاء حساباتهم.
+    const localizedAppName = isArabicSystem ? 'مشغل الميزو' : 'ALmEz0 Player';
     app.setName(localizedAppName);
 
     function createWindow() {

@@ -213,7 +213,7 @@ public final class SpeedTestDialog {
                 pingOnce(0, true);
 
                 List<Long> pings = new ArrayList<>();
-                for (int i = 0; i < 5 && !state.cancelRequested; i++) {
+                for (int i = 0; i < 8 && !state.cancelRequested; i++) {
                     long rtt = pingOnce(i, false);
                     if (rtt > 0) pings.add(rtt);
                 }
@@ -221,11 +221,11 @@ public final class SpeedTestDialog {
                 Long minPing = null;
                 Long jitter = null;
                 if (!pings.isEmpty()) {
-                    long min = Long.MAX_VALUE;
-                    for (long p : pings) {
-                        if (p < min) min = p;
-                    }
-                    minPing = min;
+                    // الوسيط لا الأدنى: الأدنى رقم متفائل لا يعكس الاستجابة الفعلية أثناء الاستخدام
+                    List<Long> sorted = new ArrayList<>(pings);
+                    java.util.Collections.sort(sorted);
+                    int m = sorted.size() / 2;
+                    minPing = (sorted.size() % 2 != 0) ? sorted.get(m) : Math.round((sorted.get(m - 1) + sorted.get(m)) / 2.0);
                     if (pings.size() > 1) {
                         // وسيط الفروق بين النبضات المتتالية. الوسيط لا المتوسط: على خط بطيء
                         // تشذّ نبضة واحدة بشدة فتضخّم الرقم (قياس فعلي: 571 مقابل ping=156).
@@ -257,91 +257,100 @@ public final class SpeedTestDialog {
 
                 if (state.cancelRequested) return;
 
-                // 2. فحص سرعة التحميل (Download): نفس ملفات مشغل الكمبيوتر حتى تتطابق النتيجتان
-                String[] testUrls = new String[] {
-                        "https://speed.cloudflare.com/__down?bytes=2000000",
-                        "https://speed.cloudflare.com/__down?bytes=5000000",
-                        "https://speed.cloudflare.com/__down?bytes=10000000"
-                };
-                // سقف زمني صارم داخل حلقة القراءة نفسها: التحقق بين الحِزم فقط كان يترك
-                // حزمة 8 ميجابايت تُقرأ حتى آخرها على خط بطيء (قياس فعلي: 29 ثانية للفحص).
-                final long MAX_TEST_MS = 8000L;
-                final long MIN_BYTES_FOR_RESULT = 250000L;
-                final long WINDOW_MS = 500L;
-                boolean deadlineHit = false;
-
-                long totalBytes = 0;
-                long startTime = 0;
-                double lastSpeed = 0.0;
-                byte[] buffer = new byte[8192];
-                Throwable lastError = null;
-                // سرعات نوافذ قصيرة متتالية: منها الرسم الحي وحساب ثبات الاتصال
-                final List<Double> windows = new ArrayList<>();
-                long windowStart = 0, windowBytes = 0;
-
-                for (String urlStr : testUrls) {
-                    if (state.cancelRequested) break;
-                    try {
-                        URL dlUrl = new URL(urlStr + "&nocache=" + System.currentTimeMillis());
-                        HttpURLConnection conn = (HttpURLConnection) dlUrl.openConnection();
-                        conn.setConnectTimeout(5000);
-                        conn.setReadTimeout(6000);
-                        conn.setUseCaches(false);
-                        conn.connect();
-
-                        InputStream is = conn.getInputStream();
-                        // المؤقت يبدأ بعد وصول الترويسة: زمن DNS/TLS/TTFB ليس زمن نقل بيانات
-                        if (startTime == 0) { startTime = SystemClock.elapsedRealtime(); windowStart = startTime; }
-                        int read;
-                        long lastUiUpdate = 0;
-
-                        while ((read = is.read(buffer)) != -1 && !state.cancelRequested) {
-                            totalBytes += read;
-                            windowBytes += read;
-                            long now = SystemClock.elapsedRealtime();
-                            if ((now - startTime) > MAX_TEST_MS && totalBytes > MIN_BYTES_FOR_RESULT) {
-                                deadlineHit = true;
-                                break;
-                            }
-                            if (now - windowStart >= WINDOW_MS) {
-                                final double w = (windowBytes * 8.0) / ((now - windowStart) / 1000.0 * 1000000.0);
-                                windows.add(w);
-                                windowStart = now;
-                                windowBytes = 0;
-                                a.runOnUiThread(() -> { if (d.isShowing()) ui.spark.add((float) w); });
-                            }
-                            if (now - lastUiUpdate > 100) {
-                                lastUiUpdate = now;
-                                double elapsedSec = (now - startTime) / 1000.0;
-                                if (elapsedSec > 0.1) {
-                                    final double curMbps = (totalBytes * 8.0) / (elapsedSec * 1000000.0);
-                                    lastSpeed = curMbps;
-                                    a.runOnUiThread(() -> { if (d.isShowing()) ui.gauge.setValue((float) curMbps); });
+                // 2. فحص سرعة التحميل: 4 اتصالات متوازية تُحمّل باستمرار (مثل Speedtest)، وتُهمل أول 1.5 ثانية
+                //    (تسارع TCP)، فتُحسب السرعة من الجزء المستقر فقط. اتصال واحد وملفات صغيرة متتالية كانت
+                //    تُظهر أقل من الحقيقة بكثير على الخطوط السريعة وعالية الاستجابة (ليبيا ↔ سيرفر الفحص).
+                final int STREAMS = 4;
+                final long MAX_TEST_MS = 10000L, MIN_TEST_MS = 5000L, WARMUP_MS = 1500L, SAMPLE_MS = 250L;
+                final long MAX_TOTAL_BYTES = 200L * 1000 * 1000;   // سقف استهلاك الباقة
+                final String CHUNK_URL = "https://speed.cloudflare.com/__down?bytes=25000000";
+                final java.util.concurrent.atomic.AtomicLong bytesAll = new java.util.concurrent.atomic.AtomicLong();
+                final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+                final java.util.concurrent.atomic.AtomicReference<Throwable> err = new java.util.concurrent.atomic.AtomicReference<>();
+                final long[] firstByteAt = {0};
+                List<Thread> workers = new ArrayList<>();
+                for (int sIdx = 0; sIdx < STREAMS; sIdx++) {
+                    final int tag = sIdx;
+                    Thread t = new Thread(() -> {
+                        byte[] buf = new byte[32768];
+                        int round = 0;
+                        while (!stop.get() && !state.cancelRequested) {
+                            HttpURLConnection c = null;
+                            try {
+                                c = (HttpURLConnection) new URL(CHUNK_URL + "&nocache=" + System.currentTimeMillis() + "_" + tag + "_" + (round++)).openConnection();
+                                c.setConnectTimeout(6000);
+                                c.setReadTimeout(6000);
+                                c.setUseCaches(false);
+                                InputStream in = c.getInputStream();
+                                int r;
+                                while (!stop.get() && !state.cancelRequested && (r = in.read(buf)) != -1) {
+                                    if (firstByteAt[0] == 0) synchronized (firstByteAt) { if (firstByteAt[0] == 0) firstByteAt[0] = SystemClock.elapsedRealtime(); }
+                                    bytesAll.addAndGet(r);
                                 }
+                                in.close();
+                            } catch (Throwable e) {
+                                err.compareAndSet(null, e);
+                                if (bytesAll.get() == 0) break;
+                            } finally {
+                                if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
                             }
                         }
-                        is.close();
-                        conn.disconnect();
-                    } catch (Throwable dlErr) {
-                        lastError = dlErr;
-                        break;
-                    }
-
-                    if (deadlineHit) break;
-                    if (startTime > 0 && (SystemClock.elapsedRealtime() - startTime) > 4000 && totalBytes > 3000000) break;
+                    }, "speed-dl-" + sIdx);
+                    t.setDaemon(true);
+                    workers.add(t);
+                    t.start();
                 }
+
+                final List<Double> windows = new ArrayList<>();
+                long lastSampleAt = 0, lastSampleBytes = 0;
+                long warmBytes = -1, warmAt = 0;
+                double lastSpeed = 0.0;
+                long waitStart = SystemClock.elapsedRealtime();
+                while (!state.cancelRequested) {
+                    try { Thread.sleep(SAMPLE_MS); } catch (InterruptedException ie) { break; }
+                    long now = SystemClock.elapsedRealtime();
+                    long b = bytesAll.get();
+                    if (firstByteAt[0] == 0) {
+                        // لا بيانات بعد 8 ثوانٍ: لا اتصال
+                        if (now - waitStart > 8000) break;
+                        boolean alive = false;
+                        for (Thread t : workers) if (t.isAlive()) alive = true;
+                        if (!alive) break;
+                        continue;
+                    }
+                    long elapsed = now - firstByteAt[0];
+                    if (lastSampleAt == 0) { lastSampleAt = firstByteAt[0]; lastSampleBytes = 0; }
+                    double w = ((b - lastSampleBytes) * 8.0) / (((now - lastSampleAt) / 1000.0) * 1000000.0);
+                    lastSampleAt = now; lastSampleBytes = b;
+                    if (elapsed >= WARMUP_MS && warmBytes < 0) { warmBytes = b; warmAt = now; }
+                    if (warmBytes >= 0) {
+                        windows.add(w);
+                        lastSpeed = ((b - warmBytes) * 8.0) / (((now - warmAt) / 1000.0 + 1e-6) * 1000000.0);
+                    } else {
+                        lastSpeed = (b * 8.0) / ((elapsed / 1000.0 + 1e-6) * 1000000.0);
+                    }
+                    final double gaugeV = lastSpeed, sparkV = w;
+                    a.runOnUiThread(() -> { if (d.isShowing()) { ui.gauge.setValue((float) gaugeV); ui.spark.add((float) sparkV); } });
+                    if (elapsed >= MAX_TEST_MS || b >= MAX_TOTAL_BYTES) break;
+                    // إنهاء مبكر عندما تستقر السرعة (آخر 8 عينات ضمن ±8%)
+                    if (elapsed >= MIN_TEST_MS && windows.size() >= 8) {
+                        double sum = 0; for (int i = windows.size() - 8; i < windows.size(); i++) sum += windows.get(i);
+                        double avg = sum / 8, dev = 0;
+                        for (int i = windows.size() - 8; i < windows.size(); i++) dev = Math.max(dev, Math.abs(windows.get(i) - avg));
+                        if (avg > 0 && dev / avg < 0.08) break;
+                    }
+                }
+                stop.set(true);
 
                 if (state.cancelRequested) return;
 
                 // لا بايتات = لا اتصال: خطأ صريح، لا 0.0 ميجابت مع توصية بجودة SD
-                if (totalBytes <= 0) {
-                    throw (lastError != null ? lastError : new java.io.IOException("no-bytes-received"));
+                if (bytesAll.get() <= 0) {
+                    Throwable e = err.get();
+                    throw (e != null ? e : new java.io.IOException("no-bytes-received"));
                 }
-
-                long totalDuration = SystemClock.elapsedRealtime() - startTime;
-                double finalMbps = totalDuration > 0
-                        ? (totalBytes * 8.0) / ((totalDuration / 1000.0) * 1000000.0)
-                        : lastSpeed;
+                // خط بطيء جداً لم يتجاوز فترة التسارع: السرعة من كامل المدة
+                double finalMbps = lastSpeed;
 
                 final double speed = finalMbps;
                 final double stability = stabilityScore(windows, finalJitter);

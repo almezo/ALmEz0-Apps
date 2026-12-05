@@ -868,6 +868,30 @@
             if (!document.hidden) releaseStuckLocks();
         });
 
+        // إطار التركيز الأبيض (tv-focused) يتبع التركيز الحقيقي دائماً: عند الانتقال لخانة أخرى بالماوس أو
+        // اللمس كان الإطار يبقى على الخانة الأولى (مثل رقم الهاتف في نافذة الدخول) ولا يظهر على الخانة الحالية.
+        document.addEventListener('focusin', function (e) {
+            var t = e.target;
+            if (!t || t === document.body || t === document.documentElement || !t.classList) return;
+            var had = document.querySelectorAll('.tv-focused');
+            var hadRing = had.length > 0;
+            for (var i = 0; i < had.length; i++) {
+                if (had[i] !== t) had[i].classList.remove('tv-focused');
+            }
+            // الخانات النصية تأخذ الإطار دائماً (لتعرف أين تكتب)، وبقية العناصر فقط إن كان التنقل بالريموت جارياً
+            var isField = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+            if (isField || hadRing) t.classList.add('tv-focused');
+        });
+        document.addEventListener('focusout', function (e) {
+            var t = e.target;
+            // خروج التركيز من الصفحة كلياً (نقرة على فراغ): لا يبقى إطار معلّق على خانة نصية
+            if (t && t.classList && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+                setTimeout(function () {
+                    if (document.activeElement !== t) t.classList.remove('tv-focused');
+                }, 0);
+            }
+        });
+
         // حارس أمني دائم: منع تسرب التركيز إلى خارج النافذة نهائياً
         document.addEventListener('focusin', function (e) {
             if (activeTrappedModal && document.body.contains(activeTrappedModal)) {
@@ -1237,7 +1261,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '1.7.0';
+    const CURRENT_APP_VERSION = '1.8.0';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
 
     function compareVersions(v1, v2) {
@@ -2431,7 +2455,11 @@
         }
 
         // الطابور والتأجيل أثناء المشاهدة وتسجيل من رآه: في firebase-config.js (مشترك مع الموقع)
-        if (window.mzSubscribeBroadcasts) window.mzSubscribeBroadcasts(showBroadcastPushBanner);
+        // مع كل إشعار جديد: المربع المنبثق 5 ثوانٍ، ورقم الجرس يُحدَّث فوراً (كان ينتظر الفحص الدوري كل 5 دقائق)
+        if (window.mzSubscribeBroadcasts) window.mzSubscribeBroadcasts(function (n) {
+            showBroadcastPushBanner(n);
+            try { if (window.MizoNotifCenter && typeof window.MizoNotifCenter.refresh === 'function') window.MizoNotifCenter.refresh(); } catch (e) { }
+        });
     }
 
     // تنظيف أي إعدادات أو أنماط متبقية من استوديو التعديل القديم

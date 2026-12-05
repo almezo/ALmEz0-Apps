@@ -80,7 +80,7 @@
         var isServer = mode === 'server';
         var isHome = mode !== 'player';
         // افتتاحية المشغل تعرض مكعب الميزو، والصفحة الرئيسية شعار الموقع
-        var logoSrc = isServer && opts.logo ? opts.logo : (isHome ? 'photo/logo.ico' : 'photo/mizo-cube.webp');
+        var logoSrc = isServer && opts.logo ? opts.logo : 'photo/logo.ico';  // المشغل أيضاً بالشعار الأصلي
         var titleText = isServer ? (opts.name || 'جارٍ الاتصال') : (isHome ? 'سيرفرات الميزو' : 'مشغل الميزو');
         var subText = isServer ? 'جارٍ الاتصال بالسيرفر' : (isHome ? 'ALmEz0 SERVERS' : 'ALmEz0 PLAYER');
         // غطاء الإقلاع المرسوم في HTML يظهر مع أول بكسل، فنستعمله بدل إنشاء غطاء
@@ -98,7 +98,7 @@
             '  <div class="mizo-intro-logo-box">' +
             '    <span class="mizo-intro-ring r1"></span>' +
             '    <span class="mizo-intro-ring r2"></span>' +
-            '    <img class="mizo-intro-logo' + (isHome || isServer ? '' : ' mizo-intro-cube') + '" src="' + logoSrc + '" alt="ALmEz0" onerror="this.onerror=null;this.src=&quot;photo/mizo-cube.png&quot;">' +
+            '    <img class="mizo-intro-logo" src="' + logoSrc + '" alt="ALmEz0" onerror="this.onerror=null;this.src=&quot;photo/logo.png&quot;">' +
             '  </div>' +
             '  <div class="mizo-intro-title">' + titleText + '</div>' +
             '  <div class="mizo-intro-sub">' + subText + '</div>' +

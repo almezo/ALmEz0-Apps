@@ -1059,6 +1059,7 @@ let usersIntelModalOpen = false;
 let usersIntelCustomersCache = [];
 let usersIntelIptvLogsCache = [];
 let usersIntelPlayerDocsCache = [];
+let usersIntelSubsCache = [];
 let usersIntelActiveTab = 'customers'; // 'customers' | 'player'
 let usersIntelCustomersUnsub = null;
 let usersIntelLogsUnsub = null;
@@ -1402,6 +1403,19 @@ function subscribeUsersIntelData() {
             console.warn('Error subscribing to player_users:', e);
         }
 
+        // اشتراكات المشغل المحفوظة (user_subscriptions): مشغل الويب والكمبيوتر يحفظ لكل حساب سيرفر
+        // اليوزرنيم واسم السيرفر وتاريخ الانتهاء منذ نسخ سابقة، فيظهر مستخدمو المشغل حتى قبل تحديثهم
+        try {
+            firestore.collection('user_subscriptions').limit(3000).get()
+                .then((snap) => {
+                    const list = [];
+                    snap.forEach((doc) => list.push({ id: doc.id, ...doc.data() }));
+                    usersIntelSubsCache = list;
+                    onPlayerUsersChanged();
+                })
+                .catch((e) => console.warn('user_subscriptions notice:', e));
+        } catch (e) { }
+
         // السجلات القديمة (قبل player_users): أحدث 1500 حركة مشغل لاستكمال من لم يعد بعد
         try {
             firestore.collection('activity_logs')
@@ -1447,6 +1461,26 @@ function buildUniquePlayerUsersList(logs) {
     const now = Date.now();
     const map = new Map();
 
+    // اشتراكات محفوظة (user_subscriptions): يوزرنيم + سيرفر + تاريخ انتهاء مؤكد. تُدمج أولاً، ثم يغلبها
+    // player_users في آخر استخدام وحالة النشاط
+    (usersIntelSubsCache || []).forEach(sub => {
+        const u = sub.username ? String(sub.username).trim() : '';
+        if (!u) return;
+        const key = u.toLowerCase();
+        const prev = map.get(key);
+        const updated = Number(sub.updatedAt) || 0;
+        if (prev && prev.lastUsedMs >= updated) return;
+        map.set(key, {
+            username: u,
+            server: sub.serverName || 'سيرفر IPTV',
+            platform: '',
+            expDate: formatPlayerExpMs(Number(sub.expiresAt)) || 'غير متوفر',
+            lastUsedMs: updated,
+            lastAction: 'subscription_saved',
+            isActiveNow: false
+        });
+    });
+
     // المصدر الموثوق: player_users (وثيقة لكل يوزرنيم، حالة الخروج صريحة)
     const PRESENCE_WINDOW_MS = 7 * 60 * 1000; // النبضة كل 3 دقائق؛ مهلة لنبضتين فائتتين
     (usersIntelPlayerDocsCache || []).forEach(p => {
@@ -1454,11 +1488,12 @@ function buildUniquePlayerUsersList(logs) {
         if (!rawUser) return;
         const ms = Number(p.lastSeenMs) || 0;
         const platformLabel = p.platform === 'android' ? 'أندرويد' : (p.platform === 'windows' ? 'ويندوز' : 'ويب');
+        const prevSub = map.get(rawUser.toLowerCase());
         map.set(rawUser.toLowerCase(), {
             username: rawUser,
-            server: (p.server || 'سيرفر IPTV'),
+            server: (p.server || (prevSub && prevSub.server) || 'سيرفر IPTV'),
             platform: platformLabel,
-            expDate: formatPlayerExpMs(p.expMs) || 'غير متوفر',
+            expDate: formatPlayerExpMs(p.expMs) || (prevSub && prevSub.expDate) || 'غير متوفر',
             lastUsedMs: ms,
             lastAction: p.active === false ? 'player_server_logout' : 'player_ping',
             isActiveNow: p.active !== false && ms > 0 && (now - ms) <= PRESENCE_WINDOW_MS,
@@ -1517,7 +1552,8 @@ function buildUniquePlayerUsersList(logs) {
         }
     });
 
-    const result = Array.from(map.values());
+    // يوزرنيم بلا تاريخ انتهاء معروف لا يُعرض (سجلات قديمة ناقصة لا يُعرف عنها شيء موثوق)
+    const result = Array.from(map.values()).filter(u => u.expDate && u.expDate !== 'غير متوفر' && u.expDate !== 'غير محدد');
     // النشطون الآن في الأعلى، ثم الأحدث استخداماً
     result.sort((a, b) => {
         if (a.isActiveNow !== b.isActiveNow) return a.isActiveNow ? -1 : 1;
@@ -1534,6 +1570,12 @@ function formatIntelRelativeTime(ms) {
     if (diffSec < 86400) return `منذ ${Math.floor(diffSec / 3600)} ساعة`;
     return `منذ ${Math.floor(diffSec / 86400)} يوم`;
 }
+
+/** بطاقة "المسجلون الجدد اليوم": تعرض/تخفي من سجّل خلال آخر 24 ساعة (الأحدث أولاً). */
+window.intelToggleNewToday = function () {
+    window.intelNewTodayOnly = !window.intelNewTodayOnly;
+    renderUsersIntelContent();
+};
 
 function renderUsersIntelContent() {
     const statsGrid = document.getElementById('usersIntelStatsGrid');
@@ -1584,17 +1626,23 @@ function renderUsersIntelContent() {
                     <div class="intel-stat-value">${countStaff + countAdmins} <span style="font-size:0.75rem; color:#94a3b8; font-weight:normal;">(${countStaff} مندوب / ${countAdmins} مدير)</span></div>
                 </div>
             </div>
-            <div class="intel-stat-card">
+            <div class="intel-stat-card" onclick="intelToggleNewToday()" title="اضغط لعرض من سجّل خلال آخر 24 ساعة"
+                 style="cursor:pointer;${window.intelNewTodayOnly ? ' outline:2px solid #38bdf8; box-shadow:0 0 18px rgba(56,189,248,0.35);' : ''}">
                 <div class="intel-stat-icon intel-stat-blue"><i class="fas fa-user-plus"></i></div>
                 <div class="intel-stat-info">
-                    <h5>المسجلون الجدد اليوم</h5>
+                    <h5>المسجلون الجدد اليوم ${window.intelNewTodayOnly ? '<span style="color:#38bdf8; font-size:0.72rem;">(معروضون الآن — اضغط للكل)</span>' : '<span style="color:#64748b; font-size:0.72rem;">(اضغط للعرض)</span>'}</h5>
                     <div class="intel-stat-value">${countToday}</div>
                 </div>
             </div>
         `;
 
         // فلترة العملاء
+        const intelRegMs = (c) => c.registeredAt ? (c.registeredAt.seconds ? c.registeredAt.seconds * 1000 : (c.registeredAt.toMillis ? c.registeredAt.toMillis() : new Date(c.registeredAt).getTime())) : 0;
         let filtered = usersIntelCustomersCache.filter(c => {
+            if (window.intelNewTodayOnly) {
+                const t = intelRegMs(c);
+                if (!t || (now - t) >= oneDayMs) return false;
+            }
             if (roleFilter !== 'all') {
                 const r = c.role || 'customer';
                 if (r !== roleFilter) return false;

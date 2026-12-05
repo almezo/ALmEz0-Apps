@@ -2240,6 +2240,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        com.almezo.servers.nat.InAppBanner.detach(this);
         savePosition();
         if (player != null) {
             try {
@@ -2256,6 +2257,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.almezo.servers.nat.InAppBanner.attach(this);
         // مؤقت النوم يستمر عبر القنوات والحلقات؛ إن انتهى والمشغل مغلق لا يُغلق المشغل عند فتحه من جديد
         handler.removeCallbacks(sleepTick);
         if (sleepAtMs > 0) {

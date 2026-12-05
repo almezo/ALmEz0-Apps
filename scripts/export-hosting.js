@@ -41,7 +41,8 @@ const excludedFileNames = [
     'firebase.json',
     'firestore.indexes.json',
     'capacitor.config.json',
-    'firestore.rules'
+    'firestore.rules',
+    'jsconfig.json'
 ];
 
 let copiedCount = 0;

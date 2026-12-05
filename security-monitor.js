@@ -2136,26 +2136,16 @@
         // أقدم إلى نافذة البث لتملأ الفراغ، أي قراءات إضافية تساوي تقريباً عدد المحذوف.
         if (logsUnsubscribe) { try { logsUnsubscribe(); } catch (e) { } logsUnsubscribe = null; }
 
+        const btnClearEl = document.getElementById('btnClearLogs');
+        if (btnClearEl) btnClearEl.disabled = true;
+        if (typeof showToast === 'function') showToast('جاري حذف السجلات من السيرفر... قد يستغرق دقيقة', 'info');
         try {
-            let totalDeleted = 0;
-            async function deleteBatch() {
-                const snapshot = await db.collection('activity_logs').limit(500).get();
-                if (snapshot.empty) {
-                    return totalDeleted;
-                }
-                const batch = db.batch();
-                snapshot.docs.forEach(doc => {
-                    batch.delete(doc.ref);
-                });
-                await batch.commit();
-                totalDeleted += snapshot.size;
-                if (snapshot.size === 500) {
-                    return await deleteBatch();
-                }
-                return totalDeleted;
-            }
-
-            totalDeleted = await deleteBatch();
+            // الحذف في السيرفر (دالة adminClearActivityLogs): الحذف من المتصفح على دفعات كان يفشل بصمت
+            const res = await functions.httpsCallable('adminClearActivityLogs', { timeout: 540000 })({});
+            const totalDeleted = (res && res.data && res.data.deleted) || 0;
+            allLogs = [];
+            allLogsStamp++;
+            renderLogsTable();
 
             if (totalDeleted === 0) {
                 showToast('لا توجد سجلات لحذفها.', 'info');
@@ -2175,8 +2165,9 @@
             }
         } catch (err) {
             console.error('Error clearing logs:', err);
-            showToast('حدث خطأ أثناء تنظيف السجلات: ' + err.message, 'error');
+            showToast('حدث خطأ أثناء تنظيف السجلات: ' + ((err && (err.message || err.code)) || 'خطأ غير معروف'), 'error');
         } finally {
+            if (btnClearEl) btnClearEl.disabled = false;
             startRealtimeLogsFeed();
         }
     }

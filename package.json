@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -93,7 +93,7 @@
             "allowToChangeInstallationDirectory": true,
             "createDesktopShortcut": true,
             "createStartMenuShortcut": true,
-            "shortcutName": "ALmEz0",
+            "shortcutName": "ALmEz0 Player",
             "artifactName": "ALmEz0.exe",
             "uninstallDisplayName": "ALmEz0",
             "installerIcon": "photo/logo.ico",

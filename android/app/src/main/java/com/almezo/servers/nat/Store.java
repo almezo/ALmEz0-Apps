@@ -124,6 +124,15 @@ public final class Store {
         sp.edit().putString("active_id", acc.id).putBoolean("logged_out", false).apply();
     }
 
+    /** يحدّث بيانات الاشتراك المحفوظة (user_info) لحساب، دون تغيير ترتيب الحسابات أو الحساب النشط. */
+    public void updateUserInfo(String id, String userInfoJson) {
+        if (id == null || userInfoJson == null) return;
+        List<Models.Account> list = accounts();
+        for (Models.Account a : list) {
+            if (id.equals(a.id)) { a.userInfoJson = userInfoJson; writeAccounts(list); return; }
+        }
+    }
+
     public void deleteAccount(String id) {
         List<Models.Account> list = accounts();
         for (int i = 0; i < list.size(); i++) {

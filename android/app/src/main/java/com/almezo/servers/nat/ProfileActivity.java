@@ -80,7 +80,11 @@ public class ProfileActivity extends BaseActivity {
         Xtream.IO.execute(() -> {
             try {
                 JSONObject fresh = new Xtream(this, acc).accountInfo().optJSONObject("user_info");
-                if (fresh != null) ui.post(() -> { if (!isFinishing()) render(fresh); });
+                if (fresh != null) {
+                    // التاريخ المحفوظ يُحدَّث (تجديد أو إيقاف): يعتمد عليه شريط قرب الانتهاء وصفحة مستخدمي المشغل
+                    new Store(ProfileActivity.this).updateUserInfo(acc.id, fresh.toString());
+                    ui.post(() -> { if (!isFinishing()) render(fresh); });
+                }
             } catch (Exception ignored) { }
         });
     }

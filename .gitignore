@@ -41,3 +41,4 @@ Thumbs.db
 .claude/settings.local.json
 github pass.txt
 *pass*.txt
+.ftp-upload-state.json

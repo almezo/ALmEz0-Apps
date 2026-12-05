@@ -9961,3 +9961,7 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
     display: none;
 }
 
+
+/* نوافذ SweetAlert (مثل "حسابات ناقصة") فوق مركز ذكاء العملاء (99999) وأي نافذة أخرى،
+   وكانت تُفتح خلفه فلا تُرى */
+.swal2-container { z-index: 2147483100 !important; }
