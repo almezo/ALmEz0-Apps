@@ -311,7 +311,7 @@
         android:layout_width="58dp"
         android:layout_height="58dp"
         android:layout_marginStart="12dp"
-        android:background="@drawable/nat_btn_social"
+        android:background="@drawable/nat_btn_notif"
         android:clickable="true"
         android:contentDescription="الإشعارات"
         android:focusable="true">
@@ -321,7 +321,7 @@
             android:layout_height="26dp"
             android:layout_gravity="center"
             android:src="@drawable/fa_bell"
-            app:tint="@color/nat_gold" />
+            app:tint="#FFFFFFFF" />
 
         <TextView
             android:id="@+id/dash_notif_badge"
@@ -333,7 +333,7 @@
             android:minWidth="22dp"
             android:paddingStart="5dp"
             android:paddingEnd="5dp"
-            android:textColor="#FFFFFFFF"
+            android:textColor="#FF111111"
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone" />

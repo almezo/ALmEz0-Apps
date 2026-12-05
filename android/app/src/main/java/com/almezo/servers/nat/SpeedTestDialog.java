@@ -263,7 +263,10 @@ public final class SpeedTestDialog {
                 final int STREAMS = 4;
                 final long MAX_TEST_MS = 10000L, MIN_TEST_MS = 5000L, WARMUP_MS = 1500L, SAMPLE_MS = 250L;
                 final long MAX_TOTAL_BYTES = 200L * 1000 * 1000;   // سقف استهلاك الباقة
-                final String CHUNK_URL = "https://speed.cloudflare.com/__down?bytes=25000000";
+                // أجزاء 5 ميجا: سيرفر الفحص يرفض الأحجام الأكبر بـ 429 (حد استخدام)، فكان الفحص يفشل كلياً.
+                // عند الرفض يُصغَّر الحجم تلقائياً (2 ثم 1 ميجا) بدل الفشل.
+                final long[] CHUNK_SIZES = {5000000L, 2000000L, 1000000L};
+                final java.util.concurrent.atomic.AtomicInteger sizeIdx = new java.util.concurrent.atomic.AtomicInteger(0);
                 final java.util.concurrent.atomic.AtomicLong bytesAll = new java.util.concurrent.atomic.AtomicLong();
                 final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean(false);
                 final java.util.concurrent.atomic.AtomicReference<Throwable> err = new java.util.concurrent.atomic.AtomicReference<>();
@@ -273,14 +276,17 @@ public final class SpeedTestDialog {
                     final int tag = sIdx;
                     Thread t = new Thread(() -> {
                         byte[] buf = new byte[32768];
-                        int round = 0;
+                        int round = 0, failures = 0;
                         while (!stop.get() && !state.cancelRequested) {
                             HttpURLConnection c = null;
                             try {
-                                c = (HttpURLConnection) new URL(CHUNK_URL + "&nocache=" + System.currentTimeMillis() + "_" + tag + "_" + (round++)).openConnection();
+                                String chunkUrl = "https://speed.cloudflare.com/__down?bytes=" + CHUNK_SIZES[sizeIdx.get()];
+                                c = (HttpURLConnection) new URL(chunkUrl + "&nocache=" + System.currentTimeMillis() + "_" + tag + "_" + (round++)).openConnection();
                                 c.setConnectTimeout(6000);
                                 c.setReadTimeout(6000);
                                 c.setUseCaches(false);
+                                if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode());
+                                failures = 0;
                                 InputStream in = c.getInputStream();
                                 int r;
                                 while (!stop.get() && !state.cancelRequested && (r = in.read(buf)) != -1) {
@@ -289,8 +295,14 @@ public final class SpeedTestDialog {
                                 }
                                 in.close();
                             } catch (Throwable e) {
+                                if (stop.get()) break;
                                 err.compareAndSet(null, e);
-                                if (bytesAll.get() == 0) break;
+                                failures++;
+                                // رفض أو خطأ: حجم أصغر ثم إعادة المحاولة بعد مهلة قصيرة، ولا يفشل إلا بعد استنفادها
+                                int cur = sizeIdx.get();
+                                if (cur < CHUNK_SIZES.length - 1) sizeIdx.compareAndSet(cur, cur + 1);
+                                if (failures > 6) break;
+                                try { Thread.sleep(300L * failures); } catch (InterruptedException ie) { break; }
                             } finally {
                                 if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
                             }
@@ -311,8 +323,8 @@ public final class SpeedTestDialog {
                     long now = SystemClock.elapsedRealtime();
                     long b = bytesAll.get();
                     if (firstByteAt[0] == 0) {
-                        // لا بيانات بعد 8 ثوانٍ: لا اتصال
-                        if (now - waitStart > 8000) break;
+                        // لا بيانات بعد 12 ثانية: لا اتصال
+                        if (now - waitStart > 12000) break;
                         boolean alive = false;
                         for (Thread t : workers) if (t.isAlive()) alive = true;
                         if (!alive) break;

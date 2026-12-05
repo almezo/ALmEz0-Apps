@@ -407,13 +407,17 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         if (bd == null) return;
         String target = resolveImageUrl(backdrop);
         if (target != null) {
+            // صورة الخلفية الحقيقية واضحة دائماً: التمويه الذي وُضع على البوستر المؤقت كان يبقى عليها في
+            // أندرويد 12 فما فوق (الأجهزة الأقدم لا تدعمه أصلاً)، فتظهر ضبابية في أجهزة وواضحة في أخرى
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bd.setRenderEffect(null);
             Ui.loadImage(bd, target, android.R.color.transparent);
             return;
         }
         String pTarget = resolveImageUrl(poster);
         if (pTarget == null || pTarget.trim().isEmpty()) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            float r = 18f * a.getResources().getDisplayMetrics().density;
+            // تمويه خفيف فقط للبوستر المكبّر (حين لا توجد صورة خلفية للعمل): يخفي تكسّر الدقة ويبقى العمل واضحاً
+            float r = 6f * a.getResources().getDisplayMetrics().density;
             bd.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
         }
         Ui.loadImage(bd, pTarget, android.R.color.transparent);

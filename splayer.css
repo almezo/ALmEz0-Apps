@@ -615,8 +615,8 @@ body.touch-device-mode #app-scaler {
     -webkit-backface-visibility: hidden;
     backface-visibility: hidden;
     will-change: transform;
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    /* بلا backdrop-filter: البطاقات معتمة 88-99% فالتمويه خلفها لا يُرى، لكنه كان يُعاد حسابه مع كل
+       حركة (الدخول والمرور) فوق صورة الخلفية، وهو أثقل ما في الشاشة على كروت الشاشة الضعيفة */
 }
 
 .dash-card:nth-child(1) {
@@ -9089,9 +9089,9 @@ body.screen-is-dashboard #app-scaler {
         url('photo/player-bg.jpg') center / cover no-repeat;
 }
 body.screen-is-dashboard #dashboard-nav {
-    background: rgba(0, 0, 0, 0.2);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    background: rgba(0, 0, 0, 0.32);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     box-shadow: none;
 }
@@ -9125,3 +9125,10 @@ body.screen-is-dashboard #dashboard-nav {
 .video-js .mz-sleep-btn { cursor: pointer; width: auto !important; padding: 0 10px; font-size: 1.1em; display: inline-flex; align-items: center; gap: 4px; }
 .video-js .mz-sleep-btn.active { color: #fbbf24; }
 .video-js .mz-sleep-btn .mz-sleep-left { font-size: 0.8em; font-weight: 700; }
+
+/* الشريط السفلي في الشاشة الرئيسية للمشغل: نفس ضبابية الشريط العلوي حتى تبقى الأزرار واضحة */
+body.screen-is-dashboard .dash-footer {
+    background: rgba(0, 0, 0, 0.32);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+}

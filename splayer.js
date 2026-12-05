@@ -7611,19 +7611,24 @@ window.MizoSpeedTest = (function () {
             // على الخطوط السريعة وعالية الاستجابة. نفس الخوارزمية في مشغل أندرويد (SpeedTestDialog).
             const STREAMS = 4, MAX_TEST_MS = 10000, MIN_TEST_MS = 5000, WARMUP_MS = 1500, SAMPLE_MS = 250;
             const MAX_TOTAL_BYTES = 200 * 1000 * 1000;
-            const CHUNK_URL = 'https://speed.cloudflare.com/__down?bytes=25000000';
+            // أجزاء 5 ميجا: سيرفر الفحص يرفض الأحجام الأكبر بـ 429 (حد استخدام)، فكان الفحص يفشل كلياً.
+            // عند الرفض يُصغَّر الحجم تلقائياً (2 ثم 1 ميجا) بدل الفشل.
+            const CHUNK_SIZES = [5000000, 2000000, 1000000];
+            let sizeIdx = 0;
             let bytesAll = 0, firstByteAt = 0, stopAll = false, lastError = null;
             const streamCtl = [];
             async function streamLoop(tag) {
-                let round = 0;
+                let round = 0, failures = 0;
                 while (!stopAll && !signal.aborted) {
                     const ctl = new AbortController();
                     streamCtl[tag] = ctl;
                     const onAbort = () => ctl.abort();
                     signal.addEventListener('abort', onAbort, { once: true });
                     try {
-                        const resp = await fetch(CHUNK_URL + '&nocache=' + Date.now() + '_' + tag + '_' + (round++), { cache: 'no-store', signal: ctl.signal });
+                        const chunkUrl = 'https://speed.cloudflare.com/__down?bytes=' + CHUNK_SIZES[sizeIdx];
+                        const resp = await fetch(chunkUrl + '&nocache=' + Date.now() + '_' + tag + '_' + (round++), { cache: 'no-store', signal: ctl.signal });
                         if (!resp.ok || !resp.body) throw new Error('Status ' + resp.status);
+                        failures = 0;
                         const reader = resp.body.getReader();
                         while (!stopAll) {
                             const { done, value } = await reader.read();
@@ -7632,9 +7637,13 @@ window.MizoSpeedTest = (function () {
                         }
                         if (stopAll) { try { await reader.cancel(); } catch (e) { } }
                     } catch (e) {
-                        if (signal.aborted) return;
-                        if (!stopAll) lastError = e;
-                        if (!bytesAll) return;
+                        if (signal.aborted || stopAll) return;
+                        lastError = e;
+                        failures++;
+                        // رفض أو خطأ: حجم أصغر ثم إعادة المحاولة بعد مهلة قصيرة، ولا يفشل الفحص إلا بعد استنفادها
+                        if (sizeIdx < CHUNK_SIZES.length - 1) sizeIdx++;
+                        if (failures > 6) return;
+                        await new Promise(r => setTimeout(r, 300 * failures));
                     } finally {
                         signal.removeEventListener('abort', onAbort);
                     }
@@ -7651,7 +7660,7 @@ window.MizoSpeedTest = (function () {
                 const now = performance.now();
                 const b = bytesAll;
                 if (!firstByteAt) {
-                    if (now - waitStart > 8000 || lastError) break;
+                    if (now - waitStart > 12000) break;
                     continue;
                 }
                 const elapsed = now - firstByteAt;

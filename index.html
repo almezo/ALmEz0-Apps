@@ -13,6 +13,23 @@
             document.documentElement.classList.add('platform-native');
         }
 
+        // داخل البرنامج: أول فتح ينتقل مباشرة لافتتاحية المشغل، فالصفحة الرئيسية للموقع لا تُرسم إطلاقاً
+        // (كانت تظهر أجزاء من الثانية قبل الافتتاحية). تُخفى فقط إن كان مسجلاً وهذا أول فتح في الجلسة؛
+        // ومهلة أمان 4 ثوانٍ تُظهرها إن لم يحدث الانتقال لأي سبب.
+        (function () {
+            try {
+                var inApp = isNativeEarly || !!window.AndroidNativeBridge;
+                if (!inApp || sessionStorage.getItem('almezo_app_started') === '1') return;
+                var cached = localStorage.getItem('almezo_cached_user');
+                if (!cached || cached.length < 5) return;
+                var st = document.createElement('style');
+                st.id = 'mz-boot-hide';
+                st.textContent = 'html{background:#0a0d12!important}body{visibility:hidden!important}';
+                document.head.appendChild(st);
+                setTimeout(function () { var e = document.getElementById('mz-boot-hide'); if (e) e.remove(); }, 4000);
+            } catch (e) { }
+        })();
+
         window.deferredPrompt = null;
         window.addEventListener('beforeinstallprompt', (e) => {
             if (isNativeEarly) return;
