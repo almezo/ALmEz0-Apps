@@ -6,21 +6,27 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Html;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
- * صندوق التحديث داخل المشغل الأصلي (أندرويد). كان فحص التحديث موجوداً في صفحة الموقع الرئيسية فقط،
- * والبرنامج صار يفتح المشغل مباشرة فلم يكن العميل يراه. يقرأ version.json (نفس مصادر الموقع)، ويقارن
- * قسم android بالنسخة المثبتة. التحديث الإجباري (minSupportedVersion أو mandatory) لا يُغلق.
+ * صندوق التحديث داخل المشغل الأصلي (أندرويد)، مطابق لصندوق الموقع (showInAppUpdateBanner في app-bridge.js):
+ * نفس النصوص، والتنزيل داخل التطبيق بشريط تقدم (نسبة وحجم وسرعة، إيقاف واستئناف)، ثم فتح شاشة التثبيت
+ * تلقائياً. نفس ملف التنزيل ومساره (ALmEz0.apk في مجلد التنزيلات الخاص بالتطبيق) ونفس شرط الرابط الموثوق.
  */
 public final class UpdateDialog {
 
@@ -35,9 +41,12 @@ public final class UpdateDialog {
     private static Dialog showing;
     private static String dismissedVersion = "";
 
+    // حالة التنزيل
+    private static volatile boolean dlRunning, dlPaused, dlCancelled;
+
     private UpdateDialog() { }
 
-    /** يُنادى من onResume للشاشة الرئيسية للمشغل. فحص كل 30 دقيقة، وفوراً إن كان هناك تحديث إجباري معلّق. */
+    /** يُنادى من onResume للشاشة الرئيسية للمشغل: فحص كل 30 دقيقة، والإجباري يُعاد عرضه عند كل عودة. */
     public static void check(final Activity a) {
         if (a == null || a.isFinishing()) return;
         if (showing != null && showing.isShowing()) return;
@@ -76,125 +85,405 @@ public final class UpdateDialog {
         boolean mandatory = compare(minSup, installed) > 0 || info.optBoolean("mandatory", false)
                 || (and != null && and.optBoolean("mandatory", false));
         if (!mandatory && latest.equals(dismissedVersion)) return;
-        String title = and != null && and.has("title") ? and.optString("title") : info.optString("title", "تحديث جديد");
         String notes = and != null && and.has("notes") ? and.optString("notes") : info.optString("notes", "");
         JSONObject urls = info.optJSONObject("downloadUrls");
         String apk = urls != null ? urls.optString("android", DEFAULT_APK) : DEFAULT_APK;
-        show(a, latest, title, notes, apk, mandatory);
-        if (mandatory) lastCheckAt = 0L; // يظهر مجدداً عند كل عودة للمشغل حتى يُحدَّث
+        if (!isTrustedApkUrl(apk)) apk = DEFAULT_APK;
+        show(a, latest, notes, apk, mandatory);
+        if (mandatory) lastCheckAt = 0L;
     }
 
-    private static void show(final Activity a, final String version, String title, String notes, final String apk, final boolean mandatory) {
-        float dp = a.getResources().getDisplayMetrics().density;
+    // ------------------------------------------------------------------ الواجهة (نفس صندوق الموقع)
+
+    private static void show(final Activity a, final String version, String notes, final String apk, final boolean mandatory) {
+        final float dp = a.getResources().getDisplayMetrics().density;
         final Dialog d = new NatDialog(a);
         d.setCancelable(!mandatory);
-        d.setCanceledOnTouchOutside(!mandatory);
+        d.setCanceledOnTouchOutside(false);
 
+        FrameLayout frame = new FrameLayout(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         int p = Math.round(26 * dp);
-        box.setPadding(p, p, p, p);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(22 * dp);
-        bg.setColor(0xFF111723);
-        bg.setStroke(Math.round(1.5f * dp), mandatory ? 0x88EF4444 : 0x8822C55E);
-        box.setBackground(bg);
+        box.setPadding(p, Math.round(24 * dp), p, p);
+        box.setBackground(round(0xFF111723, 24 * dp, Math.round(1.5f * dp), 0x33FFFFFF));
+        frame.addView(box);
 
+        // أيقونة السهم بتوهج
         TextView icon = new TextView(a);
-        icon.setText("🚀");
-        icon.setTextSize(40);
+        icon.setText("⬇");
+        icon.setTextColor(0xFF4ADE80);
+        icon.setTextSize(30);
         icon.setGravity(Gravity.CENTER);
-        box.addView(icon);
+        icon.setBackground(round(0x2622C55E, 40 * dp, Math.round(2 * dp), 0x6622C55E));
+        box.addView(icon, new LinearLayout.LayoutParams(Math.round(72 * dp), Math.round(72 * dp)));
 
-        TextView t = new TextView(a);
-        t.setText(title + (mandatory ? "  (إلزامي)" : ""));
-        t.setTextColor(0xFFFFFFFF);
-        t.setTextSize(20);
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, Math.round(8 * dp), 0, Math.round(8 * dp));
-        box.addView(t);
+        // شارة النسخة
+        TextView badge = new TextView(a);
+        badge.setText(mandatory ? "🛡  تحديث إلزامي v" + version : "✨  تحديث جديد متاح v" + version);
+        badge.setTextColor(mandatory ? 0xFFFCA5A5 : 0xFF4ADE80);
+        badge.setTextSize(13);
+        badge.setTypeface(badge.getTypeface(), Typeface.BOLD);
+        int bp = Math.round(12 * dp);
+        badge.setPadding(bp, Math.round(5 * dp), bp, Math.round(5 * dp));
+        badge.setBackground(round(mandatory ? 0x26EF4444 : 0x2622C55E, 20 * dp, Math.round(1 * dp), mandatory ? 0x66EF4444 : 0x6622C55E));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Math.round(14 * dp);
+        box.addView(badge, blp);
+
+        TextView title = text(a, mandatory ? "يتوفر إصدار جديد ومطلوب للبرنامج" : "يتوفر إصدار جديد للبرنامج", 21, 0xFFFFFFFF, true);
+        title.setPadding(0, Math.round(10 * dp), 0, Math.round(6 * dp));
+        box.addView(title);
+
+        TextView desc = text(a, "", 14.5f, 0xFFCBD5E1, false);
+        desc.setText(Html.fromHtml(mandatory
+                ? "يجب تثبيت الإصدار الجديد <b>v" + version + "</b> للمتابعة، لضمان استقرار المشغل وتحديث السيرفرات وجودة البث."
+                : "يتوفر الإصدار الجديد <b>v" + version + "</b> متضمناً تحسينات وميزات جديدة. يمكنك التحديث الآن أو الاستمرار في الاستخدام والتحديث لاحقاً."));
+        box.addView(desc);
 
         if (notes != null && !notes.trim().isEmpty()) {
-            TextView n = new TextView(a);
-            n.setText(notes);
-            n.setTextColor(0xFFCBD5E1);
-            n.setTextSize(15);
-            n.setGravity(Gravity.CENTER);
-            box.addView(n);
-        }
-        if (mandatory) {
-            TextView m = new TextView(a);
-            m.setText("هذا التحديث ضروري لمتابعة استخدام المشغل.");
-            m.setTextColor(0xFFFCA5A5);
-            m.setTextSize(13.5f);
-            m.setGravity(Gravity.CENTER);
-            m.setPadding(0, Math.round(8 * dp), 0, 0);
-            box.addView(m);
+            LinearLayout nb = new LinearLayout(a);
+            nb.setOrientation(LinearLayout.VERTICAL);
+            int np = Math.round(14 * dp);
+            nb.setPadding(np, Math.round(10 * dp), np, Math.round(10 * dp));
+            nb.setBackground(round(0x0DFFFFFF, 14 * dp, Math.round(1 * dp), 0x1AFFFFFF));
+            TextView nt = text(a, "☑  ما الجديد في هذا الإصدار", 13.5f, 0xFF94A3B8, true);
+            nt.setGravity(Gravity.START);
+            nb.addView(nt);
+            TextView nv = text(a, notes, 14, 0xFFE2E8F0, false);
+            nv.setGravity(Gravity.START);
+            nv.setPadding(0, Math.round(4 * dp), 0, 0);
+            nb.addView(nv);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nlp.topMargin = Math.round(14 * dp);
+            box.addView(nb, nlp);
         }
 
-        TextView update = button(a, "تحديث الآن", 0xFF16A34A, dp);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(52 * dp));
-        ulp.topMargin = Math.round(20 * dp);
-        box.addView(update, ulp);
-        update.setOnClickListener(v -> {
-            try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk))); } catch (Throwable ignored) { }
-            Ui.toast(a, "جاري تنزيل التحديث... افتح الملف بعد اكتماله لتثبيته", true);
-            // الإجباري يبقى ظاهراً حتى يُثبَّت التحديث فعلاً
-            if (!mandatory) d.dismiss();
-        });
+        final TextView start = button(a, "⬇  تنزيل وتثبيت التحديث الآن", 0xFF16A34A, dp);
+        box.addView(start, btnLp(dp, 52, 18));
 
+        final TextView later = button(a, "🕒  المتابعة والتحديث لاحقاً", 0x0FFFFFFF, dp);
+        if (!mandatory) box.addView(later, btnLp(dp, 46, 10));
+
+        // صندوق التقدم
+        final LinearLayout prog = new LinearLayout(a);
+        prog.setOrientation(LinearLayout.VERTICAL);
+        prog.setVisibility(View.GONE);
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView status = text(a, "جاري تنزيل التحديث داخلياً...", 14, 0xFFE2E8F0, true);
+        status.setGravity(Gravity.START);
+        row.addView(status, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pct = text(a, "0%", 15, 0xFF4ADE80, true);
+        row.addView(pct);
+        prog.addView(row);
+        FrameLayout track = new FrameLayout(a);
+        track.setBackground(round(0x1AFFFFFF, 6 * dp, 0, 0));
+        final View fill = new View(a);
+        fill.setBackground(round(0xFF22C55E, 6 * dp, 0, 0));
+        track.addView(fill, new FrameLayout.LayoutParams(0, Math.round(10 * dp), Gravity.START));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(10 * dp));
+        tlp.topMargin = Math.round(8 * dp);
+        prog.addView(track, tlp);
+        LinearLayout sub = new LinearLayout(a);
+        sub.setOrientation(LinearLayout.HORIZONTAL);
+        sub.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView bytes = text(a, "جاري الاتصال بالسيرفر...", 12.5f, 0xFF94A3B8, false);
+        bytes.setGravity(Gravity.START);
+        sub.addView(bytes, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pause = button(a, "⏸  إيقاف مؤقت", 0x14FFFFFF, dp);
+        pause.setTextSize(13);
+        sub.addView(pause, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(34 * dp)));
+        final TextView cancel = button(a, "✕  إلغاء", 0x14FFFFFF, dp);
+        cancel.setTextSize(13);
+        cancel.setTextColor(0xFFF87171);
         if (!mandatory) {
-            TextView later = button(a, "لاحقاً", 0x22FFFFFF, dp);
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(46 * dp));
-            llp.topMargin = Math.round(10 * dp);
-            box.addView(later, llp);
-            later.setOnClickListener(v -> { dismissedVersion = version; d.dismiss(); });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(34 * dp));
+            clp.setMarginStart(Math.round(8 * dp));
+            sub.addView(cancel, clp);
         }
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Math.round(8 * dp);
+        prog.addView(sub, slp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = Math.round(18 * dp);
+        box.addView(prog, plp);
 
-        d.setContentView(box);
-        if (d.getWindow() != null) {
-            d.getWindow().setLayout(Math.round(460 * dp), ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        final TextView installNow = button(a, "📦  تثبيت الآن", 0xFF16A34A, dp);
+        installNow.setVisibility(View.GONE);
+        box.addView(installNow, btnLp(dp, 52, 12));
+
+        // صندوق الخطأ
+        final LinearLayout err = new LinearLayout(a);
+        err.setOrientation(LinearLayout.VERTICAL);
+        err.setVisibility(View.GONE);
+        TextView em = text(a, "⚠  تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.", 13.5f, 0xFFFCA5A5, false);
+        err.addView(em);
+        final TextView retry = button(a, "↻  إعادة المحاولة", 0xFF16A34A, dp);
+        err.addView(retry, btnLp(dp, 44, 10));
+        final TextView browser = button(a, "🌐  تنزيل عبر المتصفح", 0x14FFFFFF, dp);
+        err.addView(browser, btnLp(dp, 44, 8));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.topMargin = Math.round(14 * dp);
+        box.addView(err, elp);
+
+        final Handler ui = new Handler(Looper.getMainLooper());
+        final long[] speedRef = {0, 0}; // {time, bytes}
+        final Listener listener = new Listener() {
+            @Override public void progress(long have, long total) {
+                ui.post(() -> {
+                    int pc = total > 0 ? (int) (have * 100 / total) : 0;
+                    pct.setText(pc + "%");
+                    int w = track.getWidth();
+                    ViewGroup.LayoutParams lp = fill.getLayoutParams();
+                    lp.width = Math.round(w * pc / 100f);
+                    fill.setLayoutParams(lp);
+                    long now = System.currentTimeMillis();
+                    String sp = "";
+                    if (speedRef[0] > 0 && now > speedRef[0]) {
+                        double mbs = (have - speedRef[1]) / 1048576.0 / ((now - speedRef[0]) / 1000.0);
+                        if (mbs >= 0) sp = String.format(Locale.US, "  ·  ⬇ %.1f MB/s", mbs);
+                    }
+                    if (now - speedRef[0] > 900) { speedRef[0] = now; speedRef[1] = have; }
+                    bytes.setText(String.format(Locale.US, "%.1f / %.1f MB", have / 1048576.0, total / 1048576.0) + sp);
+                });
+            }
+            @Override public void done(File apkFile) {
+                ui.post(() -> {
+                    pct.setText("100%");
+                    status.setText("✅ اكتمل التنزيل");
+                    pause.setVisibility(View.GONE);
+                    cancel.setVisibility(View.GONE);
+                    installNow.setVisibility(View.VISIBLE);
+                    install(a, apkFile);
+                });
+            }
+            @Override public void failed() {
+                ui.post(() -> { prog.setVisibility(View.GONE); err.setVisibility(View.VISIBLE); start.setVisibility(View.GONE); });
+            }
+        };
+
+        start.setOnClickListener(v -> {
+            start.setVisibility(View.GONE);
+            later.setVisibility(View.GONE);
+            err.setVisibility(View.GONE);
+            prog.setVisibility(View.VISIBLE);
+            speedRef[0] = 0;
+            download(a, apk, true, listener);
+            pause.requestFocus();
+        });
+        retry.setOnClickListener(v -> {
+            err.setVisibility(View.GONE);
+            prog.setVisibility(View.VISIBLE);
+            download(a, apk, false, listener);
+        });
+        browser.setOnClickListener(v -> {
+            try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk))); } catch (Throwable ignored) { }
+        });
+        pause.setOnClickListener(v -> {
+            if (dlRunning && !dlPaused) {
+                dlPaused = true;
+                pause.setText("▶  استئناف");
+                status.setText("⏸ التنزيل متوقف مؤقتاً");
+            } else {
+                pause.setText("⏸  إيقاف مؤقت");
+                status.setText("جاري تنزيل التحديث داخلياً...");
+                download(a, apk, false, listener);
+            }
+        });
+        cancel.setOnClickListener(v -> { dlCancelled = true; d.dismiss(); });
+        later.setOnClickListener(v -> { dismissedVersion = version; d.dismiss(); });
+        installNow.setOnClickListener(v -> install(a, apkFile(a)));
+
+        d.setContentView(frame);
+        if (d.getWindow() != null) d.getWindow().setLayout(Math.round(520 * dp), ViewGroup.LayoutParams.WRAP_CONTENT);
         d.setOnDismissListener(x -> { if (showing == d) showing = null; });
         showing = d;
         d.show();
-        update.requestFocus();
+        start.requestFocus();
     }
 
-    private static TextView button(Activity a, String text, int color, float dp) {
+    // ------------------------------------------------------------------ التنزيل والتثبيت (نفس منطق MainActivity)
+
+    private interface Listener {
+        void progress(long have, long total);
+        void done(File apk);
+        void failed();
+    }
+
+    private static File apkDir(Activity a) {
+        File d = a.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+        return d != null ? d : a.getFilesDir();
+    }
+
+    private static File apkFile(Activity a) { return new File(apkDir(a), "ALmEz0.apk"); }
+
+    private static File apkPart(Activity a) { return new File(apkDir(a), "ALmEz0.apk.part"); }
+
+    private static void download(final Activity a, final String url, final boolean fresh, final Listener l) {
+        if (dlRunning) {
+            // خيط سابق ما زال يغلق اتصاله بعد الإيقاف: إعادة المحاولة بعد لحظة
+            new Handler(Looper.getMainLooper()).postDelayed(() -> download(a, url, fresh, l), 500);
+            return;
+        }
+        dlRunning = true;
+        dlPaused = false;
+        dlCancelled = false;
+        if (fresh) { apkPart(a).delete(); apkFile(a).delete(); }
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                File part = apkPart(a);
+                long have = part.exists() ? part.length() : 0;
+                String cur = url;
+                int code = -1;
+                for (int r = 0; r < 8; r++) {
+                    conn = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
+                    conn.setRequestProperty("User-Agent", "ALmEz0-Android-App");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(30000);
+                    code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) throw new java.io.IOException("redirect");
+                        cur = new java.net.URL(new java.net.URL(cur), loc).toString();
+                        continue;
+                    }
+                    break;
+                }
+                long total;
+                boolean append;
+                if (code == java.net.HttpURLConnection.HTTP_PARTIAL && have > 0) {
+                    String range = conn.getHeaderField("Content-Range");
+                    total = have + conn.getContentLengthLong();
+                    if (range != null && range.lastIndexOf('/') >= 0) {
+                        try { total = Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()); } catch (Exception ignored) { }
+                    }
+                    append = true;
+                } else if (code == java.net.HttpURLConnection.HTTP_OK) {
+                    total = conn.getContentLengthLong();
+                    have = 0;
+                    append = false;
+                } else {
+                    throw new java.io.IOException("HTTP " + code);
+                }
+                long lastReport = 0;
+                try (java.io.InputStream in = conn.getInputStream();
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(part, append)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                        have += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastReport > 250) { lastReport = now; l.progress(have, total); }
+                        if (dlPaused || dlCancelled) break;
+                    }
+                }
+                conn.disconnect();
+                conn = null;
+                if (dlCancelled) { part.delete(); return; }
+                if (dlPaused) return;
+                if (total > 0 && part.length() < total) throw new java.io.IOException("incomplete");
+                File apk = apkFile(a);
+                apk.delete();
+                if (!part.renameTo(apk)) throw new java.io.IOException("save failed");
+                l.progress(apk.length(), apk.length());
+                l.done(apk);
+            } catch (Throwable t) {
+                android.util.Log.w("UpdateDialog", "APK download failed", t);
+                if (!dlPaused && !dlCancelled) l.failed();
+            } finally {
+                if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) { }
+                dlRunning = false;
+            }
+        }, "update-download").start();
+    }
+
+    private static void install(Activity a, File apk) {
+        try {
+            if (apk == null || !apk.exists()) return;
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Uri uri = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                    ? androidx.core.content.FileProvider.getUriForFile(a, a.getPackageName() + ".fileprovider", apk)
+                    : Uri.fromFile(apk);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            a.startActivity(i);
+        } catch (Throwable t) {
+            android.util.Log.w("UpdateDialog", "install failed", t);
+        }
+    }
+
+    private static boolean isTrustedApkUrl(String url) {
+        try {
+            Uri u = Uri.parse(url);
+            String path = u.getPath() == null ? "" : u.getPath();
+            return "https".equalsIgnoreCase(u.getScheme()) && "github.com".equalsIgnoreCase(u.getHost())
+                    && path.toLowerCase(Locale.ROOT).startsWith("/almezo/almez0-downloads/releases/") && !path.contains("..");
+        } catch (Exception e) { return false; }
+    }
+
+    // ------------------------------------------------------------------ أدوات
+
+    private static GradientDrawable round(int color, float radius, int strokeW, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        if (strokeW > 0) g.setStroke(strokeW, strokeColor);
+        return g;
+    }
+
+    private static TextView text(Activity a, String s, float size, int color, boolean bold) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        if (bold) t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        return t;
+    }
+
+    private static LinearLayout.LayoutParams btnLp(float dp, int h, int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(h * dp));
+        lp.topMargin = Math.round(top * dp);
+        return lp;
+    }
+
+    private static TextView button(Activity a, String label, int color, float dp) {
         TextView b = new TextView(a);
-        b.setText(text);
+        b.setText(label);
         b.setTextColor(0xFFFFFFFF);
-        b.setTextSize(16);
+        b.setTextSize(15.5f);
         b.setTypeface(b.getTypeface(), Typeface.BOLD);
         b.setGravity(Gravity.CENTER);
+        b.setPadding(Math.round(14 * dp), 0, Math.round(14 * dp), 0);
         b.setFocusable(true);
         b.setClickable(true);
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(14 * dp);
-        g.setColor(color);
+        final GradientDrawable g = round(color, 14 * dp, 0, 0);
         b.setBackground(g);
-        b.setOnFocusChangeListener((v, has) -> {
-            g.setStroke(has ? Math.round(3 * dp) : 0, 0xFFFFFFFF);
-        });
+        b.setOnFocusChangeListener((v, has) -> g.setStroke(has ? Math.round(3 * dp) : 0, 0xFFFFFFFF));
         return b;
     }
 
     /** مقارنة نسخ بصيغة 1.8.5: موجب إن كانت x أحدث من y. */
     static int compare(String x, String y) {
-        String[] a = (x == null ? "0" : x).trim().split("\\.");
-        String[] b = (y == null ? "0" : y).trim().split("\\.");
-        for (int i = 0; i < Math.max(a.length, b.length); i++) {
-            int p = i < a.length ? parse(a[i]) : 0, q = i < b.length ? parse(b[i]) : 0;
-            if (p != q) return Integer.compare(p, q);
+        String[] p = (x == null ? "0" : x).trim().split("\\.");
+        String[] q = (y == null ? "0" : y).trim().split("\\.");
+        for (int i = 0; i < Math.max(p.length, q.length); i++) {
+            int m = i < p.length ? num(p[i]) : 0, n = i < q.length ? num(q[i]) : 0;
+            if (m != n) return Integer.compare(m, n);
         }
         return 0;
     }
 
-    private static int parse(String s) {
+    private static int num(String s) {
         try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Exception e) { return 0; }
     }
 }
