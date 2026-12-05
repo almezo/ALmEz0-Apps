@@ -1,27 +1,27 @@
 {
-  "version": "1.8.0",
-  "versionCode": 151,
+  "version": "1.8.5",
+  "versionCode": 152,
   "releaseDate": "2026-12-06",
-  "title": "✨ تحديث جديد — v1.8.0",
-  "notes": "✨ تحسينات في الأداء والشكل وإصلاحات عامة لتجربة مشاهدة أفضل.",
-  "minSupportedVersion": "1.7.0",
-  "mandatory": false,
+  "title": "✨ تحديث جديد — v1.8.5",
+  "notes": "✨ تحسينات وإصلاحات عامة.",
+  "minSupportedVersion": "1.8.5",
+  "mandatory": true,
   "windows": {
-    "version": "1.8.0",
-    "minSupportedVersion": "1.7.0",
-    "mandatory": false,
+    "version": "1.8.5",
+    "minSupportedVersion": "1.8.5",
+    "mandatory": true,
     "releaseDate": "2026-12-06",
-    "title": "✨ تحديث جديد — مشغل الميزو v1.8.0",
-    "notes": "✨ تحسينات في الأداء والشكل وإصلاحات عامة لتجربة مشاهدة أفضل."
+    "title": "✨ تحديث جديد — مشغل الميزو v1.8.5",
+    "notes": "✨ تحسينات وإصلاحات عامة."
   },
   "android": {
-    "version": "1.8.0",
-    "versionCode": 151,
-    "minSupportedVersion": "1.7.0",
-    "mandatory": false,
+    "version": "1.8.5",
+    "versionCode": 152,
+    "minSupportedVersion": "1.8.5",
+    "mandatory": true,
     "releaseDate": "2026-12-06",
-    "title": "✨ تحديث جديد — مشغل الميزو v1.8.0",
-    "notes": "✨ تحسينات في الأداء والشكل وإصلاحات عامة لتجربة مشاهدة أفضل."
+    "title": "✨ تحديث جديد — مشغل الميزو v1.8.5",
+    "notes": "✨ تحسينات وإصلاحات عامة."
   },
   "downloadUrls": {
     "android": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.apk",

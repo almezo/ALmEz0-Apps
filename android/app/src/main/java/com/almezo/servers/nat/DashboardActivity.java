@@ -464,6 +464,8 @@ public class DashboardActivity extends BaseActivity {
         }
         updateExpiryBar();
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
+        // صندوق التحديث داخل المشغل (كان في صفحة الموقع الرئيسية فقط)
+        UpdateDialog.check(this);
     }
 
     @Override

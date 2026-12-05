@@ -22,6 +22,11 @@ public final class DebugServers {
         return "http://10.0.2.2:8765/playerPing";
     }
 
+    /** ملف الإصدار من سيرفر الاختبار (المحاكي بلا إنترنت) لتجربة صندوق التحديث. */
+    public static String versionUrl() {
+        return "http://127.0.0.1:8765/version.json";
+    }
+
     public static String[] testServer() {
         return new String[]{"999", "http://10.0.2.2:8765", "سيرفر تجريبي"};
     }
