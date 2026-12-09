@@ -236,6 +236,40 @@ service cloud.firestore {
       );
     }
 
+    // مشاهدات وضغطات كل جهاز (تكتبها دالة trackNotification وحدها)
+    match /notification_devices/{viewId} {
+      allow read, delete: if isAdmin();
+      allow write: if false;
+    }
+
+    // الإشعارات التلقائية: إعداداتها وحالتها وسجل ما أُعلن عنه — للمدير، والكتابة من السيرفر
+    match /notif_settings/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /notif_auto/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /notif_auto_log/{docId} {
+      allow read, delete: if isAdmin();
+      allow write: if false;
+    }
+    // حساب المشغل المصدر للإشعارات التلقائية: لا يُقرأ من أي متصفح، ولا حتى المدير (السيرفر وحده)
+    match /admin_private/{docId} {
+      allow read, write: if false;
+    }
+    // جدول المباريات (زر ⚽ في المشغل): قراءة عامة، والكتابة من السيرفر فقط
+    match /sports/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // بيانات داخلية للجدول (أهمية المباريات، القنوات، الأسماء العربية)
+    match /sports_meta/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // سجل من رأى كل إشعار ومن ضغط عليه (يظهر للمدير في مركز ذكاء العملاء)
     match /notification_views/{viewId} {
       allow read, delete: if isAdmin();

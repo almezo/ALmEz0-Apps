@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -64,6 +64,7 @@
             "intro.js",
             "splayer.js",
             "downloads-ui.js",
+            "matches.js",
             "staff.html",
             "staff.js",
             "style.css",
@@ -74,7 +75,8 @@
             "vip-details.html",
             "vip.html",
             "whatsapp.js",
-            "photo/**/*"
+            "photo/**/*",
+            "sounds/**/*"
         ],
         "win": {
             "target": [

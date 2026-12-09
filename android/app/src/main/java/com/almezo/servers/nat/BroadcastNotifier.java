@@ -47,7 +47,16 @@ import java.util.List;
 public final class BroadcastNotifier {
 
     private static final String TAG = "BroadcastNotifier";
-    public static final String CHANNEL_ID = "almezo_broadcast_channel";
+    /**
+     * قنوات الإشعارات حسب النوع، كلها بصوت سيرفرات الميزو الخاص (res/raw/almezo_notify).
+     * قناة مستقلة لكل نوع: العميل يكتم المباريات أو الأفلام وحدها من إعدادات الجهاز دون أن يخسر
+     * باقي الإشعارات. صوت القناة لا يتغير بعد إنشائها في أندرويد، لذلك معرّفات جديدة (v2)
+     * وحذف القناة القديمة بلا صوت خاص.
+     */
+    public static final String CHANNEL_ID = "almezo_alerts_v2";
+    public static final String CHANNEL_MATCHES = "almezo_matches_v2";
+    public static final String CHANNEL_CONTENT = "almezo_content_v2";
+    private static final String OLD_CHANNEL_ID = "almezo_broadcast_channel";
     private static final String PREFS = "almezo_broadcast";
     private static final String KEY_SEEN = "seen_ids";
     private static final String KEY_LAST_TS = "last_ts";
@@ -112,6 +121,7 @@ public final class BroadcastNotifier {
             item.put("message", stringField(f, "message"));
             item.put("url", stringField(f, "actionUrl"));
             item.put("image", stringField(f, "image"));
+            item.put("type", stringField(f, "type"));
             out.add(item);
         }
         return out;
@@ -150,6 +160,7 @@ public final class BroadcastNotifier {
                 item.put("message", stringField(f, "message"));
                 item.put("url", stringField(f, "actionUrl"));
                 item.put("image", stringField(f, "image"));
+                item.put("type", stringField(f, "type"));
                 fresh.add(item);
             }
             // من الأقدم للأحدث، فيظهر آخر إشعار في أعلى الشريط
@@ -157,7 +168,8 @@ public final class BroadcastNotifier {
             for (JSONObject n : fresh) {
                 if (markSeen(context, n.getString("id"), n.getLong("ts"))) {
                     InAppBanner.setNextImage(n.optString("image", ""));
-                    show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"));
+                    show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"),
+                            n.optString("type", ""), n.optString("image", ""));
                 }
             }
         } catch (Throwable t) {
@@ -191,50 +203,193 @@ public final class BroadcastNotifier {
     }
 
     public static void show(Context context, String id, String title, String message, String actionUrl) {
+        show(context, id, title, message, actionUrl, "", "");
+    }
+
+    /**
+     * يعرض الإشعار: مربع داخل المشغل إن كان ظاهراً، وإلا في شريط الإشعارات بقناة نوعه وصورته.
+     * image: رابط https، أو صورة مضمّنة (data:)، أو "#doc" = تُجلب من وثيقة الإشعار (أكبر من حد FCM).
+     */
+    public static void show(final Context context, final String id, final String title, final String message,
+                            final String actionUrl, final String type, final String image) {
         // مربع داخل المشغل لمدة 5 ثوانٍ إن كانت إحدى شاشاته ظاهرة (إضافة لإشعار شريط الحالة)
         InAppBanner.show(title, message);
+        NotifTracker.seen(context, id);
         if (appForeground) {
             // المستخدم داخل التطبيق بالفعل والواجهة تعرض البانر الداخلي: لا داعي لتكرار الإشعار في شريط الحالة
             return;
         }
+        // تحميل الصورة شبكة: لا على الخيط الرئيسي أبداً
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> post(context, id, title, message, actionUrl, type, image), "notif-post").start();
+        } else {
+            post(context, id, title, message, actionUrl, type, image);
+        }
+    }
+
+    private static void post(Context context, String id, String title, String message,
+                             String actionUrl, String type, String image) {
         try {
             NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager == null) return;
-            ensureChannel(manager);
-            Intent intent = new Intent(context, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            if (actionUrl != null && !actionUrl.trim().isEmpty()) intent.putExtra("actionUrl", actionUrl.trim());
+            ensureChannel(manager, context);
+            Intent intent = new Intent(context, NotifOpenActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.putExtra(NotifOpenActivity.EXTRA_ID, id);
+            if (actionUrl != null && !actionUrl.trim().isEmpty()) intent.putExtra(NotifOpenActivity.EXTRA_URL, actionUrl.trim());
             int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                     : PendingIntent.FLAG_UPDATE_CURRENT;
             int code = id != null ? id.hashCode() : (int) System.currentTimeMillis();
             PendingIntent pi = PendingIntent.getActivity(context, code, intent, flags);
             String body = message != null ? message : "";
-            NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+            NotificationCompat.Builder b = new NotificationCompat.Builder(context, channelFor(type))
+                    .setSmallIcon(R.drawable.fa_bell)
+                    .setLargeIcon(appLogo(context))
                     .setContentTitle(title != null && !title.isEmpty() ? title : "سيرفرات الميزو")
                     .setContentText(body)
                     .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setDefaults(NotificationCompat.DEFAULT_ALL)
+                    .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                    .setColor(0xFF22C55E)
+                    .setSound(soundUri(context))
+                    .setVibrate(new long[]{0, 120, 80, 120})
+                    .setLights(0xFF22C55E, 800, 2000)
                     .setAutoCancel(true)
                     .setContentIntent(pi);
+            android.graphics.Bitmap pic = loadImage(id, image);
+            if (pic != null) {
+                b.setLargeIcon(pic);
+                b.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(pic).bigLargeIcon((android.graphics.Bitmap) null).setSummaryText(body));
+            }
             manager.notify(code, b.build());
         } catch (Throwable t) {
             Log.w(TAG, "show failed", t);
         }
     }
 
-    public static void ensureChannel(NotificationManager manager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || manager == null) return;
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return;
-        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "تنبيهات سيرفرات الميزو",
-                NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("إشعارات وتحديثات سيرفرات الميزو");
-        channel.enableLights(true);
-        channel.enableVibration(true);
-        manager.createNotificationChannel(channel);
+    /** شعار التطبيق كأيقونة كبيرة (الأيقونة الصغيرة يجب أن تكون شفافة وإلا ظهرت مربعاً). */
+    public static android.graphics.Bitmap appLogo(Context context) {
+        try {
+            android.graphics.drawable.Drawable d = androidx.core.content.ContextCompat.getDrawable(context, R.mipmap.ic_launcher);
+            if (d == null) return null;
+            int px = (int) (64 * context.getResources().getDisplayMetrics().density);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+            d.setBounds(0, 0, px, px);
+            d.draw(c);
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        }
     }
+
+    private static String channelFor(String type) {
+        if ("match".equals(type)) return CHANNEL_MATCHES;
+        if ("content".equals(type)) return CHANNEL_CONTENT;
+        return CHANNEL_ID;
+    }
+
+    public static android.net.Uri soundUri(Context context) {
+        return android.net.Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.almezo_notify);
+    }
+
+    /** صورة الإشعار مصغّرة (حتى 1080 عرضاً)، أو null. */
+    private static android.graphics.Bitmap loadImage(String id, String image) {
+        try {
+            if (image == null || image.isEmpty()) return null;
+            byte[] bytes;
+            if ("#doc".equals(image)) {
+                // صورة مرفوعة من لوحة المدير: محفوظة داخل وثيقة الإشعار (أكبر من حد رسالة FCM)
+                if (id == null || !id.matches("[A-Za-z0-9_-]{4,60}")) return null;
+                JSONObject doc = new JSONObject(new String(get(docUrl(id)), StandardCharsets.UTF_8));
+                JSONObject f = doc.optJSONObject("fields");
+                return f == null ? null : loadImage(null, stringField(f, "image"));
+            } else if (image.startsWith("data:")) {
+                int comma = image.indexOf(',');
+                if (comma < 0) return null;
+                bytes = android.util.Base64.decode(image.substring(comma + 1), android.util.Base64.DEFAULT);
+            } else if (image.matches("(?i)^https?://\\S+$")) {
+                bytes = get(image);
+            } else {
+                return null;
+            }
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= 1080) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+        } catch (Throwable t) {
+            Log.w(TAG, "notification image failed", t);
+            return null;
+        }
+    }
+
+    private static String docUrl(String id) {
+        String q = queryUrl();
+        String base = q.endsWith(":runQuery") ? q.substring(0, q.length() - ":runQuery".length()) : q;
+        return base + "/broadcast_notifications/" + id;
+    }
+
+    private static byte[] get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        try {
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            c.setInstanceFollowRedirects(true);
+            if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > 4 * 1024 * 1024) throw new Exception("image too large");
+                }
+                return bos.toByteArray();
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    public static void ensureChannel(NotificationManager manager) {
+        ensureChannel(manager, null);
+    }
+
+    public static void ensureChannel(NotificationManager manager, Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || manager == null) return;
+        if (manager.getNotificationChannel(CHANNEL_ID) != null
+                && manager.getNotificationChannel(CHANNEL_MATCHES) != null
+                && manager.getNotificationChannel(CHANNEL_CONTENT) != null) return;
+        Context ctx = context != null ? context : appContext;
+        android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        String[][] defs = {
+                {CHANNEL_ID, "📢 العروض والتنبيهات", "عروض سيرفرات الميزو وتحديثات التطبيق والتنبيهات المهمة"},
+                {CHANNEL_MATCHES, "⚽ المباريات القوية", "تنبيه قبل المباريات الكبرى بالقناة والتوقيت"},
+                {CHANNEL_CONTENT, "🎬 أفلام ومسلسلات جديدة", "أقوى الأفلام والمسلسلات المضافة حديثاً"}
+        };
+        for (String[] d : defs) {
+            if (manager.getNotificationChannel(d[0]) != null) continue;
+            NotificationChannel ch = new NotificationChannel(d[0], d[1], NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription(d[2]);
+            ch.enableLights(true);
+            ch.setLightColor(0xFF22C55E);
+            ch.enableVibration(true);
+            ch.setVibrationPattern(new long[]{0, 120, 80, 120});
+            if (ctx != null) ch.setSound(soundUri(ctx), attrs);
+            manager.createNotificationChannel(ch);
+        }
+        try { manager.deleteNotificationChannel(OLD_CHANNEL_ID); } catch (Throwable ignored) { }
+    }
+
+    private static volatile Context appContext;
 
     /**
      * الاشتراك في موضوع FCM "broadcast": الإشعار يصل فوراً عبر PushService. الفحص الدوري
@@ -264,9 +419,15 @@ public final class BroadcastNotifier {
 
     /** فحص دوري كل 15 دقيقة (أقل مدة يسمح بها النظام) حتى والتطبيق مغلق. */
     public static void schedule(Context context) {
+        if (context != null) appContext = context.getApplicationContext();
         if (scheduled) return;
         scheduled = true;
         subscribePush(context);
+        // إنشاء القنوات مبكراً ليظهر للعميل في إعدادات الهاتف كتم المباريات/الأفلام كلٌّ على حدة.
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) ensureChannel(nm, context);
+        } catch (Throwable ignored) { }
         try {
             JobScheduler js = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js == null) return;

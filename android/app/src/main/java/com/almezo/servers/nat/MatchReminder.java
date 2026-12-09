@@ -1,0 +1,138 @@
+package com.almezo.servers.nat;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+
+import org.json.JSONObject;
+
+import java.util.Iterator;
+
+/**
+ * "ذكّرني" في جدول المباريات: إشعار قبل المباراة بـ15 دقيقة، للعميل وحده.
+ * المنبّه (AlarmManager) هو الأساس، والفحص الدوري كل 15 دقيقة (BroadcastJobService) احتياط
+ * لو أُعيد تشغيل الجهاز (المنبهات تُمسح عند إعادة التشغيل). كل تذكير يُرسل مرة واحدة فقط.
+ */
+public final class MatchReminder {
+
+    static final long BEFORE_MS = 15L * 60 * 1000;
+    private static final String PREFS = "almezo_match_reminders";
+
+    private MatchReminder() { }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static boolean isSet(Context c, String id) {
+        return id != null && !id.isEmpty() && prefs(c).contains(id);
+    }
+
+    /** تبديل التذكير؛ يعيد الحالة الجديدة. */
+    static boolean toggle(Context c, JSONObject m, boolean en) {
+        String id = m.optString("id");
+        if (id.isEmpty()) return false;
+        if (isSet(c, id)) {
+            prefs(c).edit().remove(id).apply();
+            cancelAlarm(c, id);
+            return false;
+        }
+        JSONObject h = m.optJSONObject("h"), a = m.optJSONObject("a");
+        String hn = name(h, en), an = name(a, en);
+        try {
+            JSONObject x = new JSONObject();
+            x.put("ko", m.optLong("ko"));
+            x.put("h", hn);
+            x.put("a", an);
+            x.put("ch", m.optString("ch"));
+            x.put("en", en);
+            prefs(c).edit().putString(id, x.toString()).apply();
+        } catch (Exception e) {
+            return false;
+        }
+        setAlarm(c, id, m.optLong("ko") - BEFORE_MS);
+        return true;
+    }
+
+    private static String name(JSONObject t, boolean en) {
+        if (t == null) return "";
+        String ar = t.optString("ar"), n = t.optString("n");
+        return en ? (n.isEmpty() ? ar : n) : (ar.isEmpty() ? n : ar);
+    }
+
+    private static PendingIntent pi(Context c, String id) {
+        Intent i = new Intent(c, Receiver.class);
+        i.putExtra("id", id);
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE : PendingIntent.FLAG_UPDATE_CURRENT;
+        return PendingIntent.getBroadcast(c, ("mzm" + id).hashCode(), i, flags);
+    }
+
+    private static void setAlarm(Context c, String id, long at) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            // غير دقيق بالثانية (لا يحتاج صلاحية المنبهات الدقيقة)، ويعمل والجهاز في وضع السكون
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(c, id));
+            else am.set(AlarmManager.RTC_WAKEUP, at, pi(c, id));
+        } catch (Throwable ignored) { }
+    }
+
+    private static void cancelAlarm(Context c, String id) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.cancel(pi(c, id));
+        } catch (Throwable ignored) { }
+    }
+
+    /** يرسل التذكيرات التي حان وقتها (من المنبّه أو من الفحص الدوري) ويحذف القديمة. */
+    static synchronized void checkDue(Context c) {
+        SharedPreferences p = prefs(c);
+        long now = System.currentTimeMillis();
+        SharedPreferences.Editor ed = p.edit();
+        boolean changed = false;
+        Iterator<String> it = p.getAll().keySet().iterator();
+        while (it.hasNext()) {
+            String id = it.next();
+            try {
+                JSONObject x = new JSONObject(String.valueOf(p.getAll().get(id)));
+                long ko = x.optLong("ko");
+                if (ko <= 0 || now > ko + 30 * 60 * 1000L) { ed.remove(id); changed = true; continue; }
+                if (now >= ko - BEFORE_MS - 60_000L) {
+                    ed.remove(id);
+                    changed = true;
+                    fire(c, x);
+                }
+            } catch (Exception e) {
+                ed.remove(id);
+                changed = true;
+            }
+        }
+        if (changed) ed.apply();
+    }
+
+    private static void fire(Context c, JSONObject x) {
+        boolean en = x.optBoolean("en");
+        String time = MatchesDialog.hhmm(x.optLong("ko"));
+        String ch = x.optString("ch");
+        String title = en ? "⚽ Kick-off in 15 minutes" : "⚽ المباراة تبدأ بعد 15 دقيقة";
+        String msg = x.optString("h") + " × " + x.optString("a") + (en ? " — at " : " — الساعة ") + time +
+                (ch.isEmpty() ? "" : (en ? " on " : " على ") + ch);
+        BroadcastNotifier.show(c, null, title, msg, "", "match", "");
+    }
+
+    public static final class Receiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            final PendingResult pr = goAsync();
+            new Thread(() -> {
+                try { checkDue(context); } catch (Throwable ignored) { }
+                pr.finish();
+            }, "match-reminder").start();
+        }
+    }
+}

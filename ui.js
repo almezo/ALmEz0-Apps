@@ -562,6 +562,9 @@ function injectBroadcastModalHtml() {
                     <button type="button" class="broadcast-tab active" id="bcTabSend" onclick="switchBroadcastTab('send')">
                         <i class="fas fa-paper-plane"></i> إرسال إشعار
                     </button>
+                    <button type="button" class="broadcast-tab" id="bcTabAuto" onclick="switchBroadcastTab('auto')">
+                        <i class="fas fa-robot"></i> الإشعارات التلقائية
+                    </button>
                     <button type="button" class="broadcast-tab" id="bcTabInbox" onclick="switchBroadcastTab('inbox')">
                         <i class="fas fa-inbox"></i> الإشعارات الواردة
                         <span class="broadcast-tab-badge hidden" id="bcInboxBadge"></span>
@@ -572,10 +575,14 @@ function injectBroadcastModalHtml() {
                     <div class="mz-notif-list" id="adminInboxList"></div>
                 </div>
 
+                <div id="broadcastAutoView" style="display:none;">
+                    <div id="bcAutoBody"><div class="empty-state-sm" style="color:#64748b; text-align:center; padding:16px;">جاري التحميل...</div></div>
+                </div>
+
                 <div id="broadcastSendView">
                 <div class="broadcast-info-banner">
                     <i class="fas fa-info-circle"></i>
-                    <span>سيصل هذا الإشعار فوراً لشريط الإشعارات في أجهزة العملاء (أندرويد، كمبيوتر، متصفح) مع تنبيه مرئي وصوتي فور الإرسال.</span>
+                    <span>يصل فوراً لشريط إشعارات أندرويد (حتى والتطبيق مغلق) بصوت سيرفرات الميزو الخاص، ولكل من يفتح الموقع أو برنامج الكمبيوتر. جرّبه أولاً على جهازك بزر "إرسال تجريبي".</span>
                 </div>
 
                 <div class="broadcast-form-grid">
@@ -584,10 +591,12 @@ function injectBroadcastModalHtml() {
                             <i class="fas fa-tag"></i> نوع الإشعار:
                         </label>
                         <select id="broadcastNotifType" class="broadcast-select" onchange="updateBroadcastPreview()">
-                            <option value="update">🚀 تحديث جديد للتطبيق (App Update)</option>
-                            <option value="promo">🔥 عرض خاص وتخفيضات (Offers & Promos)</option>
-                            <option value="product">✨ توفر منتج جديد (New Product)</option>
-                            <option value="general">📢 تنبيه عام وصيانة (General Announcement)</option>
+                            <option value="promo">🔥 عرض خاص وتخفيضات</option>
+                            <option value="match">⚽ مباراة قوية</option>
+                            <option value="content">🎬 فيلم أو مسلسل جديد</option>
+                            <option value="update">🚀 تحديث جديد للتطبيق</option>
+                            <option value="product">✨ منتج جديد</option>
+                            <option value="general">📢 تنبيه عام وصيانة</option>
                         </select>
                     </div>
 
@@ -595,7 +604,7 @@ function injectBroadcastModalHtml() {
                         <label for="broadcastNotifTitle" class="broadcast-label">
                             <i class="fas fa-heading"></i> عنوان الإشعار:
                         </label>
-                        <input type="text" id="broadcastNotifTitle" class="broadcast-input" placeholder="مثال: تحديث جديد لتطبيق الميزو v1.0.1 متاح الآن!" maxlength="80" oninput="updateBroadcastPreview()">
+                        <input type="text" id="broadcastNotifTitle" class="broadcast-input" placeholder="مثال: 🔥 خصم 20% على الاشتراك السنوي" maxlength="80" oninput="updateBroadcastPreview()">
                     </div>
 
                     <div class="broadcast-field-group full-width">
@@ -680,6 +689,9 @@ function injectBroadcastModalHtml() {
 
             <div class="modal-footer broadcast-modal-footer">
                 <button type="button" class="btn-broadcast-cancel" onclick="closeBroadcastModal()">إلغاء</button>
+                <button type="button" id="btnTestBroadcast" class="btn-broadcast-cancel bc-test-btn" onclick="sendBroadcastNotification(true)" title="يصل لحسابك وأجهزتك أنت فقط — للتأكد من الشكل والصوت قبل الإرسال للجميع">
+                    <i class="fas fa-flask"></i> إرسال تجريبي لي فقط
+                </button>
                 <button type="button" id="btnSendBroadcast" class="btn-send-broadcast" onclick="sendBroadcastNotification()">
                     <i class="fas fa-paper-plane"></i> إرسال الإشعار لجميع الأجهزة الآن
                 </button>
@@ -703,11 +715,17 @@ window.switchBroadcastTab = function (tab) {
     const tabInbox = document.getElementById('bcTabInbox');
     const footer = document.querySelector('#broadcastNotificationModal .broadcast-modal-footer');
     const isInbox = tab === 'inbox';
-    if (sendView) sendView.style.display = isInbox ? 'none' : 'block';
+    const isAuto = tab === 'auto';
+    const autoView = document.getElementById('broadcastAutoView');
+    const tabAuto = document.getElementById('bcTabAuto');
+    if (sendView) sendView.style.display = (isInbox || isAuto) ? 'none' : 'block';
     if (inboxView) inboxView.style.display = isInbox ? 'block' : 'none';
-    if (footer) footer.classList.toggle('bc-footer-hidden', isInbox);
-    if (tabSend) tabSend.classList.toggle('active', !isInbox);
+    if (autoView) autoView.style.display = isAuto ? 'block' : 'none';
+    if (footer) footer.classList.toggle('bc-footer-hidden', isInbox || isAuto);
+    if (tabSend) tabSend.classList.toggle('active', !isInbox && !isAuto);
     if (tabInbox) tabInbox.classList.toggle('active', isInbox);
+    if (tabAuto) tabAuto.classList.toggle('active', isAuto);
+    if (isAuto) loadAutoNotifPanel();
     if (isInbox && window.MizoNotifCenter && window.MizoNotifCenter.renderInto) {
         window.MizoNotifCenter.renderInto(document.getElementById('adminInboxList'));
         const badge = document.getElementById('bcInboxBadge');
@@ -754,6 +772,8 @@ window.updateBroadcastPreview = function () {
 
     const type = typeEl.value;
     const typeLabels = {
+        'match': '⚽ مباراة قوية',
+        'content': '🎬 جديد الأفلام',
         'update': '🚀 تحديث جديد',
         'promo': '🔥 عرض خاص',
         'product': '✨ منتج جديد',
@@ -856,7 +876,8 @@ window.toggleBroadcastSchedule = function () {
         : '<i class="fas fa-paper-plane"></i> إرسال الإشعار لجميع الأجهزة الآن';
 };
 
-window.sendBroadcastNotification = async function () {
+window.sendBroadcastNotification = async function (testOnly) {
+    testOnly = testOnly === true;
     const titleEl = document.getElementById('broadcastNotifTitle');
     const msgEl = document.getElementById('broadcastNotifMessage');
     const typeEl = document.getElementById('broadcastNotifType');
@@ -907,10 +928,14 @@ window.sendBroadcastNotification = async function () {
         }
     }
 
-    const whenText = isScheduled
+    const meUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+    if (testOnly && !meUser) { showToast('سجّل دخولك أولاً', 'warning'); return; }
+    if (testOnly && isScheduled) { showToast('الإرسال التجريبي فوري فقط', 'warning'); return; }
+
+    const whenText = testOnly ? 'سيصل هذا الإشعار لحسابك وأجهزتك أنت فقط للتجربة' : isScheduled
         ? 'سيُرسل هذا الإشعار تلقائياً في ' + new Date(sendAt).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' })
         : 'سيتم إرسال هذا الإشعار فوراً لجميع أجهزة وعملاء سيرفرات الميزو';
-    const confirmed = await showConfirm(`${whenText} (${title})، هل تريد المتابعة؟`, { title: isScheduled ? 'تأكيد جدولة الإشعار' : 'تأكيد إرسال الإشعار', okText: isScheduled ? 'نعم، جدوله' : 'نعم، أرسل الآن', danger: false });
+    const confirmed = testOnly || await showConfirm(`${whenText} (${title})، هل تريد المتابعة؟`, { title: isScheduled ? 'تأكيد جدولة الإشعار' : 'تأكيد إرسال الإشعار', okText: isScheduled ? 'نعم، جدوله' : 'نعم، أرسل الآن', danger: false });
     if (!confirmed) return;
 
     if (sendBtn) {
@@ -933,8 +958,8 @@ window.sendBroadcastNotification = async function () {
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
             senderUid: currentUser ? currentUser.uid : 'admin',
             active: true,
-            // فارغ = إشعار عام للجميع. الإشعار الشخصي يحمل معرّف صاحبه (تنبيه اشتراك أو تنبيه أمني)
-            targetUid: '',
+            // فارغ = إشعار عام للجميع. الإشعار الشخصي يحمل معرّف صاحبه (تنبيه اشتراك، أو تجربة المدير)
+            targetUid: testOnly && currentUser ? currentUser.uid : '',
             image: window._broadcastImageData || '',
             // المجدول: لا يظهر للعملاء إلا بعد أن ترسله الدالة المجدولة في وقته
             scheduledFor: isScheduled ? sendAt : 0,
@@ -942,7 +967,18 @@ window.sendBroadcastNotification = async function () {
         };
         if (isScheduled) notifDoc.timestamp = sendAt;
 
+        if (testOnly) notifDoc.kind = 'admin_test';
         await firestore.collection('broadcast_notifications').add(notifDoc);
+
+        if (testOnly) {
+            showToast('🧪 أُرسل لجهازك فقط — تحقق من الشكل والصوت ثم أرسله للجميع', 'success', 6000);
+            if (sendBtn) {
+                sendBtn.disabled = false;
+                sendBtn.innerHTML = '<i class="fas fa-paper-plane"></i> إرسال الإشعار لجميع الأجهزة الآن';
+            }
+            loadBroadcastHistory();
+            return;
+        }
 
         if (isScheduled) {
             showAlert('سيُرسل الإشعار تلقائياً في موعده المحدد، حتى لو كانت لوحة الإدارة مغلقة. يمكنك حذفه من السجل قبل موعده لإلغائه.', 'success', 'تمت الجدولة بنجاح! ⏰');
@@ -989,7 +1025,7 @@ window.loadBroadcastHistory = async function () {
 
         const snap = await firestore.collection('broadcast_notifications')
             .orderBy('timestamp', 'desc')
-            .limit(8)
+            .limit(15)
             .get();
 
         if (snap.empty) {
@@ -1005,10 +1041,12 @@ window.loadBroadcastHistory = async function () {
         snap.forEach(doc => {
             const data = doc.data();
             const dateStr = data.timestamp ? new Date(data.timestamp).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' }) : 'غير محدد';
-            const typeBadge = data.type === 'update' ? '🚀 تحديث' : (data.type === 'promo' ? '🔥 عرض' : (data.type === 'product' ? '✨ منتج' : '📢 عام'));
+            const typeBadge = ({ update: '🚀 تحديث', promo: '🔥 عرض', product: '✨ منتج', match: '⚽ مباراة', content: '🎬 فيلم/مسلسل' }[data.type] || '📢 عام') +
+                (data.auto ? ' · 🤖 تلقائي' : '') + (data.kind === 'admin_test' ? ' · 🧪 تجربة' : '') +
+                (data.targetUid && data.kind !== 'admin_test' ? ' · 👤 شخصي' : '');
             const stateBadge = data.pending
                 ? `<span class="notif-state pending">⏰ مجدول: ${new Date(data.scheduledFor || data.timestamp).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' })}</span>`
-                : `<span class="notif-state seen" title="عدد من رأى الإشعار (اضغط للتفاصيل)" onclick="openNotificationViewers('${safeEsc(doc.id)}', '${safeEsc(String(data.title || '').replace(/'/g, ''))}')">👁️ ${Number(data.seenCount || 0)} شاهدوه · ${Number(data.clickCount || 0)} ضغطوا</span>`;
+                : `<span class="notif-state seen" title="عدد من رأى الإشعار (اضغط للتفاصيل)" onclick="openNotificationViewers(${safeEsc(JSON.stringify(doc.id))})">👁️ ${Number(data.seenCount || 0)} شاهدوه · ${Number(data.clickCount || 0)} ضغطوا</span>`;
 
             html += `
                 <div class="history-notif-item">
@@ -1053,6 +1091,185 @@ window.deleteBroadcastNotification = async function (docId) {
 };
 
 // =========================================================
+// الإشعارات التلقائية (المباريات القوية + أقوى الأفلام والمسلسلات الجديدة)
+// =========================================================
+// كل شيء يعمل من السيرفر (functions/notifications.js) حتى ولوحة الإدارة والمشغل مغلقان.
+// هنا: تشغيل وإيقاف، حدود يومية، حساب المشغل المصدر، ومعاينة بلا إرسال.
+function bcFns() {
+    try { return window.functions || (typeof firebase !== 'undefined' && firebase.functions ? firebase.functions() : null); } catch (e) { return null; }
+}
+async function bcAutoCall(action, extra) {
+    const fns = bcFns();
+    if (!fns) throw new Error('خدمة السيرفر غير متاحة في هذه الصفحة');
+    const res = await fns.httpsCallable('adminAutoNotif', { timeout: 300000 })(Object.assign({ action: action }, extra || {}));
+    return (res && res.data) || {};
+}
+function bcEsc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+const BC_SERVERS = [['001', 'سيرفر اكس'], ['002', 'سيرفر نوفا'], ['003', 'سيرفر مارفل'], ['004', 'سيرفر مافين'], ['005', 'سيرفر ميجا'], ['006', 'سيرفر نينجا'], ['007', 'سيرفر MH']];
+
+window.loadAutoNotifPanel = async function () {
+    const box = document.getElementById('bcAutoBody');
+    if (!box) return;
+    box.innerHTML = '<div class="empty-state-sm" style="color:#64748b; text-align:center; padding:16px;"><i class="fas fa-spinner fa-spin"></i> جاري جلب الحالة...</div>';
+    let st;
+    try {
+        st = await bcAutoCall('status');
+    } catch (e) {
+        box.innerHTML = '<div class="bc-auto-card bc-auto-warn"><b>تعذر الاتصال بخدمة الإشعارات التلقائية.</b><br>' +
+            'إن كانت هذه أول مرة: يجب نشر دوال السيرفر الجديدة أولاً (adminAutoNotif وأخواتها).<br><small>' + bcEsc(e.message || '') + '</small></div>';
+        return;
+    }
+    const set = st.settings || {};
+    const src = st.source;
+    const state = st.state || {};
+    const pool = st.pool || [];
+    const srvOpts = BC_SERVERS.map(([c, n]) => `<option value="${c}" ${src && src.serverCode === c ? 'selected' : ''}>${n}</option>`).join('');
+    box.innerHTML = `
+        <div class="bc-auto-card">
+            <div class="bc-auto-head"><i class="fas fa-shield-heart"></i> قواعد عدم الإزعاج (ثابتة)</div>
+            <ul class="bc-auto-rules">
+                <li>لا إشعار تلقائي قبل 10 صباحاً بتوقيت ليبيا، وحد أقصى 5 تلقائية في اليوم كله.</li>
+                <li>ساعتان ونصف على الأقل بين أي إشعارين، ولا إشعار فيلم قبل مباراة مجدولة بساعتين.</li>
+                <li>لا يتكرر نفس الفيلم أو المسلسل أو المباراة، وإن لم يوجد شيء قوي فعلاً لا يُرسل شيء.</li>
+                <li>العميل يكتم أي نوع وحده: من إعدادات الإشعارات في التطبيق، أو من زر الإعدادات في جرس الموقع.</li>
+            </ul>
+            <div class="bc-auto-today">اليوم: ${Number(state.autoCount || 0)} تلقائي (⚽ ${Number(state.matchCount || 0)} · 🎬 ${Number(state.contentCount || 0)})</div>
+        </div>
+
+        <div class="bc-auto-card">
+            <div class="bc-auto-head"><i class="fas fa-futbol"></i> المباريات القوية</div>
+            <p class="bc-auto-note">كل يوم 10:30 صباحاً يقرأ السيرفر جدول اليوم من ESPN (دوري الأبطال، الدوريات الكبرى، المنتخبات، منتخب ليبيا دائماً...)، والذكاء الاصطناعي يبحث في جوجل عن القناة الناقلة وعن مباريات لا يغطيها ESPN (الدوري المصري، كأس العرب). يُجدول إشعار قبل كل مباراة قوية بساعة ونصف فيه الفريقان والتوقيت الليبي والقناة.</p>
+            <label class="bc-auto-switch"><input type="checkbox" id="bcAutoMatches" ${set.matches !== false ? 'checked' : ''}> تشغيل إشعارات المباريات</label>
+            <label class="bc-auto-field">حد المباريات في اليوم
+                <select id="bcAutoMaxMatches">${[1, 2, 3].map(n => `<option ${Number(set.maxMatchesPerDay || 2) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+            </label>
+            <button type="button" class="broadcast-img-btn" onclick="previewAutoMatches(this)"><i class="fas fa-eye"></i> معاينة مباريات اليوم (بلا إرسال)</button>
+            <div id="bcAutoMatchPreview"></div>
+        </div>
+
+        <div class="bc-auto-card">
+            <div class="bc-auto-head"><i class="fas fa-film"></i> أقوى الأفلام والمسلسلات الجديدة</div>
+            <p class="bc-auto-note">ثلاث خانات يومياً (11 صباحاً، 4 عصراً، 9 ليلاً): قبل كل إشعار يقرأ السيرفر «المضاف حديثاً» من حساب المشغل المصدر من جديد — أفلام جديدة، مسلسلات جديدة، وحلقات جديدة (برقم الحلقة) — ويتجاهل الأفلام القديمة المعاد رفعها، والذكاء الاصطناعي يختار الأقوى والأشهر فقط. نص الإشعار: «تم توفير فيلم ... على سيرفرات الميزو» باسم العمل كاملاً، ولا يُذكر اسم السيرفر المصدر أبداً. محتوى البالغين مستبعد دائماً.</p>
+            <label class="bc-auto-switch"><input type="checkbox" id="bcAutoContent" ${set.content !== false ? 'checked' : ''}> تشغيل إشعارات الأفلام والمسلسلات</label>
+            <div class="bc-auto-row">
+                <label class="bc-auto-field">حد في اليوم
+                    <select id="bcAutoMaxContent">${[1, 2, 3].map(n => `<option ${Number(set.maxContentPerDay || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                </label>
+                <label class="bc-auto-field">أقل تقييم ⭐
+                    <select id="bcAutoMinRating">${[6, 6.5, 7, 7.5, 8].map(n => `<option value="${n}" ${Number(set.minRating || 7) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+                </label>
+            </div>
+            <div class="bc-auto-sub">حساب المشغل المصدر ${src ? `<span class="bc-ok">✔ ${bcEsc(src.serverName)} — ${bcEsc(src.username)}</span>` : '<span class="bc-bad">غير محدد بعد</span>'}</div>
+            <div class="bc-auto-row">
+                <select id="bcSrcServer" class="broadcast-select">${srvOpts}</select>
+                <input type="text" id="bcSrcUser" class="broadcast-input" placeholder="اسم المستخدم" autocomplete="off" value="">
+                <input type="password" id="bcSrcPass" class="broadcast-input" placeholder="كلمة المرور" autocomplete="new-password" value="">
+            </div>
+            <div class="bc-auto-row">
+                <button type="button" class="broadcast-img-btn" onclick="saveAutoSource(this)"><i class="fas fa-plug"></i> حفظ الحساب واختباره</button>
+                <button type="button" class="broadcast-img-btn" onclick="previewAutoContent(this)"><i class="fas fa-eye"></i> معاينة المرشحين الآن (بلا إرسال)</button>
+            </div>
+            <p class="bc-auto-note">كلمة المرور تُحفظ في السيرفر فقط ولا تُعرض في أي متصفح بعد الحفظ.</p>
+            <div id="bcAutoContentPreview">${pool.length ? '<div class="bc-auto-sub">في قائمة الانتظار:</div>' + pool.map(bcContentItem).join('') : ''}</div>
+        </div>
+
+        <div class="bc-auto-actions">
+            <button type="button" class="btn-send-broadcast" onclick="saveAutoSettings(this)"><i class="fas fa-save"></i> حفظ إعدادات الإشعارات التلقائية</button>
+        </div>`;
+};
+
+function bcKindIcon(k) {
+    return k === 'movie' ? '🎬 فيلم' : (k === 'episode' ? '📺 حلقة' : '📺 مسلسل');
+}
+
+function bcContentItem(x) {
+    return `<div class="bc-auto-item">${bcKindIcon(x.kind)} · <b>${bcEsc(x.name)}</b> <small>⭐${Number(x.rating || 0).toFixed(1)} · قوة ${Number(x.score || 0)}/10</small><div>${bcEsc(x.text || '')}</div></div>`;
+}
+
+window.saveAutoSettings = async function (btn) {
+    const v = (id) => document.getElementById(id);
+    const settings = {
+        matches: v('bcAutoMatches').checked,
+        content: v('bcAutoContent').checked,
+        maxMatchesPerDay: Number(v('bcAutoMaxMatches').value),
+        maxContentPerDay: Number(v('bcAutoMaxContent').value),
+        minRating: Number(v('bcAutoMinRating').value)
+    };
+    if (btn) btn.disabled = true;
+    try {
+        await bcAutoCall('saveSettings', { settings });
+        showToast('تم حفظ الإعدادات', 'success');
+    } catch (e) {
+        showToast('تعذر الحفظ: ' + (e.message || ''), 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+};
+
+window.saveAutoSource = async function (btn) {
+    const serverCode = document.getElementById('bcSrcServer').value;
+    const username = document.getElementById('bcSrcUser').value.trim();
+    const password = document.getElementById('bcSrcPass').value;
+    if (!username || !password) { showToast('اكتب اسم المستخدم وكلمة المرور', 'warning'); return; }
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الاختبار...'; }
+    try {
+        const r = await bcAutoCall('saveSource', { serverCode, username, password });
+        document.getElementById('bcSrcPass').value = '';
+        const exp = r.exp ? new Date(r.exp * 1000).toLocaleDateString('ar-LY') : 'غير محدود';
+        showToast('✔ الحساب يعمل وتم حفظه (ينتهي: ' + exp + ')', 'success', 5000);
+        loadAutoNotifPanel();
+    } catch (e) {
+        showToast(e.message || 'تعذر حفظ الحساب', 'error', 6000);
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+    }
+};
+
+window.previewAutoMatches = async function (btn) {
+    const out = document.getElementById('bcAutoMatchPreview');
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> الذكاء الاصطناعي يبحث...'; }
+    try {
+        const r = await bcAutoCall('previewMatches');
+        if (r.error) { out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(r.error) + '</div>'; return; }
+        const list = r.scheduled || [];
+        out.innerHTML = `<div class="bc-auto-sub">وُجدت ${Number(r.found || 0)} مباراة، منها ${Number(r.strong || 0)} قوية. سيُرسل:</div>` +
+            (list.length ? list.map(x => `<div class="bc-auto-item">⏰ ${bcEsc(new Date(x.sendAt).toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }))}<b> ${bcEsc(x.title)}</b><div>${bcEsc(x.message)}</div></div>`).join('')
+                : '<div class="bc-auto-item">لا توجد مباراة قوية قادمة اليوم — لن يُرسل شيء.</div>');
+    } catch (e) {
+        out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(e.message || 'تعذر') + '</div>';
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+    }
+};
+
+window.previewAutoContent = async function (btn) {
+    const out = document.getElementById('bcAutoContentPreview');
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> قراءة الكتالوج...'; }
+    try {
+        const r = await bcAutoCall('previewContent');
+        if (r.error === 'no_source') { out.innerHTML = '<div class="bc-auto-warn">حدد حساب المشغل المصدر أولاً.</div>'; return; }
+        if (r.error) { out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(r.error) + '</div>'; return; }
+        const t = r.totals || {};
+        let html = `<div class="bc-auto-sub">في الحساب ${Number(t.vod || 0).toLocaleString('ar-LY')} فيلم و${Number(t.series || 0).toLocaleString('ar-LY')} مسلسل.</div>` +
+            `<div class="bc-auto-sub">المضاف حديثاً: ${Number(t.movies || 0)} فيلم · ${Number(t.newSeries || 0)} مسلسل جديد · ${Number(t.episodes || 0)} مسلسل نزلت له حلقة</div>`;
+        if (r.firstRun) html += '<div class="bc-auto-item">أول تشغيل: يُقرأ المضاف خلال آخر 48 ساعة فقط، ثم كل مرة ما أُضيف بعد آخر قراءة.</div>';
+        html += `<div class="bc-auto-sub">مرشحون بتقييم عالٍ: ${Number(r.candidates || 0)} · اختار الذكاء الاصطناعي:</div>` +
+            ((r.picks || []).length ? r.picks.map(bcContentItem).join('')
+                : '<div class="bc-auto-item">لا شيء قوي فعلاً بين الجديد — لن يُرسل شيء.</div>');
+        out.innerHTML = html;
+    } catch (e) {
+        out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(e.message || 'تعذر') + '</div>';
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+    }
+};
+
+// =========================================================
 // USERS & IPTV PLAYER INTELLIGENCE CENTER (مركز ذكاء العملاء والمشغل)
 // =========================================================
 let usersIntelModalOpen = false;
@@ -1063,6 +1280,31 @@ let usersIntelSubsCache = [];
 let usersIntelActiveTab = 'customers'; // 'customers' | 'player'
 let usersIntelCustomersUnsub = null;
 let usersIntelLogsUnsub = null;
+// بيانات تُقرأ مرة (اشتراكات محفوظة + سجلات قديمة): كانت تُعاد قراءتها كاملة (4500 وثيقة) مع كل فتح للنافذة
+let usersIntelOneShotAt = 0;
+const USERS_INTEL_ONESHOT_TTL_MS = 10 * 60 * 1000;
+// عرض تدريجي: رسم 574 صفاً بأزرارها وقوائمها مع كل حرف بحث كان سبب البطء الأساسي
+const USERS_INTEL_PAGE = 120;
+let usersIntelShowLimit = USERS_INTEL_PAGE;
+let usersIntelPlayerFilter = 'all'; // all | active | expired | soon
+let usersIntelSearchTimer = null;
+
+/** وقت التسجيل بالمللي ثانية (Timestamp أو رقم أو نص) */
+function intelRegMsOf(c) {
+    const r = c && c.registeredAt;
+    if (!r) return 0;
+    if (typeof r.seconds === 'number') return r.seconds * 1000;
+    if (typeof r.toMillis === 'function') return r.toMillis();
+    const t = new Date(r).getTime();
+    return isNaN(t) ? 0 : t;
+}
+
+/** خلية CSV آمنة: تهريب علامات التنصيص، ومنع تنفيذ الصيغ في Excel (= + - @) */
+function intelCsvCell(v) {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+}
 
 function safeIntelEsc(s) {
     if (typeof window.escapeHtml === 'function') return window.escapeHtml(s);
@@ -1149,6 +1391,12 @@ window.openUsersIntelModal = function () {
                             <option value="admin">مدراء فقط</option>
                             <option value="blocked">محظورين فقط</option>
                         </select>
+                        <select id="intelPlayerFilter" title="تصفية مستخدمي المشغل" style="display:none; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:9px 14px; font-family:inherit; outline:none; font-size:0.85rem; cursor:pointer;">
+                            <option value="all">كل المستخدمين</option>
+                            <option value="active">النشطون الآن</option>
+                            <option value="soon">ينتهي خلال 7 أيام</option>
+                            <option value="expired">اشتراكات منتهية</option>
+                        </select>
                         <button type="button" class="intel-btn-export" id="intelExportBtn">
                             <i class="fas fa-file-excel"></i> تصدير البيانات (CSV)
                         </button>
@@ -1173,26 +1421,53 @@ window.openUsersIntelModal = function () {
             if (e.target === overlay) closeUsersIntelModal();
         };
 
+        // البحث بعد توقف الكتابة قليلاً، لا مع كل حرف
         document.getElementById('intelSearchInput').addEventListener('input', () => {
-            renderUsersIntelContent();
+            clearTimeout(usersIntelSearchTimer);
+            usersIntelSearchTimer = setTimeout(() => {
+                usersIntelShowLimit = USERS_INTEL_PAGE;
+                if (usersIntelActiveTab === 'notifs') switchUsersIntelTab('customers');
+                else renderUsersIntelContent();
+            }, 200);
         });
 
         document.getElementById('intelRoleFilter').addEventListener('change', () => {
+            usersIntelShowLimit = USERS_INTEL_PAGE;
+            renderUsersIntelContent();
+        });
+
+        document.getElementById('intelPlayerFilter').addEventListener('change', (e) => {
+            usersIntelPlayerFilter = e.target.value || 'all';
+            usersIntelShowLimit = USERS_INTEL_PAGE;
             renderUsersIntelContent();
         });
 
         document.getElementById('intelExportBtn').onclick = exportUsersIntelData;
 
-        // دعم زر Escape للإغلاق
+        // زر "عرض المزيد" أسفل الجدول
+        document.getElementById('usersIntelBody').addEventListener('click', (e) => {
+            const more = e.target.closest && e.target.closest('[data-intel-more]');
+            if (!more) return;
+            usersIntelShowLimit += USERS_INTEL_PAGE;
+            renderUsersIntelContent({ keepScroll: true });
+        });
+
+        // دعم زر Escape للإغلاق (ليس أثناء نافذة منبثقة فوقها كبطاقة العميل)
         window.addEventListener('keydown', (e) => {
-            if (usersIntelModalOpen && (e.key === 'Escape' || e.keyCode === 27)) {
-                closeUsersIntelModal();
-            }
+            if (!usersIntelModalOpen || !(e.key === 'Escape' || e.keyCode === 27)) return;
+            if (typeof Swal !== 'undefined' && Swal.isVisible && Swal.isVisible()) return;
+            closeUsersIntelModal();
         });
     }
 
     overlay.style.display = 'flex';
     usersIntelModalOpen = true;
+    usersIntelShowLimit = USERS_INTEL_PAGE;
+    // البيانات المحفوظة من الفتح السابق تظهر فوراً، ثم تتحدث من السحابة
+    if (usersIntelCustomersCache.length || usersIntelPlayerDocsCache.length) {
+        if (usersIntelActiveTab === 'notifs') openNotificationsReport();
+        else renderUsersIntelContent();
+    }
 
     // البدء في جلب البيانات الحية
     subscribeUsersIntelData();
@@ -1251,9 +1526,13 @@ window.openNotificationsReport = async function () {
     const box = document.getElementById('usersIntelBody');
     const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
     if (!box || !firestore) return;
+    // كان التبويب النشط يبقى "العملاء"، فأي تحديث حي لبيانات العملاء يمسح التقرير ويعيد جدول العملاء
+    usersIntelActiveTab = 'notifs';
     document.querySelectorAll('.intel-tab-btn').forEach(b => b.classList.remove('active'));
     const btn = document.getElementById('tabBtnNotifs');
     if (btn) btn.classList.add('active');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
     box.innerHTML = '<div class="intel-loading">جاري جلب تقرير الإشعارات...</div>';
     try {
         const snap = await firestore.collection('broadcast_notifications').orderBy('timestamp', 'desc').limit(20).get();
@@ -1262,6 +1541,7 @@ window.openNotificationsReport = async function () {
             return;
         }
         let rows = '';
+        if (usersIntelActiveTab !== 'notifs') return; // انتقل المدير لتبويب آخر أثناء الجلب
         snap.forEach(doc => {
             const d = doc.data() || {};
             const when = d.timestamp ? new Date(d.timestamp).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' }) : '-';
@@ -1272,7 +1552,7 @@ window.openNotificationsReport = async function () {
                 <td>${state}</td>
                 <td style="font-weight:800;">${Number(d.seenCount || 0)}</td>
                 <td style="font-weight:800;">${Number(d.clickCount || 0)}</td>
-                <td><button type="button" class="intel-mini-btn" onclick="openNotificationViewers('${escNotifH(doc.id)}')">عرض الأسماء</button></td>
+                <td><button type="button" class="intel-mini-btn" onclick="openNotificationViewers(${intelJsArg(doc.id)})">عرض الأسماء</button></td>
             </tr>`;
         });
         box.innerHTML = `
@@ -1295,15 +1575,29 @@ window.openNotificationViewers = async function (notifId) {
     if (!firestore || !notifId) return;
     let target = document.getElementById('notifViewersBox');
     if (!target) {
+        // من سجل نافذة الإرسال: افتح مركز العملاء على تقرير الإشعارات
+        if (!document.getElementById('usersIntelBody') || !usersIntelModalOpen) {
+            if (typeof closeBroadcastModal === 'function') closeBroadcastModal();
+            if (typeof openUsersIntelModal === 'function') openUsersIntelModal();
+        }
         await window.openNotificationsReport();
         target = document.getElementById('notifViewersBox');
         if (!target) return;
     }
     target.innerHTML = '<div class="intel-loading">جاري جلب الأسماء...</div>';
     try {
+        // كل الأجهزة (أندرويد والكمبيوتر والموقع) من عدّاد السيرفر، حسب المنصة
+        let devicesLine = '';
+        try {
+            const dev = await firestore.collection('notification_devices').where('notificationId', '==', notifId).limit(2000).get();
+            const per = {}; let clicks = 0;
+            dev.forEach(d => { const x = d.data() || {}; const k = x.platform || 'other'; per[k] = (per[k] || 0) + 1; if (x.clicked) clicks++; });
+            const names = { android: '📱 تطبيق أندرويد', 'android-web': '📱 أندرويد (الموقع)', windows: '💻 ويندوز', web: '🌐 متصفح', other: 'أخرى' };
+            if (dev.size) devicesLine = '<div class="intel-note" style="margin:6px 0 10px;">' + Object.keys(per).map(k => (names[k] || escNotifH(k)) + ': <b>' + per[k] + '</b>').join(' · ') + ` · ضغطوا: <b>${clicks}</b></div>`;
+        } catch (e) { }
         const snap = await firestore.collection('notification_views').where('notificationId', '==', notifId).limit(300).get();
         if (snap.empty) {
-            target.innerHTML = '<div class="intel-empty">لم يرَ هذا الإشعار أي عميل مسجّل بعد</div>';
+            target.innerHTML = devicesLine + '<div class="intel-empty">لم يرَ هذا الإشعار أي عميل مسجّل الدخول بعد (أسماء الأشخاص تظهر لمن سجّل دخوله في الموقع)</div>';
             return;
         }
         const list = [];
@@ -1319,12 +1613,14 @@ window.openNotificationViewers = async function (notifId) {
                 <td>${v.clicked ? '✅ ضغط عليه' : '—'}</td>
             </tr>`;
         });
-        target.innerHTML = `
-            <h4 class="intel-sub-title">من رأى هذا الإشعار (${list.length})</h4>
+        if (usersIntelActiveTab !== 'notifs') return;
+        target.innerHTML = devicesLine + `
+            <h4 class="intel-sub-title">من رأى هذا الإشعار (${list.length})${list.length >= 300 ? ' — أول 300' : ''}</h4>
             <table class="intel-table">
                 <thead><tr><th>الاسم</th><th>الهاتف</th><th>الجهاز</th><th>وقت الظهور</th><th>الضغط</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>`;
+        try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
     } catch (e) {
         console.error('viewers failed', e);
         target.innerHTML = '<div class="intel-empty">تعذر جلب الأسماء</div>';
@@ -1337,10 +1633,19 @@ function escNotifH(v) {
 
 window.switchUsersIntelTab = function (tab) {
     usersIntelActiveTab = tab;
+    usersIntelShowLimit = USERS_INTEL_PAGE;
     const btnCust = document.getElementById('tabBtnCustomers');
     const btnPlay = document.getElementById('tabBtnPlayer');
+    const btnNotifs = document.getElementById('tabBtnNotifs');
     const filterRole = document.getElementById('intelRoleFilter');
+    const filterPlayer = document.getElementById('intelPlayerFilter');
     const searchInput = document.getElementById('intelSearchInput');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = '';
+    if (btnNotifs) btnNotifs.classList.remove('active');
+    if (filterPlayer) filterPlayer.style.display = tab === 'player' ? 'inline-block' : 'none';
+    const bodyEl = document.getElementById('usersIntelBody');
+    if (bodyEl) bodyEl.scrollTop = 0;
 
     if (tab === 'customers') {
         if (btnCust) btnCust.classList.add('active');
@@ -1367,12 +1672,19 @@ function subscribeUsersIntelData() {
                 const list = [];
                 snapshot.forEach((doc) => {
                     const data = doc.data();
-                    list.push({ id: doc.id, ...data });
+                    const c = { id: doc.id, ...data };
+                    // يُحسب مرة لكل تحديث بدل كل حرف بحث: وقت التسجيل ونص البحث
+                    c._regMs = intelRegMsOf(c);
+                    c._search = [`${c.firstName || ''} ${c.lastName || ''}`, c.phone, c.city, doc.id]
+                        .map(v => String(v || '').toLowerCase()).join(' ');
+                    list.push(c);
                 });
+                // الأحدث تسجيلاً أولاً (كانت بترتيب المعرّف العشوائي)
+                list.sort((a, b) => (b._regMs || 0) - (a._regMs || 0));
                 usersIntelCustomersCache = list;
                 const countEl = document.getElementById('intelCountCustomers');
                 if (countEl) countEl.innerText = list.length;
-                renderUsersIntelContent();
+                if (usersIntelModalOpen && usersIntelActiveTab === 'customers') renderUsersIntelContent({ keepScroll: true });
             }, (err) => {
                 console.warn('Customers listener notice:', err);
             });
@@ -1387,7 +1699,7 @@ function subscribeUsersIntelData() {
         const onPlayerUsersChanged = () => {
             const countEl = document.getElementById('intelCountPlayer');
             if (countEl) countEl.innerText = buildUniquePlayerUsersList(usersIntelIptvLogsCache).length.toLocaleString('ar-LY');
-            if (usersIntelActiveTab === 'player') renderUsersIntelContent();
+            if (usersIntelModalOpen && usersIntelActiveTab === 'player') renderUsersIntelContent({ keepScroll: true });
         };
         try {
             usersIntelLogsUnsub = firestore.collection('player_users')
@@ -1403,6 +1715,9 @@ function subscribeUsersIntelData() {
             console.warn('Error subscribing to player_users:', e);
         }
 
+        const oneShotFresh = usersIntelOneShotAt && (Date.now() - usersIntelOneShotAt) < USERS_INTEL_ONESHOT_TTL_MS;
+        if (!oneShotFresh) {
+        usersIntelOneShotAt = Date.now();
         // اشتراكات المشغل المحفوظة (user_subscriptions): مشغل الويب والكمبيوتر يحفظ لكل حساب سيرفر
         // اليوزرنيم واسم السيرفر وتاريخ الانتهاء منذ نسخ سابقة، فيظهر مستخدمو المشغل حتى قبل تحديثهم
         try {
@@ -1413,7 +1728,7 @@ function subscribeUsersIntelData() {
                     usersIntelSubsCache = list;
                     onPlayerUsersChanged();
                 })
-                .catch((e) => console.warn('user_subscriptions notice:', e));
+                .catch((e) => { usersIntelOneShotAt = 0; console.warn('user_subscriptions notice:', e); });
         } catch (e) { }
 
         // السجلات القديمة (قبل player_users): أحدث 1500 حركة مشغل لاستكمال من لم يعد بعد
@@ -1431,16 +1746,27 @@ function subscribeUsersIntelData() {
                     usersIntelIptvLogsCache = list;
                     onPlayerUsersChanged();
                 })
-                .catch((e) => console.warn('legacy iptv logs notice:', e));
+                .catch((e) => { usersIntelOneShotAt = 0; console.warn('legacy iptv logs notice:', e); });
         } catch (e) { }
+        }
 
         // "نشط الآن" يتغير مع مرور الوقت حتى دون بيانات جديدة
         if (!window._intelPlayerTick) {
             window._intelPlayerTick = setInterval(() => {
-                if (usersIntelActiveTab === 'player' && document.visibilityState !== 'hidden') renderUsersIntelContent();
+                if (usersIntelModalOpen && usersIntelActiveTab === 'player' && document.visibilityState !== 'hidden') renderUsersIntelContent({ keepScroll: true });
             }, 60 * 1000);
         }
     }
+}
+
+/** تاريخ انتهاء نصي من السجلات القديمة (مثل 2027-01-21 أو 2027/01/21) إلى مللي ثانية، أو 0 */
+function intelParseExpText(txt) {
+    if (!txt) return 0;
+    if (/غير محدود|unlimited/i.test(txt)) return -1;
+    const m = String(txt).match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if (!m) return 0;
+    const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59).getTime();
+    return isNaN(t) ? 0 : t;
 }
 
 function formatPlayerExpMs(expMs) {
@@ -1475,6 +1801,7 @@ function buildUniquePlayerUsersList(logs) {
             server: sub.serverName || 'سيرفر IPTV',
             platform: '',
             expDate: formatPlayerExpMs(Number(sub.expiresAt)) || 'غير متوفر',
+            expMs: Number(sub.expiresAt) || 0,
             lastUsedMs: updated,
             lastAction: 'subscription_saved',
             isActiveNow: false
@@ -1494,6 +1821,7 @@ function buildUniquePlayerUsersList(logs) {
             server: (p.server || (prevSub && prevSub.server) || 'سيرفر IPTV'),
             platform: platformLabel,
             expDate: formatPlayerExpMs(p.expMs) || (prevSub && prevSub.expDate) || 'غير متوفر',
+            expMs: formatPlayerExpMs(p.expMs) ? Number(p.expMs) : ((prevSub && prevSub.expMs) || 0),
             lastUsedMs: ms,
             lastAction: p.active === false ? 'player_server_logout' : 'player_ping',
             isActiveNow: p.active !== false && ms > 0 && (now - ms) <= PRESENCE_WINDOW_MS,
@@ -1529,6 +1857,7 @@ function buildUniquePlayerUsersList(logs) {
                 username: rawUser,
                 server: srv || 'سيرفر IPTV',
                 expDate: exp || 'غير متوفر',
+                expMs: intelParseExpText(exp),
                 lastUsedMs: ms,
                 lastAction: act,
                 isActiveNow: !isLogout && ms > 0 && (now - ms) <= ACTIVE_WINDOW_MS
@@ -1548,6 +1877,7 @@ function buildUniquePlayerUsersList(logs) {
             }
             if ((!entry.expDate || entry.expDate === 'غير متوفر') && exp) {
                 entry.expDate = exp;
+                entry.expMs = intelParseExpText(exp);
             }
         }
     });
@@ -1577,7 +1907,21 @@ window.intelToggleNewToday = function () {
     renderUsersIntelContent();
 };
 
-function renderUsersIntelContent() {
+/** زر "عرض المزيد" وسطر عدد النتائج أسفل الجدول */
+function intelMoreFooter(shown, total) {
+    if (total <= shown) {
+        return total > USERS_INTEL_PAGE ? `<div style="text-align:center; color:#64748b; font-size:0.75rem; padding:10px;">عُرضت كل النتائج (${total})</div>` : '';
+    }
+    return `<div style="text-align:center; padding:12px;">
+        <button type="button" data-intel-more="1" class="intel-btn-export" style="margin:0 auto;">
+            <i class="fas fa-chevron-down"></i> عرض المزيد (${shown} من ${total})
+        </button>
+    </div>`;
+}
+
+function renderUsersIntelContent(opts) {
+    if (usersIntelActiveTab === 'notifs') return; // تقرير الإشعارات يرسم نفسه
+    const keepScroll = !!(opts && opts.keepScroll);
     const statsGrid = document.getElementById('usersIntelStatsGrid');
     const searchInputEl = document.getElementById('intelSearchInput');
     const query = (searchInputEl && searchInputEl.value ? searchInputEl.value : '').trim().toLowerCase();
@@ -1589,6 +1933,11 @@ function renderUsersIntelContent() {
     const bodyEl = document.getElementById('usersIntelBody');
 
     if (!statsGrid || !bodyEl) return;
+    const prevScroll = keepScroll ? bodyEl.scrollTop : 0;
+    const setBody = (html) => {
+        bodyEl.innerHTML = html;
+        bodyEl.scrollTop = prevScroll;
+    };
 
     if (usersIntelActiveTab === 'customers') {
         // حساب إحصائيات العملاء
@@ -1605,7 +1954,7 @@ function renderUsersIntelContent() {
             else if (c.role === 'admin') countAdmins++;
             else if (c.role === 'blocked') countBlocked++;
 
-            const regTime = c.registeredAt ? (c.registeredAt.seconds ? c.registeredAt.seconds * 1000 : (c.registeredAt.toMillis ? c.registeredAt.toMillis() : new Date(c.registeredAt).getTime())) : 0;
+            const regTime = c._regMs != null ? c._regMs : intelRegMsOf(c);
             if (regTime && (now - regTime) < oneDayMs) {
                 countToday++;
             }
@@ -1637,7 +1986,7 @@ function renderUsersIntelContent() {
         `;
 
         // فلترة العملاء
-        const intelRegMs = (c) => c.registeredAt ? (c.registeredAt.seconds ? c.registeredAt.seconds * 1000 : (c.registeredAt.toMillis ? c.registeredAt.toMillis() : new Date(c.registeredAt).getTime())) : 0;
+        const intelRegMs = (c) => (c._regMs != null ? c._regMs : intelRegMsOf(c));
         let filtered = usersIntelCustomersCache.filter(c => {
             if (window.intelNewTodayOnly) {
                 const t = intelRegMs(c);
@@ -1648,22 +1997,19 @@ function renderUsersIntelContent() {
                 if (r !== roleFilter) return false;
             }
             if (query) {
-                const fullName = `${c.firstName || ''} ${c.lastName || ''}`.toLowerCase();
-                const phone = String(c.phone || '').toLowerCase();
-                const city = String(c.city || '').toLowerCase();
-                const id = String(c.id || '').toLowerCase();
-                return fullName.includes(query) || phone.includes(query) || city.includes(query) || id.includes(query);
+                const hay = c._search != null ? c._search : `${c.firstName || ''} ${c.lastName || ''} ${c.phone || ''} ${c.city || ''} ${c.id || ''}`.toLowerCase();
+                return hay.includes(query);
             }
             return true;
         });
 
         if (filtered.length === 0) {
-            bodyEl.innerHTML = `
+            setBody(`
                 <div style="text-align:center; padding:50px 20px; color:#94a3b8;">
                     <i class="fas fa-search" style="font-size:32px; color:#64748b; margin-bottom:12px;"></i>
-                    <p>لا توجد نتائج مطابقة لبحثك في قاعدة بيانات العملاء</p>
+                    <p>${usersIntelCustomersCache.length ? 'لا توجد نتائج مطابقة لبحثك في قاعدة بيانات العملاء' : 'جاري جلب العملاء...'}</p>
                 </div>
-            `;
+            `);
             return;
         }
 
@@ -1685,9 +2031,11 @@ function renderUsersIntelContent() {
                 <tbody>
         `;
 
+        const totalFiltered = filtered.length;
+        filtered = filtered.slice(0, usersIntelShowLimit);
         filtered.forEach((c, idx) => {
             const fullName = `${c.firstName || ''} ${c.lastName || ''}`.trim() || 'بدون اسم';
-            const phone = c.phone || 'غير مسجل';
+            const phone = String(c.phone || 'غير مسجل');
             const cleanPhone = phone.replace(/[^0-9]/g, '');
             let waPhone = cleanPhone;
             if (waPhone.startsWith('09')) waPhone = '218' + waPhone.substring(1);
@@ -1741,7 +2089,7 @@ function renderUsersIntelContent() {
                             <option value="blocked" ${role === 'blocked' ? 'selected' : ''}>محظور</option>
                         </select>
                     </td>
-                    <td style="padding:6px 6px;"><span style="color:#94a3b8; font-size:0.72rem; white-space:nowrap;">${regDateText}</span></td>
+                    <td style="padding:6px 6px;"><span style="color:#94a3b8; font-size:0.72rem; white-space:nowrap;">${safeIntelEsc(regDateText)}</span></td>
                     <td style="padding:6px 4px; text-align:center;">
                         <button type="button" class="intel-btn-copy" onclick="openCustomerDetailNotes(${intelJsArg(c.id)}, ${intelJsArg(fullName)}, ${intelJsArg(phone)})" title="عرض البطاقة">
                             <i class="fas fa-id-card"></i>
@@ -1760,8 +2108,8 @@ function renderUsersIntelContent() {
                 </tbody>
             </table>
             </div>
-        `;
-        bodyEl.innerHTML = tableHtml;
+        ` + intelMoreFooter(filtered.length, totalFiltered);
+        setBody(tableHtml);
 
     } else {
         // تبويب المشغل وسيرفرات IPTV (مستخدم فريد لكل يوزرنيم)
@@ -1797,13 +2145,20 @@ function renderUsersIntelContent() {
         `;
 
         // فلترة مستخدمي المشغل
+        const nowMs = Date.now();
+        const soonMs = 7 * 24 * 60 * 60 * 1000;
         let filtered = uniqueUsers.filter(u => {
+            const exp = Number(u.expMs) || 0;
+            if (usersIntelPlayerFilter === 'active' && !u.isActiveNow) return false;
+            if (usersIntelPlayerFilter === 'expired' && !(exp > 0 && exp < nowMs)) return false;
+            if (usersIntelPlayerFilter === 'soon' && !(exp > nowMs && exp - nowMs <= soonMs)) return false;
             if (query) {
                 const statusText = u.isActiveNow ? 'نشط' : 'غير نشط';
                 return (
                     u.username.toLowerCase().includes(query) ||
-                    u.server.toLowerCase().includes(query) ||
-                    u.expDate.toLowerCase().includes(query) ||
+                    String(u.server || '').toLowerCase().includes(query) ||
+                    String(u.platform || '').toLowerCase().includes(query) ||
+                    String(u.expDate || '').toLowerCase().includes(query) ||
                     statusText.includes(query)
                 );
             }
@@ -1811,12 +2166,12 @@ function renderUsersIntelContent() {
         });
 
         if (filtered.length === 0) {
-            bodyEl.innerHTML = `
+            setBody(`
                 <div style="text-align:center; padding:50px 20px; color:#94a3b8;">
                     <i class="fas fa-tv" style="font-size:32px; color:#64748b; margin-bottom:12px;"></i>
-                    <p>لا يوجد مستخدمو مشغل مطابقون للبحث</p>
+                    <p>${uniqueUsers.length ? 'لا يوجد مستخدمو مشغل مطابقون للبحث أو التصفية' : 'جاري جلب مستخدمي المشغل...'}</p>
                 </div>
-            `;
+            `);
             return;
         }
 
@@ -1836,6 +2191,8 @@ function renderUsersIntelContent() {
                 <tbody>
         `;
 
+        const totalPlayer = filtered.length;
+        filtered = filtered.slice(0, usersIntelShowLimit);
         filtered.forEach((u, idx) => {
             let lastUsedText = 'غير محدد';
             if (u.lastUsedMs) {
@@ -1864,7 +2221,7 @@ function renderUsersIntelContent() {
                         <span style="color:#cbd5e1; font-size:0.74rem; white-space:nowrap;">${safeIntelEsc(lastUsedText)}</span>
                         ${relTime ? `<span style="color:#64748b; font-size:0.68rem; margin-right:4px;">(${safeIntelEsc(relTime)})</span>` : ''}
                     </td>
-                    <td style="padding:6px 6px;"><span style="color:#fbbf24; font-size:0.75rem; font-weight:600; white-space:nowrap;">${safeIntelEsc(u.expDate)}</span></td>
+                    <td style="padding:6px 6px;"><span style="color:${(u.expMs > 0 && u.expMs < nowMs) ? '#f87171' : ((u.expMs > 0 && u.expMs - nowMs <= soonMs) ? '#fb923c' : '#fbbf24')}; font-size:0.75rem; font-weight:600; white-space:nowrap;">${safeIntelEsc(u.expDate)}</span></td>
                 </tr>
             `;
         });
@@ -1873,8 +2230,8 @@ function renderUsersIntelContent() {
                 </tbody>
             </table>
             </div>
-        `;
-        bodyEl.innerHTML = tableHtml;
+        ` + intelMoreFooter(filtered.length, totalPlayer);
+        setBody(tableHtml);
     }
 }
 
@@ -2020,7 +2377,7 @@ window.openCustomerDetailNotes = async function (customerId, name, phone) {
             <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:10px; padding:8px 12px; margin-bottom:16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <div style="color:#94a3b8; font-size:0.75rem;"><i class="fas fa-fingerprint" style="color:#c084fc;"></i> معرف الحساب (UID)</div>
-                    <button type="button" class="intel-btn-copy" onclick="copyIntelText('${safeIntelEsc(customerId)}', this)" title="نسخ المعرف" style="padding:2px 6px;">
+                    <button type="button" class="intel-btn-copy" onclick="copyIntelText(${intelJsArg(customerId)}, this)" title="نسخ المعرف" style="padding:2px 6px;">
                         <i class="fas fa-copy"></i> نسخ
                     </button>
                 </div>
@@ -2033,10 +2390,10 @@ window.openCustomerDetailNotes = async function (customerId, name, phone) {
                         <i class="fab fa-whatsapp"></i> واتساب
                     </a>
                 ` : ''}
-                <button type="button" onclick="mzAdminTempPin('${safeIntelEsc(customerId)}', '${safeIntelEsc(fullName)}', '${safeIntelEsc(cleanPhone)}')" style="flex:1; min-width:130px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;">
+                <button type="button" onclick="mzAdminTempPin(${intelJsArg(customerId)}, ${intelJsArg(fullName)}, ${intelJsArg(cleanPhone)})" style="flex:1; min-width:130px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.4); color:#38bdf8; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;">
                     <i class="fas fa-key"></i> رقم سري مؤقت
                 </button>
-                <button type="button" onclick="deleteCustomerAccount('${safeIntelEsc(customerId)}', '${safeIntelEsc(fullName)}', '${safeIntelEsc(cleanPhone)}')" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); color:#ef4444; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;" title="حذف الحساب نهائياً">
+                <button type="button" onclick="if (window.Swal) Swal.close(); deleteCustomerAccount(${intelJsArg(customerId)}, ${intelJsArg(fullName)}, ${intelJsArg(cleanPhone)})" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4); color:#ef4444; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;" title="حذف الحساب نهائياً">
                     <i class="fas fa-trash-alt"></i> حذف
                 </button>
             </div>
@@ -2064,25 +2421,20 @@ function exportUsersIntelData() {
     if (usersIntelActiveTab === 'customers') {
         csvContent += 'الرقم,الاسم الكامل,رقم الهاتف,المدينة,الرتبة,تاريخ التسجيل,معرف الحساب\n';
         usersIntelCustomersCache.forEach((c, idx) => {
-            const name = `"${((c.firstName || '') + ' ' + (c.lastName || '')).trim()}"`;
-            const phone = `"${c.phone || ''}"`;
-            const city = `"${c.city || ''}"`;
-            const role = `"${c.role || 'customer'}"`;
-            let date = 'غير محدد';
-            if (c.registeredAt) {
-                const d = c.registeredAt.seconds ? new Date(c.registeredAt.seconds * 1000) : (c.registeredAt.toMillis ? new Date(c.registeredAt.toMillis()) : new Date(c.registeredAt));
-                if (!isNaN(d.getTime())) date = d.toLocaleString('ar-LY');
-            }
-            csvContent += `${idx + 1},${name},${phone},${city},${role},"${date}","${c.id}"\n`;
+            const roleNames = { customer: 'عميل', staff: 'مندوب', admin: 'مدير', blocked: 'محظور' };
+            const regMs = c._regMs != null ? c._regMs : intelRegMsOf(c);
+            const date = regMs ? new Date(regMs).toLocaleString('ar-LY') : 'غير محدد';
+            csvContent += [idx + 1, ((c.firstName || '') + ' ' + (c.lastName || '')).trim(), c.phone || '', c.city || '',
+                roleNames[c.role || 'customer'] || c.role, date, c.id].map(intelCsvCell).join(',') + '\n';
         });
         downloadIntelCsv(csvContent, `almezo_customers_${Date.now()}.csv`);
     } else {
-        csvContent += 'الرقم,اسم المستخدم بالسيرفر,اسم السيرفر,الحالة الآن,آخر استخدام للمشغل,انتهاء الصلاحية\n';
+        csvContent += 'الرقم,اسم المستخدم بالسيرفر,اسم السيرفر,الجهاز,الحالة الآن,آخر استخدام للمشغل,انتهاء الصلاحية\n';
         const uniqueUsers = buildUniquePlayerUsersList(usersIntelIptvLogsCache);
         uniqueUsers.forEach((u, idx) => {
             const time = u.lastUsedMs ? new Date(u.lastUsedMs).toLocaleString('ar-LY') : 'غير محدد';
             const status = u.isActiveNow ? 'نشط الآن' : 'غير نشط';
-            csvContent += `${idx + 1},"${u.username}","${u.server}","${status}","${time}","${u.expDate}"\n`;
+            csvContent += [idx + 1, u.username, u.server, u.platform || '', status, time, u.expDate].map(intelCsvCell).join(',') + '\n';
         });
         downloadIntelCsv(csvContent, `almezo_player_users_${Date.now()}.csv`);
     }
@@ -2097,6 +2449,8 @@ function downloadIntelCsv(content, fileName) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (typeof showToast === 'function') showToast('تم تصدير الملف', 'success', 2500);
 }
 
 // =========================================================

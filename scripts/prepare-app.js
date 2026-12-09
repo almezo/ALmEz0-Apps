@@ -28,6 +28,7 @@ function copyDir(src, dest) {
 
 // 1. Copy photo folder
 copyDir(path.join(rootDir, 'photo'), path.join(outDir, 'photo'));
+copyDir(path.join(rootDir, 'sounds'), path.join(outDir, 'sounds'));
 
 // 2. Allowed root files
 const allowedExtensions = ['.html', '.css', '.js', '.json', '.ico', '.png', '.jpg', '.jpeg', '.svg'];

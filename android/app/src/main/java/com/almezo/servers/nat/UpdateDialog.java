@@ -70,23 +70,36 @@ public final class UpdateDialog {
             }
             if (info == null) { lastCheckAt = 0L; return; }
             final JSONObject fi = info;
-            ui.post(() -> { if (!a.isFinishing()) evaluate(a, fi); });
+            final boolean tester = isBetaTester(a, info.optJSONObject("beta"));  // PBKDF2 خارج خيط الواجهة
+            ui.post(() -> { if (!a.isFinishing()) evaluate(a, fi, tester); });
         }, "update-check").start();
     }
 
-    private static void evaluate(Activity a, JSONObject info) {
+    private static void evaluate(Activity a, JSONObject info, boolean tester) {
         String installed;
         try { installed = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; }
         catch (Throwable t) { return; }
         JSONObject and = info.optJSONObject("android");
         String latest = and != null && and.has("version") ? and.optString("version") : info.optString("version");
         String minSup = and != null && and.has("minSupportedVersion") ? and.optString("minSupportedVersion") : info.optString("minSupportedVersion", "1.0.0");
-        if (compare(latest, installed) <= 0) return;
-        boolean mandatory = compare(minSup, installed) > 0 || info.optBoolean("mandatory", false)
-                || (and != null && and.optBoolean("mandatory", false));
-        if (!mandatory && latest.equals(dismissedVersion)) return;
         String notes = and != null && and.has("notes") ? and.optString("notes") : info.optString("notes", "");
         JSONObject urls = info.optJSONObject("downloadUrls");
+        // النسخة التجريبية: للمجرّبين فقط، واختيارية دائماً، وبرابط تحميلها الخاص
+        JSONObject beta = info.optJSONObject("beta");
+        boolean isBeta = false;
+        if (tester && beta != null) {
+            String bv = beta.optString("version", "");
+            if (!bv.isEmpty() && compare(bv, latest) > 0 && compare(bv, installed) > 0) {
+                isBeta = true;
+                latest = bv;
+                if (beta.has("notes")) notes = beta.optString("notes");
+                if (beta.optJSONObject("downloadUrls") != null) urls = beta.optJSONObject("downloadUrls");
+            }
+        }
+        if (compare(latest, installed) <= 0) return;
+        boolean mandatory = !isBeta && (compare(minSup, installed) > 0 || info.optBoolean("mandatory", false)
+                || (and != null && and.optBoolean("mandatory", false)));
+        if (!mandatory && latest.equals(dismissedVersion)) return;
         String apk = urls != null ? urls.optString("android", DEFAULT_APK) : DEFAULT_APK;
         if (!isTrustedApkUrl(apk)) apk = DEFAULT_APK;
         show(a, latest, notes, apk, mandatory);
@@ -419,6 +432,47 @@ public final class UpdateDialog {
         } catch (Throwable t) {
             android.util.Log.w("UpdateDialog", "install failed", t);
         }
+    }
+
+    // ------------------------------------------------------------------ المجرّبون (نفس حساب app-bridge.js)
+
+    private static final String BETA_SALT = "almezo-beta-v1";
+    private static final int BETA_ITER = 100000;
+
+    /** هل أحد الحسابات المحفوظة على الجهاز ضمن قائمة المجرّبين؟ أي فشل = لا. */
+    private static boolean isBetaTester(Activity a, JSONObject beta) {
+        try {
+            if (beta == null) return false;
+            org.json.JSONArray list = beta.optJSONArray("testers");
+            if (list == null || list.length() == 0) return false;
+            java.util.HashSet<String> testers = new java.util.HashSet<>();
+            for (int i = 0; i < list.length(); i++) testers.add(list.optString(i, "").toLowerCase(Locale.ROOT));
+            for (Models.Account acc : new Store(a).accounts()) {
+                if (acc == null || acc.username == null) continue;
+                String u = acc.username.trim().toLowerCase(Locale.ROOT);
+                if (!u.isEmpty() && testers.contains(betaFingerprint(u))) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** PBKDF2-HMAC-SHA256 بكتلة واحدة (16 بايت) — يعمل على كل إصدارات أندرويد (minSdk 24). */
+    static String betaFingerprint(String username) throws Exception {
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(username.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] salt = BETA_SALT.getBytes(StandardCharsets.UTF_8);
+        byte[] first = new byte[salt.length + 4];
+        System.arraycopy(salt, 0, first, 0, salt.length);
+        first[salt.length + 3] = 1;
+        byte[] u = mac.doFinal(first);
+        byte[] t = u.clone();
+        for (int i = 1; i < BETA_ITER; i++) {
+            u = mac.doFinal(u);
+            for (int j = 0; j < t.length; j++) t[j] ^= u[j];
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int j = 0; j < 16; j++) sb.append(String.format(Locale.ROOT, "%02x", t[j]));
+        return sb.toString();
     }
 
     private static boolean isTrustedApkUrl(String url) {

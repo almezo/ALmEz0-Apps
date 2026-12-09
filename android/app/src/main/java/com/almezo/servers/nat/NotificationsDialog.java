@@ -62,6 +62,23 @@ public final class NotificationsDialog {
         LinearLayout list = d.findViewById(R.id.notif_list);
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(close, 1.1f);
         close.setOnClickListener(v -> d.dismiss());
+        // إعدادات الإشعارات: كتم المباريات أو الأفلام أو العروض كلٌّ وحده (قنوات أندرويد)
+        View settings = d.findViewById(R.id.notif_btn_settings);
+        if (settings != null) {
+            if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(settings, 1.1f);
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) settings.setVisibility(View.GONE);
+            settings.setOnClickListener(v -> {
+                try {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) a.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+                    BroadcastNotifier.ensureChannel(nm, a);
+                    android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.getPackageName());
+                    a.startActivity(i);
+                } catch (Throwable t) {
+                    android.widget.Toast.makeText(a, Lang.t(a, "إعدادات الإشعارات غير متاحة في هذا الجهاز"), android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
         d.show();
         close.requestFocus();
 
@@ -143,6 +160,26 @@ public final class NotificationsDialog {
         when.setTextSize(12);
         when.setPadding(0, Math.round(6 * dp), 0, 0);
         box.addView(when);
+        // الضغط على إشعار فيه رابط يفتحه (ويُحسب ضغطة)
+        final String url = o.optString("url", "").trim();
+        final String nid = o.optString("id", "");
+        final boolean hasLink = url.matches("(?i)^https?://\\S+$");
+        if (hasLink) {
+            TextView open = new TextView(a);
+            open.setText(Lang.t(a, "فتح الرابط ←"));
+            open.setTextColor(0xFF4ADE80);
+            open.setTextSize(13);
+            open.setTypeface(open.getTypeface(), Typeface.BOLD);
+            open.setPadding(0, Math.round(6 * dp), 0, 0);
+            box.addView(open);
+        }
+        box.setOnClickListener(v -> {
+            NotifTracker.click(a, nid);
+            if (!hasLink) return;
+            try {
+                a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            } catch (Throwable ignored) { }
+        });
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(box, 1.02f);
         return box;
     }

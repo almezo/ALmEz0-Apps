@@ -79,7 +79,47 @@ document.addEventListener('DOMContentLoaded', () => {
         return false;
     }
 
+    // ابراهيم: طريقة الدفع المصرفية تنقسم إلى الصحاري (القيمة القديمة) والشمال
+    function updateSaleMethodBankOptions() {
+        const sel = document.getElementById('saleMethod');
+        if (!sel) return;
+        const isIbr = isCurrentStaffIbrahim();
+        const bankOpt = sel.querySelector('option[value="تحويلات مصرفية"]');
+        let northOpt = sel.querySelector('option[value="حساب الشمال"]');
+        if (bankOpt) bankOpt.textContent = isIbr ? 'مصرفي - الصحاري' : 'تحويلات مصرفية';
+        const cashOpt = sel.querySelector('option[value="كاش"]');
+        let savOpt = sel.querySelector('option[value="المدخرات"]');
+        if (cashOpt) cashOpt.textContent = isIbr ? 'كاش - المتحركات' : 'كاش';
+        if (isIbr && !savOpt && cashOpt) {
+            savOpt = document.createElement('option');
+            savOpt.value = 'المدخرات';
+            savOpt.textContent = 'كاش - المدخرات';
+            cashOpt.after(savOpt);
+        } else if (!isIbr && savOpt) {
+            savOpt.remove();
+        }
+        const usdtOpt = sel.querySelector('option[value="USDT"]');
+        let usdOpt = sel.querySelector('option[value="USD"]');
+        if (isIbr && !usdOpt && usdtOpt) {
+            usdOpt = document.createElement('option');
+            usdOpt.value = 'USD';
+            usdOpt.textContent = 'USD';
+            usdtOpt.after(usdOpt);
+        } else if (!isIbr && usdOpt) {
+            usdOpt.remove();
+        }
+        if (isIbr && !northOpt && bankOpt) {
+            northOpt = document.createElement('option');
+            northOpt.value = 'حساب الشمال';
+            northOpt.textContent = 'مصرفي - الشمال';
+            bankOpt.after(northOpt);
+        } else if (!isIbr && northOpt) {
+            northOpt.remove();
+        }
+    }
+
     function updateWithdrawalWalletOptions() {
+        updateSaleMethodBankOptions();
         const walletSelect = document.getElementById('withdrawalWallet');
         if (!walletSelect) return;
         const isIbr = isCurrentStaffIbrahim();
@@ -90,10 +130,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 <option value="" selected>اختر المحفظة...</option>
                 <option value="ليبيانا">ليبيانا</option>
                 <option value="المدار">المدار</option>
-                <option value="كاش">كاش</option>
-                <option value="حساب المصرفي">حساب المصرفي</option>
+                <option value="كاش">كاش - المتحركات</option>
+                <option value="المدخرات">كاش - المدخرات</option>
+                <option value="حساب المصرفي">المصرفي - الصحاري</option>
+                <option value="حساب الشمال">المصرفي - الشمال</option>
                 <option value="سداد">سداد</option>
                 <option value="USDT">USDT</option>
+                <option value="USD">USD</option>
             `;
         } else {
             walletSelect.innerHTML = `
@@ -395,7 +438,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // حسابات خاصة بمندوب ابراهيم (حساب المصرفي / سداد / USDT) من مبيعات وسحوبات المناديب
             let bankSales = 0, sadadSales = 0, usdtSales = 0;
-            let bankWithdrawals = 0, sadadWithdrawals = 0, usdtWithdrawals = 0;
+            let bankWithdrawals = 0, sadadWithdrawals = 0, usdtWithdrawals = 0, northWithdrawals = 0, northSales = 0, savingsSales = 0, savingsWithdrawals = 0, usdSales = 0, usdWithdrawals = 0;
             if (isIbrahim && window.allTransactionsDocs) {
                 window.allTransactionsDocs.forEach(tDoc => {
                     const tData = tDoc.data();
@@ -403,7 +446,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (tData.type === 'sale') {
                         const p = parseFloat(tData.price) || 0;
                         const m = (tData.method || '').trim();
-                        if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
+                        if (m === 'USD') {
+                            usdSales += p;
+                        } else if (m === 'المدخرات') {
+                            if (tData.staffId === uid) savingsSales += p;
+                        } else if (m === 'حساب الشمال') {
+                            northSales += p;
+                        } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
                             bankSales += p;
                         } else if (m === 'سداد' || m.includes('سداد')) {
                             sadadSales += p;
@@ -415,7 +464,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (isIbrTrans) {
                             const amt = parseFloat(tData.amount) || 0;
                             const w = (tData.wallet || '').trim();
-                            if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) {
+                            if (w === 'USD') {
+                                usdWithdrawals += amt;
+                            } else if (w === 'المدخرات') {
+                                savingsWithdrawals += amt;
+                            } else if (w === 'حساب الشمال') {
+                                northWithdrawals += amt;
+                            } else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) {
                                 bankWithdrawals += amt;
                             } else if (w === 'سداد' || w.includes('سداد')) {
                                 sadadWithdrawals += amt;
@@ -432,12 +487,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const baseUsdt = parseFloat(staffData.baseUsdt) || 0;
 
             const bankTotal = bankSales - bankWithdrawals + baseBank;
+            const usdTotal = (parseFloat(staffData.baseUsd) || 0) + usdSales - usdWithdrawals;
+            const savingsTotal = (parseFloat(staffData.baseSavings) || 0) + savingsSales - savingsWithdrawals;
+            const northTotal = (parseFloat(staffData.baseBankNorth) || 0) + northSales - northWithdrawals;
             const sadadTotal = sadadSales - sadadWithdrawals + baseSadad;
             const usdtTotal = usdtSales - usdtWithdrawals + baseUsdt;
 
             if (document.getElementById("libyanaBalance")) document.getElementById("libyanaBalance").innerHTML = `<span dir="ltr" style="display: inline-block;">${libyanaTotal.toFixed(2)}</span> <span style="font-size: 0.7rem;">د.ل</span>`;
             if (document.getElementById("almadarBalance")) document.getElementById("almadarBalance").innerHTML = `<span dir="ltr" style="display: inline-block;">${almadarTotal.toFixed(2)}</span> <span style="font-size: 0.7rem;">د.ل</span>`;
-            if (document.getElementById("cashBalance")) document.getElementById("cashBalance").innerHTML = `<span dir="ltr" style="display: inline-block;">${cashTotal.toFixed(2)}</span> <span style="font-size: 0.7rem;">د.ل</span>`;
+            if (document.getElementById("cashBalance")) document.getElementById("cashBalance").innerHTML = isIbrahim
+                ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;width:100%;min-width:0;overflow:hidden;"><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.78rem;opacity:0.8;">المتحركات</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="" data-amt="1">${cashTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div><div style="height:1px;background:rgba(255,255,255,0.12);"></div><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.78rem;opacity:0.8;">المدخرات</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="" data-amt="1">${savingsTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div></div>`
+                : `<span dir="ltr" style="display: inline-block;">${cashTotal.toFixed(2)}</span> <span style="font-size: 0.7rem;">د.ل</span>`;
 
             if (isIbrahim) {
                 // تعديل الصناديق لمندوب ابراهيم فقط: حساب المصرفي، سداد، USDT
@@ -448,7 +508,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const profitValEl = document.getElementById('profitBalance');
                 if (profitValEl) {
                     profitValEl.className = 'balance-card-amount balance-val-bank';
-                    profitValEl.innerHTML = `<span class="balance-val-amount card-bank-amount" dir="ltr" style="display: inline-block;">${bankTotal.toFixed(2)}</span> <span class="balance-val-currency" style="font-size: 0.7rem;">د.ل</span>`;
+                    profitValEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;width:100%;min-width:0;overflow:hidden;"><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.75rem;opacity:0.8;">الصحاري</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-bank-amount">${bankTotal.toFixed(3)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div><div style="height:1px;background:rgba(255,255,255,0.12);"></div><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.75rem;opacity:0.8;">الشمال</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="">${northTotal.toFixed(3)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div></div>`;
                 }
 
                 const duesCard = document.querySelector('.balance-card-dues');
@@ -464,11 +524,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 const netCard = document.querySelector('.balance-card-net');
                 if (netCard) netCard.className = 'balance-card balance-card-net balance-card-usdt';
                 const netTitleEl = document.getElementById('netCardTitle') || (netCard ? netCard.querySelector('.balance-card-title') : null);
-                if (netTitleEl) netTitleEl.textContent = 'USDT';
+                if (netTitleEl) netTitleEl.textContent = 'الدولار';
                 const netValEl = document.getElementById('netBalance');
                 if (netValEl) {
                     netValEl.className = 'balance-card-amount balance-val-usdt';
-                    netValEl.innerHTML = `<span class="balance-val-amount card-usdt-amount" dir="ltr" style="display: inline-block;">${usdtTotal.toFixed(2)}</span> <span class="balance-val-currency" style="font-size: 0.7rem;">$</span>`;
+                    netValEl.innerHTML = `<div style="display:flex;align-items:stretch;gap:10px;width:100%;min-width:0;margin-top:6px;"><div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;"><span style="font-size:0.8rem;opacity:0.8;">USDT</span><span style="font-weight:700;font-size:clamp(0.85rem,2.6vw,1.05rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-usdt-amount">${usdtTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">$</small></span></div><div style="width:1px;background:rgba(255,255,255,0.12);"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;"><span style="font-size:0.8rem;opacity:0.8;">USD</span><span style="font-weight:700;font-size:clamp(0.85rem,2.6vw,1.05rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="">${usdTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">$</small></span></div></div>`;
                 }
             } else {
                 // باقي المناديب: ربح الأسبوع، مستحقات، الصافي
@@ -737,7 +797,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const isDirectWithoutProduct = (vw.isDirectSale || vw.product === 'مبيعة مباشرة' || !vw.duration);
                 if (isIbrUser && isDirectWithoutProduct) {
                     const m = (vw.method || '').trim();
-                    if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
+                    if (m === 'USD') {
+                        badgeText = 'اضافة USD';
+                    } else if (m === 'المدخرات') {
+                        badgeText = 'اضافة للمدخرات';
+                    } else if (m === 'حساب الشمال') {
+                        badgeText = 'اضافة رصيد الشمال';
+                    } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
                         badgeText = 'اضافة رصيد مصرفي';
                     } else if (m === 'سداد' || m.includes('سداد')) {
                         badgeText = 'اضافة سداد';
@@ -764,6 +830,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 let badgeText = 'سحب رصيد';
                 const w = (vw.wallet || '').trim();
                 if (w === 'كاش') badgeText = 'سحب كاش';
+                else if (w === 'USD') badgeText = 'سحب USD';
+                else if (w === 'المدخرات') badgeText = 'سحب من المدخرات';
+                else if (w === 'حساب الشمال') badgeText = 'سحب الشمال';
                 else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) badgeText = 'سحب مصرفي';
                 else if (w === 'سداد' || w.includes('سداد')) badgeText = 'سحب سداد';
                 else if (w.toUpperCase() === 'USDT' || w.toUpperCase().includes('USDT')) badgeText = 'سحب USDT';
@@ -796,6 +865,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 let badgeText = 'سحب رصيد';
                 const w = (vw.wallet || '').trim();
                 if (w === 'كاش') badgeText = 'سحب كاش';
+                else if (w === 'USD') badgeText = 'سحب USD';
+                else if (w === 'المدخرات') badgeText = 'سحب من المدخرات';
+                else if (w === 'حساب الشمال') badgeText = 'سحب الشمال';
                 else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) badgeText = 'سحب مصرفي';
                 else if (w === 'سداد' || w.includes('سداد')) badgeText = 'سحب سداد';
                 else if (w.toUpperCase() === 'USDT' || w.toUpperCase().includes('USDT')) badgeText = 'سحب USDT';
@@ -1382,7 +1454,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     btnRecordWithdrawal.innerHTML = '<i class="fas fa-minus-circle"></i> تسجيل سحب رصيد';
                 }
                 if (amountLabel) amountLabel.textContent = 'القيمة المسحوبة (د.ل)';
-            } else if (wVal === 'حساب المصرفي' || wVal === 'تحويلات مصرفية' || wVal.includes('مصرف')) {
+            } else if (wVal === 'حساب المصرفي' || wVal === 'حساب الشمال' || wVal === 'تحويلات مصرفية' || wVal.includes('مصرف')) {
                 if (debtorGroupLabel) debtorGroupLabel.textContent = 'سحب مصرفي من';
                 if (debtorSelect && debtorSelect.options.length > 0) {
                     debtorSelect.options[0].textContent = 'اختر الشخص المسحوب منه السحب المصرفي...';
@@ -1593,6 +1665,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof logActivity === 'function') {
                     let actTitle = 'تسجيل سحب رصيد: ';
                     if (wallet === 'كاش') actTitle = 'تسجيل سحب كاش: ';
+                    else if (wallet === 'USD') actTitle = 'تسجيل سحب USD: ';
+                    else if (wallet === 'المدخرات') actTitle = 'تسجيل سحب من المدخرات: ';
+                    else if (wallet === 'حساب الشمال') actTitle = 'تسجيل سحب مصرفي (الشمال): ';
                     else if (wallet === 'حساب المصرفي' || wallet.includes('مصرف')) actTitle = 'تسجيل سحب مصرفي: ';
                     else if (wallet === 'سداد') actTitle = 'تسجيل سحب سداد: ';
                     else if (wallet.toUpperCase() === 'USDT') actTitle = 'تسجيل سحب USDT: ';
@@ -1677,7 +1752,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const getAmountText = (id) => {
                     const el = document.getElementById(id);
                     if (!el) return '0.00';
-                    const txt = el.textContent.replace(/[^\d.-]/g, '').trim();
+                    const src = el.querySelector('[data-amt]') || el;
+                    const txt = src.textContent.replace(/[^\d.-]/g, '').trim();
                     return txt ? parseFloat(txt).toFixed(2) : '0.00';
                 };
 

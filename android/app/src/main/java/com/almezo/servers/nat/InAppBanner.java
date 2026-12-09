@@ -76,9 +76,23 @@ public final class InAppBanner {
             }
             try {
                 display(a, title, message, image);
+                playSound(a);
                 if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
             } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }
         }, 1200);
+    }
+
+    /** صوت سيرفرات الميزو مع المربع، إلا أثناء مشاهدة فيديو (لا نقاطع صوت المشاهدة). */
+    private static void playSound(Activity a) {
+        if (a instanceof com.almezo.servers.PlayerActivity) return;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) a.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am != null && am.getRingerMode() != android.media.AudioManager.RINGER_MODE_NORMAL) return;
+            android.media.MediaPlayer mp = android.media.MediaPlayer.create(a.getApplicationContext(), R.raw.almezo_notify);
+            if (mp == null) return;
+            mp.setOnCompletionListener(android.media.MediaPlayer::release);
+            mp.start();
+        } catch (Throwable ignored) { }
     }
 
     private static void display(final Activity a, String title, String message, String image) {

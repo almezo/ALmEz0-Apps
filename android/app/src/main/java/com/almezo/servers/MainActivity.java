@@ -396,50 +396,8 @@ public class MainActivity extends BridgeActivity {
                 // المستخدم داخل التطبيق بالفعل والواجهة تعرض البانر الداخلي: لا داعي لتكرار الإشعار في شريط الحالة
                 return;
             }
-            runOnUiThread(() -> {
-                try {
-                    NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                    String channelId = "almezo_broadcast_channel";
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        NotificationChannel channel = new NotificationChannel(
-                            channelId,
-                            "تنبيهات سيرفرات الميزو",
-                            NotificationManager.IMPORTANCE_HIGH
-                        );
-                        channel.setDescription("إشعارات وتحديثات سيرفرات الميزو");
-                        channel.enableLights(true);
-                        channel.enableVibration(true);
-                        if (manager != null) {
-                            manager.createNotificationChannel(channel);
-                        }
-                    }
-
-                    Intent intent = new Intent(MainActivity.this, MainActivity.class);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    if (actionUrl != null && !actionUrl.trim().isEmpty()) {
-                        intent.putExtra("actionUrl", actionUrl.trim());
-                    }
-                    int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                        ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                        : PendingIntent.FLAG_UPDATE_CURRENT;
-                    PendingIntent pendingIntent = PendingIntent.getActivity(MainActivity.this, (int) System.currentTimeMillis(), intent, flags);
-
-                    NotificationCompat.Builder builder = new NotificationCompat.Builder(MainActivity.this, channelId)
-                        .setSmallIcon(R.mipmap.ic_launcher)
-                        .setContentTitle(title != null ? title : "سيرفرات الميزو")
-                        .setContentText(message != null ? message : "")
-                        .setStyle(new NotificationCompat.BigTextStyle().bigText(message != null ? message : ""))
-                        .setPriority(NotificationCompat.PRIORITY_HIGH)
-                        .setAutoCancel(true)
-                        .setContentIntent(pendingIntent);
-
-                    if (manager != null) {
-                        manager.notify((int) System.currentTimeMillis(), builder.build());
-                    }
-                } catch (Throwable t) {
-                    android.util.Log.e("MainActivity", "Failed to post native notification", t);
-                }
-            });
+            // نفس قناة وصوت وشكل إشعارات التطبيق (BroadcastNotifier)، والضغط يفتح الرابط فعلاً
+            com.almezo.servers.nat.BroadcastNotifier.show(MainActivity.this, null, title, message, actionUrl);
         }
 
         /*

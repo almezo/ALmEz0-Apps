@@ -30,7 +30,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isMaximized: () => ipcRenderer.invoke('is-maximized'),
     closeWindow: () => ipcRenderer.send('window-close'),
     getSystemLocale: () => ipcRenderer.invoke('system-locale'),
-    showNotification: (title, message) => ipcRenderer.send('show-notification', { title, message }),
+    showNotification: (title, message, actionUrl, id) => ipcRenderer.send('show-notification', { title, message, actionUrl, id }),
+    // الضغط على إشعار ويندوز: يُبلَّغ الموقع ليُحسب ضغطة
+    onNotificationClicked: (callback) => {
+        ipcRenderer.removeAllListeners('notification-clicked');
+        ipcRenderer.on('notification-clicked', (event, id) => callback(id));
+    },
     startUpdateDownload: (downloadUrl) => ipcRenderer.send('start-update-download', downloadUrl),
     pauseUpdateDownload: () => ipcRenderer.send('pause-update-download'),
     resumeUpdateDownload: (downloadUrl) => ipcRenderer.send('resume-update-download', downloadUrl),

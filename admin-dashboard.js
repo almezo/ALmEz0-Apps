@@ -88,6 +88,10 @@ function computeStaffLedgerSums(staffId, staffName, isIbrahim, docs, include) {
     // حسابات خاصة بمندوب ابراهيم (حساب المصرفي / سداد / USDT) من مبيعات وسحوبات المناديب
     let bankSales = 0, sadadSales = 0, usdtSales = 0;
     let bankWithdrawals = 0, sadadWithdrawals = 0, usdtWithdrawals = 0;
+    let northWithdrawals = 0, northSales = 0;
+    let savingsSales = 0, savingsWithdrawals = 0;
+    let usdSales = 0, usdWithdrawals = 0; // دولار نقدي USD (ابراهيم) // كاش المدخرات (ابراهيم)
+    // حساب الشمال: رصيد يدوي، لا تدخله المبيعات
     if (isIbrahim) {
         docs.forEach(tDoc => {
             const tData = tDoc.data();
@@ -95,7 +99,13 @@ function computeStaffLedgerSums(staffId, staffName, isIbrahim, docs, include) {
             if (tData.type === 'sale') {
                 const p = parseFloat(tData.price) || 0;
                 const m = (tData.method || '').trim();
-                if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
+                if (m === 'USD') {
+                    usdSales += p;
+                } else if (m === 'المدخرات') {
+                    if (tData.staffId === staffId) savingsSales += p;
+                } else if (m === 'حساب الشمال') {
+                    northSales += p;
+                } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
                     bankSales += p;
                 } else if (m === 'سداد' || m.includes('سداد')) {
                     sadadSales += p;
@@ -107,7 +117,13 @@ function computeStaffLedgerSums(staffId, staffName, isIbrahim, docs, include) {
                 if (isIbrTrans) {
                     const amt = parseFloat(tData.amount) || 0;
                     const w = (tData.wallet || '').trim();
-                    if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) {
+                    if (w === 'USD') {
+                        usdWithdrawals += amt;
+                    } else if (w === 'المدخرات') {
+                        savingsWithdrawals += amt;
+                    } else if (w === 'حساب الشمال') {
+                        northWithdrawals += amt;
+                    } else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) {
                         bankWithdrawals += amt;
                     } else if (w === 'سداد' || w.includes('سداد')) {
                         sadadWithdrawals += amt;
@@ -122,7 +138,7 @@ function computeStaffLedgerSums(staffId, staffName, isIbrahim, docs, include) {
 
     return {
         libyanaSales, libyanaWithdrawals, almadarSales, almadarWithdrawals, cashSales, cashWithdrawals,
-        bankSales, sadadSales, usdtSales, bankWithdrawals, sadadWithdrawals, usdtWithdrawals
+        bankSales, sadadSales, usdtSales, bankWithdrawals, sadadWithdrawals, usdtWithdrawals, northWithdrawals, northSales, savingsSales, savingsWithdrawals, usdSales, usdWithdrawals
     };
 }
 
@@ -346,6 +362,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         baseAlmadar: x.almadarSales - x.almadarWithdrawals,
                         baseCash: x.cashSales - x.cashWithdrawals,
                         baseBank: x.bankSales - x.bankWithdrawals,
+                        baseUsd: (x.usdSales || 0) - (x.usdWithdrawals || 0),
+                        baseSavings: (x.savingsSales || 0) - (x.savingsWithdrawals || 0),
+                        baseBankNorth: (x.northSales || 0) - (x.northWithdrawals || 0),
                         baseSadad: x.sadadSales - x.sadadWithdrawals,
                         baseUsdt: x.usdtSales - x.usdtWithdrawals
                     }
@@ -1730,13 +1749,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const cashTotal = cashSales - cashWithdrawals + baseCash;
 
             // حسابات ابراهيم (المصرفي / سداد / USDT) ضمن sums أعلاه
-            const { bankSales, sadadSales, usdtSales, bankWithdrawals, sadadWithdrawals, usdtWithdrawals } = sums;
+            const { bankSales, sadadSales, usdtSales, bankWithdrawals, sadadWithdrawals, usdtWithdrawals, northWithdrawals, northSales, savingsSales, savingsWithdrawals, usdSales, usdWithdrawals } = sums;
 
             const baseBank = parseFloat(staffData.baseBank) || 0;
             const baseSadad = parseFloat(staffData.baseSadad) || 0;
             const baseUsdt = parseFloat(staffData.baseUsdt) || 0;
 
             const bankTotal = bankSales - bankWithdrawals + baseBank;
+            const usdTotal = (parseFloat(staffData.baseUsd) || 0) + (usdSales || 0) - (usdWithdrawals || 0);
+            const savingsTotal = (parseFloat(staffData.baseSavings) || 0) + (savingsSales || 0) - (savingsWithdrawals || 0);
+            const northTotal = (parseFloat(staffData.baseBankNorth) || 0) + (northSales || 0) - (northWithdrawals || 0);
             const sadadTotal = sadadSales - sadadWithdrawals + baseSadad;
             const usdtTotal = usdtSales - usdtWithdrawals + baseUsdt;
 
@@ -1750,6 +1772,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 netAlmadar: almadarSales - almadarWithdrawals,
                 netCash: cashSales - cashWithdrawals,
                 netBank: bankSales - bankWithdrawals,
+                netUsd: (usdSales || 0) - (usdWithdrawals || 0),
+                netSavings: (savingsSales || 0) - (savingsWithdrawals || 0),
+                netBankNorth: (northSales || 0) - (northWithdrawals || 0),
                 netSadad: sadadSales - sadadWithdrawals,
                 netUsdt: usdtSales - usdtWithdrawals
             };
@@ -1801,15 +1826,23 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="balance-card balance-card-cash" data-staff-id="${staffId}">
                         <h4 class="balance-card-title">مطلوب كاش</h4>
-                        <div class="balance-card-amount balance-val-cash">
+                        ${isIbrahim ? `<div class="balance-val-cash"><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;width:100%;min-width:0;overflow:hidden;"><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.78rem;opacity:0.8;">المتحركات</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-cash-amount">${cashTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div><div style="height:1px;background:rgba(255,255,255,0.12);"></div><div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;"><span style="font-size:0.78rem;opacity:0.8;">المدخرات</span><span style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="">${savingsTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">د.ل</small></span></div></div></div>` : `<div class="balance-card-amount balance-val-cash">
                             <span class="balance-val-amount card-cash-amount">${cashTotal.toFixed(2)}</span> <span class="balance-val-currency">د.ل</span>
-                        </div>
+                        </div>`}
                     </div>
                     ${isIbrahim ? `
                     <div class="balance-card balance-card-profit balance-card-bank" data-staff-id="${staffId}" data-staff-name="${staffName}">
                         <h4 class="balance-card-title">حساب المصرفي</h4>
-                        <div class="balance-card-amount balance-val-bank">
-                            <span class="balance-val-amount card-bank-amount">${bankTotal.toFixed(2)}</span> <span class="balance-val-currency">د.ل</span>
+                        <div class="bank-split" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;min-width:0;overflow:hidden;">
+                            <div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;">
+                                <span style="font-size:0.78rem;opacity:0.8;">الصحاري</span>
+                                <span class="balance-val-bank" style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-bank-amount">${bankTotal.toFixed(3)}</span> <small style="font-size:0.65rem;">د.ل</small></span>
+                            </div>
+                            <div style="height:1px;background:rgba(255,255,255,0.12);"></div>
+                            <div style="display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%;">
+                                <span style="font-size:0.78rem;opacity:0.8;">الشمال</span>
+                                <span class="balance-val-bank" style="font-weight:700;font-size:clamp(0.8rem,2.6vw,0.95rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-bank-north-amount">${northTotal.toFixed(3)}</span> <small style="font-size:0.65rem;">د.ل</small></span>
+                            </div>
                         </div>
                     </div>
                     <div class="balance-card balance-card-dues balance-card-sadad" data-staff-id="${staffId}">
@@ -1819,10 +1852,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                     <div class="balance-card balance-card-net balance-card-usdt" data-staff-id="${staffId}">
-                        <h4 class="balance-card-title">USDT</h4>
-                        <div class="balance-card-amount balance-val-usdt">
-                            <span class="balance-val-amount card-usdt-amount">${usdtTotal.toFixed(2)}</span> <span class="balance-val-currency">$</span>
-                        </div>
+                        <h4 class="balance-card-title">الدولار</h4>
+                        <div class="balance-val-usdt"><div style="display:flex;align-items:stretch;gap:10px;width:100%;min-width:0;margin-top:6px;"><div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;"><span style="font-size:0.8rem;opacity:0.8;">USDT</span><span style="font-weight:700;font-size:clamp(0.85rem,2.6vw,1.05rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="card-usdt-amount">${usdtTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">$</small></span></div><div style="width:1px;background:rgba(255,255,255,0.12);"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;"><span style="font-size:0.8rem;opacity:0.8;">USD</span><span style="font-weight:700;font-size:clamp(0.85rem,2.6vw,1.05rem);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;" dir="ltr"><span class="">${usdTotal.toFixed(2)}</span> <small style="font-size:0.65rem;">$</small></span></div></div></div>
                     </div>
                     ` : `
                     <div class="balance-card balance-card-profit" data-staff-id="${staffId}" data-staff-name="${staffName}" data-cash-total="${cashTotal}" data-base-profit="${baseProfit}" data-dues-owed="${duesOwed}" data-profit-advance="${profitAdvance}">
@@ -2032,7 +2063,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const isDirectWithoutProduct = (data.isDirectSale || data.product === 'مبيعة مباشرة' || !data.duration);
                 if (isIbrTrans && isDirectWithoutProduct) {
                     const m = (data.method || '').trim();
-                    if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
+                    if (m === 'USD') {
+                        badgeText = 'اضافة USD';
+                    } else if (m === 'المدخرات') {
+                        badgeText = 'اضافة للمدخرات';
+                    } else if (m === 'حساب الشمال') {
+                        badgeText = 'اضافة رصيد الشمال';
+                    } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
                         badgeText = 'اضافة رصيد مصرفي';
                     } else if (m === 'سداد' || m.includes('سداد')) {
                         badgeText = 'اضافة سداد';
@@ -2074,6 +2111,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 let badgeText = 'سحب رصيد';
                 const w = (data.wallet || '').trim();
                 if (w === 'كاش') badgeText = 'سحب كاش';
+                else if (w === 'USD') badgeText = 'سحب USD';
+                else if (w === 'المدخرات') badgeText = 'سحب من المدخرات';
+                else if (w === 'حساب الشمال') badgeText = 'سحب الشمال';
                 else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) badgeText = 'سحب مصرفي';
                 else if (w === 'سداد' || w.includes('سداد')) badgeText = 'سحب سداد';
                 else if (w.toUpperCase() === 'USDT' || w.toUpperCase().includes('USDT')) badgeText = 'سحب USDT';
@@ -2107,6 +2147,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 let badgeText = 'سحب رصيد';
                 const w = (data.wallet || '').trim();
                 if (w === 'كاش') badgeText = 'سحب كاش';
+                else if (w === 'USD') badgeText = 'سحب USD';
+                else if (w === 'المدخرات') badgeText = 'سحب من المدخرات';
+                else if (w === 'حساب الشمال') badgeText = 'سحب الشمال';
                 else if (w === 'حساب المصرفي' || w === 'تحويلات مصرفية' || w.includes('مصرف')) badgeText = 'سحب مصرفي';
                 else if (w === 'سداد' || w.includes('سداد')) badgeText = 'سحب سداد';
                 else if (w.toUpperCase() === 'USDT' || w.toUpperCase().includes('USDT')) badgeText = 'سحب USDT';
@@ -2888,7 +2931,7 @@ window.addEventListener('keydown', (e) => {
 // - "دفعت للمندوب" يُخصم من المستحقات، ثم سلفة على ربح الأسبوع، ثم الزائد يصير مطلوب كاش.
 // - لا مطلوب كاش ولا مستحقات بالسالب.
 // - الصافي = مطلوب كاش − (المستحقات + ربح الأسبوع − السلفة). موجب: على المندوب.
-const BALANCE_BASE_FIELDS = ['baseLibyana', 'baseAlmadar', 'baseCash', 'baseProfit', 'duesOwed', 'profitAdvance', 'baseBank', 'baseSadad', 'baseUsdt'];
+const BALANCE_BASE_FIELDS = ['baseLibyana', 'baseAlmadar', 'baseCash', 'baseProfit', 'duesOwed', 'profitAdvance', 'baseBank', 'baseBankNorth', 'baseSavings', 'baseSadad', 'baseUsdt', 'baseUsd'];
 
 function roundMoney(v) {
     return Math.round((Number(v) || 0) * 100) / 100;
@@ -2917,6 +2960,9 @@ function balanceView(staffId, bases) {
         profit: share + bases.baseProfit,
         advance: bases.profitAdvance,
         bank: (live.netBank || 0) + bases.baseBank,
+        usd: (live.netUsd || 0) + bases.baseUsd,
+        savings: (live.netSavings || 0) + bases.baseSavings,
+        bankNorth: (live.netBankNorth || 0) + bases.baseBankNorth,
         sadad: (live.netSadad || 0) + bases.baseSadad,
         usdt: (live.netUsdt || 0) + bases.baseUsdt,
         share: share
@@ -2934,7 +2980,7 @@ function netLabel(net) {
 /** نص المراجعة: كل رقم قبل ← بعد، وما لم يتغيّر يُكتب بجانبه (بدون تغيير). */
 function balancePreviewText(live, before, after, notes) {
     const rows = live.isIbrahim
-        ? [['مطلوب ليبيانا', 'libyana'], ['مطلوب المدار', 'almadar'], ['مطلوب كاش', 'cash'], ['حساب المصرفي', 'bank'], ['سداد', 'sadad'], ['USDT', 'usdt']]
+        ? [['مطلوب ليبيانا', 'libyana'], ['مطلوب المدار', 'almadar'], ['المتحركات', 'cash'], ['المدخرات', 'savings'], ['الصحاري', 'bank'], ['الشمال', 'bankNorth'], ['سداد', 'sadad'], ['USDT', 'usdt'], ['USD', 'usd']]
         : [['مطلوب ليبيانا', 'libyana'], ['مطلوب المدار', 'almadar'], ['مطلوب كاش', 'cash'], ['المستحقات', 'dues'], ['ربح الأسبوع', 'profit'], ['سلفة على ربح الأسبوع', 'advance']];
     const lines = [];
     if (notes && notes.length) lines.push(notes.join('\n'), '');
@@ -2980,9 +3026,15 @@ window.editBalances = async function (staffId) {
         if (ibrahimFields) ibrahimFields.style.display = 'block';
         if (standardGroup) standardGroup.style.display = 'none';
         document.getElementById('newCashVal').value = v.cash.toFixed(2);
-        document.getElementById('newBankVal').value = v.bank.toFixed(2);
+        const savEl = document.getElementById('newSavingsVal');
+        if (savEl) savEl.value = v.savings.toFixed(2);
+        document.getElementById('newBankVal').value = v.bank.toFixed(3);
+        const northEl = document.getElementById('newBankNorthVal');
+        if (northEl) northEl.value = v.bankNorth.toFixed(3);
         document.getElementById('newSadadVal').value = v.sadad.toFixed(2);
         document.getElementById('newUsdtVal').value = v.usdt.toFixed(2);
+        const usdEl = document.getElementById('newUsdVal');
+        if (usdEl) usdEl.value = v.usd.toFixed(2);
     } else {
         if (ibrahimFields) ibrahimFields.style.display = 'none';
         if (standardGroup) standardGroup.style.display = 'block';
@@ -3149,10 +3201,13 @@ function computeBalanceEdit(live, bases, view) {
     setTarget('newAlmadarVal', 'almadar', 'baseAlmadar', live.netAlmadar, 'مطلوب المدار');
 
     if (live.isIbrahim) {
-        setTarget('newCashVal', 'cash', 'baseCash', live.netCash, 'مطلوب كاش');
-        setTarget('newBankVal', 'bank', 'baseBank', live.netBank, 'حساب المصرفي');
+        setTarget('newCashVal', 'cash', 'baseCash', live.netCash, 'المتحركات');
+        setTarget('newSavingsVal', 'savings', 'baseSavings', live.netSavings, 'المدخرات');
+        setTarget('newBankVal', 'bank', 'baseBank', live.netBank, 'الصحاري');
+        setTarget('newBankNorthVal', 'bankNorth', 'baseBankNorth', live.netBankNorth, 'الشمال');
         setTarget('newSadadVal', 'sadad', 'baseSadad', live.netSadad, 'سداد');
         setTarget('newUsdtVal', 'usdt', 'baseUsdt', live.netUsdt, 'USDT');
+        setTarget('newUsdVal', 'usd', 'baseUsd', live.netUsd, 'USD');
         return { bases: b, notes: notes };
     }
 

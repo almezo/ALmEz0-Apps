@@ -8,6 +8,11 @@ public final class DebugServers {
     private DebugServers() { }
 
     /** إشعارات المدير من سيرفر الاختبار بدل Firestore الحقيقي (فلا يُرسَل شيء للعملاء). */
+    /** جدول المباريات من سيرفر اختبار محلي (scratchpad/sports_mock.py) بدل وثيقة sports/schedule. */
+    public static String sportsScheduleUrl() {
+        return "http://10.0.2.2:8766/sports/schedule";
+    }
+
     public static String broadcastQueryUrl() {
         return "http://10.0.2.2:8765/firestore:runQuery";
     }

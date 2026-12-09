@@ -1261,7 +1261,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.0.0';
+    const CURRENT_APP_VERSION = '2.0.1';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
 
     function compareVersions(v1, v2) {
@@ -1276,6 +1276,46 @@
             if (num1 < num2) return -1;
         }
         return 0;
+    }
+
+    // ميزة «المجرّبين»: نسخة تجريبية (beta في version.json) تظهر فقط لحسابات محددة قبل إعلانها للعامة.
+    // القائمة بصمات PBKDF2 لليوزر، فلا يُكتب أي يوزر في الملف العام. أي فشل = ليس مجرّباً (لا يظهر شيء).
+    // نفس الحساب في UpdateDialog.java (المشغل الأصلي) — أي تغيير هنا يجب أن يطابقه هناك.
+    const BETA_SALT = 'almezo-beta-v1';
+    const BETA_ITER = 100000;
+    const betaFpCache = {};
+
+    async function betaFingerprint(username) {
+        const u = String(username || '').trim().toLowerCase();
+        if (!u || !window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') return '';
+        if (betaFpCache[u]) return betaFpCache[u];
+        const enc = new TextEncoder();
+        const key = await window.crypto.subtle.importKey('raw', enc.encode(u), 'PBKDF2', false, ['deriveBits']);
+        const bits = await window.crypto.subtle.deriveBits(
+            { name: 'PBKDF2', salt: enc.encode(BETA_SALT), iterations: BETA_ITER, hash: 'SHA-256' }, key, 128);
+        const fp = Array.prototype.map.call(new Uint8Array(bits), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        betaFpCache[u] = fp;
+        return fp;
+    }
+
+    async function isBetaTester(testers) {
+        if (!Array.isArray(testers) || !testers.length) return false;
+        const names = [];
+        try {
+            const accs = JSON.parse(localStorage.getItem('sp_accounts') || '[]');
+            if (Array.isArray(accs)) accs.forEach(function (a) { if (a && a.username) names.push(a.username); });
+        } catch (e) { }
+        try {
+            const su = JSON.parse(localStorage.getItem('sp_user') || 'null');
+            if (su && su.username) names.push(su.username);
+        } catch (e) { }
+        for (let i = 0; i < names.length; i++) {
+            try {
+                const fp = await betaFingerprint(names[i]);
+                if (fp && testers.indexOf(fp) >= 0) return true;
+            } catch (e) { }
+        }
+        return false;
     }
 
     // دالة جلب احتياطية متوافقة 100% مع أجهزة الأندرويد القديمة مثل TX9 Pro
@@ -1403,12 +1443,25 @@
                 }
             }
 
+            // النسخة التجريبية: للمجرّبين فقط، واختيارية دائماً، وبروابط تحميلها الخاصة
+            let betaInfo = null;
+            const beta = versionData.beta;
+            if (beta && beta.version && compareVersions(beta.version, latestVer) > 0 &&
+                compareVersions(beta.version, installedVersion) > 0) {
+                try { if (await isBetaTester(beta.testers)) betaInfo = beta; } catch (e) { }
+            }
+            if (betaInfo) {
+                latestVer = betaInfo.version;
+                if (betaInfo.title) updateTitle = betaInfo.title;
+                if (betaInfo.notes) updateNotes = betaInfo.notes;
+            }
+
             if (compareVersions(latestVer, installedVersion) <= 0) {
                 return; // التطبيق على أحدث إصدار
             }
 
             // التحقق مما إذا كان التحديث إلزامياً أو اختيارياً لتفادي إزعاج العملاء
-            const isMandatory = !!(
+            const isMandatory = !betaInfo && !!(
                 (minSupported && compareVersions(minSupported, installedVersion) > 0) ||
                 versionData.mandatory === true
             );
@@ -1427,6 +1480,7 @@
                 title: updateTitle || versionData.title,
                 notes: updateNotes || versionData.notes
             });
+            if (betaInfo && betaInfo.downloadUrls) activeVersionInfo.downloadUrls = betaInfo.downloadUrls;
 
             // لا نقاطع فيلماً أو قناة تُعرض الآن: نعيد الفحص بعد دقيقة
             if (isMediaPlaying()) {
@@ -2181,7 +2235,27 @@
     // =========================================================
     // BROADCAST NOTIFICATION CLIENT LISTENER & IN-APP PUSH
     // =========================================================
+    // صوت سيرفرات الميزو الخاص (sounds/almezo-notify.wav) — نفس صوت تطبيق أندرويد
+    let mzNotifAudio = null;
     function playNotificationChime() {
+        try {
+            if (window.mzNotifPrefs && window.mzNotifPrefs().sound === false) return;
+        } catch (e) { }
+        try {
+            if (!mzNotifAudio) {
+                mzNotifAudio = new Audio('sounds/almezo-notify.wav');
+                mzNotifAudio.preload = 'auto';
+                mzNotifAudio.volume = 0.8;
+            }
+            mzNotifAudio.currentTime = 0;
+            const pr = mzNotifAudio.play();
+            if (pr && pr.catch) pr.catch(() => playFallbackChime());
+            return;
+        } catch (e) { }
+        playFallbackChime();
+    }
+
+    function playFallbackChime() {
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!AudioCtx) return;
@@ -2233,7 +2307,7 @@
         // 2. Windows PC Native System Notification (Action Center)
         try {
             if (window.electronAPI && typeof window.electronAPI.showNotification === 'function') {
-                window.electronAPI.showNotification(notif.title, notif.message);
+                window.electronAPI.showNotification(notif.title, notif.message, notif.actionUrl || '', notif.id || '');
             }
         } catch (e) { }
 
@@ -2245,14 +2319,16 @@
                         body: notif.message,
                         icon: 'photo/logo.ico',
                         badge: 'photo/logo.ico',
-                        tag: notif.id || 'almezo_notif'
+                        tag: notif.id || 'almezo_notif',
+                        silent: true
                     });
-                    if (notif.actionUrl) {
-                        n.onclick = () => {
-                            window.focus();
-                            window.location.href = notif.actionUrl;
-                        };
-                    }
+                    // كان يفتح الرابط مكان الموقع نفسه فيخرج العميل منه، ولا يُحسب الضغط
+                    n.onclick = () => {
+                        try { window.focus(); } catch (e) { }
+                        if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(notif.id || '');
+                        if (notif.actionUrl) window.open(notif.actionUrl, '_blank', 'noopener');
+                        n.close();
+                    };
                 } else if (Notification.permission !== 'denied') {
                     Notification.requestPermission().then(perm => {
                         if (perm === 'granted') {
@@ -2272,6 +2348,8 @@
         if (existing) existing.remove();
 
         const typeBadges = {
+            'match': { label: '⚽ مباراة قوية', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)' },
+            'content': { label: '🎬 جديد الأفلام والمسلسلات', color: '#c084fc', glow: 'rgba(192, 132, 252, 0.45)' },
             'update': { label: '🚀 تحديث جديد', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)' },
             'promo': { label: '🔥 عرض خاص', color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.4)' },
             'product': { label: '✨ منتج جديد', color: '#c084fc', glow: 'rgba(192, 132, 252, 0.4)' },
@@ -2304,7 +2382,7 @@
                 </div>
                 ${notif.actionUrl ? `
                 <div class="push-banner-actions">
-                    <a href="${safeEsc(notif.actionUrl)}" class="push-action-btn" id="btnPushAction" onclick="if(window.mzMarkBroadcastClicked)window.mzMarkBroadcastClicked('${safeEsc(notif.id || '')}')">
+                    <a href="${safeEsc(notif.actionUrl)}" target="_blank" rel="noopener noreferrer" class="push-action-btn" id="btnPushAction" data-notif-id="${safeEsc(notif.id || '')}">
                         <i class="fas fa-external-link-alt"></i> فتح الرابط / التفاصيل
                     </a>
                 </div>
@@ -2429,6 +2507,11 @@
         }
 
         document.body.appendChild(banner);
+        // الضغط على زر الرابط يُحسب (بلا كود داخل onclick: المعرّف بيانات لا نص برمجي)
+        const actBtn = banner.querySelector('#btnPushAction');
+        if (actBtn) actBtn.addEventListener('click', () => {
+            if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(actBtn.getAttribute('data-notif-id') || '');
+        });
         requestAnimationFrame(() => {
             banner.classList.add('visible');
         });
@@ -2441,6 +2524,13 @@
     function initBroadcastNotificationListener() {
         if (window._almezoBroadcastListenerActive) return;
         window._almezoBroadcastListenerActive = true;
+        try {
+            if (window.electronAPI && typeof window.electronAPI.onNotificationClicked === 'function') {
+                window.electronAPI.onNotificationClicked((id) => {
+                    if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(id);
+                });
+            }
+        } catch (e) { }
         let attempts = 0;
         const maxAttempts = 30;
 

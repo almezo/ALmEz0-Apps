@@ -2887,6 +2887,69 @@ window.MizoLedger = (function () {
         }
     } catch (e) { }
 
+    // ---------------- عدّاد المشاهدات والضغطات (من السيرفر، مرة لكل جهاز/حساب) ----------------
+    var TRACK_URL = 'https://us-central1-almez0-servers.cloudfunctions.net/trackNotification';
+
+    function deviceKey() {
+        try {
+            var k = localStorage.getItem('almezo_notif_device');
+            if (!k) {
+                k = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+                localStorage.setItem('almezo_notif_device', k);
+            }
+            return k;
+        } catch (e) { return 'w-anon-' + navigator.userAgent.length; }
+    }
+
+    function platformName() {
+        if (window.electronAPI) return 'windows';
+        if (window.AndroidNativeBridge || /Android/i.test(navigator.userAgent)) return 'android-web';
+        return 'web';
+    }
+
+    /** يُبلغ السيرفر (trackNotification). يعمل بلا مكتبة functions في الصفحة. */
+    function trackNotif(id, event) {
+        if (!id || !/^[A-Za-z0-9_-]{4,60}$/.test(String(id))) return;
+        var key = 'almezo_notif_tr_' + event + '_' + id;
+        try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch (e) { }
+        var body = JSON.stringify({ data: { id: String(id), event: event, device: deviceKey(), platform: platformName() } });
+        function send(token) {
+            var headers = { 'Content-Type': 'application/json' };
+            if (token) headers.Authorization = 'Bearer ' + token;
+            try { fetch(TRACK_URL, { method: 'POST', headers: headers, body: body, keepalive: true }).catch(function () { }); } catch (e) { }
+        }
+        try {
+            var u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+            if (u && u.getIdToken) u.getIdToken().then(send, function () { send(''); });
+            else send('');
+        } catch (e) { send(''); }
+    }
+    window.mzTrackNotification = trackNotif;
+
+    // ---------------- تفضيلات العميل: أي أنواع تظهر له منبثقة ----------------
+    var PREFS_KEY = 'almezo_notif_prefs';
+    function notifPrefs() {
+        try {
+            var p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {};
+            return { match: p.match !== false, content: p.content !== false, promo: p.promo !== false, sound: p.sound !== false };
+        } catch (e) { return { match: true, content: true, promo: true, sound: true }; }
+    }
+    window.mzNotifPrefs = notifPrefs;
+    window.mzSetNotifPref = function (k, v) {
+        var p = notifPrefs();
+        p[k] = !!v;
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) { }
+    };
+    /** هل يريد العميل هذا النوع منبثقاً؟ (التحديثات والتنبيهات المهمة تظهر دائماً) */
+    function wantsType(type) {
+        var p = notifPrefs();
+        if (type === 'match') return p.match;
+        if (type === 'content') return p.content;
+        if (type === 'promo' || type === 'product') return p.promo;
+        return true;
+    }
+    window.mzWantsNotifType = wantsType;
+
     function alreadySeen(id, ts) {
         if (!id) return true;
         // 1. فحص ذاكرة الحساب المؤقتة
@@ -2930,6 +2993,8 @@ window.MizoLedger = (function () {
 
         if (window.mzBroadcastAlreadySeen) window.mzBroadcastAlreadySeen(notif.id, notif.timestamp);
         if (accountSeen.indexOf(notif.id) === -1) accountSeen.push(notif.id);
+        // العدّ في السيرفر مرة واحدة لكل جهاز/حساب (كان يزيد مع كل ظهور في كل جهاز)
+        trackNotif(notif.id, 'seen');
 
         // 2. المزامنة السحابية مع الحساب
         var db = store();
@@ -2956,23 +3021,20 @@ window.MizoLedger = (function () {
                 device: deviceLabel(),
                 seenAt: Date.now(),
                 clicked: false
-            }, { merge: true }).then(function () {
-                db.collection('broadcast_notifications').doc(notif.id).update({ seenCount: FV.increment(1) }).catch(function () { });
-            }).catch(function () { });
+            }, { merge: true }).catch(function () { });
         } catch (e) { }
     }
 
     /** يسجّل ضغط العميل على الإشعار. */
     window.mzMarkBroadcastClicked = function (id) {
+        if (!id) return;
+        trackNotif(id, 'click');
         var db = store(), user = currentUser();
-        if (!db || !user || !id) return;
+        if (!db || !user) return;
         try {
-            var FV = firebase.firestore.FieldValue;
             db.collection('notification_views').doc(id + '_' + user.uid)
                 .set({ notificationId: id, uid: user.uid, clicked: true, clickedAt: Date.now() }, { merge: true })
-                .then(function () {
-                    db.collection('broadcast_notifications').doc(id).update({ clickCount: FV.increment(1) }).catch(function () { });
-                }).catch(function () { });
+                .catch(function () { });
         } catch (e) { }
     };
 
@@ -2999,6 +3061,11 @@ window.MizoLedger = (function () {
         if (deferTimer) { clearInterval(deferTimer); deferTimer = null; }
         var notif = queue.shift();
         if (Date.now() - (notif.timestamp || 0) > WINDOW_MS) return pump(show);
+        if (!wantsType(notif.type)) {
+            // العميل كتم هذا النوع: لا منبثق ولا صوت، ويبقى في قائمة الجرس
+            markSeen(notif);
+            return pump(show);
+        }
         showing = true;
         markSeen(notif);
         try { show(notif); } catch (e) { }
@@ -3083,6 +3150,29 @@ window.MizoLedger = (function () {
                             }, function (err) {
                                 console.warn('[BroadcastNotif] Listener error:', err);
                             });
+                        // الإشعارات الشخصية (تنبيه الاشتراك، الإرسال التجريبي من المدير): كانت تظهر في الجرس فقط
+                        db.collection('broadcast_notifications')
+                            .where('targetUid', '==', u.uid)
+                            .orderBy('timestamp', 'desc')
+                            .limit(3)
+                            .onSnapshot(function (snap) {
+                                if (!snap || snap.empty) return;
+                                var mine = [];
+                                snap.forEach(function (doc) {
+                                    var data = doc.data() || {};
+                                    data.id = doc.id;
+                                    var ts = parseInt(data.timestamp || '0', 10);
+                                    if (data.active === false || data.pending === true) return;
+                                    if (!ts || Date.now() - ts > WINDOW_MS) return;
+                                    if (alreadySeen(doc.id, ts)) return;
+                                    mine.push(data);
+                                });
+                                if (!mine.length) return;
+                                mine.sort(function (a, b) { return (parseInt(b.timestamp, 10) || 0) - (parseInt(a.timestamp, 10) || 0); });
+                                for (var j = 1; j < mine.length; j++) markSeen(mine[j]);
+                                queue.push(mine[0]);
+                                pump(show);
+                            }, function () { });
                     } catch (e) {
                         console.warn('[BroadcastNotif] Setup failed:', e);
                     }
@@ -3295,7 +3385,7 @@ window.MizoLedger = (function () {
             var when = n.timestamp ? new Date(n.timestamp).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' }) : '';
             var isNew = (n.timestamp || 0) > s;
             var isSec = (n.kind === 'security_alert');
-            var icon = isSec ? 'fa-triangle-exclamation' : (n.type === 'promo' ? 'fa-fire' : (n.type === 'update' ? 'fa-rocket' : (n.type === 'product' ? 'fa-sparkles' : 'fa-bullhorn')));
+            var icon = isSec ? 'fa-triangle-exclamation' : ({ promo: 'fa-fire', update: 'fa-rocket', product: 'fa-wand-magic-sparkles', match: 'fa-futbol', content: 'fa-film' }[n.type] || 'fa-bullhorn');
             var link = /^https?:\/\//i.test(n.actionUrl || '') ? n.actionUrl : '';
             var deleteBtn = canDelete ? (
                 '<button type="button" class="mz-notif-del-btn" onclick="event.stopPropagation(); window.mzDeleteNotification(\'' + esc(n.id) + '\', \'' + (isSec ? 'security' : 'broadcast') + '\');" title="حذف هذا الإشعار نهائياً (ينحذف من جميع الأجهزة)">' +
@@ -3303,7 +3393,8 @@ window.MizoLedger = (function () {
                 '</button>'
             ) : '';
 
-            return '<div class="mz-notif-item' + (isNew ? ' is-new' : '') + (isSec ? ' is-sec' : '') + '" tabindex="0"' +
+            return '<div class="mz-notif-item' + (isNew ? ' is-new' : '') + (isSec ? ' is-sec' : '') + (n.type ? ' t-' + esc(n.type) : '') + '" tabindex="0"' +
+                ' data-id="' + esc(n.id) + '"' +
                 (link ? ' data-link="' + esc(link) + '"' : '') + '>' +
                 '<div class="mz-notif-ic"><i class="fas ' + icon + '"></i></div>' +
                 '<div class="mz-notif-body">' +
@@ -3311,7 +3402,7 @@ window.MizoLedger = (function () {
                 (n.image ? '<img class="mz-notif-img" src="' + esc(n.image) + '" alt="">' : '') +
                 '<div class="mz-notif-msg">' + esc(n.message || '') + '</div>' +
                 '<div class="mz-notif-time">' + esc(when) + (isNew ? ' • <span class="mz-notif-new">جديد</span>' : '') + '</div>' +
-                (link ? '<a class="mz-notif-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">فتح الرابط</a>' : '') +
+                (link ? '<a class="mz-notif-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer" data-notif-open="1">فتح الرابط</a>' : '') +
                 '</div>' +
                 deleteBtn +
                 '</div>';
@@ -3337,7 +3428,7 @@ window.MizoLedger = (function () {
     function panelFocusables() {
         var panel = document.getElementById('mzNotifPanel');
         if (!panel) return [];
-        return [].slice.call(panel.querySelectorAll('.mz-notif-close, .mz-notif-item'));
+        return [].slice.call(panel.querySelectorAll('.mz-notif-close, #mzNotifPrefs:not(.hidden) input[data-pref], .mz-notif-item'));
     }
 
     /**
@@ -3379,13 +3470,46 @@ window.MizoLedger = (function () {
         // OK: فتح رابط الإشعار إن وُجد، أو إغلاق النافذة من زر الإغلاق
         if (code === 13 || code === 23 || code === 66) {
             var el = document.activeElement;
+            if (el && el.matches && (el.matches('input[data-pref]') || el.id === 'mzNotifGear')) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                el.click();
+                return;
+            }
             if (el && el.classList && el.classList.contains('mz-notif-item')) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 var link = el.getAttribute('data-link');
-                if (link) window.open(link, '_blank', 'noopener');
+                if (link) {
+                    if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(el.getAttribute('data-id'));
+                    window.open(link, '_blank', 'noopener');
+                }
             }
         }
+    }
+
+    /** مفاتيح العميل: أي إشعارات تظهر له منبثقة وبصوت (تبقى كلها في هذه القائمة) */
+    function togglePrefs() {
+        var box = document.getElementById('mzNotifPrefs');
+        if (!box) return;
+        var open = box.classList.toggle('hidden') === false;
+        if (!open) return;
+        var p = window.mzNotifPrefs ? window.mzNotifPrefs() : { match: true, content: true, promo: true, sound: true };
+        var rows = [
+            ['match', 'fa-futbol', 'المباريات القوية'],
+            ['content', 'fa-film', 'أفلام ومسلسلات جديدة'],
+            ['promo', 'fa-fire', 'العروض والتخفيضات'],
+            ['sound', 'fa-volume-high', 'صوت الإشعار']
+        ];
+        box.innerHTML = '<div class="mz-notif-prefs-title">اختر الإشعارات التي تصلك:</div>' + rows.map(function (r) {
+            return '<label class="mz-notif-pref"><span><i class="fas ' + r[1] + '"></i> ' + r[2] + '</span>' +
+                '<input type="checkbox" data-pref="' + r[0] + '"' + (p[r[0]] ? ' checked' : '') + '><i class="mz-switch"></i></label>';
+        }).join('') + '<div class="mz-notif-prefs-note">التحديثات والتنبيهات المهمة تصلك دائماً.</div>';
+        [].forEach.call(box.querySelectorAll('input[data-pref]'), function (inp) {
+            inp.addEventListener('change', function () {
+                if (window.mzSetNotifPref) window.mzSetNotifPref(inp.getAttribute('data-pref'), inp.checked);
+            });
+        });
     }
 
     function closePanel() {
@@ -3418,13 +3542,24 @@ window.MizoLedger = (function () {
             '<div class="mz-notif-card">' +
             '  <div class="mz-notif-head">' +
             '    <h3><i class="fas fa-bell"></i> الإشعارات</h3>' +
+            '    <button type="button" class="mz-notif-close mz-notif-gear" id="mzNotifGear" aria-label="إعدادات الإشعارات" title="إعدادات الإشعارات"><i class="fas fa-sliders"></i></button>' +
             '    <button type="button" class="mz-notif-close" id="mzNotifClose" aria-label="إغلاق"><i class="fas fa-times"></i></button>' +
             '  </div>' +
+            '  <div class="mz-notif-prefs hidden" id="mzNotifPrefs"></div>' +
             '  <div class="mz-notif-list" id="mzNotifList"></div>' +
             '</div>';
         document.body.appendChild(panel);
         panel.addEventListener('click', function (e) { if (e.target === panel) closePanel(); });
         document.getElementById('mzNotifClose').addEventListener('click', closePanel);
+        document.getElementById('mzNotifGear').addEventListener('click', togglePrefs);
+        // الضغط على إشعار بالماوس/اللمس: يفتح رابطه ويُحسب ضغطة (كان الرابط الصغير وحده يعمل ولا يُحسب)
+        panel.addEventListener('click', function (e) {
+            var item = e.target.closest ? e.target.closest('.mz-notif-item') : null;
+            if (!item || (e.target.closest && e.target.closest('.mz-notif-del-btn'))) return;
+            var link = item.getAttribute('data-link');
+            if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(item.getAttribute('data-id'));
+            if (link && !(e.target.closest && e.target.closest('[data-notif-open]'))) window.open(link, '_blank', 'noopener');
+        });
         window.addEventListener('keydown', onPanelKey, true);
 
         updateNotifBtnVisibility();

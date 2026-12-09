@@ -45,6 +45,8 @@ import java.util.Set;
 public class BrowseActivity extends BaseActivity {
 
     public static final String EXTRA_TYPE = "type";
+    /** بحث جاهز عند الفتح (جدول المباريات: "شاهد الآن" بلا تطابق مؤكد للقناة) */
+    public static final String EXTRA_SEARCH = "search";
     private static final int COLUMNS = 5;
 
     private String type;
@@ -103,6 +105,12 @@ public class BrowseActivity extends BaseActivity {
 
         setupHeaderButtons();
         setupLists();
+        String preSearch = getIntent().getStringExtra(EXTRA_SEARCH);
+        if (preSearch != null && !preSearch.trim().isEmpty()) {
+            searchBox.setVisibility(View.VISIBLE);
+            searchInput.setText(preSearch.trim());
+            query = normalize(preSearch.trim());
+        }
         load(false);
     }
 

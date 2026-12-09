@@ -26,5 +26,19 @@
   "downloadUrls": {
     "android": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.apk",
     "windows": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe"
+  },
+  "beta": {
+    "version": "2.0.1",
+    "versionCode": 155,
+    "releaseDate": "2026-12-09",
+    "title": "🧪 نسخة تجريبية — v2.0.1",
+    "notes": "🧪 نسخة تجريبية للمجرّبين فقط: جدول المباريات ⚽ وتحسينات في الإشعارات. جرّبها وأخبرنا بأي ملاحظة.",
+    "testers": [
+      "e6e1984a135b01c2473136b4ce0dfe69"
+    ],
+    "downloadUrls": {
+      "android": "https://github.com/almezo/ALmEz0-Downloads/releases/download/beta/ALmEz0.apk",
+      "windows": "https://github.com/almezo/ALmEz0-Downloads/releases/download/beta/ALmEz0.exe"
+    }
   }
 }

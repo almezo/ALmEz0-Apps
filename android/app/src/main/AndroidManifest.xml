@@ -115,6 +115,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- الضغط على إشعار: يُحسب ثم يفتح رابطه أو التطبيق (nat.NotifOpenActivity) -->
+        <activity
+            android:name=".nat.NotifOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- تذكير "ذكّرني" قبل المباراة بـ15 دقيقة (nat.MatchReminder) -->
+        <receiver
+            android:name=".nat.MatchReminder$Receiver"
+            android:exported="false" />
         <!-- إشعارات المدير الفورية عبر FCM (nat.PushService) -->
         <service
             android:name=".nat.PushService"

@@ -1582,14 +1582,26 @@
                 <div id="ibrahimEditFields">
                     <div class="staff-form-group mt-20">
                         <label for="newCashVal" class="edit-balances-modal-label"><i
-                                class="fas fa-money-bill-wave accent-red"></i> مطلوب كاش الجديد (د.ل):</label>
-                        <input type="number" id="newCashVal" step="0.01" title="مطلوب كاش" placeholder="مطلوب كاش"
+                                class="fas fa-money-bill-wave accent-red"></i> كاش - المتحركات الجديد (د.ل):</label>
+                        <input type="number" id="newCashVal" step="0.01" title="المتحركات" placeholder="المتحركات"
+                            class="edit-balances-modal-input input-cash">
+                    </div>
+                    <div class="staff-form-group mt-20">
+                        <label for="newSavingsVal" class="edit-balances-modal-label"><i
+                                class="fas fa-piggy-bank accent-red"></i> كاش - المدخرات الجديد (د.ل):</label>
+                        <input type="number" id="newSavingsVal" step="0.01" title="المدخرات" placeholder="المدخرات"
                             class="edit-balances-modal-input input-cash">
                     </div>
                     <div class="staff-form-group mt-20">
                         <label for="newBankVal" class="edit-balances-modal-label"><i
-                                class="fas fa-university accent-bank"></i> حساب المصرفي الجديد (د.ل):</label>
-                        <input type="number" id="newBankVal" step="0.01" title="حساب المصرفي" placeholder="حساب المصرفي"
+                                class="fas fa-university accent-bank"></i> المصرفي - الصحاري الجديد (د.ل):</label>
+                        <input type="number" id="newBankVal" step="0.001" title="الصحاري" placeholder="الصحاري"
+                            class="edit-balances-modal-input input-bank">
+                    </div>
+                    <div class="staff-form-group mt-20">
+                        <label for="newBankNorthVal" class="edit-balances-modal-label"><i
+                                class="fas fa-university accent-bank"></i> المصرفي - الشمال الجديد (د.ل):</label>
+                        <input type="number" id="newBankNorthVal" step="0.001" title="الشمال" placeholder="الشمال"
                             class="edit-balances-modal-input input-bank">
                     </div>
                     <div class="staff-form-group mt-20">
@@ -1602,6 +1614,12 @@
                         <label for="newUsdtVal" class="edit-balances-modal-label"><i
                                 class="fas fa-coins accent-usdt"></i> USDT الجديد ($):</label>
                         <input type="number" id="newUsdtVal" step="0.01" title="USDT" placeholder="USDT"
+                            class="edit-balances-modal-input input-usdt">
+                    </div>
+                    <div class="staff-form-group mt-20">
+                        <label for="newUsdVal" class="edit-balances-modal-label"><i
+                                class="fas fa-dollar-sign accent-bank"></i> USD الجديد ($):</label>
+                        <input type="number" id="newUsdVal" step="0.01" title="USD" placeholder="USD"
                             class="edit-balances-modal-input input-usdt">
                     </div>
                 </div>

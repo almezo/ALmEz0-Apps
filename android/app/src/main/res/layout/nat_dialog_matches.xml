@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- جدول المباريات (زر ⚽ بجانب مساعد الميزو والإشعارات). المحتوى يُبنى في MatchesDialog -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mzm_root"
+    android:layout_width="720dp"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center"
+    android:layout_margin="20dp"
+    android:background="@drawable/nat_bg_dialog_card"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:padding="22dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="12dp"
+            android:src="@drawable/fa_futbol"
+            app:tint="#FF22C55E" />
+
+        <TextView
+            android:id="@+id/mzm_title"
+            style="@style/NatText.ExtraBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="جدول المباريات"
+            android:textSize="22sp" />
+
+        <TextView
+            android:id="@+id/mzm_subtitle"
+            style="@style/NatText.Muted"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:text="بتوقيت ليبيا"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/mzm_btn_close"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/nat_btn_social"
+            android:contentDescription="إغلاق"
+            android:focusable="true"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/fa_xmark"
+            app:tint="@color/nat_muted" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/mzm_tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal" />
+
+    <ProgressBar
+        android:id="@+id/mzm_progress"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center"
+        android:layout_marginTop="30dp"
+        android:layout_marginBottom="20dp" />
+
+    <TextView
+        android:id="@+id/mzm_empty"
+        style="@style/NatText.Muted"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="30dp"
+        android:layout_marginBottom="20dp"
+        android:gravity="center"
+        android:textSize="17sp"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/mzm_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="440dp"
+        android:layout_marginTop="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/mzm_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+</LinearLayout>

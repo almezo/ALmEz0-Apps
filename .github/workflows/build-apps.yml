@@ -156,6 +156,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout version files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            package.json
+            version.json
+          sparse-checkout-cone-mode: false
+
+      # قناة الإصدار: إن كان رقم البرنامج المبني أحدث من الرقم العام في version.json فهو نسخة تجريبية
+      # (للمجرّبين فقط) وتُرفع إلى إصدار "beta" منفصل؛ رابط التحميل العام (latest) لا يُلمس أبداً.
+      - name: Decide release channel
+        id: chan
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          PUB=$(node -p "require('./version.json').version")
+          if [ "$PKG" = "$PUB" ]; then CH=latest; else CH=beta; fi
+          echo "Built $PKG, public $PUB -> channel $CH"
+          echo "tag=$CH" >> "$GITHUB_OUTPUT"
+
       - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
@@ -169,6 +188,7 @@ jobs:
           path: release-assets
 
       - name: Create or Update GitHub Release Metadata
+        if: steps.chan.outputs.tag == 'latest'
         uses: softprops/action-gh-release@v2
         with:
           repository: almezo/ALmEz0-Downloads
@@ -183,7 +203,35 @@ jobs:
 
             تحديث تلقائي مستمر مع كل إصدار جديد.
 
+      # النسخة التجريبية: إصدار "beta" مُعلَّم كتجريبي ولا يصبح "Latest" أبداً، حتى لا يتغيّر رابط
+      # releases/latest/download الذي يحمّل منه العملاء
+      - name: Create or Update Beta Release Metadata
+        if: steps.chan.outputs.tag == 'beta'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: almezo/ALmEz0-Downloads
+          token: ${{ secrets.RELEASE_PAT }}
+          tag_name: beta
+          name: "ALmEz0 Beta (testers only)"
+          prerelease: true
+          make_latest: false
+          body: |
+            نسخة تجريبية للمجرّبين فقط — لا تُنشر للعملاء.
+
+      - name: Upload Beta Binaries
+        if: steps.chan.outputs.tag == 'beta'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: |
+          gh release delete-asset beta ALmEz0.apk --yes --repo almezo/ALmEz0-Downloads 2>/dev/null || true
+          gh release delete-asset beta ALmEz0.exe --yes --repo almezo/ALmEz0-Downloads 2>/dev/null || true
+          sleep 2
+          gh release upload beta release-assets/ALmEz0.apk --repo almezo/ALmEz0-Downloads
+          gh release upload beta release-assets/ALmEz0.exe --repo almezo/ALmEz0-Downloads
+          echo "✅ Beta binaries published (public latest untouched)"
+
       - name: Purge Stale Assets and Upload Fresh Binaries
+        if: steps.chan.outputs.tag == 'latest'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |

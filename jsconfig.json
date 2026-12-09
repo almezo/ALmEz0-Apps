@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "checkJs": false
+  },
+  "exclude": [
+    "node_modules",
+    "www",
+    "android",
+    "ios",
+    "dist-electron",
+    "dist-hosting",
+    "functions"
+  ]
+}

@@ -90,6 +90,13 @@ public class DashboardActivity extends BaseActivity {
             notifBtn.setOnClickListener(v -> NotificationsDialog.show(this, () -> setNotifBadge(0)));
         }
 
+        // جدول المباريات ⚽ بجانب الإشعارات: شارة بعدد مباريات اليوم المهمة، وأحمر نابض أثناء مباراة مهمة مباشرة
+        View matchesBtn = findViewById(R.id.dash_btn_matches);
+        if (matchesBtn != null) {
+            applyFocusScale(matchesBtn, 1.1f);
+            matchesBtn.setOnClickListener(v -> MatchesDialog.show(this));
+        }
+
         // زر قياس سرعة الإنترنت (Speed Test)
         View speedBtn = findViewById(R.id.dash_btn_speed);
         if (speedBtn != null) {
@@ -333,6 +340,31 @@ public class DashboardActivity extends BaseActivity {
     }
 
     /** يعيد حساب رقم الجرس من السيرفر (عند وصول إشعار جديد أو بعد فتح الصندوق). */
+    private android.animation.ObjectAnimator matchesPulse;
+
+    void refreshMatchesBadge() {
+        MatchesDialog.stats(this, (n, live) -> {
+            TextView badge = findViewById(R.id.dash_matches_badge);
+            View btn = findViewById(R.id.dash_btn_matches);
+            if (badge == null || btn == null) return;
+            badge.setText(n > 9 ? "9+" : String.valueOf(n));
+            badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+            btn.setBackgroundResource(live ? R.drawable.nat_btn_matches_live : R.drawable.nat_btn_matches);
+            if (live && matchesPulse == null) {
+                matchesPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(btn,
+                        android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.55f));
+                matchesPulse.setDuration(800);
+                matchesPulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                matchesPulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                matchesPulse.start();
+            } else if (!live && matchesPulse != null) {
+                matchesPulse.cancel();
+                matchesPulse = null;
+                btn.setAlpha(1f);
+            }
+        });
+    }
+
     void refreshNotifBadge() {
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
     }
@@ -464,6 +496,7 @@ public class DashboardActivity extends BaseActivity {
         }
         updateExpiryBar();
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
+        refreshMatchesBadge();
         // صندوق التحديث داخل المشغل (كان في صفحة الموقع الرئيسية فقط)
         UpdateDialog.check(this);
     }

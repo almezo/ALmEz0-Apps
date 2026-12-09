@@ -287,16 +287,21 @@ if (!gotTheLock) {
             const { Notification: ElectronNotification } = require('electron');
             if (ElectronNotification.isSupported() && data && data.title) {
                 const n = new ElectronNotification({
-                    title: data.title,
-                    body: data.message || '',
-                    icon: path.join(__dirname, '../photo/logo.ico')
+                    title: String(data.title).slice(0, 200),
+                    body: String(data.message || '').slice(0, 500),
+                    icon: path.join(__dirname, '../photo/logo.ico'),
+                    // صوت سيرفرات الميزو الخاص يعزفه البرنامج نفسه (لا صوت ويندوز الافتراضي معه)
+                    silent: true
                 });
-                // الضغط على الإشعار يُظهر البرنامج بدل ألا يفعل شيئاً
+                // الضغط: يُظهر البرنامج، ويفتح رابط الإشعار إن وُجد (واتساب، صفحة عرض...)، ويُحسب ضغطة
                 n.on('click', () => {
-                    if (!mainWindow || mainWindow.isDestroyed()) return;
-                    if (mainWindow.isMinimized()) mainWindow.restore();
-                    mainWindow.show();
-                    mainWindow.focus();
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        if (mainWindow.isMinimized()) mainWindow.restore();
+                        mainWindow.show();
+                        mainWindow.focus();
+                        if (data.id) mainWindow.webContents.send('notification-clicked', String(data.id));
+                    }
+                    if (data.actionUrl && /^https?:\/\//i.test(String(data.actionUrl))) openExternalSafe(String(data.actionUrl));
                 });
                 n.show();
             }

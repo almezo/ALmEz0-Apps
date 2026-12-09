@@ -390,37 +390,11 @@ const { initializeApp, getApps } = require("firebase-admin/app");
 const { getMessaging } = require("firebase-admin/messaging");
 if (!getApps().length) initializeApp();
 
-exports.pushBroadcastNotification = onDocumentCreated("broadcast_notifications/{notificationId}", async (event) => {
-    const doc = event.data ? event.data.data() : null;
-    if (!doc || doc.active === false) return;
-    // المجدول يُرسَل في وقته من sendScheduledNotifications، والشخصي يُرسَل لموضوع صاحبه وحده
-    if (doc.pending === true || doc.targetUid) return;
-
-    const ts = Number(doc.timestamp) || Date.now();
-    const message = {
-        topic: "broadcast",
-        data: {
-            id: String(event.params.notificationId),
-            title: String(doc.title || "سيرفرات الميزو"),
-            message: String(doc.message || ""),
-            actionUrl: String(doc.actionUrl || ""),
-            ts: String(ts)
-        },
-        android: {
-            priority: "high",
-            // نفس نافذة الـ48 ساعة في التطبيق: جهاز مطفأ لأكثر منها لا يستلم إشعاراً قديماً
-            ttl: 48 * 60 * 60 * 1000
-        }
-    };
-
-    try {
-        const id = await getMessaging().send(message);
-        logger.info("broadcast push sent", { notificationId: event.params.notificationId, fcmId: id });
-    } catch (err) {
-        // الفحص الدوري في التطبيق يوصل الإشعار خلال 15 دقيقة حتى لو فشل هذا الإرسال
-        logger.error("broadcast push failed", { notificationId: event.params.notificationId, error: err.message });
-    }
-});
+// الإرسال الفعلي والعدّادات والإشعارات التلقائية في notifications.js
+const sports = require("./sports")({ aiCallGemini, GEMINI_API_KEY, logger });
+Object.assign(exports, sports.functions);
+const notif = require("./notifications")({ aiCallGemini, GEMINI_API_KEY, AI_ADMIN_UID, logger, sports });
+Object.assign(exports, notif.functions);
 
 // =============================================
 // ترحيل أرباح الأسبوع للمستحقات من السيرفر (المنطق في rollover.js)
@@ -476,44 +450,6 @@ exports.logTransactionDeleted = onDocumentDeletedWithAuthContext("transactions/{
         createdAt: Date.now(),
         timestamp: FieldValue.serverTimestamp()
     });
-});
-
-// =============================================
-// الإشعارات المجدولة
-// =============================================
-// إشعار يُكتب بـ pending=true وscheduledFor لا يظهر للعملاء. هذه الدالة تعمل كل خمس دقائق،
-// فتفتح كل إشعار حان وقته (pending=false) فيصل فوراً لكل الأجهزة، ويُرسل Push لأندرويد.
-exports.sendScheduledNotifications = onSchedule({ schedule: "*/5 * * * *", timeZone: "Africa/Tripoli" }, async () => {
-    const { getFirestore: fs } = require("firebase-admin/firestore");
-    const now = Date.now();
-    const snap = await fs().collection("broadcast_notifications")
-        .where("pending", "==", true)
-        .where("scheduledFor", "<=", now)
-        .limit(20)
-        .get();
-    if (snap.empty) return;
-
-    for (const doc of snap.docs) {
-        const d = doc.data() || {};
-        // وقت الظهور = وقت الإرسال الفعلي، حتى تبدأ نافذة الـ48 ساعة من الآن
-        await doc.ref.update({ pending: false, timestamp: now, sentAt: now });
-        try {
-            await getMessaging().send({
-                topic: "broadcast",
-                data: {
-                    id: doc.id,
-                    title: String(d.title || "سيرفرات الميزو"),
-                    message: String(d.message || ""),
-                    actionUrl: String(d.actionUrl || ""),
-                    ts: String(now)
-                },
-                android: { priority: "high", ttl: 48 * 60 * 60 * 1000 }
-            });
-        } catch (err) {
-            logger.error("scheduled push failed", { id: doc.id, error: err.message });
-        }
-        logger.info("scheduled notification sent", { id: doc.id, title: d.title });
-    }
 });
 
 // =============================================
@@ -582,7 +518,7 @@ exports.subscriptionExpiryReminders = onSchedule({ schedule: "0 10 * * *", timeZ
         try {
             await getMessaging().send({
                 topic: "u_" + d.uid,
-                data: { id: "exp_" + doc.id + "_" + stage.key, title: stage.title, message: stage.body(serverName), actionUrl: "", ts: String(now) },
+                data: notif.pushData("exp_" + doc.id + "_" + stage.key, { title: stage.title, message: stage.body(serverName), type: "general", kind: "subscription_expiry" }, now),
                 android: { priority: "high", ttl: 48 * 60 * 60 * 1000 }
             });
         } catch (err) {

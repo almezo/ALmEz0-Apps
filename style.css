@@ -8459,9 +8459,8 @@ body.platform-electron {
     position: fixed;
     inset: 0;
     z-index: 99999;
-    background: rgba(8, 12, 22, 0.88);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    /* بلا backdrop-filter: التمويه خلف جدول من مئات الصفوف كان يعيد الرسم مع كل تمرير وكتابة */
+    background: rgba(6, 9, 17, 0.94);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -9965,3 +9964,48 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
 /* نوافذ SweetAlert (مثل "حسابات ناقصة") فوق مركز ذكاء العملاء (99999) وأي نافذة أخرى،
    وكانت تُفتح خلفه فلا تُرى */
 .swal2-container { z-index: 2147483100 !important; }
+
+/* ===== إعدادات الإشعارات داخل نافذة الجرس + ألوان الأنواع الجديدة ===== */
+.mz-notif-gear { margin-inline-start: auto; }
+.mz-notif-prefs { margin: 0 14px 10px; padding: 12px 14px; border-radius: 13px; background: rgba(34,197,94,.06); border: 1px solid rgba(34,197,94,.22); }
+.mz-notif-prefs.hidden { display: none; }
+.mz-notif-prefs-title { color: #e2e8f0; font-weight: 800; font-size: .86rem; margin-bottom: 8px; }
+.mz-notif-pref { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 2px; color: #cbd5e1; font-size: .86rem; cursor: pointer; position: relative; }
+.mz-notif-pref span i { width: 18px; color: #4ade80; }
+.mz-notif-pref input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mz-notif-pref .mz-switch { width: 38px; height: 21px; border-radius: 21px; background: rgba(148,163,184,.35); position: relative; transition: background .2s; flex-shrink: 0; }
+.mz-notif-pref .mz-switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: right .2s; }
+.mz-notif-pref input:checked + .mz-switch { background: #22c55e; }
+.mz-notif-pref input:checked + .mz-switch::after { right: 20px; }
+.mz-notif-pref input:focus-visible + .mz-switch, .mz-notif-pref input:focus + .mz-switch { outline: 2px solid #fbbf24; outline-offset: 2px; }
+.mz-notif-prefs-note { color: #64748b; font-size: .74rem; margin-top: 6px; }
+.mz-notif-item { cursor: pointer; }
+.mz-notif-item.t-match .mz-notif-ic { color: #38bdf8; }
+.mz-notif-item.t-content .mz-notif-ic { color: #c084fc; }
+
+/* ===== نافذة الإشعارات: إصلاحات + تبويب الإشعارات التلقائية ===== */
+.broadcast-select, .broadcast-input { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.broadcast-select { padding-inline-end: 28px; }
+.broadcast-tabs { flex-wrap: wrap; }
+.broadcast-tab { white-space: nowrap; }
+.bc-test-btn { border-color: rgba(56,189,248,.45) !important; color: #38bdf8 !important; }
+.bc-test-btn:hover { background: rgba(56,189,248,.1) !important; }
+.bc-auto-card { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; color: #cbd5e1; font-size: .86rem; }
+.bc-auto-head { color: #fff; font-weight: 800; font-size: .95rem; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+.bc-auto-head i { color: #4ade80; }
+.bc-auto-rules { margin: 0; padding-inline-start: 18px; line-height: 1.8; color: #94a3b8; }
+.bc-auto-today { margin-top: 8px; color: #fbbf24; font-weight: 700; }
+.bc-auto-note { color: #94a3b8; font-size: .8rem; line-height: 1.7; margin: 4px 0 10px; }
+.bc-auto-switch { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #e2e8f0; margin: 6px 0 10px; cursor: pointer; }
+.bc-auto-switch input { width: 18px; height: 18px; accent-color: #22c55e; }
+.bc-auto-field { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #cbd5e1; }
+.bc-auto-field select { background: rgba(255,255,255,.06); color: #fff; border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 5px 8px; font-family: inherit; }
+.bc-auto-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.bc-auto-row > .broadcast-input, .bc-auto-row > .broadcast-select { flex: 1 1 140px; }
+.bc-auto-sub { color: #e2e8f0; font-weight: 700; margin: 10px 0 6px; }
+.bc-auto-item { background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.07); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; line-height: 1.6; }
+.bc-auto-item small { color: #fbbf24; margin-inline-start: 6px; }
+.bc-auto-warn { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; border-radius: 10px; padding: 10px 12px; line-height: 1.7; }
+.bc-ok { color: #4ade80; font-weight: 700; }
+.bc-bad { color: #f87171; font-weight: 700; }
+.bc-auto-actions { display: flex; justify-content: center; padding: 4px 0 8px; }

@@ -338,6 +338,40 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </FrameLayout>
+
+    <!-- جدول المباريات ⚽ -->
+    <FrameLayout
+        android:id="@+id/dash_btn_matches"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:layout_marginStart="12dp"
+        android:background="@drawable/nat_btn_matches"
+        android:clickable="true"
+        android:contentDescription="جدول المباريات"
+        android:focusable="true">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:src="@drawable/fa_futbol"
+            app:tint="#FFFFFFFF" />
+
+        <TextView
+            android:id="@+id/dash_matches_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:layout_gravity="top|end"
+            android:background="@drawable/nat_badge_red"
+            android:gravity="center"
+            android:minWidth="22dp"
+            android:paddingStart="5dp"
+            android:paddingEnd="5dp"
+            android:textColor="#FF111111"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
     </LinearLayout>
 
     <!-- حاوية أزرار التحكم السفلية: قياس السرعة وتغيير اللغة -->

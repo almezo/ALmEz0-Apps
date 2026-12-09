@@ -24,6 +24,8 @@ public class PushService extends FirebaseMessagingService {
         String body = null;
         String id = null;
         String actionUrl = null;
+        String type = "";
+        String image = "";
         long ts = 0;
 
         if (d != null && !d.isEmpty()) {
@@ -31,6 +33,10 @@ public class PushService extends FirebaseMessagingService {
             title = d.get("title");
             body = d.get("message");
             actionUrl = d.get("actionUrl");
+            if (d.get("type") != null) type = d.get("type");
+            // صورة https تصل في الرسالة؛ المرفوعة من الجهاز أكبر من حد FCM فتُجلب من وثيقة الإشعار
+            if (d.get("image") != null) image = d.get("image");
+            else if ("1".equals(d.get("hasImage"))) image = "#doc";
             try { ts = Long.parseLong(d.get("ts")); } catch (Exception ignored) { }
         }
         if (message.getNotification() != null) {
@@ -47,7 +53,8 @@ public class PushService extends FirebaseMessagingService {
             return;
         }
         if (BroadcastNotifier.markSeen(this, id, ts)) {
-            BroadcastNotifier.show(this, id, title, body, actionUrl);
+            InAppBanner.setNextImage("#doc".equals(image) ? "" : image);
+            BroadcastNotifier.show(this, id, title, body, actionUrl, type, image);
         }
     }
 
