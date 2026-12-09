@@ -346,16 +346,16 @@
         android:layout_height="58dp"
         android:layout_marginStart="12dp"
         android:background="@drawable/nat_btn_matches"
+        android:foreground="@drawable/nat_ball_shade"
         android:clickable="true"
         android:contentDescription="جدول المباريات"
         android:focusable="true">
 
+        <!-- الكرة نفسها (أبيض وأسود) تملأ الزر كاملاً -->
         <ImageView
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_gravity="center"
-            android:src="@drawable/fa_futbol"
-            app:tint="#FFFFFFFF" />
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/nat_soccer_ball" />
 
         <TextView
             android:id="@+id/dash_matches_badge"

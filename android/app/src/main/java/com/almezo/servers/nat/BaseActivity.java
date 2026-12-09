@@ -40,6 +40,24 @@ public abstract class BaseActivity extends AppCompatActivity {
         getWindow().setBackgroundDrawable(null);
     }
 
+    private static long lastExitBackAt = 0;
+
+    /**
+     * البرنامج مشغل الميزو فقط (لا صفحة رئيسية للموقع): الرجوع من الشاشة الأولى للمشغل يُظهر
+     * "اضغط مرة أخرى للخروج"، والضغطة الثانية خلال ثانيتين تغلق البرنامج كله (كل الشاشات،
+     * ومنها صفحة البوابة تحتها)، فلا تنكشف أي صفحة من الموقع.
+     */
+    protected void exitOnDoubleBack() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastExitBackAt < 2000) {
+            lastExitBackAt = 0;
+            finishAffinity();
+            return;
+        }
+        lastExitBackAt = now;
+        Ui.toast(this, "اضغط مرة أخرى للخروج من التطبيق", true);
+    }
+
     @Override
     protected void onPostCreate(@Nullable Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);

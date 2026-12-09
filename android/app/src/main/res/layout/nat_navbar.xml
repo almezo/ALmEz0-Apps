@@ -71,6 +71,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <!-- لا صفحة رئيسية للموقع داخل البرنامج: الزر مخفي دائماً (يبقى للتوافق مع NavBar) -->
         <ImageButton
             android:id="@+id/nav_btn_home"
             style="@style/NatNavButton"
@@ -78,11 +79,13 @@
             android:background="@drawable/nat_nav_btn_home"
             android:contentDescription="الرجوع للرئيسية"
             android:src="@drawable/fa_house"
+            android:visibility="gone"
             app:tint="@color/nat_nav_home" />
 
         <ImageButton
             android:id="@+id/nav_btn_accounts"
             style="@style/NatNavButton"
+            android:layout_marginStart="0dp"
             android:background="@drawable/nat_nav_btn_accounts"
             android:contentDescription="قوائم التشغيل وتبديل السيرفر"
             android:src="@drawable/fa_layer_group"

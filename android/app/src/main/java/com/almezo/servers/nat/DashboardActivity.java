@@ -57,7 +57,8 @@ public class DashboardActivity extends BaseActivity {
         setContentView(R.layout.nat_activity_dashboard);
 
         nav = new NavBar(this);
-        nav.home.setOnClickListener(v -> exitToHome());
+        // لا زر رجوع للصفحة الرئيسية: البرنامج مشغل الميزو فقط
+        if (nav.home != null) nav.home.setVisibility(View.GONE);
         nav.accounts.setOnClickListener(v -> AccountsDialog.show(this));
         nav.profile.setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));
         nav.logout.setOnClickListener(v -> confirmLogout());
@@ -342,25 +343,27 @@ public class DashboardActivity extends BaseActivity {
     /** يعيد حساب رقم الجرس من السيرفر (عند وصول إشعار جديد أو بعد فتح الصندوق). */
     private android.animation.ObjectAnimator matchesPulse;
 
+    /** شارة كرة الجدول: عدد المباريات المهمة اليوم (برتقالية)، وحمراء نابضة أثناء مباراة مهمة مباشرة.
+     *  الكرة نفسها تبقى بيضاء وسوداء دائماً حتى لا تشبه زر الإشعارات الأحمر. */
     void refreshMatchesBadge() {
         MatchesDialog.stats(this, (n, live) -> {
             TextView badge = findViewById(R.id.dash_matches_badge);
-            View btn = findViewById(R.id.dash_btn_matches);
-            if (badge == null || btn == null) return;
-            badge.setText(n > 9 ? "9+" : String.valueOf(n));
-            badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
-            btn.setBackgroundResource(live ? R.drawable.nat_btn_matches_live : R.drawable.nat_btn_matches);
+            if (badge == null) return;
+            badge.setText(n > 9 ? "9+" : String.valueOf(Math.max(n, 1)));
+            badge.setBackgroundResource(live ? R.drawable.nat_badge_live : R.drawable.nat_badge_red);
+            badge.setTextColor(live ? 0xFFFFFFFF : 0xFF111111);
+            badge.setVisibility(live || n > 0 ? View.VISIBLE : View.GONE);
             if (live && matchesPulse == null) {
-                matchesPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(btn,
-                        android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.55f));
-                matchesPulse.setDuration(800);
+                matchesPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(badge,
+                        android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.45f));
+                matchesPulse.setDuration(700);
                 matchesPulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
                 matchesPulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
                 matchesPulse.start();
             } else if (!live && matchesPulse != null) {
                 matchesPulse.cancel();
                 matchesPulse = null;
-                btn.setAlpha(1f);
+                badge.setAlpha(1f);
             }
         });
     }
@@ -468,18 +471,10 @@ public class DashboardActivity extends BaseActivity {
         confirm.requestFocus();
     }
 
-    /**
-     * الخروج من المشغل إلى الشاشة الرئيسية يمرّ بافتتاحية "سيرفرات الميزو"، بنفس تصميم
-     * افتتاحية دخول المشغل، فيبقى الانتقال بين العالمين واضحاً ومتناسقاً.
-     */
-    private void exitToHome() {
-        IntroActivity.showHome(this);
-        finish();
-    }
-
+    /** الرجوع من لوحة المشغل: ضغطتان للخروج من البرنامج (لا صفحة رئيسية للموقع بعد اليوم). */
     @Override
     public void onBackPressed() {
-        exitToHome();
+        exitOnDoubleBack();
     }
 
     @Override
@@ -506,5 +501,12 @@ public class DashboardActivity extends BaseActivity {
         super.onPause();
         if (nav != null) nav.stop();
         ui.removeCallbacks(statusTicker);
+    }
+
+    @Override
+    protected void onDestroy() {
+        // نبض "مباشر" لا نهائي: لا يبقى يعمل بعد إغلاق الشاشة
+        if (matchesPulse != null) { matchesPulse.cancel(); matchesPulse = null; }
+        super.onDestroy();
     }
 }

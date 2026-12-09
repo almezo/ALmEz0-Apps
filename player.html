@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 
     <!-- Custom CSS -->
-    <link href="splayer.css?v=25.4" rel="stylesheet" />
+    <link href="splayer.css?v=25.5" rel="stylesheet" />
     <!-- Font Awesome -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet" />
     <!-- Screen Intelligence & App Bridge for Mobile & Desktop -->
@@ -129,7 +129,8 @@
                 };
                 document.documentElement.style.visibility = 'hidden';
                 bridge.openNativePlayer(JSON.stringify(data));
-                window.location.replace('index.html');
+                // native=1: البوابة لا تعيد فتح المشغل الأصلي من تحته (حلقة)، بل تعرض زر الفتح فقط
+                window.location.replace('index.html?native=1');
             } catch (e) { }
         })();
     </script>
@@ -225,9 +226,7 @@
         <!-- AUTH SCREEN 1: SERVER CODE (الافتراضي الظاهر فوراً لمنع الشاشة السوداء في أجهزة TV Box) -->
         <div class="app-screen-container auth-container" id="auth1-screen" dir="rtl">
             <div class="auth-card auto-style-1" dir="rtl">
-                <a href="index.html" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" title="الرجوع للرئيسية" class="btn-home-return auto-style-2">
-                    <i class="fas fa-home"></i>
-                </a>
+                <!-- لا زر رجوع للصفحة الرئيسية: البرنامج مشغل الميزو فقط (الإغلاق والتصغير من أزرار النافذة أعلى الشاشة) -->
                 <!-- زرين دائريين أعلى يسار البطاقة للحسابات المحفوظة ونمط الجهاز بدون أسماء -->
                 <div class="auth-top-actions-left">
                     <button type="button" onclick="openPlaylistsModal()" id="btnSavedAccountsAuth" class="btn-auth-circular btn-auth-accounts hidden" title="الحسابات المحفوظة وتبديل السيرفر">
@@ -319,9 +318,9 @@
             <!-- الجهة اليسرى: الأزرار متساوية الحجم وبترتيبك المطلوب -->
             <div class="nav-right">
                 <div class="nav-user nav-user-custom">
-                    <!-- 1. زر الهوم / الرجوع -->
-                    <a href="index.html" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" class="nav-action-btn nav-btn-home" id="navReturnBtn" title="الرجوع للرئيسية">
-                        <i class="fas fa-home"></i>
+                    <!-- 1. زر الرجوع للوحة المشغل: في الشاشات الداخلية فقط (لا صفحة رئيسية للموقع داخل البرنامج) -->
+                    <a href="#" class="nav-action-btn nav-btn-home" id="navReturnBtn" title="الرجوع للشاشة الرئيسية للمشغل" style="display: none;">
+                        <i class="fas fa-arrow-left"></i>
                     </a>
                     <!-- 2. زر قوائم التشغيل والسيرفرات (تعدد الحسابات) -->
                     <button onclick="openPlaylistsModal()" class="nav-action-btn nav-btn-accounts" id="navAccountsBtn"
@@ -972,7 +971,7 @@
             <script src="player-lang.js?v=1.2"></script>
             <script src="splayer.js?v=34.9"></script>
             <script src="downloads-ui.js?v=4099.1"></script>
-            <script src="matches.js?v=1.0"></script>
+            <script src="matches.js?v=1.1"></script>
             <!-- AlMeZ0 AI Assistant (Voice & Text Intelligence) -->
             <script src="ai-config.js?v=2.0"></script>
             <script src="ai-assistant.js?v=2.1"></script>

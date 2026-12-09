@@ -13,13 +13,20 @@
             document.documentElement.classList.add('platform-native');
         }
 
-        // داخل البرنامج: أول فتح ينتقل مباشرة لافتتاحية المشغل، فالصفحة الرئيسية للموقع لا تُرسم إطلاقاً
-        // (كانت تظهر أجزاء من الثانية قبل الافتتاحية). تُخفى فقط إن كان مسجلاً وهذا أول فتح في الجلسة؛
-        // ومهلة أمان 4 ثوانٍ تُظهرها إن لم يحدث الانتقال لأي سبب.
+        // داخل البرنامج (أندرويد / الكمبيوتر) لا توجد صفحة رئيسية للموقع إطلاقاً: البرنامج مشغل الميزو فقط.
+        // هذه الصفحة فيه مجرد بوابة: تسجيل الدخول أو إنشاء حساب ثم المشغل مباشرة (mzAppGate أدناه).
+        // المسجّل ينتقل للمشغل فوراً، فلا يُرسم شيء من الصفحة (مهلة أمان 4 ثوانٍ تُظهر البوابة إن تعذّر الانتقال).
         (function () {
             try {
-                var inApp = isNativeEarly || !!window.AndroidNativeBridge;
-                if (!inApp || sessionStorage.getItem('almezo_app_started') === '1') return;
+                // البرنامج الحقيقي فقط (كمبيوتر / أندرويد / ملف محلي). لا isNativeEarly: يشمل موقعاً مضافاً
+                // لشاشة آيفون الرئيسية (standalone)، وهو الموقع نفسه لا البرنامج.
+                var inApp = !!(window.electronAPI && window.electronAPI.isElectron)
+                    || !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
+                    || !!window.AndroidNativeBridge
+                    || window.location.protocol === 'file:';
+                if (!inApp) return;
+                document.documentElement.classList.add('mz-app-gate');
+                if (/[?&]native=1\b/.test(location.search)) return;
                 var cached = localStorage.getItem('almezo_cached_user');
                 if (!cached || cached.length < 5) return;
                 var st = document.createElement('style');
@@ -91,6 +98,39 @@
     <!-- تنسيق غطاء الإقلاع هنا لا في سمة style على العنصر: يُقرأ قبل جسم الصفحة فيُرسم
          الغطاء مع أول بكسل كما كان، دون تنسيق مضمّن (تحذير no-inline-styles). -->
     <style>
+        /* بوابة البرنامج: داخل تطبيق أندرويد وبرنامج الكمبيوتر لا تظهر أي صفحة من الموقع */
+        #mzAppGate { display: none; }
+        html.mz-app-gate body > header,
+        html.mz-app-gate body > main,
+        html.mz-app-gate body > footer,
+        html.mz-app-gate #pwa-install-container,
+        html.mz-app-gate #mzNotifBtn,
+        html.mz-app-gate #mzNotifPanel,
+        html.mz-app-gate .float-whatsapp,
+        html.mz-app-gate .whatsapp-float { display: none !important; }
+        html.mz-app-gate, html.mz-app-gate body { background: #0a0d12; min-height: 100%; }
+        html.mz-app-gate #mzAppGate {
+            display: flex; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50;
+            flex-direction: column; align-items: center; justify-content: center; text-align: center;
+            padding: 24px; background: radial-gradient(circle at 50% 35%, #12301f 0%, #0a0d12 62%);
+        }
+        .mz-gate-logo { width: 118px; height: 118px; object-fit: contain; margin-bottom: 18px; filter: drop-shadow(0 10px 30px rgba(34,197,94,.35)); }
+        .mz-gate-title { color: #fff; font-size: 30px; font-weight: 900; margin: 0 0 6px; }
+        .mz-gate-sub { color: #4ade80; font-size: 14px; font-weight: 800; letter-spacing: 3px; margin: 0 0 18px; direction: ltr; }
+        .mz-gate-text { color: #cbd5e1; font-size: 16px; line-height: 1.9; max-width: 460px; margin: 0 0 26px; }
+        .mz-gate-actions { display: flex; flex-direction: column; align-items: stretch; width: 100%; max-width: 340px; }
+        .mz-gate-btn {
+            display: flex; align-items: center; justify-content: center; margin-bottom: 12px;
+            padding: 15px 22px; border-radius: 14px; border: 2px solid transparent; cursor: pointer;
+            font-family: inherit; font-size: 17px; font-weight: 800; color: #fff;
+            background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 10px 26px rgba(34,197,94,.3);
+            transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+        }
+        .mz-gate-btn i { margin-left: 10px; }
+        .mz-gate-btn.alt { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.18); box-shadow: none; }
+        .mz-gate-btn:hover, .mz-gate-btn:focus, .mz-gate-btn.tv-focused { outline: none; transform: scale(1.04); border-color: #fff; }
+        .mz-gate-hidden { display: none !important; }
+        .mz-gate-note { color: #64748b; font-size: 13px; margin-top: 10px; }
         #mizo-boot-overlay {
             position: fixed;
             inset: 0;
@@ -123,6 +163,20 @@
     </script>
 
 
+    <!-- بوابة البرنامج (أندرويد والكمبيوتر فقط): تسجيل الدخول أو إنشاء حساب ثم مشغل الميزو.
+         البرنامج بلا صفحة رئيسية للموقع، فالصفحة الرئيسية تبقى في الموقع على المتصفح فقط. -->
+    <div id="mzAppGate" dir="rtl" aria-live="polite">
+        <img src="photo/logo-clean.png" alt="ALmEz0" class="mz-gate-logo">
+        <h1 class="mz-gate-title">مشغل الميزو</h1>
+        <p class="mz-gate-sub">ALmEz0 PLAYER</p>
+        <p class="mz-gate-text" id="mzGateText">سجّل الدخول بنفس حسابك في موقع سيرفرات الميزو، أو أنشئ حساباً جديداً، وسيفتح لك المشغل مباشرة.</p>
+        <div class="mz-gate-actions">
+            <button type="button" class="mz-gate-btn" id="mzGateLogin"><i class="fas fa-right-to-bracket"></i> تسجيل الدخول</button>
+            <button type="button" class="mz-gate-btn alt" id="mzGateRegister"><i class="fas fa-user-plus"></i> إنشاء حساب جديد</button>
+            <button type="button" class="mz-gate-btn mz-gate-hidden" id="mzGateOpen"><i class="fas fa-play"></i> فتح مشغل الميزو</button>
+        </div>
+    </div>
+
     <!-- Dazzling Animated App Launch Splash Screen (Plays Once Per Session) -->
     <div id="app-launch-splash" class="app-launch-splash">
         <div class="splash-ambient-glow"></div>
@@ -154,12 +208,28 @@
                       && window.Capacitor.isNativePlatform() && !(window.electronAPI && window.electronAPI.isElectron));
             if (isAndroidApp) return;
 
-            if (window.MizoIntro) {
+            function launchIntro() {
+                if (!window.MizoIntro) return;
+                // داخل البرنامج: لا افتتاحية "سيرفرات الميزو" (البرنامج مشغل الميزو فقط). المسجّل ينتقل
+                // للمشغل وافتتاحيته هناك، وغير المسجّل يرى افتتاحية المشغل مرة في الجلسة ثم البوابة.
+                if (document.documentElement.classList.contains('mz-app-gate')) {
+                    var cached = null;
+                    try { cached = localStorage.getItem('almezo_cached_user'); } catch (e) { }
+                    var goingToPlayer = cached && cached.length > 5 && !/[?&]native=1\b/.test(location.search);
+                    if (goingToPlayer) return;
+                    try {
+                        if (sessionStorage.getItem('mizo_launch_intro') === '1') { window.MizoIntro.dismissBootOverlay(); return; }
+                        sessionStorage.setItem('mizo_launch_intro', '1');
+                    } catch (e) { }
+                    window.MizoIntro.show('player');
+                    return;
+                }
                 window.MizoIntro.showOnLaunch();
+            }
+            if (window.MizoIntro) {
+                launchIntro();
             } else {
-                document.addEventListener('DOMContentLoaded', function () {
-                    if (window.MizoIntro) window.MizoIntro.showOnLaunch();
-                });
+                document.addEventListener('DOMContentLoaded', launchIntro);
             }
         })();
     </script>
@@ -237,7 +307,8 @@
                 </div>
             </div>
             <div class="pwa-install-actions">
-                <button id="pwa-install-btn" class="pwa-install-button" onclick="if (typeof promptPwaInstall === 'function') { promptPwaInstall(); } else { window.location.href='https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.apk'; }"><i class="fas fa-download"></i> تثبيت التطبيق</button>
+                <!-- بلا onclick مباشر لرابط الملف: كان يُنزّل التطبيق دون تسجيل الدخول. التنزيل في ui.js بعد التحقق من الدخول -->
+                <button id="pwa-install-btn" class="pwa-install-button"><i class="fas fa-download"></i> تثبيت التطبيق</button>
                 <button id="pwa-close-btn" class="pwa-close-button" title="إغلاق" onclick="const b = document.getElementById('pwa-install-container'); if (b) b.style.display='none';"><i class="fas fa-times"></i></button>
             </div>
         </div>
@@ -397,16 +468,18 @@
         }
 
         function mzIsSiteLoggedIn() {
-            if (typeof isUserLoggedIn === 'function' && isUserLoggedIn()) return true;
+            // بلا إنترنت لا تُحمَّل مكتبة Firebase فيرمي isUserLoggedIn خطأً: كان البرنامج يعلق في البوابة
+            // ولا يصل العميل لمشغله ولا لتنزيلاته. الحساب المحفوظ على الجهاز يكفي هنا.
+            try { if (typeof isUserLoggedIn === 'function' && isUserLoggedIn()) return true; } catch (e) { }
             var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
             if (!cached) return false;
             try { var u = JSON.parse(cached); return !!(u && (u.uid || u.phone || u.name)); } catch (e) { return false; }
         }
 
         /** طلب تسجيل الدخول أو إنشاء حساب، ثم يكمل نحو المشغل (أو تنزيل البرنامج في المتصفح) تلقائياً. */
-        function mzRequireLoginForPlayer(message) {
+        function mzRequireLoginForPlayer(message, tab) {
             sessionStorage.setItem('almezo_redirect_to_player', '1');
-            if (typeof openLoginModal === 'function') openLoginModal('login');
+            if (typeof openLoginModal === 'function') openLoginModal(tab === 'register' ? 'register' : 'login');
             if (typeof showToast === 'function') showToast(message, 'info', 6000);
         }
 
@@ -486,50 +559,75 @@
                 }
             }
 
-            // داخل البرنامج (أندرويد / ويندوز): أول فتح للبرنامج يذهب لمشغل الميزو مباشرة، أو لتسجيل
-            // الدخول أولاً إن لم يكن مسجلاً. الصفحة الرئيسية تبقى متاحة اختيارياً من زر الهوم في المشغل
-            // (العلامة في sessionStorage تُصفَّر فقط عند إغلاق البرنامج، فالرجوع للهوم لا يعيد التحويل).
-            (function mzAppOpensPlayerFirst() {
-                var inApp = (window.AlMeZ0App && window.AlMeZ0App.isNative) ||
-                    !!(window.electronAPI && window.electronAPI.isElectron) ||
-                    !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
-                    !!(window.AndroidNativeBridge) ||
-                    window.location.protocol === 'file:';
-                if (!inApp) return;
-                if (sessionStorage.getItem('almezo_app_started') === '1') return;
-                sessionStorage.setItem('almezo_app_started', '1');
-                if (isAppReq || isAuthReq || isPlayerLimit || hasRedirect) return;
+            // داخل البرنامج (أندرويد / الكمبيوتر): لا صفحة رئيسية للموقع. المسجّل يذهب لمشغل الميزو مباشرة
+            // في كل مرة، وغير المسجّل يرى البوابة فقط (تسجيل الدخول أو إنشاء حساب) ثم المشغل تلقائياً.
+            // native=1: عودة صفحة أندرويد بعد فتح المشغل الأصلي فوقها، فلا نعيد فتحه (حلقة) بل نعرض زر الفتح.
+            (function mzAppGate() {
+                if (!document.documentElement.classList.contains('mz-app-gate')) return;
+                var nativeReturn = urlParams.get('native') === '1';
+                if (nativeReturn) {
+                    try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) { }
+                }
+                var btnLogin = document.getElementById('mzGateLogin');
+                var btnReg = document.getElementById('mzGateRegister');
+                var btnOpen = document.getElementById('mzGateOpen');
+                var text = document.getElementById('mzGateText');
+                if (btnLogin) btnLogin.addEventListener('click', function () {
+                    mzRequireLoginForPlayer('سجّل الدخول بنفس حسابك في الموقع، وسيفتح مشغل الميزو مباشرة', 'login');
+                });
+                if (btnReg) btnReg.addEventListener('click', function () {
+                    mzRequireLoginForPlayer('أنشئ حسابك الجديد، وبعدها يفتح مشغل الميزو مباشرة', 'register');
+                });
+                if (btnOpen) btnOpen.addEventListener('click', function () { handlePlayerCardClick(null); });
+
+                var lastState = null;
+                function paint(withFocus) {
+                    var inUser = mzIsSiteLoggedIn();
+                    if (!withFocus && inUser === lastState) return;
+                    lastState = inUser;
+                    if (btnLogin) btnLogin.classList.toggle('mz-gate-hidden', inUser);
+                    if (btnReg) btnReg.classList.toggle('mz-gate-hidden', inUser);
+                    if (btnOpen) btnOpen.classList.toggle('mz-gate-hidden', !inUser);
+                    if (text) text.textContent = inUser
+                        ? 'أنت مسجّل الدخول. اضغط لفتح مشغل الميزو.'
+                        : 'سجّل الدخول بنفس حسابك في موقع سيرفرات الميزو، أو أنشئ حساباً جديداً، وسيفتح لك المشغل مباشرة.';
+                    var first = inUser ? btnOpen : btnLogin;
+                    var modal = document.getElementById('loginModal');
+                    var modalOpen = modal && modal.style.display === 'flex';
+                    if (first && !modalOpen) { try { first.focus(); } catch (e) { } }
+                }
+                paint(true);
+                // تغيّر حالة الدخول بأي طريق (نافذة الدخول، جلسة تنتهي): الأزرار تتبعها
+                setInterval(function () { paint(false); }, 1500);
+                // إغلاق نافذة الدخول يدوياً يعيد التركيز لأزرار البوابة (الريموت لا يضيع)
+                var loginModalEl = null;
+                setInterval(function () {
+                    loginModalEl = loginModalEl || document.getElementById('loginModal');
+                    var open = !!(loginModalEl && loginModalEl.style.display === 'flex');
+                    if (paint.wasOpen && !open) paint(true);
+                    paint.wasOpen = open;
+                }, 400);
+
+                // غطاء الإقلاع (رأس الصفحة) يخفي الصفحة فقط ونحن ذاهبون للمشغل؛ غير ذلك تظهر البوابة فوراً
+                function showGate() { var h = document.getElementById('mz-boot-hide'); if (h) h.remove(); }
+                if (isAppReq || isAuthReq || isPlayerLimit || hasRedirect || nativeReturn) { showGate(); return; }
                 if (mzIsSiteLoggedIn()) {
                     handlePlayerCardClick(null);
                 } else {
+                    showGate();
                     setTimeout(function () {
-                        mzRequireLoginForPlayer('أهلاً بك في الميزو 👋 سجّل الدخول بنفس حسابك في الموقع أو أنشئ حساباً جديداً، وسيفتح مشغل الميزو مباشرة');
+                        mzRequireLoginForPlayer('أهلاً بك في مشغل الميزو 👋 سجّل الدخول بنفس حسابك في الموقع أو أنشئ حساباً جديداً');
                     }, 300);
                 }
             })();
 
             if (isAuthReq || hasRedirect) {
-                var isAuth = false;
-                if (typeof isUserLoggedIn === 'function' && isUserLoggedIn()) {
-                    isAuth = true;
-                } else {
-                    var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
-                    if (cached) {
-                        try {
-                            var u = JSON.parse(cached);
-                            if (u && (u.uid || u.phone || u.name)) isAuth = true;
-                        } catch (e) { }
-                    }
-                }
+                var isAuth = mzIsSiteLoggedIn();
 
                 if (!isAuth) {
                     setTimeout(function () {
-                        if (typeof openLoginModal === 'function') {
-                            openLoginModal('login');
-                        }
-                        if (typeof showToast === 'function') {
-                            showToast('يجب تسجيل الدخول أو إنشاء حساب أولاً لفتح مشغل الميزو', 'error', 4500);
-                        }
+                        // مع علامة التوجيه: بعد الدخول يفتح المشغل تلقائياً
+                        mzRequireLoginForPlayer('يجب تسجيل الدخول أو إنشاء حساب أولاً لفتح مشغل الميزو');
                     }, 300);
                 } else {
                     var isLocalDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:';

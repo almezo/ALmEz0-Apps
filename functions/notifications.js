@@ -103,6 +103,16 @@ module.exports = function (deps) {
         return s.length > n ? s.slice(0, n - 1) + "…" : s;
     }
 
+    /**
+     * مثل clip لكنه يحفظ أسطر الرسالة: إشعار الفيلم ثلاثة أسطر (الخبر، الوصف، الدعوة للمشاهدة)،
+     * وclip كانت تدمجها في سطر واحد. المسافات داخل السطر تُختصر، والأسطر الفارغة تُحذف.
+     */
+    function clipLines(s, n) {
+        s = String(s == null ? "" : s).split(/\r?\n/)
+            .map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+        return s.length > n ? s.slice(0, n - 1).trim() + "…" : s;
+    }
+
     async function isAdminUid(uid) {
         if (!uid) return false;
         if (uid === AI_ADMIN_UID) return true;
@@ -135,7 +145,7 @@ module.exports = function (deps) {
         const data = {
             id: String(id),
             title: clip(d.title || "سيرفرات الميزو", 120),
-            message: clip(d.message || "", 400),
+            message: clipLines(d.message || "", 400),
             actionUrl: String(d.actionUrl || ""),
             type: String(d.type || "general"),
             kind: String(d.kind || ""),
@@ -623,23 +633,84 @@ module.exports = function (deps) {
         return { firstRun: scan.firstRun, totals: scan.totals, candidates: scan.cands.length, picks, items };
     }
 
+    /** آخر حلقة من رد get_series_info (مع تاريخ إضافتها إن أرسلته اللوحة). */
+    function latestEpisodeOf(info) {
+        const eps = info && info.episodes;
+        if (!eps || typeof eps !== "object") return null;
+        let best = null;
+        Object.keys(eps).forEach((season) => {
+            (Array.isArray(eps[season]) ? eps[season] : []).forEach((e) => {
+                const sn = Number(e.season || season) || 0, en = Number(e.episode_num) || 0;
+                const added = Number(e.added || (e.info && e.info.added)) || 0;
+                if (!best || sn > best.season || (sn === best.season && en > best.episode)) best = { season: sn, episode: en, added };
+            });
+        });
+        return best && best.episode > 0 ? best : null;
+    }
+
     /** آخر حلقة في المسلسل (طلب واحد للعمل المختار فقط). */
     async function latestEpisode(src, seriesId) {
         try {
-            const info = await xtream(src, "get_series_info&series_id=" + encodeURIComponent(seriesId));
-            const eps = info && info.episodes;
-            if (!eps || typeof eps !== "object") return null;
-            let best = null;
-            Object.keys(eps).forEach((season) => {
-                (Array.isArray(eps[season]) ? eps[season] : []).forEach((e) => {
-                    const sn = Number(e.season || season) || 0, en = Number(e.episode_num) || 0;
-                    const added = Number(e.added || (e.info && e.info.added)) || 0;
-                    if (!best || sn > best.season || (sn === best.season && en > best.episode)) best = { season: sn, episode: en, added };
-                });
-            });
-            return best && best.episode > 0 ? best : null;
+            return latestEpisodeOf(await xtream(src, "get_series_info&series_id=" + encodeURIComponent(seriesId)));
         } catch (e) {
             return null;
+        }
+    }
+
+    /** صورة تصلح للإشعار: https فقط (أندرويد والمتصفح يرفضان http)، وصور TMDB تُرقّى لـhttps. */
+    function httpsImage(u) {
+        let s = String(u || "").trim();
+        if (/^http:\/\/image\.tmdb\.org\//i.test(s)) s = "https://" + s.slice(7);
+        return /^https:\/\/\S+$/i.test(s) && s.length < 1000 ? s : "";
+    }
+
+    function firstOf(v) {
+        if (Array.isArray(v)) return v.length ? String(v[0] || "") : "";
+        return String(v || "");
+    }
+
+    /** القصة والصورة من السيرفر المصدر (طلب واحد). الصورة العريضة أولاً لأنها أجمل في شريط الإشعارات. */
+    async function contentDetails(src, item, seriesInfo) {
+        let info = null;
+        try {
+            if (item.kind === "movie") {
+                const id = String(item.key || "").replace(/^vod_/, "");
+                info = ((await xtream(src, "get_vod_info&vod_id=" + encodeURIComponent(id))) || {}).info || null;
+            } else {
+                const r = seriesInfo || await xtream(src, "get_series_info&series_id=" + encodeURIComponent(item.seriesId));
+                info = (r || {}).info || null;
+            }
+        } catch (e) {
+            logger.warn("content details failed", { key: item.key, error: e.message });
+        }
+        info = info || {};
+        const plot = clip(info.plot || info.description || "", 900);
+        const image = httpsImage(firstOf(info.backdrop_path)) || httpsImage(info.movie_image) || httpsImage(info.cover_big) ||
+            httpsImage(info.cover) || httpsImage(item.image);
+        return { plot, image };
+    }
+
+    /** وصف عربي قصير (سطر واحد) من قصة العمل كما في السيرفر. بلا قصة = بلا وصف (لا نخترع شيئاً). */
+    async function aiBlurb(item, plot) {
+        if (!plot || plot.length < 25) return "";
+        const prompt = "اكتب وصفاً عربياً قصيراً جداً (جملة واحدة، 70 إلى 100 حرف) يشوّق لمشاهدة هذا العمل في إشعار على الهاتف.\n" +
+            "النوع: " + (item.kind === "movie" ? "فيلم" : "مسلسل") + " | الاسم: " + item.name + (item.year ? " | السنة: " + item.year : "") +
+            (item.genre ? " | التصنيف: " + item.genre : "") + "\nالقصة كما في السيرفر: " + plot + "\n\n" +
+            "الشروط: من القصة أعلاه فقط بلا أي معلومة إضافية، بلا حرق للأحداث، بلا اسم العمل، بلا نجوم أو تقييم، بلا إيموجي، " +
+            "بالعربية الفصحى البسيطة. JSON فقط: {\"line\":\"...\"}";
+        try {
+            const r = await aiCallGemini(GEMINI_API_KEY.value(), ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"], {
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.4, maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } }
+            });
+            let line = String((parseJsonLoose(r.text) || {}).line || "").replace(/\s+/g, " ").trim();
+            if (!/[\u0600-\u06FF]/.test(line) || line.length < 15) return "";
+            line = clip(line, 120);
+            if (!/[.!؟…]$/.test(line)) line += ".";
+            return line;
+        } catch (e) {
+            logger.warn("ai blurb failed", { key: item.key, error: e.message });
+            return "";
         }
     }
 
@@ -648,25 +719,26 @@ module.exports = function (deps) {
     }
 
     /** نص الإشعار من البيانات حرفياً — اسم العمل كاملاً، ولا يُذكر اسم السيرفر المصدر أبداً. */
-    function contentText(c, ep) {
+    function contentText(c, ep, blurb) {
         const rt = Number(c.rating) || 0;
         const stars = rt > 0 ? " ⭐ " + rt.toFixed(1) : "";
+        const join = (head, cta) => blurb ? head + ".\n" + blurb + "\n" + cta : head + " — " + cta;
         if (c.kind === "movie") {
             return {
                 title: "🎬 فيلم جديد على سيرفرات الميزو",
-                message: "تم توفير فيلم «" + withYear(c) + "»" + stars + " على سيرفرات الميزو — شاهده الآن على مشغل الميزو 🍿"
+                message: join("تم توفير فيلم «" + withYear(c) + "»" + stars + " على سيرفرات الميزو", "شاهده الآن على مشغل الميزو 🍿")
             };
         }
         if (c.kind === "series") {
             return {
                 title: "📺 مسلسل جديد على سيرفرات الميزو",
-                message: "تم توفير مسلسل «" + withYear(c) + "»" + stars + " على سيرفرات الميزو — تابعه الآن على مشغل الميزو 🍿"
+                message: join("تم توفير مسلسل «" + withYear(c) + "»" + stars + " على سيرفرات الميزو", "تابعه الآن على مشغل الميزو 🍿")
             };
         }
         const which = ep ? ("الحلقة " + ep.episode + (ep.season > 1 ? " من الموسم " + ep.season : "") + " من مسلسل ") : "حلقة جديدة من مسلسل ";
         return {
             title: "📺 حلقة جديدة على سيرفرات الميزو",
-            message: "تم توفير " + which + "«" + c.name + "» على سيرفرات الميزو — شاهدها الآن على مشغل الميزو 🍿"
+            message: join("تم توفير " + which + "«" + c.name + "» على سيرفرات الميزو", "شاهدها الآن على مشغل الميزو 🍿")
         };
     }
 
@@ -682,6 +754,71 @@ module.exports = function (deps) {
         if (!seriesId) return false;
         const snap = await db().collection("notif_auto_log").doc("sercool_" + seriesId).get();
         return snap.exists && now - (Number(snap.data().at) || 0) < 3 * DAY_MS;
+    }
+
+    /**
+     * يختار العمل التالي من قائمة الانتظار ويجهّز إشعاره كاملاً (النص + الوصف + الصورة) بلا إرسال.
+     * المُعلن سابقاً والحلقات غير الحقيقية تُحذف من القائمة؛ المختار يبقى فيها حتى يُرسل فعلاً.
+     */
+    async function prepareNext(now, items) {
+        const src = await getSource();
+        if (!src) return { error: "no_source" };
+        let chosen = null, ep = null, seriesInfo = null, epChecks = 0;
+        for (const pass of [true, false]) {
+            for (let i = 0; i < items.length && !chosen; i++) {
+                const it = items[i];
+                if (pass && !slotPrefers(now, it.kind)) continue;
+                if (await alreadyAnnounced(it.key)) { items.splice(i--, 1); continue; }
+                if (it.kind === "episode") {
+                    if (await seriesCooling(it.seriesId, now)) continue;
+                    // تعديل بيانات المسلسل في اللوحة يغيّر last_modified بلا حلقة جديدة:
+                    // نتأكد أن آخر حلقة أُضيفت فعلاً خلال 4 أيام، وإلا لا يُعلن (حد 3 طلبات لكل مرة)
+                    if (epChecks >= 3) continue;
+                    epChecks++;
+                    let info = null;
+                    try { info = await xtream(src, "get_series_info&series_id=" + encodeURIComponent(it.seriesId)); } catch (e) { info = null; }
+                    const e = latestEpisodeOf(info);
+                    const fresh = e && (!e.added || Math.floor(now / 1000) - e.added < 4 * 86400);
+                    if (!e || !fresh) { items.splice(i--, 1); continue; }
+                    ep = e;
+                    seriesInfo = info;
+                }
+                chosen = it;
+            }
+            if (chosen) break;
+        }
+        if (!chosen) return { chosen: null };
+        const det = await contentDetails(src, chosen, seriesInfo);
+        const blurb = await aiBlurb(chosen, det.plot);
+        const text = contentText(chosen, ep, blurb);
+        return {
+            chosen,
+            payload: {
+                key: chosen.key, kind: chosen.kind, name: chosen.name, seriesId: chosen.seriesId || "",
+                title: text.title, message: clipLines(text.message, 400), image: det.image, blurb,
+                episode: ep ? ep.episode : 0, season: ep ? ep.season : 0
+            }
+        };
+    }
+
+    /** يرسل إشعاراً جاهزاً (من الخانة الآلية أو زر المدير) ويسجّله حتى لا يتكرر. */
+    async function sendPrepared(p, s, ref, now, by) {
+        const id = await createAutoNotification({
+            type: "content", kind: "auto_content",
+            title: p.title, message: p.message, image: p.image || ""
+        });
+        await logAnnounced(p.key, { kind: p.kind, notificationId: id, title: p.name, by: by || "auto" });
+        if (p.seriesId) await logAnnounced("sercool_" + p.seriesId, { kind: "series_cooldown", title: p.name });
+        const poolRef = db().collection("notif_auto").doc("pool");
+        const pool = (await poolRef.get()).data() || {};
+        const items = (Array.isArray(pool.items) ? pool.items : []).filter((x) => x.key !== p.key);
+        await poolRef.set({ items }, { merge: true });
+        s.autoCount = (s.autoCount || 0) + 1;
+        s.contentCount = (s.contentCount || 0) + 1;
+        s.lastAutoAt = now;
+        await ref.set(s, { merge: true });
+        logger.info("auto content sent", { id, key: p.key, name: p.name, kind: p.kind, by: by || "auto", image: !!p.image });
+        return id;
     }
 
     async function runContentSlot(now, dryRun) {
@@ -705,48 +842,94 @@ module.exports = function (deps) {
         const poolRef = db().collection("notif_auto").doc("pool");
         const pool = (await poolRef.get()).data() || {};
         const items = Array.isArray(pool.items) ? pool.items : [];
-        let chosen = null, ep = null, epChecks = 0;
-        const src = await getSource();
-        for (const pass of [true, false]) {
-            for (let i = 0; i < items.length && !chosen; i++) {
-                const it = items[i];
-                if (pass && !slotPrefers(now, it.kind)) continue;
-                if (await alreadyAnnounced(it.key)) { items.splice(i--, 1); continue; }
-                if (it.kind === "episode") {
-                    if (await seriesCooling(it.seriesId, now)) continue;
-                    // تعديل بيانات المسلسل في اللوحة يغيّر last_modified بلا حلقة جديدة:
-                    // نتأكد أن آخر حلقة أُضيفت فعلاً خلال 4 أيام، وإلا لا يُعلن (حد 3 طلبات لكل خانة)
-                    if (!src || epChecks >= 3) continue;
-                    epChecks++;
-                    const e = await latestEpisode(src, it.seriesId);
-                    const fresh = e && (!e.added || Math.floor(now / 1000) - e.added < 4 * 86400);
-                    if (!e || !fresh) { items.splice(i--, 1); continue; }
-                    ep = e;
-                }
-                chosen = it;
-                items.splice(i, 1);
-            }
-            if (chosen) break;
-        }
+        const prep = await prepareNext(now, items);
         await poolRef.set({ items }, { merge: true });
-        if (!chosen) {
+        if (prep.error) {
+            await ref.set(s, { merge: true });
+            return prep;
+        }
+        if (!prep.chosen) {
             await ref.set(s, { merge: true });
             return { skipped: "nothing_strong", refresh: { candidates: refresh.candidates, totals: refresh.totals } };
         }
-        const text = contentText(chosen, ep);
-        const id = await createAutoNotification({
-            type: "content", kind: "auto_content",
-            title: text.title, message: clip(text.message, 260),
-            image: /^https:\/\//i.test(chosen.image || "") ? chosen.image : ""
+        const id = await sendPrepared(prep.payload, s, ref, now, "auto");
+        return { sent: prep.payload.name, kind: prep.payload.kind, id, text: { title: prep.payload.title, message: prep.payload.message } };
+    }
+
+    // ------------------------------------------------------------------ القادم (لوحة المدير)
+
+    const CONTENT_SLOT_HOURS = [11, 16, 21];
+
+    /** أوقات خانات الأفلام القادمة (بتوقيت ليبيا) خلال 24 ساعة. */
+    function nextContentSlots(now) {
+        const out = [];
+        const t = libyaDate(now);
+        for (let dayOff = 0; dayOff < 2; dayOff++) {
+            CONTENT_SLOT_HOURS.forEach((h) => {
+                const at = Date.UTC(t.y, t.m - 1, t.d + dayOff, h, 0) - LIBYA_OFFSET_MS;
+                if (at > now && at - now < DAY_MS) out.push(at);
+            });
+        }
+        return out;
+    }
+
+    async function upcoming(now) {
+        const settings = await getSettings();
+        const { s } = await loadState(now);
+        const pick = (d, id) => ({
+            id, title: d.title || "", message: d.message || "", image: /^https:\/\//i.test(d.image || "") ? d.image : (d.image ? "attached" : ""),
+            kind: d.kind || d.type || "", auto: !!d.auto
         });
-        await logAnnounced(chosen.key, { kind: chosen.kind, notificationId: id, title: chosen.name });
-        if (chosen.seriesId) await logAnnounced("sercool_" + chosen.seriesId, { kind: "series_cooldown", title: chosen.name });
-        s.autoCount = (s.autoCount || 0) + 1;
-        s.contentCount = (s.contentCount || 0) + 1;
-        s.lastAutoAt = now;
-        await ref.set(s, { merge: true });
-        logger.info("auto content sent", { id, key: chosen.key, name: chosen.name, kind: chosen.kind });
-        return { sent: chosen.name, kind: chosen.kind, id, text };
+        // المجدول (مباريات ويدوي مجدول)
+        const scheduled = [];
+        try {
+            const snap = await db().collection("broadcast_notifications").where("pending", "==", true)
+                .orderBy("scheduledFor", "asc").limit(20).get();
+            snap.forEach((doc) => {
+                const d = doc.data() || {};
+                if (d.active === false) return;
+                scheduled.push(Object.assign(pick(d, doc.id), { at: Number(d.scheduledFor) || Number(d.timestamp) || 0 }));
+            });
+        } catch (e) {
+            logger.warn("upcoming scheduled failed", { error: e.message });
+        }
+        // ما أُرسل اليوم
+        const sent = [];
+        const t = libyaDate(now);
+        const dayStart = Date.UTC(t.y, t.m - 1, t.d, 0, 0) - LIBYA_OFFSET_MS;
+        try {
+            const snap = await db().collection("broadcast_notifications").where("timestamp", ">=", dayStart)
+                .orderBy("timestamp", "desc").limit(25).get();
+            snap.forEach((doc) => {
+                const d = doc.data() || {};
+                if (d.pending === true || d.active === false || (d.targetUid && d.targetUid !== "")) return;
+                sent.push(Object.assign(pick(d, doc.id), { at: Number(d.timestamp) || 0, views: Number(d.views) || 0, clicks: Number(d.clicks) || 0 }));
+            });
+        } catch (e) {
+            logger.warn("upcoming sent failed", { error: e.message });
+        }
+        // خانات الأفلام القادمة وما يمنع كل خانة إن وُجد
+        const { lastSentAt } = await recentActivity(now);
+        const matchTimes = scheduled.filter((x) => x.kind === "auto_match").map((x) => x.at);
+        const contentLeft = Math.max(0, (Number(settings.maxContentPerDay) || 0) - (s.contentCount || 0));
+        const slots = nextContentSlots(now).map((at) => {
+            let note = "";
+            const sameDay = libyaDate(at).key === s.day;
+            if (!settings.content) note = "disabled";
+            else if (sameDay && contentLeft <= 0) note = "content_cap";
+            else if (sameDay && (s.autoCount || 0) >= AUTO_DAILY_CAP) note = "daily_cap";
+            else if (lastSentAt && at - lastSentAt < AUTO_GAP_MS) note = "recent_notification";
+            else if (matchTimes.some((m) => m > at && m - at < 2 * HOUR_MS)) note = "match_soon";
+            return { at, note, prefers: libyaDate(at).hour < 14 ? "movie" : (libyaDate(at).hour < 19 ? "series" : "any") };
+        });
+        const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
+        const queue = (pool.items || []).slice(0, 6).map((x) => ({
+            name: x.name, kind: x.kind, score: x.score, rating: x.rating, image: httpsImage(x.image), text: contentText(x).message
+        }));
+        return {
+            now, settings, state: { autoCount: s.autoCount || 0, matchCount: s.matchCount || 0, contentCount: s.contentCount || 0, lastSentAt },
+            scheduled, sent, slots, queue
+        };
     }
 
     /** سبب المنع إن وُجد (قواعد عدم الإزعاج)، أو null */
@@ -861,6 +1044,38 @@ module.exports = function (deps) {
             } catch (e) {
                 return { error: e.message };
             }
+        case "upcoming":
+            return await upcoming(now);
+        case "prepareContent": {
+            // زر المدير "إشعار تلقائي الآن": يقرأ المضاف حديثاً من جديد ويجهّز الإشعار التالي كاملاً بلا إرسال،
+            // ويُحفظ كما هو حتى يُرسل نفس ما رآه المدير بالضبط عند التأكيد
+            const settings = await getSettings();
+            const { ref, s } = await loadState(now);
+            const refresh = await refreshPool(s, settings, now, false);
+            await ref.set(s, { merge: true });
+            if (refresh.error) return refresh;
+            const poolRef = db().collection("notif_auto").doc("pool");
+            const pool = (await poolRef.get()).data() || {};
+            const items = Array.isArray(pool.items) ? pool.items : [];
+            const prep = await prepareNext(now, items);
+            await poolRef.set({ items }, { merge: true });
+            if (prep.error) return prep;
+            if (!prep.chosen) return { empty: true, candidates: refresh.candidates, totals: refresh.totals };
+            await db().collection("notif_auto").doc("prepared").set(Object.assign({ preparedAt: now }, prep.payload));
+            const { lastSentAt } = await recentActivity(now);
+            return { payload: prep.payload, lastSentAt, state: { autoCount: s.autoCount || 0, contentCount: s.contentCount || 0 } };
+        }
+        case "sendPrepared": {
+            const pRef = db().collection("notif_auto").doc("prepared");
+            const p = (await pRef.get()).data();
+            if (!p || !p.key || p.key !== String(d.key || "")) throw new HttpsError("failed-precondition", "جهّز الإشعار من جديد ثم أرسله.");
+            if (now - (Number(p.preparedAt) || 0) > 30 * 60 * 1000) throw new HttpsError("failed-precondition", "مرّ أكثر من نصف ساعة على التجهيز، جهّزه من جديد.");
+            if (await alreadyAnnounced(p.key)) throw new HttpsError("already-exists", "هذا العمل أُعلن عنه سابقاً.");
+            const { ref, s } = await loadState(now);
+            const id = await sendPrepared(p, s, ref, now, "admin:" + request.auth.uid);
+            await pRef.delete();
+            return { ok: true, id };
+        }
         case "previewContent":
             try {
                 const r = await runContentSlot(now, true);
@@ -897,6 +1112,6 @@ module.exports = function (deps) {
         },
         sendPush,
         pushData,
-        _test: { parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, runMatches, cleanName, contentText, rankWithAi, latestEpisode }
+        _test: { clipLines, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, runMatches, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, nextContentSlots, aiBlurb, contentDetails }
     };
 };

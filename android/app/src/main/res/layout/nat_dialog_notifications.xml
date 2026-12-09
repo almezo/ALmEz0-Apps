@@ -59,6 +59,21 @@
             app:tint="@color/nat_muted" />
     </LinearLayout>
 
+    <!-- إعدادات الإشعارات (زر المنزلقات): تحل محل القائمة حتى يُضغط الزر مرة أخرى أو رجوع -->
+    <LinearLayout
+        android:id="@+id/notif_prefs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/notif_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <ProgressBar
         android:id="@+id/notif_progress"
         android:layout_width="40dp"
@@ -92,4 +107,5 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
     </ScrollView>
+    </LinearLayout>
 </LinearLayout>

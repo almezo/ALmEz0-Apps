@@ -85,6 +85,7 @@ public final class InAppBanner {
     /** صوت سيرفرات الميزو مع المربع، إلا أثناء مشاهدة فيديو (لا نقاطع صوت المشاهدة). */
     private static void playSound(Activity a) {
         if (a instanceof com.almezo.servers.PlayerActivity) return;
+        if (!NotifPrefs.sound(a)) return;
         try {
             android.media.AudioManager am = (android.media.AudioManager) a.getSystemService(android.content.Context.AUDIO_SERVICE);
             if (am != null && am.getRingerMode() != android.media.AudioManager.RINGER_MODE_NORMAL) return;

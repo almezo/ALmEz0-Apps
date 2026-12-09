@@ -161,6 +161,19 @@ public final class Lang {
         put("مشغل الميزو", "ALmEz0 Player");
         put("مشغل الميزو - ALmEz0", "ALmEz0 Player");
         put("سيرفرات الميزو", "ALmEz0 Servers");
+        // نافذة الإشعارات وإعداداتها
+        put("الإشعارات", "Notifications");
+        put("إعدادات الإشعارات", "Notification settings");
+        put("لا توجد إشعارات حالياً", "No notifications yet");
+        put("اختر الإشعارات التي تصلك:", "Choose which notifications you get:");
+        put("المباريات القوية", "Big matches");
+        put("أفلام ومسلسلات جديدة", "New movies & series");
+        put("العروض والتخفيضات", "Offers & discounts");
+        put("صوت الإشعار", "Notification sound");
+        put("مفعّل", "On");
+        put("متوقف", "Off");
+        put("التحديثات والتنبيهات المهمة وتذكيرات المباريات التي طلبتها تصلك دائماً. الإشعارات المطفأة تبقى في هذه القائمة.",
+                "Updates, important alerts and match reminders you asked for always reach you. Turned-off notifications stay in this list.");
         put("سيرفرات الميزو - ALmEz0", "ALmEz0 Servers");
         put("الأفلام", "Movies");
         put("المسلسلات", "Series");

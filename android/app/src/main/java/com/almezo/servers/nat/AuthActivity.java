@@ -30,6 +30,8 @@ public class AuthActivity extends BaseActivity {
     private Store store;
     private Servers.Server server;
     private View stepCode, stepLogin;
+    /** إضافة حساب من نافذة الحسابات: الشاشة فوق لوحة المشغل، فالرجوع يعود إليها لا يغلق البرنامج. */
+    private boolean addingAccount = false;
     private EditText code, user, pass;
     private ImageView logo;
     private TextView title;
@@ -41,7 +43,7 @@ public class AuthActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         store = new Store(this);
 
-        boolean addingAccount = getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false);
+        addingAccount = getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false);
         if (!addingAccount && store.active() != null) {
             // حساب محفوظ ونشط: فتح عادي، لا تبديل، فلا نفرض تحديثاً إن كانت الباقات حديثة
             openDashboard(false);
@@ -74,9 +76,10 @@ public class AuthActivity extends BaseActivity {
 
         connect.setOnClickListener(v -> handleServerCode());
         login.setOnClickListener(v -> handleLogin());
+        // الزر للرجوع من خطوة الدخول لخطوة الكود فقط (مخفي في خطوة الكود: لا صفحة رئيسية للموقع)
         back.setOnClickListener(v -> {
             if (stepLogin.getVisibility() == View.VISIBLE) showCodeStep();
-            else exitToHome();
+            else if (addingAccount) finish();
         });
         toggle.setOnClickListener(v -> {
             passVisible = !passVisible;
@@ -130,10 +133,18 @@ public class AuthActivity extends BaseActivity {
         showCodeStep();
     }
 
-    /** الخروج للشاشة الرئيسية يمرّ بافتتاحية "سيرفرات الميزو" مثل الخروج من لوحة التحكم. */
-    private void exitToHome() {
-        IntroActivity.showHome(this);
-        finish();
+    /** الرجوع: من خطوة الدخول إلى خطوة الكود، ومن خطوة الكود ضغطتان للخروج من البرنامج. */
+    @Override
+    public void onBackPressed() {
+        if (stepLogin != null && stepLogin.getVisibility() == View.VISIBLE) {
+            showCodeStep();
+            return;
+        }
+        if (addingAccount) {
+            finish();
+            return;
+        }
+        exitOnDoubleBack();
     }
 
     private void openUrl(String url) {
@@ -149,6 +160,9 @@ public class AuthActivity extends BaseActivity {
     private void setBackButton(int icon, String description) {
         ImageButton back = findViewById(R.id.auth_btn_back);
         if (back == null) return;
+        // icon=0: لا زر (خطوة الكود هي الشاشة الأولى للبرنامج، ولا صفحة رئيسية للموقع يرجع إليها)
+        back.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
+        if (icon == 0) return;
         back.setImageResource(icon);
         back.setContentDescription(description);
     }
@@ -156,8 +170,10 @@ public class AuthActivity extends BaseActivity {
     private void showCodeStep() {
         stepLogin.setVisibility(View.GONE);
         stepCode.setVisibility(View.VISIBLE);
-        // زر واحد أعلى البطاقة بدل زري رجوع وهوم كانا يفعلان نفس الشيء هنا
-        setBackButton(R.drawable.fa_house, "الرجوع للرئيسية");
+        // خطوة الكود هي الشاشة الأولى: لا زر رجوع ولا هوم (الخروج بالرجوع مرتين). عند إضافة حساب
+        // من لوحة المشغل يبقى سهم الرجوع إليها.
+        if (addingAccount) setBackButton(R.drawable.fa_arrow_right, "الرجوع للمشغل");
+        else setBackButton(0, "");
         logo.setImageResource(R.drawable.almezo_logo);
         title.setText("مشغل الميزو - ALmEz0");
         // لا نفتح لوحة المفاتيح تلقائياً: التركيز على الزر، والحقل يُفتح عند اختيار المستخدم له

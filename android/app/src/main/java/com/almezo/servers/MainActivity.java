@@ -27,11 +27,17 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // بعض مشغّلات الشاشة (خصوصاً صناديق التلفاز) تفتح نسخة جديدة فوق المشغل بدل إحضاره:
+        // البرنامج مفتوح أصلاً، فنُغلق النسخة الزائدة ويبقى العميل في مكانه
+        if (!isTaskRoot() && getIntent() != null && Intent.ACTION_MAIN.equals(getIntent().getAction())
+                && (getIntent().hasCategory(Intent.CATEGORY_LAUNCHER) || getIntent().hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))) {
+            finish();
+            return;
+        }
         optimizeDisplayRefreshRate();
 
-        // البرنامج يفتح مشغل الميزو مباشرة (index.html يحوّل إليه، وللمشغل افتتاحيته الخاصة)، فلم
-        // تعد افتتاحية "سيرفرات الميزو" تُعرض عند الإقلاع حتى لا تظهر افتتاحيتان متتاليتان.
-        // تبقى عند الخروج من المشغل إلى الرئيسية (DashboardActivity.exitToHome).
+        // البرنامج مشغل الميزو فقط: index.html هنا بوابة (تسجيل الدخول أو إنشاء حساب) ثم المشغل الأصلي
+        // مباشرة، بلا صفحة رئيسية للموقع ولا افتتاحية "سيرفرات الميزو".
         launchIntroShown = true;
 
         // Inject Native Bridge to enable immersive fullscreen and ExoPlayer playback
@@ -147,7 +153,7 @@ public class MainActivity extends BridgeActivity {
     private void confirmExit() {
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastBackPressAt < 2000) {
-            finish();
+            finishAffinity();
             return;
         }
         lastBackPressAt = now;

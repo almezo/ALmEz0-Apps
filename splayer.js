@@ -1046,15 +1046,13 @@ function showScreen(screenId, isBackNavigation = false) {
             if (accountsBtn) accountsBtn.style.display = isDashboard ? '' : 'none';
             if (deviceModeBtn) deviceModeBtn.style.display = isDashboard ? '' : 'none';
 
-            // Toggle Return Button (Home on Dashboard -> index.html, Arrow on other screens -> goBack to Dashboard)
+            // زر الرجوع: مخفي في لوحة المشغل (البرنامج بلا صفحة رئيسية للموقع)، وسهم رجوع في الشاشات الداخلية
             const returnBtn = document.getElementById('navReturnBtn');
             if (returnBtn) {
-                returnBtn.style.display = '';
+                returnBtn.style.display = isDashboard ? 'none' : '';
                 if (isDashboard) {
-                    returnBtn.href = 'index.html';
-                    returnBtn.onclick = null;
-                    returnBtn.title = 'الرجوع للموقع الرئيسي';
-                    returnBtn.innerHTML = '<i class="fas fa-home"></i>';
+                    returnBtn.href = '#';
+                    returnBtn.onclick = (e) => { if (e) e.preventDefault(); };
                 } else {
                     returnBtn.href = '#';
                     returnBtn.onclick = (e) => {
@@ -5634,7 +5632,7 @@ function mizoNormalizeChannel(name) {
     s = s.replace(/ة/g, 'ه');
     s = s.replace(/ى/g, 'ي');
     s = s.replace(/[^\p{L}\p{N}\s]/gu, ' ');
-    s = s.replace(/(hd|fhd|uhd|sd|4k|8k|1080p?|720p?|h265|hevc|raw|backup|multi|vip|plus)/g, ' ');
+    s = s.replace(/\b(hd|fhd|uhd|sd|4k|8k|1080p?|720p?|h265|hevc|raw|backup|multi|vip|plus)\b/g, ' ');
     return s.replace(/\s+/g, ' ').trim();
 }
 

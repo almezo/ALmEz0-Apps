@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- كرة قدم كلاسيكية بالأبيض والأسود (زر جدول المباريات): خماسي أسود في الوسط تحيطه سداسيات بيضاء،
+     وخمس رقع سوداء حوله تقصّها الدائرة. نفس الرسم في matches.js (SVG) للموقع والكمبيوتر. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50,2 A48,48 0 1,1 49.99,2 Z" />
+    <group>
+        <clip-path android:pathData="M50,2 A48,48 0 1,1 49.99,2 Z" />
+        <path android:fillColor="#FF111827" android:pathData="M50.00,23.00 L37.64,14.02 L42.36,-0.52 L57.64,-0.52 L62.36,14.02 Z M75.68,41.66 L80.40,27.12 L95.68,27.12 L100.41,41.66 L88.04,50.64 Z M65.87,71.84 L81.15,71.84 L85.88,86.38 L73.51,95.36 L61.15,86.38 Z M34.13,71.84 L38.85,86.38 L26.49,95.36 L14.12,86.38 L18.85,71.84 Z M24.32,41.66 L11.96,50.64 L-0.41,41.66 L4.32,27.12 L19.60,27.12 Z" />
+        <path android:strokeColor="#FF111827" android:strokeWidth="2.2" android:strokeLineCap="round" android:pathData="M50.00,35.00 L50.00,23.00 M64.27,45.36 L75.68,41.66 M58.82,62.14 L65.87,71.84 M41.18,62.14 L34.13,71.84 M35.73,45.36 L24.32,41.66 M62.36,14.02 L80.40,27.12 M42.36,-0.52 L42.52,0.56 M57.64,-0.52 L57.48,0.56 M88.04,50.64 L81.15,71.84 M95.68,27.12 L94.71,27.61 M100.41,41.66 L99.33,41.83 M61.15,86.38 L38.85,86.38 M85.88,86.38 L85.11,85.60 M73.51,95.36 L73.01,94.39 M18.85,71.84 L11.96,50.64 M26.49,95.36 L26.99,94.39 M14.12,86.38 L14.89,85.60 M19.60,27.12 L37.64,14.02 M-0.41,41.66 L0.67,41.83 M4.32,27.12 L5.29,27.61" />
+    </group>
+    <path android:fillColor="#FF111827" android:pathData="M50.00,35.00 L64.27,45.36 L58.82,62.14 L41.18,62.14 L35.73,45.36 Z" />
+    <path android:strokeColor="#FF111827" android:strokeWidth="2.4" android:pathData="M50,2 A48,48 0 1,1 49.99,2 Z" />
+</vector>

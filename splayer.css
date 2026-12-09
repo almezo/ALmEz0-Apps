@@ -8974,7 +8974,7 @@ html.lang-en .auto-style-36 { direction: ltr; }
 .mz-notif-item.is-sec .mz-notif-ic { color: #f87171; }
 .mz-notif-body { min-width: 0; flex: 1; }
 .mz-notif-title { color: #fff; font-weight: 700; font-size: .94rem; }
-.mz-notif-msg { color: #cbd5e1; font-size: .85rem; margin-top: 4px; line-height: 1.65; word-break: break-word; }
+.mz-notif-msg { color: #cbd5e1; font-size: .85rem; margin-top: 4px; line-height: 1.65; word-break: break-word; white-space: pre-line; }
 .mz-notif-img { display: block; width: 100%; max-height: 150px; object-fit: cover; border-radius: 10px; margin-top: 8px; }
 .mz-notif-time { color: #64748b; font-size: .76rem; margin-top: 6px; }
 .mz-notif-new { color: #4ade80; font-weight: 700; }
@@ -9151,24 +9151,22 @@ body.screen-is-dashboard .dash-footer {
 .mz-notif-item.t-match .mz-notif-ic { color: #38bdf8; }
 .mz-notif-item.t-content .mz-notif-ic { color: #c084fc; }
 
-/* ===================== جدول المباريات (زر ⚽ بجانب المساعد والجرس) =====================
-   ملاحظة: بلا gap في flex ولا :focus-visible ولا backdrop-filter أساسي (متصفحات التلفاز القديمة) */
+/* ===================== جدول المباريات (كرة ⚽ بجانب المساعد والجرس) =====================
+   ملاحظة: بلا gap في flex ولا :focus-visible ولا backdrop-filter أساسي (متصفحات التلفاز القديمة).
+   نفس تصميم MatchesDialog.java في المشغل الأصلي (أندرويد). */
 .mz-matches-fab {
     position: relative;
-    width: 46px; height: 46px; flex: 0 0 auto;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.85);
-    background: linear-gradient(135deg, #22c55e, #15803d);
-    color: #fff; font-size: 22px; cursor: pointer;
+    width: 46px; height: 46px; flex: 0 0 auto; padding: 0;
+    border-radius: 50%; border: none;
+    background: #fff; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 16px rgba(34, 197, 94, 0.35);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.35);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.mz-matches-fab:hover, .mz-matches-fab:focus { outline: none; transform: scale(1.1); border-color: #fff; border-width: 3px; }
-.mz-matches-fab.has-live { background: linear-gradient(135deg, #ef4444, #b91c1c); animation: mzmPulse 1.6s ease-in-out infinite; }
-@keyframes mzmPulse {
-    0%, 100% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(239, 68, 68, 0.7); }
-    50% { box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 0 10px rgba(239, 68, 68, 0); }
+.mz-matches-fab .mz-ball-svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.mz-matches-fab:hover, .mz-matches-fab:focus {
+    outline: none; transform: scale(1.1) rotate(-12deg);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 0 3px #22c55e, 0 0 18px rgba(34, 197, 94, 0.55);
 }
 .mz-matches-badge {
     position: absolute; top: -6px; left: -6px;
@@ -9176,89 +9174,166 @@ body.screen-is-dashboard .dash-footer {
     background: #f59e0b; color: #111; font-size: 12px; font-weight: 800; line-height: 20px; text-align: center;
     border: 2px solid #0b0f17;
 }
+/* مباراة مهمة مباشرة: الكرة تبقى بيضاء وسوداء، والشارة وحدها حمراء نابضة */
+.mz-matches-fab.has-live .mz-matches-badge { background: #ef4444; color: #fff; animation: mzmBlink 1.1s ease-in-out infinite; }
 .mz-player-fab-row .mz-matches-fab { position: relative !important; }
 
 .mzm-overlay {
     position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100050;
     background: rgba(2, 6, 14, 0.82);
-    display: none; align-items: center; justify-content: center; padding: 18px;
+    display: none; align-items: center; justify-content: center; padding: 14px;
 }
 .mzm-overlay.open { display: flex; }
 .mzm-card-wrap {
-    width: 760px; max-width: 100%; max-height: 92vh;
+    width: 1080px; max-width: 100%; height: 94vh; max-height: 820px;
     display: flex; flex-direction: column;
     background: linear-gradient(180deg, #0f172a, #0b1220);
-    border: 1px solid rgba(34, 197, 94, 0.35); border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 22px;
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
     color: #fff; overflow: hidden;
 }
-.mzm-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 10px; }
-.mzm-title { font-size: 22px; font-weight: 900; }
-.mzm-title i { color: #22c55e; margin: 0 6px; }
-.mzm-title small { font-size: 13px; font-weight: 600; color: #94a3b8; margin: 0 8px; }
+.mzm-head { display: flex; align-items: center; padding: 16px 20px 6px; }
+.mzm-head-ball { width: 36px; height: 36px; flex: 0 0 auto; margin-inline-end: 12px; border-radius: 50%; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
+.mzm-head-ball .mz-ball-svg { width: 100%; height: 100%; display: block; }
+.mzm-title-box { flex: 1 1 auto; min-width: 0; }
+.mzm-title { font-size: 21px; font-weight: 900; line-height: 1.2; }
+.mzm-subtitle { font-size: 12px; font-weight: 700; color: #94a3b8; }
+.mzm-live-chip {
+    display: none; margin: 0 12px; padding: 5px 13px; border-radius: 999px; cursor: pointer; font-family: inherit;
+    font-size: 13px; font-weight: 800; color: #fca5a5;
+    background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.6);
+}
+.mzm-live-chip.on { display: inline-block; }
 .mzm-close {
-    width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.2);
+    width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.2);
     background: rgba(255, 255, 255, 0.06); color: #cbd5e1; font-size: 17px; cursor: pointer;
 }
-.mzm-tabs { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 18px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.mzm-tab, .mzm-star {
-    margin: 4px; padding: 9px 18px; border-radius: 999px; cursor: pointer; font-family: inherit;
-    font-size: 15px; font-weight: 800; color: #cbd5e1;
-    background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(255, 255, 255, 0.12);
+.mzm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 8px 20px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.mzm-days { display: flex; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); margin: 4px 0; }
+.mzm-tab {
+    min-width: 96px; margin: 0 2px; padding: 5px 14px; border-radius: 11px; cursor: pointer; font-family: inherit;
+    color: #cbd5e1; background: transparent; border: 2px solid transparent; line-height: 1.25;
 }
-.mzm-tab.active { background: #16a34a; color: #fff; border-color: #22c55e; }
-.mzm-star { margin-inline-start: auto; color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
-.mzm-star.active { background: rgba(245, 158, 11, 0.16); }
-.mzm-list { overflow-y: auto; padding: 10px 18px 20px; flex: 1 1 auto; -webkit-overflow-scrolling: touch; }
-.mzm-league { display: flex; align-items: center; margin: 14px 4px 8px; font-size: 15px; font-weight: 800; color: #a7f3d0; }
-.mzm-league img { width: 22px; height: 22px; object-fit: contain; margin: 0 6px; }
-.mzm-league i { margin: 0 6px; color: #fbbf24; }
-.mzm-league-live { color: #fca5a5; }
+.mzm-tab b { display: block; font-size: 14px; font-weight: 800; }
+.mzm-tab small { display: block; font-size: 11px; font-weight: 700; color: #64748b; }
+.mzm-tab.active { background: #16a34a; color: #fff; }
+.mzm-tab.active small { color: rgba(255, 255, 255, 0.85); }
+.mzm-filters { display: flex; margin: 4px 0; }
+.mzm-filter {
+    margin: 0 5px; padding: 9px 16px; border-radius: 12px; cursor: pointer; font-family: inherit;
+    font-size: 14px; font-weight: 800; color: #cbd5e1;
+    background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(255, 255, 255, 0.12);
+}
+.mzm-filter .mzm-count { margin-inline-start: 8px; opacity: 0.85; }
+.mzm-filter.f-star.active { background: #f59e0b; border-color: #f59e0b; color: #1a1205; }
+.mzm-filter.f-all.active { background: #16a34a; border-color: #16a34a; color: #fff; }
+.mzm-list { overflow-y: auto; padding: 4px 20px 16px; flex: 1 1 auto; -webkit-overflow-scrolling: touch; }
+.mzm-league {
+    display: flex; align-items: center; margin: 12px 0 6px; padding: 7px 12px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04); font-size: 15px; font-weight: 800; color: #e2e8f0;
+}
+.mzm-league .mzm-lg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mzm-league .mzm-lg-count { font-size: 12px; color: #94a3b8; font-weight: 700; }
+.mzm-league .mzm-lg-logo { width: 26px; height: 26px; padding: 3px; border-radius: 50%; background: rgba(255, 255, 255, 0.95); object-fit: contain; margin-inline-end: 10px; box-sizing: border-box; }
+.mzm-league i { margin-inline-end: 10px; color: #fbbf24; }
+.mzm-league-live { background: rgba(239, 68, 68, 0.12); color: #fca5a5; }
+.mzm-league-live .mzm-dot { margin-inline-end: 10px; }
 .mzm-card {
-    background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.09);
-    border-radius: 16px; padding: 12px 14px; margin-bottom: 10px;
+    display: flex; align-items: center;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px; padding: 10px 14px; margin-bottom: 8px;
     transition: transform 0.15s ease, border-color 0.15s ease;
 }
-.mzm-card.is-hot { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); }
-.mzm-card.is-live { border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.08); }
-.mzm-card:focus { outline: none; border-color: #fff; transform: scale(1.01); }
-.mzm-row { display: flex; align-items: center; }
-.mzm-team { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
-.mzm-logo { width: 46px; height: 46px; object-fit: contain; margin-bottom: 6px; }
-.mzm-logo-ph { display: inline-flex; align-items: center; justify-content: center; color: #475569; font-size: 30px; }
-.mzm-tname { font-size: 15px; font-weight: 800; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.mzm-mid { flex: 0 0 130px; text-align: center; }
+.mzm-card.is-hot { border: 1.5px solid rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); }
+.mzm-card.is-live { border: 1.5px solid rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.09); }
+.mzm-card:focus { outline: none; border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+.mzm-row { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.mzm-team { flex: 1 1 0; display: flex; align-items: center; min-width: 0; }
+.mzm-home { justify-content: flex-end; text-align: end; }
+.mzm-away { justify-content: flex-start; text-align: start; }
+.mzm-logo { width: 38px; height: 38px; object-fit: contain; flex: 0 0 auto; }
+.mzm-home .mzm-logo, .mzm-away .mzm-logo { margin: 0 10px; }
+.mzm-logo-ph { display: inline-flex; align-items: center; justify-content: center; color: #475569; font-size: 26px; }
+.mzm-tname { font-size: 16px; font-weight: 800; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mzm-tname.lost { color: #64748b; }
+.mzm-mid { flex: 0 0 128px; text-align: center; margin: 0 8px; }
 .mzm-time { font-size: 24px; font-weight: 900; color: #fff; direction: ltr; }
-.mzm-score { font-size: 28px; font-weight: 900; color: #fff; direction: ltr; letter-spacing: 1px; }
-.mzm-sub { font-size: 13px; color: #94a3b8; margin-top: 2px; font-weight: 700; }
-.mzm-live { font-size: 13px; color: #fca5a5; font-weight: 800; margin-top: 2px; }
-.mzm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; margin: 0 4px; animation: mzmBlink 1s infinite; }
+.mzm-score { font-size: 26px; font-weight: 900; color: #fff; direction: ltr; word-spacing: 4px; }
+.mzm-score.ft { font-size: 24px; color: #cbd5e1; }
+.mzm-time.mzm-word { font-size: 17px; color: #fde68a; }
+.mzm-pill { display: inline-block; margin-top: 3px; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+.mzm-pill.live { background: #ef4444; color: #fff; }
+.mzm-pill.ft { background: rgba(255, 255, 255, 0.1); color: #94a3b8; }
+.mzm-pill.soon { background: rgba(34, 197, 94, 0.12); color: #4ade80; }
+.mzm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; animation: mzmBlink 1s infinite; }
+.mzm-pill .mzm-dot { width: 7px; height: 7px; background: #fff; margin-inline-end: 4px; vertical-align: 1px; }
 @keyframes mzmBlink { 50% { opacity: 0.25; } }
-.mzm-meta { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 10px; font-size: 13px; color: #94a3b8; font-weight: 700; }
-.mzm-meta span { margin: 0 8px; }
-.mzm-meta i { margin: 0 4px; color: #64748b; }
-.mzm-hot { color: #fbbf24; }
-.mzm-actions { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.mzm-side { flex: 0 0 262px; text-align: center; padding: 0 12px; margin-inline-start: 12px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.mzm-overlay[dir="rtl"] .mzm-side.has-content { border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.mzm-overlay[dir="ltr"] .mzm-side.has-content { border-left: 1px solid rgba(255, 255, 255, 0.08); }
+.mzm-meta { font-size: 12.5px; color: #94a3b8; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.mzm-meta.hot { color: #fde68a; }
+.mzm-actions { display: flex; justify-content: center; margin-top: 6px; }
 .mzm-btn {
-    margin: 4px 6px; padding: 9px 18px; border-radius: 12px; cursor: pointer; font-family: inherit;
-    font-size: 15px; font-weight: 800; border: 2px solid transparent;
+    margin: 0 4px; padding: 7px 14px; border-radius: 10px; cursor: pointer; font-family: inherit; white-space: nowrap;
+    font-size: 14px; font-weight: 800; border: 1.5px solid transparent;
 }
-.mzm-btn i { margin: 0 4px; }
+.mzm-btn i { margin-inline-end: 6px; }
 .mzm-watch { background: #16a34a; color: #fff; }
 .mzm-remind { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.16); }
 .mzm-remind.on { background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(245, 158, 11, 0.5); }
-.mzm-tab:focus, .mzm-star:focus, .mzm-close:focus, .mzm-btn:focus {
+.mzm-tab:focus, .mzm-filter:focus, .mzm-close:focus, .mzm-btn:focus, .mzm-live-chip:focus {
     outline: none; border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 16px rgba(34, 197, 94, 0.4);
 }
-.mzm-empty { text-align: center; color: #94a3b8; padding: 40px 10px; font-size: 16px; font-weight: 700; line-height: 1.8; }
-.mzm-empty i { font-size: 40px; color: #334155; }
-@media (max-width: 600px) {
-    .mzm-overlay { padding: 8px; }
+.mzm-empty { text-align: center; color: #94a3b8; padding: 50px 10px; font-size: 16px; font-weight: 700; line-height: 1.9; }
+.mzm-empty i { font-size: 46px; color: #334155; }
+@media (max-width: 760px) {
+    .mzm-overlay { padding: 6px; }
+    .mzm-card-wrap { height: 96vh; }
+    .mzm-bar { justify-content: center; }
+    .mzm-card { flex-direction: column; align-items: stretch; }
+    .mzm-row { width: 100%; }
+    .mzm-team { flex-direction: column; justify-content: center; text-align: center; }
+    .mzm-team .mzm-logo { order: -1; margin: 0 0 4px; }
     .mzm-mid { flex-basis: 96px; }
     .mzm-time { font-size: 20px; }
     .mzm-score { font-size: 22px; }
-    .mzm-logo { width: 38px; height: 38px; }
     .mzm-tname { font-size: 13px; }
-    .mzm-tab, .mzm-star { padding: 7px 12px; font-size: 13px; }
+    .mzm-side { flex: 0 0 auto; margin: 8px 0 0; padding: 0; min-height: 0; }
+    .mzm-overlay[dir] .mzm-side.has-content { border: none; }
+    .mzm-tab { min-width: 76px; padding: 4px 8px; }
+    .mzm-filter { padding: 7px 11px; font-size: 13px; }
     .mz-player-fab-row .mz-matches-fab { width: 44px; height: 44px; }
 }
+
+/* ===== أزرار النافذة في برنامج الكمبيوتر: تصغير وإغلاق (app-bridge.js) =====
+   البرنامج بلا صفحة رئيسية للموقع، فهذان طريق الخروج والتصغير من المشغل. نفس شكل البوابة والموقع. */
+.mz-window-controls {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: auto;
+    z-index: 2147483000;
+    display: flex;
+    direction: ltr;
+}
+.mz-window-controls.mz-left { right: auto; left: 0; flex-direction: row-reverse; }
+.mz-win-btn {
+    width: 46px;
+    height: 30px;
+    margin: 0 1px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: rgba(10, 13, 18, 0.55);
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.mz-win-btn:hover, .mz-win-btn:focus { background: rgba(255, 255, 255, 0.16); color: #fff; outline: none; }
+.mz-win-btn.mz-win-close:hover, .mz-win-btn.mz-win-close:focus { background: #e81123; color: #fff; }
+/* أثناء تشغيل فيديو بملء الشاشة لا تظهر فوق الصورة */
+/* (برنامج الكمبيوتر وحده يرى هذه الأزرار، ومتصفحه حديث فيدعم :has) */
+body:has(#fullscreenVideoModal:not(.hidden)) .mz-window-controls { display: none; }
+.mz-window-controls.mz-in-player .mz-win-btn { height: 26px; }

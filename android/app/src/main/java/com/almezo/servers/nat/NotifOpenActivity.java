@@ -34,12 +34,37 @@ public class NotifOpenActivity extends Activity {
                 opened = true;
             } catch (Exception ignored) { }
         }
-        if (!opened) {
+        if (!opened && !bringAppToFront()) {
+            // البرنامج غير مفتوح: يبدأ من البوابة ثم المشغل
             Intent main = new Intent(this, MainActivity.class);
-            main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(main);
         }
         finish();
         overridePendingTransition(0, 0);
+    }
+
+    /**
+     * إحضار البرنامج كما تركه العميل (المشغل غالباً). أي تشغيل لـMainActivity (singleTask) كان يغلق
+     * كل شاشات المشغل فوقها ويكشف صفحة البوابة، فنُقدّم مهمة البرنامج الموجودة نفسها بدل ذلك.
+     */
+    private boolean bringAppToFront() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return false;
+            for (android.app.ActivityManager.AppTask t : am.getAppTasks()) {
+                android.app.ActivityManager.RecentTaskInfo info = t.getTaskInfo();
+                android.content.ComponentName base = info != null && info.baseIntent != null ? info.baseIntent.getComponent() : null;
+                // مهمة فارغة (بعد الخروج بالرجوع مرتين) تبقى في القائمة بلا شاشات: تقديمها لا يُظهر شيئاً
+                boolean alive = android.os.Build.VERSION.SDK_INT >= 29
+                        ? info != null && info.numActivities > 0
+                        : info != null && info.id != -1;
+                if (alive && base != null && MainActivity.class.getName().equals(base.getClassName())) {
+                    t.moveToFront();
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) { }
+        return false;
     }
 }

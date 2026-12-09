@@ -166,7 +166,9 @@ public final class BroadcastNotifier {
             // من الأقدم للأحدث، فيظهر آخر إشعار في أعلى الشريط
             Collections.reverse(fresh);
             for (JSONObject n : fresh) {
-                if (markSeen(context, n.getString("id"), n.getLong("ts"))) {
+                // نوع أطفأه العميل من إعدادات الإشعارات: يُسجَّل معروضاً (يبقى في صندوق الإشعارات) ولا يظهر
+                if (markSeen(context, n.getString("id"), n.getLong("ts"))
+                        && NotifPrefs.wants(context, n.optString("type", ""))) {
                     InAppBanner.setNextImage(n.optString("image", ""));
                     show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"),
                             n.optString("type", ""), n.optString("image", ""));
@@ -257,6 +259,8 @@ public final class BroadcastNotifier {
                     .setLights(0xFF22C55E, 800, 2000)
                     .setAutoCancel(true)
                     .setContentIntent(pi);
+            // العميل أطفأ صوت الإشعارات: يصل الإشعار بلا صوت ولا اهتزاز (صوت القناة لا يتغير بعد إنشائها)
+            if (!NotifPrefs.sound(context)) b.setSilent(true);
             android.graphics.Bitmap pic = loadImage(id, image);
             if (pic != null) {
                 b.setLargeIcon(pic);

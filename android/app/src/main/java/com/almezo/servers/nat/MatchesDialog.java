@@ -138,20 +138,34 @@ public final class MatchesDialog {
 
     // ------------------------------------------------------------------ الواجهة
 
+    private static final int C_TEXT = 0xFFFFFFFF, C_MUTED = 0xFF94A3B8, C_DIM = 0xFF64748B;
+    private static final int C_GREEN = 0xFF16A34A, C_GREEN_LT = 0xFF4ADE80, C_RED = 0xFFEF4444, C_GOLD = 0xFFF59E0B;
+    private static final String[] WEEK_AR = {"الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"};
+    private static final String[] WEEK_EN = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
     private static final class State {
         String day;
         boolean onlyStar = true;
         JSONObject data;
+        boolean wide;
     }
+
+    private static boolean isStar(JSONObject m) { return m.optInt("imp") >= 7; }
+    private static boolean isLive(JSONObject m) { return "in".equals(m.optString("st")); }
 
     public static void show(Activity a) {
         if (a == null || a.isFinishing()) return;
         final boolean en = Lang.isEnglish(a);
         final Dialog d = new NatDialog(a);
         d.setContentView(R.layout.nat_dialog_matches);
-        if (d.getWindow() != null) {
-            d.getWindow().setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        // مقاس ثابت يملأ الشاشة تقريباً: قائمة أطول بدل بطاقتين فقط على الهاتف
+        android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        int w = Math.min(dm.widthPixels - dp(a, 28), dp(a, 1100));
+        int h = Math.min(dm.heightPixels - dp(a, 24), dp(a, 760));
+        if (d.getWindow() != null) d.getWindow().setLayout(w, h);
+        final State st = new State();
+        st.wide = w >= dp(a, 600);
+
         View root = d.findViewById(R.id.mzm_root);
         root.setLayoutDirection(en ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         ((TextView) d.findViewById(R.id.mzm_title)).setText(en ? "Match schedule" : "جدول المباريات");
@@ -159,14 +173,32 @@ public final class MatchesDialog {
         View close = d.findViewById(R.id.mzm_btn_close);
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(close, 1.1f);
         close.setOnClickListener(v -> d.dismiss());
+        final TextView liveChip = d.findViewById(R.id.mzm_live_chip);
 
-        final State st = new State();
         final String today = libyaDay(System.currentTimeMillis());
         st.day = today;
         final LinearLayout tabs = d.findViewById(R.id.mzm_tabs);
+        GradientDrawable tabsBg = new GradientDrawable();
+        tabsBg.setCornerRadius(dp(a, 14));
+        tabsBg.setColor(0x0DFFFFFF);
+        tabsBg.setStroke(dp(a, 1), 0x14FFFFFF);
+        tabs.setBackground(tabsBg);
+        final LinearLayout filters = d.findViewById(R.id.mzm_filters);
+        if (!st.wide) {
+            // الهاتف بالطول: الأيام سطر والتصفية سطر تحته
+            LinearLayout bar = d.findViewById(R.id.mzm_bar);
+            bar.setOrientation(LinearLayout.VERTICAL);
+            bar.setGravity(Gravity.CENTER_HORIZONTAL);
+            d.findViewById(R.id.mzm_bar_gap).setVisibility(View.GONE);
+            ((LinearLayout.LayoutParams) filters.getLayoutParams()).topMargin = dp(a, 8);
+        }
         final List<TextView> dayTabs = new ArrayList<>();
-        final TextView[] starBtn = new TextView[1];
         final Runnable[] render = new Runnable[1];
+        // شارة "مباشر الآن": تعرض كل مباريات اليوم المباشرة (بعضها قد يكون خارج "المهمة")
+        liveChip.setFocusable(true);
+        liveChip.setClickable(true);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(liveChip, 1.08f);
+        liveChip.setOnClickListener(v -> { st.day = today; st.onlyStar = false; render[0].run(); });
 
         String[][] defs = {
                 {addDays(today, -1), en ? "Yesterday" : "أمس"},
@@ -174,66 +206,84 @@ public final class MatchesDialog {
                 {addDays(today, 1), en ? "Tomorrow" : "غداً"}
         };
         for (String[] def : defs) {
-            TextView t = pill(a, def[1]);
+            TextView t = segment(a, def[1] + "\n" + dayLabel(def[0], en));
             t.setTag(def[0]);
             t.setOnClickListener(v -> { st.day = (String) v.getTag(); render[0].run(); });
             tabs.addView(t);
             dayTabs.add(t);
         }
-        View spacer = new View(a);
-        tabs.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView star = pill(a, "");
-        star.setOnClickListener(v -> { st.onlyStar = !st.onlyStar; render[0].run(); });
-        tabs.addView(star);
-        starBtn[0] = star;
+        // زرّان منفصلان: المهمة فقط / كل المباريات
+        final TextView fStar = filterBtn(a);
+        final TextView fAll = filterBtn(a);
+        fStar.setOnClickListener(v -> { st.onlyStar = true; render[0].run(); });
+        fAll.setOnClickListener(v -> { st.onlyStar = false; render[0].run(); });
+        filters.addView(fStar);
+        filters.addView(fAll);
 
         final View progress = d.findViewById(R.id.mzm_progress);
+        final View emptyBox = d.findViewById(R.id.mzm_empty_box);
         final TextView empty = d.findViewById(R.id.mzm_empty);
         final View scroll = d.findViewById(R.id.mzm_scroll);
         final LinearLayout list = d.findViewById(R.id.mzm_list);
 
         render[0] = () -> {
-            for (TextView t : dayTabs) stylePill(a, t, t.getTag().equals(st.day), false);
-            starBtn[0].setText(st.onlyStar ? (en ? "⭐ Top matches" : "⭐ المهمة فقط") : (en ? "📋 All matches" : "📋 كل المباريات"));
-            stylePill(a, starBtn[0], st.onlyStar, true);
+            for (TextView t : dayTabs) styleSegment(a, t, t.getTag().equals(st.day));
+            List<JSONObject> all = day(st.data, st.day);
+            int nStar = 0, nLiveToday = 0;
+            for (JSONObject m : all) if (isStar(m)) nStar++;
+            for (JSONObject m : day(st.data, today)) if (isLive(m)) nLiveToday++;
+            fStar.setText((en ? "⭐  Top matches" : "⭐  المهمة") + (st.data == null ? "" : "   " + nStar));
+            fAll.setText((en ? "📋  All matches" : "📋  كل المباريات") + (st.data == null ? "" : "   " + all.size()));
+            styleFilter(a, fStar, st.onlyStar, true);
+            styleFilter(a, fAll, !st.onlyStar, false);
+            if (nLiveToday > 0) {
+                liveChip.setVisibility(View.VISIBLE);
+                liveChip.setText((en ? "●  " + nLiveToday + " live now" : "●  " + nLiveToday + " مباشر الآن"));
+                liveChip.setBackground(withFocus(a, rounded(a, 999, 0x33EF4444, 0x99EF4444, 1)));
+                liveChip.setTextColor(0xFFFCA5A5);
+            } else {
+                liveChip.setVisibility(View.GONE);
+            }
             if (st.data == null) return;
             list.removeAllViews();
-            List<JSONObject> all = day(st.data, st.day);
+            scroll.scrollTo(0, 0);
             List<JSONObject> shown = new ArrayList<>();
-            for (JSONObject m : all) if (!st.onlyStar || m.optInt("imp") >= 7) shown.add(m);
-            // المباشر أولاً ثم بالترتيب الزمني
-            Collections.sort(shown, (x, y) -> {
-                int lx = "in".equals(x.optString("st")) ? 0 : 1, ly = "in".equals(y.optString("st")) ? 0 : 1;
-                if (lx != ly) return lx - ly;
-                return Long.compare(x.optLong("ko"), y.optLong("ko"));
-            });
+            for (JSONObject m : all) if (!st.onlyStar || isStar(m)) shown.add(m);
             progress.setVisibility(View.GONE);
             if (shown.isEmpty()) {
                 scroll.setVisibility(View.GONE);
-                empty.setVisibility(View.VISIBLE);
+                emptyBox.setVisibility(View.VISIBLE);
                 empty.setText(!all.isEmpty() && st.onlyStar
-                        ? (en ? "No top matches — switch to all matches" : "لا توجد مباريات قوية في هذا اليوم — اضغط \"المهمة فقط\" لعرض الكل")
+                        ? (en ? "No top matches on this day.\nPick \"All matches\" to see every game." : "لا توجد مباريات مهمة في هذا اليوم.\nاختر «كل المباريات» لعرض جميع المباريات.")
                         : (en ? "No matches on this day" : "لا توجد مباريات في هذا اليوم"));
                 return;
             }
-            empty.setVisibility(View.GONE);
+            emptyBox.setVisibility(View.GONE);
             scroll.setVisibility(View.VISIBLE);
-            String lastLg = null;
+            // المباشر أولاً، ثم كل بطولة مجتمعة بترتيب أول مبارياتها
+            List<JSONObject> live = new ArrayList<>();
+            java.util.LinkedHashMap<String, List<JSONObject>> groups = new java.util.LinkedHashMap<>();
+            List<JSONObject> byTime = new ArrayList<>(shown);
+            Collections.sort(byTime, (x, y) -> Long.compare(x.optLong("ko"), y.optLong("ko")));
+            for (JSONObject m : byTime) {
+                if (isLive(m)) { live.add(m); continue; }
+                String key = m.optString("lg") + "|" + m.optString("lgAr");
+                List<JSONObject> g = groups.get(key);
+                if (g == null) { g = new ArrayList<>(); groups.put(key, g); }
+                g.add(m);
+            }
             JSONObject leagues = st.data.optJSONObject("leagues");
-            for (JSONObject m : shown) {
-                boolean live = "in".equals(m.optString("st"));
-                String key = live ? "__live" : m.optString("lg") + "|" + m.optString("lgAr");
-                if (!key.equals(lastLg)) {
-                    lastLg = key;
-                    String logo = "";
-                    if (!live && leagues != null && leagues.optJSONObject(m.optString("lg")) != null) {
-                        logo = leagues.optJSONObject(m.optString("lg")).optString("logo");
-                    }
-                    String name = live ? (en ? "🔴 Live now" : "🔴 مباشر الآن")
-                            : (en && !"ai".equals(m.optString("lg")) ? m.optString("lg").toUpperCase(Locale.US) : m.optString("lgAr"));
-                    list.addView(leagueHeader(a, name, logo, live));
-                }
-                list.addView(card(a, d, m, en, render[0]));
+            if (!live.isEmpty()) {
+                list.addView(leagueHeader(a, en ? "Live now" : "مباشر الآن", "", live.size(), true, en));
+                for (JSONObject m : live) list.addView(card(a, d, m, en, st.wide));
+            }
+            for (List<JSONObject> g : groups.values()) {
+                JSONObject m0 = g.get(0);
+                String lg = m0.optString("lg");
+                String logo = leagues != null && leagues.optJSONObject(lg) != null ? leagues.optJSONObject(lg).optString("logo") : "";
+                String name = en && !"ai".equals(lg) ? lg.toUpperCase(Locale.US) : m0.optString("lgAr");
+                list.addView(leagueHeader(a, name, logo, g.size(), false, en));
+                for (JSONObject m : g) list.addView(card(a, d, m, en, st.wide));
             }
         };
 
@@ -250,14 +300,14 @@ public final class MatchesDialog {
                 if (!d.isShowing()) return;
                 if (fs == null) {
                     progress.setVisibility(View.GONE);
-                    empty.setVisibility(View.VISIBLE);
+                    emptyBox.setVisibility(View.VISIBLE);
                     empty.setText(en ? "Could not load the schedule, check your connection" : "تعذر تحميل الجدول، تحقق من الاتصال");
                     return;
                 }
                 st.data = fs;
-                // اليوم بلا مباريات قوية: نعرض الكل بدل شاشة فارغة
+                // اليوم بلا مباريات مهمة: نعرض الكل بدل شاشة فارغة
                 boolean anyStar = false;
-                for (JSONObject m : day(fs, st.day)) if (m.optInt("imp") >= 7) { anyStar = true; break; }
+                for (JSONObject m : day(fs, st.day)) if (isStar(m)) { anyStar = true; break; }
                 if (!anyStar) st.onlyStar = false;
                 render[0].run();
             });
@@ -274,39 +324,30 @@ public final class MatchesDialog {
         }
     }
 
+    /** "الأربعاء 9/12" تحت اسم اليوم */
+    private static String dayLabel(String day, boolean en) {
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            java.util.Calendar c = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            c.setTime(f.parse(day));
+            int wd = c.get(java.util.Calendar.DAY_OF_WEEK) - 1;
+            return (en ? WEEK_EN[wd] : WEEK_AR[wd]) + " " + c.get(java.util.Calendar.DAY_OF_MONTH) + "/" + (c.get(java.util.Calendar.MONTH) + 1);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static int dp(Activity a, float v) {
         return Math.round(v * a.getResources().getDisplayMetrics().density);
     }
 
-    private static TextView pill(Activity a, String text) {
-        TextView t = new TextView(a);
-        t.setText(text);
-        t.setTextSize(15);
-        t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(a, 18), dp(a, 8), dp(a, 18), dp(a, 8));
-        t.setFocusable(true);
-        t.setClickable(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(a, 8));
-        t.setLayoutParams(lp);
-        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(t, 1.08f);
-        return t;
-    }
-
-    private static void stylePill(Activity a, TextView t, boolean active, boolean gold) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(a, 999));
-        if (gold) {
-            bg.setColor(active ? 0x29F59E0B : 0x0FFFFFFF);
-            bg.setStroke(dp(a, 1.5f), 0x73F59E0B);
-            t.setTextColor(0xFFFDE68A);
-        } else {
-            bg.setColor(active ? 0xFF16A34A : 0x0FFFFFFF);
-            bg.setStroke(dp(a, 1.5f), active ? 0xFF22C55E : 0x1FFFFFFF);
-            t.setTextColor(active ? 0xFFFFFFFF : 0xFFCBD5E1);
-        }
-        t.setBackground(withFocus(a, bg));
+    private static GradientDrawable rounded(Activity a, float radiusDp, int color, int strokeColor, float strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(a, radiusDp));
+        g.setColor(color);
+        if (strokeColor != 0) g.setStroke(dp(a, strokeDp), strokeColor);
+        return g;
     }
 
     /** إطار أبيض عند تركيز الريموت (نفس بقية شاشات المشغل). */
@@ -324,55 +365,186 @@ public final class MatchesDialog {
         return s;
     }
 
-    private static View leagueHeader(Activity a, String name, String logo, boolean live) {
+    private static TextView segment(Activity a, String text) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(14);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 0.95f);
+        t.setPadding(dp(a, 16), dp(a, 5), dp(a, 16), dp(a, 5));
+        t.setMinWidth(dp(a, 92));
+        t.setFocusable(true);
+        t.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(a, 2), 0, dp(a, 2), 0);
+        t.setLayoutParams(lp);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(t, 1.06f);
+        return t;
+    }
+
+    private static void styleSegment(Activity a, TextView t, boolean active) {
+        String txt = t.getText().toString();
+        int nl = txt.indexOf('\n');
+        android.text.SpannableString sp = new android.text.SpannableString(txt);
+        if (nl > 0) {
+            sp.setSpan(new android.text.style.RelativeSizeSpan(0.78f), nl + 1, txt.length(), 0);
+            sp.setSpan(new android.text.style.ForegroundColorSpan(active ? 0xE6FFFFFF : C_DIM), nl + 1, txt.length(), 0);
+        }
+        t.setText(sp);
+        t.setTextColor(active ? C_TEXT : 0xFFCBD5E1);
+        t.setBackground(withFocus(a, rounded(a, 11, active ? C_GREEN : 0x00000000, 0, 0)));
+    }
+
+    private static TextView filterBtn(Activity a) {
+        TextView t = new TextView(a);
+        t.setTextSize(14);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
+        t.setFocusable(true);
+        t.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(a, 5), 0, dp(a, 5), 0);
+        t.setLayoutParams(lp);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(t, 1.06f);
+        return t;
+    }
+
+    private static void styleFilter(Activity a, TextView t, boolean active, boolean gold) {
+        int on = gold ? C_GOLD : C_GREEN;
+        t.setTextColor(active ? (gold ? 0xFF1A1205 : C_TEXT) : 0xFFCBD5E1);
+        t.setBackground(withFocus(a, rounded(a, 12, active ? on : 0x0DFFFFFF, active ? on : 0x1FFFFFFF, 1.5f)));
+    }
+
+    private static View leagueHeader(Activity a, String name, String logo, int count, boolean live, boolean en) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(a, 4), dp(a, 12), dp(a, 4), dp(a, 8));
-        if (!logo.isEmpty()) {
+        row.setPadding(dp(a, 12), dp(a, 7), dp(a, 12), dp(a, 7));
+        row.setBackground(rounded(a, 10, live ? 0x1FEF4444 : 0x0AFFFFFF, 0, 0));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, dp(a, 12), 0, dp(a, 6));
+        row.setLayoutParams(rlp);
+        if (live) {
+            View dot = new View(a);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(C_RED);
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(a, 10), dp(a, 10));
+            lp.setMarginEnd(dp(a, 10));
+            row.addView(dot, lp);
+            final android.animation.ObjectAnimator p = android.animation.ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.2f);
+            p.setDuration(700);
+            p.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            p.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            // نبض لا نهائي: يعمل فقط والنقطة معروضة، ويتوقف عند إعادة رسم القائمة أو إغلاق النافذة
+            // (وإلا بقي يعمل ويمسك النافذة في الذاكرة بعد كل تحديث)
+            dot.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { if (!p.isStarted()) p.start(); }
+                @Override public void onViewDetachedFromWindow(View v) { p.cancel(); }
+            });
+            if (dot.isAttachedToWindow()) p.start();
+        } else if (!logo.isEmpty()) {
+            // دائرة بيضاء خلف شعار البطولة: شعارات مثل دوري الأبطال داكنة وتختفي على الخلفية الداكنة
             ImageView iv = new ImageView(a);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(a, 22), dp(a, 22));
-            lp.setMarginEnd(dp(a, 8));
+            GradientDrawable wb = new GradientDrawable();
+            wb.setShape(GradientDrawable.OVAL);
+            wb.setColor(0xF2FFFFFF);
+            iv.setBackground(wb);
+            iv.setPadding(dp(a, 3), dp(a, 3), dp(a, 3), dp(a, 3));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(a, 26), dp(a, 26));
+            lp.setMarginEnd(dp(a, 10));
             row.addView(iv, lp);
             try { com.bumptech.glide.Glide.with(a).load(logo).into(iv); } catch (Throwable ignored) { }
+        } else {
+            ImageView iv = new ImageView(a);
+            iv.setImageResource(R.drawable.fa_futbol);
+            iv.setColorFilter(C_GOLD);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(a, 18), dp(a, 18));
+            lp.setMarginEnd(dp(a, 10));
+            row.addView(iv, lp);
         }
         TextView t = new TextView(a);
         t.setText(name);
         t.setTextSize(15);
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setTextColor(live ? 0xFFFCA5A5 : 0xFFA7F3D0);
-        row.addView(t);
+        t.setTextColor(live ? 0xFFFCA5A5 : 0xFFE2E8F0);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView c = new TextView(a);
+        c.setText(en ? count + (count == 1 ? " match" : " matches") : (count == 1 ? "مباراة واحدة" : count == 2 ? "مباراتان" : count + " مباريات"));
+        c.setTextSize(12);
+        c.setTextColor(C_MUTED);
+        c.setTypeface(c.getTypeface(), Typeface.BOLD);
+        row.addView(c);
         return row;
     }
 
-    private static View team(Activity a, JSONObject t, boolean en) {
+    /** فريق: الشعار ملاصق للنتيجة في الوسط، والاسم للخارج (نفس الشكل بالعربي والإنجليزي). */
+    private static View team(Activity a, JSONObject t, boolean en, boolean home, boolean wide, int nameColor) {
         LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        box.setGravity(wide ? ((home ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL) : Gravity.CENTER_HORIZONTAL);
         ImageView iv = new ImageView(a);
         String logo = t.optString("logo");
         if (logo.isEmpty()) {
             iv.setImageResource(R.drawable.fa_futbol);
             iv.setColorFilter(0xFF475569);
-            iv.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+            iv.setPadding(dp(a, 6), dp(a, 6), dp(a, 6), dp(a, 6));
         } else {
             try { com.bumptech.glide.Glide.with(a).load(logo).into(iv); } catch (Throwable ignored) { }
         }
-        box.addView(iv, new LinearLayout.LayoutParams(dp(a, 46), dp(a, 46)));
+        int ls = wide ? 38 : 40;
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(a, ls), dp(a, ls));
         TextView n = new TextView(a);
         String ar = t.optString("ar"), name = t.optString("n");
         n.setText(en ? (name.isEmpty() ? ar : name) : (ar.isEmpty() ? name : ar));
-        n.setTextColor(0xFFFFFFFF);
-        n.setTextSize(15);
+        n.setTextColor(nameColor);
+        n.setTextSize(wide ? 16 : 14);
         n.setTypeface(n.getTypeface(), Typeface.BOLD);
-        n.setGravity(Gravity.CENTER);
         n.setMaxLines(2);
-        n.setPadding(0, dp(a, 6), 0, 0);
-        box.addView(n);
+        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (wide) {
+            n.setGravity((home ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (home) {
+                ilp.setMarginStart(dp(a, 10));
+                box.addView(n, nlp);
+                box.addView(iv, ilp);
+            } else {
+                ilp.setMarginEnd(dp(a, 10));
+                box.addView(iv, ilp);
+                box.addView(n, nlp);
+            }
+        } else {
+            n.setGravity(Gravity.CENTER);
+            n.setPadding(0, dp(a, 4), 0, 0);
+            box.addView(iv, ilp);
+            box.addView(n);
+        }
         return box;
     }
 
-    private static View card(Activity a, Dialog d, JSONObject m, boolean en, Runnable rerender) {
+    private static TextView pillLabel(Activity a, String text, int fg, int bg) {
+        TextView t = new TextView(a);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setTextColor(fg);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(a, 9), dp(a, 2), dp(a, 9), dp(a, 2));
+        if (bg != 0) t.setBackground(rounded(a, 999, bg, 0, 0));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 3);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private static View card(Activity a, Dialog d, JSONObject m, boolean en, boolean wide) {
         long now = System.currentTimeMillis();
         long ko = m.optLong("ko");
         String stt = m.optString("st");
@@ -380,153 +552,177 @@ public final class MatchesDialog {
         String ch = m.optString("ch");
         int imp = m.optInt("imp");
         boolean live = "in".equals(stt);
+        boolean post = "post".equals(stt);
+        boolean hot = imp >= 9;
 
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(a, 16));
-        if (live) { bg.setColor(0x14EF4444); bg.setStroke(dp(a, 1.5f), 0x99EF4444); }
-        else if (imp >= 9) { bg.setColor(0x12F59E0B); bg.setStroke(dp(a, 1.5f), 0x73F59E0B); }
-        else { bg.setColor(0x0BFFFFFF); bg.setStroke(dp(a, 1.5f), 0x17FFFFFF); }
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.bottomMargin = dp(a, 10);
-        box.setLayoutParams(blp);
-
-        LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
         JSONObject h = m.optJSONObject("h"), aw = m.optJSONObject("a");
         if (h == null) h = new JSONObject();
         if (aw == null) aw = new JSONObject();
-        row.addView(team(a, h, en), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        String hs = h.optString("s", "0"), as = aw.optString("s", "0");
+        if (hs.isEmpty()) hs = "0";
+        if (as.isEmpty()) as = "0";
+        // المنتهية: الفائز أبيض والخاسر باهت
+        int hc = C_TEXT, ac = C_TEXT;
+        if (post) {
+            try {
+                int hi = Integer.parseInt(hs.trim()), ai = Integer.parseInt(as.trim());
+                if (hi > ai) ac = C_DIM; else if (ai > hi) hc = C_DIM;
+            } catch (NumberFormatException ignored) { }
+        }
+
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 10));
+        GradientDrawable bg;
+        if (live) bg = rounded(a, 14, 0x17EF4444, 0x80EF4444, 1.5f);
+        else if (hot) bg = rounded(a, 14, 0x10F59E0B, 0x66F59E0B, 1.5f);
+        else bg = rounded(a, 14, 0x0AFFFFFF, 0x14FFFFFF, 1f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.bottomMargin = dp(a, 8);
+        box.setLayoutParams(blp);
+
+        // الصف: صاحب الأرض | النتيجة أو الوقت | الضيف
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(team(a, h, en, true, wide, hc), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout mid = new LinearLayout(a);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setGravity(Gravity.CENTER);
         TextView big = new TextView(a);
-        big.setTextColor(0xFFFFFFFF);
+        big.setTextColor(C_TEXT);
         big.setTypeface(big.getTypeface(), Typeface.BOLD);
         big.setGravity(Gravity.CENTER);
         big.setTextDirection(View.TEXT_DIRECTION_LTR);
-        TextView sub = new TextView(a);
-        sub.setTextSize(13);
-        sub.setGravity(Gravity.CENTER);
-        sub.setTypeface(sub.getTypeface(), Typeface.BOLD);
-        sub.setTextColor(0xFF94A3B8);
-        String hs = h.optString("s", "0"), as = aw.optString("s", "0");
-        if (hs.isEmpty()) hs = "0";
-        if (as.isEmpty()) as = "0";
         // النتيجة مكتوبة من اليسار لليمين: في العربي صاحب الأرض على اليمين فنتيجته يميناً
-        String score = en ? hs + " - " + as : as + " - " + hs;
+        String score = en ? hs + "  -  " + as : as + "  -  " + hs;
+        TextView status = null;
         if (stn.contains("POSTPONED")) {
-            big.setText(en ? "Postponed" : "مؤجلة"); big.setTextSize(20);
+            big.setText(en ? "Postponed" : "مؤجلة"); big.setTextSize(17); big.setTextColor(0xFFFDE68A);
         } else if (stn.contains("CANCEL") || stn.contains("ABANDON")) {
-            big.setText(en ? "Cancelled" : "ألغيت"); big.setTextSize(20);
+            big.setText(en ? "Cancelled" : "ألغيت"); big.setTextSize(17); big.setTextColor(0xFFFCA5A5);
         } else if (live) {
-            big.setText(score); big.setTextSize(28);
+            big.setText(score); big.setTextSize(26);
             String clk = stn.contains("HALF") || "HT".equals(m.optString("det")) ? (en ? "HT" : "استراحة") : m.optString("clk");
-            sub.setText((en ? "● LIVE " : "● مباشر ") + clk);
-            sub.setTextColor(0xFFFCA5A5);
-        } else if ("post".equals(stt)) {
-            big.setText(score); big.setTextSize(28);
-            sub.setText(en ? "FT" : "انتهت");
+            status = pillLabel(a, "● " + (clk.isEmpty() ? (en ? "LIVE" : "مباشر") : clk), C_TEXT, C_RED);
+        } else if (post) {
+            big.setText(score); big.setTextSize(24); big.setTextColor(0xFFCBD5E1);
+            status = pillLabel(a, en ? "Full time" : "انتهت", C_MUTED, 0x1AFFFFFF);
         } else {
             big.setText(hhmm(ko)); big.setTextSize(24);
             long left = ko - now;
             if (left > 0 && left < 12 * 3600 * 1000L) {
                 long hh = left / 3600000, mm = (left % 3600000) / 60000;
-                sub.setText(en ? "in " + (hh > 0 ? hh + "h " : "") + mm + "m" : "بعد " + (hh > 0 ? hh + "س " : "") + mm + "د");
+                status = pillLabel(a, en ? "in " + (hh > 0 ? hh + "h " : "") + mm + "m" : "بعد " + (hh > 0 ? hh + "س " : "") + mm + "د", C_GREEN_LT, 0x1A22C55E);
             } else if (left <= 0) {
-                sub.setText(en ? "Starting" : "تبدأ الآن");
+                status = pillLabel(a, en ? "Starting" : "تبدأ الآن", C_GREEN_LT, 0x1A22C55E);
             }
         }
         mid.addView(big);
-        if (sub.getText().length() > 0) mid.addView(sub);
-        row.addView(mid, new LinearLayout.LayoutParams(dp(a, 130), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(team(a, aw, en), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        box.addView(row);
+        if (status != null) mid.addView(status);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(a, wide ? 128 : 112), ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.setMargins(dp(a, 8), 0, dp(a, 8), 0);
+        row.addView(mid, mlp);
+        row.addView(team(a, aw, en, false, wide, ac), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (wide) box.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        else box.addView(row);
 
+        // الجانب: القناة + قمة + الأزرار
+        LinearLayout side = new LinearLayout(a);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setGravity(Gravity.CENTER);
         StringBuilder meta = new StringBuilder();
-        String lg = m.optString("lgAr");
-        if (!en && !lg.isEmpty()) meta.append("🏆 ").append(lg);
-        if (!ch.isEmpty()) meta.append(meta.length() > 0 ? "     " : "").append("📺 ").append(ch);
-        if (imp >= 9) meta.append(meta.length() > 0 ? "     " : "").append(en ? "🔥 Big match" : "🔥 قمة");
+        if (hot) meta.append(en ? "🔥 Big match" : "🔥 قمة");
+        if (!ch.isEmpty()) meta.append(meta.length() > 0 ? "  ·  " : "").append("📺 ").append(ch);
         if (meta.length() > 0) {
             TextView mt = new TextView(a);
             mt.setText(meta.toString());
-            mt.setTextColor(0xFF94A3B8);
-            mt.setTextSize(13);
+            mt.setTextColor(hot ? 0xFFFDE68A : C_MUTED);
+            mt.setTextSize(12.5f);
+            mt.setTypeface(mt.getTypeface(), Typeface.BOLD);
             mt.setGravity(Gravity.CENTER);
-            mt.setPadding(0, dp(a, 10), 0, 0);
-            box.addView(mt);
+            mt.setMaxLines(2);
+            mt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            side.addView(mt);
         }
-
         boolean canWatch = !ch.isEmpty() && (live || ("pre".equals(stt) && ko - now < 60 * 60 * 1000L));
         boolean canRemind = "pre".equals(stt) && ko - now > MatchReminder.BEFORE_MS;
-        if (canWatch || canRemind) {
-            LinearLayout actions = new LinearLayout(a);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.CENTER);
-            actions.setPadding(0, dp(a, 10), 0, 0);
-            if (canWatch) {
-                TextView w = actionBtn(a, en ? "▶  Watch now" : "▶  شاهد الآن", 0xFF16A34A, 0xFFFFFFFF, 0x00000000);
-                w.setOnClickListener(v -> watch(a, d, ch));
-                actions.addView(w);
+        LinearLayout actions = new LinearLayout(a);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER);
+        if (canWatch) {
+            TextView w = actionBtn(a, en ? "▶  Watch" : "▶  شاهد الآن", C_GREEN, C_TEXT, 0);
+            w.setOnClickListener(v -> watch(a, d, ch));
+            actions.addView(w);
+        }
+        if (canRemind) {
+            final String id = m.optString("id");
+            boolean on = MatchReminder.isSet(a, id);
+            TextView r = actionBtn(a, remindText(on, en), on ? 0x2EF59E0B : 0x14FFFFFF, on ? 0xFFFDE68A : 0xFFE2E8F0, on ? 0x80F59E0B : 0x29FFFFFF);
+            final JSONObject fm = m;
+            r.setOnClickListener(v -> {
+                boolean nowOn = MatchReminder.toggle(a, fm, en);
+                Ui.toast(a, nowOn ? (en ? "We'll remind you 15 minutes before kick-off ⏰" : "سنذكّرك قبل المباراة بـ15 دقيقة ⏰")
+                        : (en ? "Reminder removed" : "أُلغي التذكير"));
+                ((TextView) v).setText(remindText(nowOn, en));
+                v.setBackground(withFocus(a, rounded(a, 10, nowOn ? 0x2EF59E0B : 0x14FFFFFF, nowOn ? 0x80F59E0B : 0x29FFFFFF, 1.5f)));
+                ((TextView) v).setTextColor(nowOn ? 0xFFFDE68A : 0xFFE2E8F0);
+            });
+            actions.addView(r);
+        }
+        boolean hasActions = actions.getChildCount() > 0;
+        if (hasActions) {
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.topMargin = side.getChildCount() > 0 ? dp(a, 7) : 0;
+            side.addView(actions, alp);
+        }
+        if (side.getChildCount() > 0) {
+            if (wide) {
+                View div = new View(a);
+                div.setBackgroundColor(0x14FFFFFF);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(a, 1), dp(a, 52));
+                dlp.setMargins(dp(a, 12), 0, dp(a, 12), 0);
+                box.addView(div, dlp);
+                box.addView(side, new LinearLayout.LayoutParams(dp(a, 262), ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else {
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.topMargin = dp(a, 8);
+                box.addView(side, slp);
             }
-            if (canRemind) {
-                final String id = m.optString("id");
-                boolean on = MatchReminder.isSet(a, id);
-                TextView r = actionBtn(a, on ? (en ? "🔔 Reminder set ✓" : "🔔 سيتم تذكيرك ✓") : (en ? "🔔 Remind me" : "🔔 ذكّرني"),
-                        on ? 0x2EF59E0B : 0x14FFFFFF, on ? 0xFFFDE68A : 0xFFE2E8F0, on ? 0x80F59E0B : 0x29FFFFFF);
-                final JSONObject fm = m;
-                r.setOnClickListener(v -> {
-                    boolean nowOn = MatchReminder.toggle(a, fm, en);
-                    Ui.toast(a, nowOn ? (en ? "We'll remind you 15 minutes before kick-off ⏰" : "سنذكّرك قبل المباراة بـ15 دقيقة ⏰")
-                            : (en ? "Reminder removed" : "أُلغي التذكير"));
-                    ((TextView) v).setText(nowOn ? (en ? "🔔 Reminder set ✓" : "🔔 سيتم تذكيرك ✓") : (en ? "🔔 Remind me" : "🔔 ذكّرني"));
-                    GradientDrawable nb = new GradientDrawable();
-                    nb.setCornerRadius(dp(a, 12));
-                    nb.setColor(nowOn ? 0x2EF59E0B : 0x14FFFFFF);
-                    nb.setStroke(dp(a, 1.5f), nowOn ? 0x80F59E0B : 0x29FFFFFF);
-                    v.setBackground(withFocus(a, nb));
-                    ((TextView) v).setTextColor(nowOn ? 0xFFFDE68A : 0xFFE2E8F0);
-                });
-                actions.addView(r);
-            }
-            box.addView(actions);
-        } else {
+        } else if (wide) {
+            // بلا قناة ولا أزرار: نترك نفس المساحة حتى تبقى النتائج في عمود واحد
+            box.addView(new View(a), new LinearLayout.LayoutParams(dp(a, 287), 1));
+        }
+        if (!hasActions) {
             // بلا أزرار: البطاقة نفسها قابلة للتركيز حتى يتنقل الريموت عبر القائمة كلها
             box.setFocusable(true);
-            GradientDrawable fb = (GradientDrawable) bg.getConstantState().newDrawable().mutate();
-            fb.setStroke(dp(a, 2), 0xFFFFFFFF);
-            android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
-            s.addState(new int[]{android.R.attr.state_focused}, fb);
-            s.addState(new int[]{}, bg);
-            box.setBackground(s);
-            return box;
+            box.setBackground(withFocus(a, bg));
+        } else {
+            box.setBackground(bg);
         }
-        box.setBackground(bg);
         return box;
+    }
+
+    private static String remindText(boolean on, boolean en) {
+        return on ? (en ? "🔔 Reminder set ✓" : "🔔 سيتم تذكيرك ✓") : (en ? "🔔 Remind me" : "🔔 ذكّرني");
     }
 
     private static TextView actionBtn(Activity a, String text, int bgColor, int fg, int stroke) {
         TextView t = new TextView(a);
         t.setText(text);
-        t.setTextSize(15);
+        t.setTextSize(14);
         t.setTextColor(fg);
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(a, 18), dp(a, 9), dp(a, 18), dp(a, 9));
+        t.setPadding(dp(a, 14), dp(a, 7), dp(a, 14), dp(a, 7));
+        t.setSingleLine(true);
         t.setFocusable(true);
         t.setClickable(true);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(a, 12));
-        bg.setColor(bgColor);
-        if (stroke != 0) bg.setStroke(dp(a, 1.5f), stroke);
-        t.setBackground(withFocus(a, bg));
+        t.setBackground(withFocus(a, rounded(a, 10, bgColor, stroke, 1.5f)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(a, 6), 0, dp(a, 6), 0);
+        lp.setMargins(dp(a, 4), 0, dp(a, 4), 0);
         t.setLayoutParams(lp);
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(t, 1.06f);
         return t;

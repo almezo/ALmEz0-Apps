@@ -52,7 +52,8 @@ public class PushService extends FirebaseMessagingService {
             BroadcastNotifier.markSeen(this, id, ts);
             return;
         }
-        if (BroadcastNotifier.markSeen(this, id, ts)) {
+        // نوع أطفأه العميل من إعدادات الإشعارات داخل المشغل: يبقى في صندوق الإشعارات فقط
+        if (BroadcastNotifier.markSeen(this, id, ts) && NotifPrefs.wants(this, type)) {
             InAppBanner.setNextImage("#doc".equals(image) ? "" : image);
             BroadcastNotifier.show(this, id, title, body, actionUrl, type, image);
         }

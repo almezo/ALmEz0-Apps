@@ -1,13 +1,16 @@
 package com.almezo.servers.nat;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -47,7 +50,7 @@ public final class NotificationsDialog {
 
     public static void show(Activity a, Runnable onSeen) {
         if (a == null || a.isFinishing()) return;
-        final Dialog d = new NatDialog(a);
+        final NatDialog d = new NatDialog(a);
         d.setContentView(R.layout.nat_dialog_notifications);
         if (d.getWindow() != null) {
             d.getWindow().setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -62,23 +65,40 @@ public final class NotificationsDialog {
         LinearLayout list = d.findViewById(R.id.notif_list);
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(close, 1.1f);
         close.setOnClickListener(v -> d.dismiss());
-        // إعدادات الإشعارات: كتم المباريات أو الأفلام أو العروض كلٌّ وحده (قنوات أندرويد)
-        View settings = d.findViewById(R.id.notif_btn_settings);
-        if (settings != null) {
-            if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(settings, 1.1f);
-            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) settings.setVisibility(View.GONE);
-            settings.setOnClickListener(v -> {
-                try {
-                    android.app.NotificationManager nm = (android.app.NotificationManager) a.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
-                    BroadcastNotifier.ensureChannel(nm, a);
-                    android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.getPackageName());
-                    a.startActivity(i);
-                } catch (Throwable t) {
-                    android.widget.Toast.makeText(a, Lang.t(a, "إعدادات الإشعارات غير متاحة في هذا الجهاز"), android.widget.Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
+        // إعدادات الإشعارات: مفاتيح داخل النافذة نفسها (نفس جرس الموقع). كان الزر يفتح إعدادات
+        // النظام، وهي غير موجودة في أغلب صناديق التلفاز فلا يفتح شيء، ومخفي تماماً قبل أندرويد 8.
+        final ImageView settings = d.findViewById(R.id.notif_btn_settings);
+        final LinearLayout prefs = d.findViewById(R.id.notif_prefs);
+        final View body = d.findViewById(R.id.notif_body);
+        final boolean[] prefsOpen = {false};
+        final Runnable togglePrefs = () -> {
+            prefsOpen[0] = !prefsOpen[0];
+            if (prefsOpen[0]) {
+                buildPrefs(a, prefs);
+                body.setVisibility(View.GONE);
+                prefs.setVisibility(View.VISIBLE);
+                title.setText(Lang.t(a, "إعدادات الإشعارات"));
+                settings.setColorFilter(0xFF4ADE80);
+                View first = prefs.findViewWithTag("pref_first");
+                if (first != null) first.requestFocus();
+            } else {
+                prefs.setVisibility(View.GONE);
+                body.setVisibility(View.VISIBLE);
+                title.setText(Lang.t(a, "الإشعارات"));
+                settings.setColorFilter(0xFF94A3B8);
+                settings.requestFocus();
+            }
+        };
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(settings, 1.1f);
+        settings.setOnClickListener(v -> togglePrefs.run());
+        // رجوع والإعدادات مفتوحة: العودة لقائمة الإشعارات لا إغلاق النافذة
+        d.setKeyInterceptor(ev -> {
+            if (!prefsOpen[0]) return false;
+            int k = ev.getKeyCode();
+            if (k != KeyEvent.KEYCODE_BACK && k != KeyEvent.KEYCODE_ESCAPE) return false;
+            if (ev.getAction() == KeyEvent.ACTION_UP) togglePrefs.run();
+            return true;
+        });
         d.show();
         close.requestFocus();
 
@@ -182,6 +202,108 @@ public final class NotificationsDialog {
         });
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(box, 1.02f);
         return box;
+    }
+
+    /** مفاتيح الإعدادات: صف قابل للتركيز لكل نوع، OK أو اللمس يقلب المفتاح ويُحفظ فوراً. */
+    private static void buildPrefs(Activity a, LinearLayout box) {
+        box.removeAllViews();
+        float dp = a.getResources().getDisplayMetrics().density;
+        TextView head = new TextView(a);
+        head.setText(Lang.t(a, "اختر الإشعارات التي تصلك:"));
+        head.setTextColor(0xFFE2E8F0);
+        head.setTextSize(16);
+        head.setTypeface(head.getTypeface(), Typeface.BOLD);
+        head.setPadding(0, 0, 0, Math.round(10 * dp));
+        box.addView(head);
+        Object[][] rows = {
+                {NotifPrefs.MATCH, R.drawable.fa_futbol, "المباريات القوية"},
+                {NotifPrefs.CONTENT, R.drawable.fa_film, "أفلام ومسلسلات جديدة"},
+                {NotifPrefs.PROMO, R.drawable.fa_fire, "العروض والتخفيضات"},
+                {NotifPrefs.SOUND, R.drawable.ic_player_volume, "صوت الإشعار"}
+        };
+        for (int i = 0; i < rows.length; i++) {
+            box.addView(prefRow(a, (String) rows[i][0], (Integer) rows[i][1], (String) rows[i][2], i == 0));
+        }
+        TextView note = new TextView(a);
+        note.setText(Lang.t(a, "التحديثات والتنبيهات المهمة وتذكيرات المباريات التي طلبتها تصلك دائماً. الإشعارات المطفأة تبقى في هذه القائمة."));
+        note.setTextColor(0xFF94A3B8);
+        note.setTextSize(13);
+        note.setPadding(0, Math.round(6 * dp), 0, 0);
+        box.addView(note);
+    }
+
+    private static View prefRow(final Activity a, final String key, int icon, String label, boolean first) {
+        float dp = a.getResources().getDisplayMetrics().density;
+        final LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int p = Math.round(16 * dp);
+        row.setPadding(p, Math.round(12 * dp), p, Math.round(12 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(14 * dp);
+        bg.setColor(0x14FFFFFF);
+        bg.setStroke(Math.round(1 * dp), 0x22FFFFFF);
+        row.setBackground(bg);
+        row.setFocusable(true);
+        row.setClickable(true);
+        if (first) row.setTag("pref_first");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Math.round(10 * dp);
+        row.setLayoutParams(lp);
+
+        ImageView ic = new ImageView(a);
+        ic.setImageResource(icon);
+        ic.setColorFilter(0xFF4ADE80);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Math.round(22 * dp), Math.round(22 * dp));
+        ilp.setMarginEnd(Math.round(12 * dp));
+        row.addView(ic, ilp);
+
+        TextView t = new TextView(a);
+        t.setText(Lang.t(a, label));
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(16);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView state = new TextView(a);
+        state.setTextSize(13);
+        state.setTypeface(state.getTypeface(), Typeface.BOLD);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMarginEnd(Math.round(10 * dp));
+        row.addView(state, slp);
+
+        // مفتاح بشكل زر التبديل: مسار ودائرة، الدائرة في جهة "مفعّل" عند التشغيل
+        final FrameLayout track = new FrameLayout(a);
+        final GradientDrawable trackBg = new GradientDrawable();
+        trackBg.setCornerRadius(13 * dp);
+        track.setBackground(trackBg);
+        final View knob = new View(a);
+        GradientDrawable kb = new GradientDrawable();
+        kb.setShape(GradientDrawable.OVAL);
+        kb.setColor(0xFFFFFFFF);
+        knob.setBackground(kb);
+        final FrameLayout.LayoutParams klp = new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(20 * dp));
+        klp.setMargins(Math.round(3 * dp), Math.round(3 * dp), Math.round(3 * dp), Math.round(3 * dp));
+        track.addView(knob, klp);
+        row.addView(track, new LinearLayout.LayoutParams(Math.round(48 * dp), Math.round(26 * dp)));
+
+        final Runnable paint = () -> {
+            boolean on = NotifPrefs.get(a, key);
+            trackBg.setColor(on ? 0xFF22C55E : 0xFF475569);
+            // الصف من اليمين لليسار: البداية يمين، فالتشغيل = الطرف الأيسر (النهاية)
+            klp.gravity = Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START);
+            knob.setLayoutParams(klp);
+            state.setText(Lang.t(a, on ? "مفعّل" : "متوقف"));
+            state.setTextColor(on ? 0xFF4ADE80 : 0xFF94A3B8);
+            row.setContentDescription(Lang.t(a, label) + " - " + state.getText());
+        };
+        paint.run();
+        row.setOnClickListener(v -> {
+            NotifPrefs.set(a, key, !NotifPrefs.get(a, key));
+            paint.run();
+        });
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(row, 1.02f);
+        return row;
     }
 
     /** الوقت النسبي بلغة التطبيق (لا بلغة الجهاز): "منذ ساعتين" / "2 hours ago". */

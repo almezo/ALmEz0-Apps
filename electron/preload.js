@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isMaximized: () => ipcRenderer.invoke('is-maximized'),
     closeWindow: () => ipcRenderer.send('window-close'),
     getSystemLocale: () => ipcRenderer.invoke('system-locale'),
-    showNotification: (title, message, actionUrl, id) => ipcRenderer.send('show-notification', { title, message, actionUrl, id }),
+    showNotification: (title, message, actionUrl, id, image) => ipcRenderer.send('show-notification', { title, message, actionUrl, id, image }),
     // الضغط على إشعار ويندوز: يُبلَّغ الموقع ليُحسب ضغطة
     onNotificationClicked: (callback) => {
         ipcRenderer.removeAllListeners('notification-clicked');

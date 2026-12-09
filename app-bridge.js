@@ -920,6 +920,31 @@
         }
 
         /**
+         * البرنامج بلا صفحة رئيسية للموقع: الرجوع من الشاشة الأولى للمشغل يطلب الخروج من البرنامج
+         * (ضغطتان خلال ثانيتين) بدل الذهاب لموقع سيرفرات الميزو. أندرويد يتولاه أصلياً ('exit').
+         */
+        var lastExitPress = 0;
+        function promptAppExit(e, fromNative) {
+            if (fromNative) return 'exit';
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            var now = Date.now();
+            if (now - lastExitPress < 2000) {
+                lastExitPress = 0;
+                if (window.electronAPI && typeof window.electronAPI.closeWindow === 'function') {
+                    window.electronAPI.closeWindow();
+                } else if (isCapacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+                    window.Capacitor.Plugins.App.exitApp();
+                }
+                return true;
+            }
+            lastExitPress = now;
+            var msg = 'اضغط مرة أخرى للخروج من البرنامج';
+            if (typeof showToast === 'function') showToast(msg, 'info');
+            else if (typeof Swal !== 'undefined') Swal.fire({ toast: true, position: 'bottom', title: msg, timer: 2000, showConfirmButton: false });
+            return true;
+        }
+
+        /**
          * أزرار "الرجوع للرئيسية" الظاهرة في المشغل روابط <a href="index.html"> عادية،
          * فكانت تتجاوز goHomeWithIntro وتنتقل بلا افتتاحية بعكس تطبيق أندرويد.
          * نعترضها هنا مرة واحدة بدل تعديل كل زر. المستمع في مرحلة الالتقاط ليقرأ الشاشة
@@ -951,12 +976,8 @@
                     else if (typeof showScreen === 'function') showScreen('dashboard-screen');
                     return;
                 }
-
-                if (window.MizoIntro && window.MizoIntro.isDesktopApp()) {
-                    window.MizoIntro.navigate('home', href);
-                } else {
-                    window.location.href = /^index\.html/i.test(href) ? href : 'index.html';
-                }
+                // الشاشة الأولى: لا صفحة رئيسية للموقع داخل البرنامج، فلا ننتقل لأي مكان
+                e.stopPropagation();
             }, true);
         })();
 
@@ -1000,7 +1021,11 @@
                 }
             }
 
-            if (typeof Swal !== 'undefined' && typeof Swal.isVisible === 'function' && Swal.isVisible()) {
+            // التنبيهات الصغيرة (toast) لا تُعدّ نافذة: كانت ضغطة الرجوع الثانية تغلق تنبيه
+            // "اضغط مرة أخرى للخروج" نفسه بدل أن تُغلق البرنامج
+            var swalPopup = (typeof Swal !== 'undefined' && typeof Swal.getPopup === 'function') ? Swal.getPopup() : null;
+            var swalIsToast = !!(swalPopup && swalPopup.classList && swalPopup.classList.contains('swal2-toast'));
+            if (!swalIsToast && typeof Swal !== 'undefined' && typeof Swal.isVisible === 'function' && Swal.isVisible()) {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
                 Swal.close();
                 return true;
@@ -1125,25 +1150,16 @@
                     }
                 }
 
+                // الشاشة الأولى للمشغل (لوحة التحكم أو شاشة كود السيرفر): الخروج من البرنامج لا الموقع
                 if (activeScreen === 'dashboard-screen' || activeScreen === 'auth1-screen' || !activeScreen) {
-                    if (window.AlMeZ0App) {
-                        if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false);
-                        if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait();
-                    }
-                    goHomeWithIntro();
-                    return true;
+                    return promptAppExit(e, fromNative);
                 }
 
-                if (window.history.length > 1) {
-                    window.history.back();
-                } else {
-                    if (window.AlMeZ0App) {
-                        if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false);
-                        if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait();
-                    }
-                    goHomeWithIntro();
+                if (activeScreen && typeof showScreen === 'function' && document.getElementById('dashboard-screen')) {
+                    showScreen('dashboard-screen');
+                    return true;
                 }
-                return true;
+                return promptAppExit(e, fromNative);
             }
 
             // مسار الصفحة الحالي. كان مستخدماً بلا تعريف منذ إعادة هيكلة الدالة، فيرمي
@@ -1166,7 +1182,10 @@
 
             var now = Date.now();
             if (now - lastBackPress < 2000) {
-                if (isCapacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+                // بوابة البرنامج (index.html داخل البرنامج): الضغطة الثانية تغلق البرنامج في الكمبيوتر أيضاً
+                if (window.electronAPI && typeof window.electronAPI.closeWindow === 'function') {
+                    window.electronAPI.closeWindow();
+                } else if (isCapacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
                     window.Capacitor.Plugins.App.exitApp();
                 }
             } else {
@@ -1261,7 +1280,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.0.1';
+    const CURRENT_APP_VERSION = '2.0.2';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
 
     function compareVersions(v1, v2) {
@@ -2307,7 +2326,9 @@
         // 2. Windows PC Native System Notification (Action Center)
         try {
             if (window.electronAPI && typeof window.electronAPI.showNotification === 'function') {
-                window.electronAPI.showNotification(notif.title, notif.message, notif.actionUrl || '', notif.id || '');
+                // الصورة (https أو المرفوعة من لوحة المدير) تظهر داخل إشعار ويندوز نفسه
+                const nimg = typeof notif.image === 'string' && /^(https:\/\/|data:image\/)/i.test(notif.image) ? notif.image : '';
+                window.electronAPI.showNotification(notif.title, notif.message, notif.actionUrl || '', notif.id || '', nimg);
             }
         } catch (e) { }
 
@@ -2318,6 +2339,7 @@
                     const n = new Notification(notif.title, {
                         body: notif.message,
                         icon: 'photo/logo.ico',
+                        image: typeof notif.image === 'string' && /^https:\/\//i.test(notif.image) ? notif.image : undefined,
                         badge: 'photo/logo.ico',
                         tag: notif.id || 'almezo_notif',
                         silent: true
@@ -2593,8 +2615,9 @@
 (function () {
     var api = window.electronAPI;
     if (!api || !api.closeWindow) return;
-    // المشغل له شريطه وأزراره وزر الرجوع، فلا نضع الزرّين فوقه
-    if (/player\.html/i.test(location.pathname)) return;
+    // المشغل: تصغير وإغلاق فقط (بلا تكبير، فهو ملء الشاشة دائماً). البرنامج بلا صفحة رئيسية للموقع،
+    // فهذان الزرّان هما طريق الخروج من المشغل في الكمبيوتر (مع الرجوع مرتين من الشاشة الأولى).
+    var inPlayer = /player\.html/i.test(location.pathname);
 
     function place(locale) {
         var rtl = /^(ar|he|fa|ur|ps|sd|ug|yi)\b/i.test(String(locale || ''));
@@ -2606,12 +2629,13 @@
         if (document.getElementById('mzWindowControls')) return;
         var bar = document.createElement('div');
         bar.id = 'mzWindowControls';
-        bar.className = 'mz-window-controls';
+        bar.className = 'mz-window-controls' + (inPlayer ? ' mz-in-player' : '');
         bar.innerHTML =
             '<button type="button" class="mz-win-btn" id="mzWinMin" title="تصغير إلى شريط المهام" aria-label="تصغير">' +
             '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1" y="5.4" width="10" height="1.2" fill="currentColor"/></svg></button>' +
+            (inPlayer ? '' :
             '<button type="button" class="mz-win-btn" id="mzWinMax" title="تكبير / استعادة الحجم" aria-label="تكبير">' +
-            '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></button>' +
+            '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></button>') +
             '<button type="button" class="mz-win-btn mz-win-close" id="mzWinClose" title="إغلاق البرنامج" aria-label="إغلاق">' +
             '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1 1 L11 11 M11 1 L1 11" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>';
         document.body.appendChild(bar);

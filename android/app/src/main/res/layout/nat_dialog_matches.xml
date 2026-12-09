@@ -1,47 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- جدول المباريات (زر ⚽ بجانب مساعد الميزو والإشعارات). المحتوى يُبنى في MatchesDialog -->
+<!-- جدول المباريات (كرة ⚽ بجانب مساعد الميزو والإشعارات). المقاس والمحتوى يُبنيان في MatchesDialog -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mzm_root"
-    android:layout_width="720dp"
-    android:layout_height="wrap_content"
-    android:layout_gravity="center"
-    android:layout_margin="20dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:background="@drawable/nat_bg_dialog_card"
     android:layoutDirection="rtl"
     android:orientation="vertical"
-    android:padding="22dp">
+    android:paddingStart="20dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="12dp">
 
+    <!-- العنوان -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <ImageView
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+        <FrameLayout
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="12dp"
-            android:src="@drawable/fa_futbol"
-            app:tint="#FF22C55E" />
+            android:background="@drawable/nat_btn_matches"
+            android:foreground="@drawable/nat_ball_shade">
 
-        <TextView
-            android:id="@+id/mzm_title"
-            style="@style/NatText.ExtraBold"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="جدول المباريات"
-            android:textSize="22sp" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/nat_soccer_ball" />
+        </FrameLayout>
 
-        <TextView
-            android:id="@+id/mzm_subtitle"
-            style="@style/NatText.Muted"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:text="بتوقيت ليبيا"
-            android:textSize="13sp" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/mzm_title"
+                style="@style/NatText.ExtraBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="جدول المباريات"
+                android:textSize="21sp" />
+
+            <TextView
+                android:id="@+id/mzm_subtitle"
+                style="@style/NatText.Muted"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="بتوقيت ليبيا"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/mzm_live_chip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="12dp"
+            android:paddingStart="12dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="5dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/mzm_btn_close"
@@ -56,44 +83,95 @@
             app:tint="@color/nat_muted" />
     </LinearLayout>
 
+    <!-- الأيام (يمين) والتصفية: زران منفصلان (يسار) -->
     <LinearLayout
-        android:id="@+id/mzm_tabs"
+        android:id="@+id/mzm_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="12dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal" />
-
-    <ProgressBar
-        android:id="@+id/mzm_progress"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_gravity="center"
-        android:layout_marginTop="30dp"
-        android:layout_marginBottom="20dp" />
-
-    <TextView
-        android:id="@+id/mzm_empty"
-        style="@style/NatText.Muted"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="30dp"
-        android:layout_marginBottom="20dp"
-        android:gravity="center"
-        android:textSize="17sp"
-        android:visibility="gone" />
-
-    <ScrollView
-        android:id="@+id/mzm_scroll"
-        android:layout_width="match_parent"
-        android:layout_height="440dp"
-        android:layout_marginTop="10dp"
-        android:visibility="gone">
+        android:orientation="horizontal">
 
         <LinearLayout
-            android:id="@+id/mzm_list"
+            android:id="@+id/mzm_tabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="4dp" />
+
+        <View
+            android:id="@+id/mzm_bar_gap"
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/mzm_filters"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="#14FFFFFF" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ProgressBar
+            android:id="@+id/mzm_progress"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center" />
+
+        <LinearLayout
+            android:id="@+id/mzm_empty_box"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
-    </ScrollView>
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:src="@drawable/fa_futbol"
+                app:tint="#FF334155" />
+
+            <TextView
+                android:id="@+id/mzm_empty"
+                style="@style/NatText.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:id="@+id/mzm_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fadingEdgeLength="24dp"
+            android:requiresFadingEdge="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/mzm_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="4dp"
+                android:paddingBottom="8dp" />
+        </ScrollView>
+    </FrameLayout>
 </LinearLayout>

@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {

@@ -1127,6 +1127,15 @@ window.loadAutoNotifPanel = async function () {
     const pool = st.pool || [];
     const srvOpts = BC_SERVERS.map(([c, n]) => `<option value="${c}" ${src && src.serverCode === c ? 'selected' : ''}>${n}</option>`).join('');
     box.innerHTML = `
+        <div class="bc-auto-card bc-up-card">
+            <div class="bc-auto-head"><i class="fas fa-calendar-check"></i> الإشعارات التلقائية: القادم وما أُرسل اليوم
+                <button type="button" class="bc-up-refresh" onclick="loadAutoUpcoming()" title="تحديث"><i class="fas fa-rotate"></i></button></div>
+            <button type="button" class="btn-send-broadcast bc-now-btn" onclick="prepareAutoNow(this)"><i class="fas fa-rocket"></i> إشعار تلقائي الآن (فيلم / مسلسل / حلقة)</button>
+            <p class="bc-auto-note">يقرأ «المضاف حديثاً» من حساب المصدر الآن، ويجهّز أقوى عمل جديد بصورته ووصف قصير، ويعرضه عليك أولاً — ولا يُرسل إلا بعد تأكيدك.</p>
+            <div id="bcAutoNowBox"></div>
+            <div id="bcAutoUpcoming"><div class="bc-auto-item"><i class="fas fa-spinner fa-spin"></i> جاري جلب القادم...</div></div>
+        </div>
+
         <div class="bc-auto-card">
             <div class="bc-auto-head"><i class="fas fa-shield-heart"></i> قواعد عدم الإزعاج (ثابتة)</div>
             <ul class="bc-auto-rules">
@@ -1178,6 +1187,7 @@ window.loadAutoNotifPanel = async function () {
         <div class="bc-auto-actions">
             <button type="button" class="btn-send-broadcast" onclick="saveAutoSettings(this)"><i class="fas fa-save"></i> حفظ إعدادات الإشعارات التلقائية</button>
         </div>`;
+    loadAutoUpcoming();
 };
 
 function bcKindIcon(k) {
@@ -1187,6 +1197,126 @@ function bcKindIcon(k) {
 function bcContentItem(x) {
     return `<div class="bc-auto-item">${bcKindIcon(x.kind)} · <b>${bcEsc(x.name)}</b> <small>⭐${Number(x.rating || 0).toFixed(1)} · قوة ${Number(x.score || 0)}/10</small><div>${bcEsc(x.text || '')}</div></div>`;
 }
+
+// ---------- القادم وما أُرسل اليوم + زر "إشعار تلقائي الآن"
+const BC_UP_NOTES = {
+    disabled: 'إشعارات الأفلام والمسلسلات متوقفة من الإعدادات',
+    content_cap: 'اكتمل حد إشعارات الأفلام لهذا اليوم',
+    daily_cap: 'اكتمل حد الإشعارات التلقائية لهذا اليوم (5)',
+    recent_notification: 'قريبة من إشعار سابق (أقل من ساعتين ونصف) — ستُتخطى',
+    match_soon: 'توجد مباراة مجدولة بعدها بأقل من ساعتين — ستُتخطى'
+};
+function bcUpTime(ms) {
+    const opts = { timeZone: 'Africa/Tripoli' };
+    const day = new Date(ms).toLocaleDateString('en-CA', opts);
+    const today = new Date().toLocaleDateString('en-CA', opts);
+    const t = new Date(ms).toLocaleTimeString('ar-LY', Object.assign({ hour: '2-digit', minute: '2-digit' }, opts));
+    return (day === today ? '' : 'غداً ') + t;
+}
+function bcUpKind(k) {
+    return ({ auto_match: '⚽ مباراة', auto_content: '🎬 فيلم/مسلسل', app_update: '🚀 تحديث البرنامج', subscription_expiry: '⏳ انتهاء اشتراك' })[k] || '📢 يدوي';
+}
+function bcUpThumb(img) {
+    if (img === 'attached') return '<div class="bc-up-thumb bc-up-thumb-ph"><i class="fas fa-image"></i></div>';
+    return img ? `<img class="bc-up-thumb" src="${bcEsc(img)}" alt="" loading="lazy" onerror="this.style.display='none'">` : '';
+}
+function bcUpRow(x, timeLabel, extra) {
+    return `<div class="bc-up-row">${bcUpThumb(x.image)}<div class="bc-up-body">
+        <div class="bc-up-top"><span class="bc-up-time">${bcEsc(timeLabel)}</span><span class="bc-up-kind">${bcEsc(bcUpKind(x.kind))}</span>${extra || ''}</div>
+        <div class="bc-up-title">${bcEsc(x.title || '')}</div><div class="bc-up-msg">${bcEsc(x.message || '')}</div></div></div>`;
+}
+window.loadAutoUpcoming = async function () {
+    const out = document.getElementById('bcAutoUpcoming');
+    if (!out) return;
+    out.innerHTML = '<div class="bc-auto-item"><i class="fas fa-spinner fa-spin"></i> جاري جلب القادم...</div>';
+    let r;
+    try {
+        r = await bcAutoCall('upcoming');
+    } catch (e) {
+        out.innerHTML = '<div class="bc-auto-warn">تعذر جلب القادم: ' + bcEsc(e.message || '') + '</div>';
+        return;
+    }
+    const st = r.state || {};
+    let html = `<div class="bc-auto-today">اليوم: ${Number(st.autoCount || 0)} تلقائي (⚽ ${Number(st.matchCount || 0)} · 🎬 ${Number(st.contentCount || 0)})` +
+        (st.lastSentAt ? ` · آخر إشعار للعملاء ${bcEsc(bcUpTime(st.lastSentAt))}` : '') + '</div>';
+    // القادم: المجدول فعلاً + خانات الأفلام
+    const next = (r.scheduled || []).map(x => ({ at: x.at, html: bcUpRow(x, bcUpTime(x.at)) }))
+        .concat((r.slots || []).map(sl => {
+            const pref = sl.prefers === 'movie' ? 'تفضّل فيلماً' : sl.prefers === 'series' ? 'تفضّل مسلسلاً أو حلقة' : 'الأقوى أياً كان';
+            const note = sl.note ? `<div class="bc-up-skip">⛔ ${bcEsc(BC_UP_NOTES[sl.note] || sl.note)}</div>`
+                : '<div class="bc-up-msg">سيقرأ المضاف حديثاً وقتها ويرسل أقوى عمل جديد بصورته ووصفه، وإن لم يجد شيئاً قوياً لا يرسل شيئاً.</div>';
+            return { at: sl.at, html: `<div class="bc-up-row bc-up-slot"><div class="bc-up-thumb bc-up-thumb-ph"><i class="fas fa-film"></i></div><div class="bc-up-body">
+                <div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcUpTime(sl.at))}</span><span class="bc-up-kind">🎬 خانة الأفلام والمسلسلات</span><small>${pref}</small></div>${note}</div></div>` };
+        }))
+        .sort((a, b) => a.at - b.at);
+    html += '<div class="bc-auto-sub">⏰ القادم</div>' + (next.length ? next.map(x => x.html).join('') : '<div class="bc-auto-item">لا شيء مجدول خلال 24 ساعة.</div>');
+    const sent = r.sent || [];
+    html += '<div class="bc-auto-sub">✅ أُرسل اليوم</div>' + (sent.length ? sent.map(x => bcUpRow(x, bcUpTime(x.at),
+        `<small>👁 ${Number(x.views || 0)} · 👆 ${Number(x.clicks || 0)}</small>`)).join('') : '<div class="bc-auto-item">لم يُرسل شيء اليوم بعد.</div>');
+    const q = r.queue || [];
+    if (q.length) {
+        html += '<div class="bc-auto-sub">📥 في قائمة الانتظار (الأقوى أولاً)</div>' + q.map(x =>
+            `<div class="bc-up-row">${bcUpThumb(x.image)}<div class="bc-up-body"><div class="bc-up-top"><span class="bc-up-kind">${x.kind === 'movie' ? '🎬 فيلم' : x.kind === 'episode' ? '📺 حلقة' : '📺 مسلسل'}</span><b>${bcEsc(x.name)}</b><small>⭐${Number(x.rating || 0).toFixed(1)} · قوة ${Number(x.score || 0)}/10</small></div></div></div>`).join('');
+    }
+    out.innerHTML = html;
+};
+
+let bcPreparedKey = '';
+let bcSendArmedAt = 0;
+window.prepareAutoNow = async function (btn) {
+    const out = document.getElementById('bcAutoNowBox');
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> يقرأ المضاف حديثاً ويجهّز الإشعار... (حتى دقيقتين)'; }
+    out.innerHTML = '';
+    bcPreparedKey = '';
+    try {
+        const r = await bcAutoCall('prepareContent');
+        if (r.error === 'no_source') { out.innerHTML = '<div class="bc-auto-warn">حدد حساب المشغل المصدر أولاً (في الأسفل).</div>'; return; }
+        if (r.error) { out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(r.error) + '</div>'; return; }
+        if (r.empty || !r.payload) { out.innerHTML = '<div class="bc-auto-item">لا يوجد عمل جديد قوي لم يُعلن عنه بعد — لا شيء لإرساله الآن.</div>'; return; }
+        const p = r.payload;
+        bcPreparedKey = p.key;
+        const mins = r.lastSentAt ? Math.round((Date.now() - r.lastSentAt) / 60000) : 0;
+        const warn = r.lastSentAt && mins < 150 ? `<div class="bc-up-skip">⚠️ آخر إشعار للعملاء كان قبل ${mins} دقيقة — الإرسال الآن قد يزعجهم.</div>` : '';
+        out.innerHTML = `<div class="bc-now-preview">
+            <div class="bc-auto-sub">هذا ما سيصل للعملاء بالضبط:</div>
+            ${p.image ? `<img class="bc-now-img" src="${bcEsc(p.image)}" alt="" onerror="this.outerHTML='<div class=&quot;bc-up-skip&quot;>تعذر عرض الصورة — سيُرسل بلا صورة</div>'">` : '<div class="bc-up-msg">(بلا صورة: السيرفر لا يوفر صورة آمنة https لهذا العمل)</div>'}
+            <div class="bc-now-title">${bcEsc(p.title)}</div>
+            <div class="bc-now-msg">${bcEsc(p.message)}</div>
+            ${warn}
+            <div class="bc-auto-row">
+                <button type="button" class="btn-send-broadcast" id="bcSendNowBtn" onclick="sendAutoNow(this)"><i class="fas fa-paper-plane"></i> أرسله الآن لكل العملاء</button>
+                <button type="button" class="broadcast-img-btn" onclick="document.getElementById('bcAutoNowBox').innerHTML=''"><i class="fas fa-xmark"></i> إلغاء</button>
+            </div></div>`;
+    } catch (e) {
+        out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(e.message || 'تعذر التجهيز') + '</div>';
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+    }
+};
+window.sendAutoNow = async function (btn) {
+    if (!bcPreparedKey) return;
+    // ضغطتان: الأولى تطلب التأكيد، والثانية خلال 6 ثوانٍ ترسل
+    if (Date.now() - bcSendArmedAt > 6000) {
+        bcSendArmedAt = Date.now();
+        btn.innerHTML = '<i class="fas fa-triangle-exclamation"></i> اضغط مرة أخرى للتأكيد — سيصل لكل العملاء';
+        return;
+    }
+    bcSendArmedAt = 0;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الإرسال...';
+    try {
+        await bcAutoCall('sendPrepared', { key: bcPreparedKey });
+        bcPreparedKey = '';
+        document.getElementById('bcAutoNowBox').innerHTML = '<div class="bc-auto-item">✅ أُرسل الإشعار لكل العملاء.</div>';
+        showToast('تم إرسال الإشعار', 'success');
+        loadAutoUpcoming();
+    } catch (e) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane"></i> أرسله الآن لكل العملاء';
+        showToast(e.message || 'تعذر الإرسال', 'error', 6000);
+    }
+};
 
 window.saveAutoSettings = async function (btn) {
     const v = (id) => document.getElementById(id);
@@ -6641,6 +6771,29 @@ async function handleStaffRoleChange(newRole) {
     // 5. حدث الضغط على زر التثبيت الذكي
     installBtn.addEventListener('click', async (e) => {
         e.preventDefault();
+
+        // تنزيل البرنامج للمسجّلين فقط: تسجيل الدخول أو إنشاء حساب أولاً، ثم يبدأ التنزيل تلقائياً
+        // (نفس طريق بطاقة "مشغل الميزو": الدخول ← نافذة التنزيل ← تنزيل ملف الجهاز)
+        let loggedIn = false;
+        try {
+            if (typeof mzIsSiteLoggedIn === 'function') loggedIn = mzIsSiteLoggedIn();
+            else {
+                const cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
+                const u = cached ? JSON.parse(cached) : null;
+                loggedIn = !!(u && (u.uid || u.phone || u.name));
+            }
+        } catch (err) { loggedIn = false; }
+        if (!loggedIn) {
+            const msg = 'سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥';
+            if (typeof mzRequireLoginForPlayer === 'function') {
+                mzRequireLoginForPlayer(msg);
+            } else {
+                sessionStorage.setItem('almezo_redirect_to_player', '1');
+                if (typeof openLoginModal === 'function') openLoginModal('login');
+                showToast(msg, 'info', 6000);
+            }
+            return;
+        }
 
         if (currentPlatform === 'android') {
             triggerDownload(

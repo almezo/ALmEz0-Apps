@@ -282,29 +282,129 @@ if (!gotTheLock) {
     });
 
     // IPC listener for native desktop notifications
-    ipcMain.on('show-notification', (event, data) => {
+    // ---------------------------------------------------------------------
+    // صورة الإشعار (بوستر الفيلم أو صورة المدير) تظهر كبيرة داخل إشعار ويندوز نفسه (hero) بدل أن
+    // تظهر فقط بعد فتح البرنامج. ويندوز لا يقبل رابطاً من الإنترنت في إشعارات برامج سطح المكتب،
+    // فتُنزَّل الصورة أولاً (https فقط، حد 4MB و8 ثوانٍ) وتُحوَّل PNG في مجلد مؤقت. أي فشل = إشعار بلا صورة.
+    const NOTIF_IMG_DIR = () => path.join(app.getPath('temp'), 'almezo-notif-img');
+
+    function fetchImageBuffer(url, redirects) {
+        return new Promise((resolve) => {
+            let u;
+            try { u = new URL(url); } catch (e) { return resolve(null); }
+            if (u.protocol !== 'https:') return resolve(null);
+            const req = https.get(u, { timeout: 8000, headers: { 'User-Agent': 'ALmEz0Desktop' } }, (res) => {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (redirects || 0) < 3) {
+                    res.resume();
+                    return resolve(fetchImageBuffer(new URL(res.headers.location, u).toString(), (redirects || 0) + 1));
+                }
+                if (res.statusCode !== 200) { res.resume(); return resolve(null); }
+                const chunks = [];
+                let size = 0;
+                res.on('data', (c) => {
+                    size += c.length;
+                    if (size > 4 * 1024 * 1024) { req.destroy(); resolve(null); return; }
+                    chunks.push(c);
+                });
+                res.on('end', () => resolve(Buffer.concat(chunks)));
+                res.on('error', () => resolve(null));
+            });
+            req.on('timeout', () => { req.destroy(); resolve(null); });
+            req.on('error', () => resolve(null));
+        });
+    }
+
+    async function notificationImageFile(image) {
+        try {
+            const src = String(image || '');
+            let buf = null;
+            const m = src.match(/^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/i);
+            if (m) {
+                buf = Buffer.from(m[2], 'base64');
+                if (buf.length > 4 * 1024 * 1024) return '';
+            } else if (/^https:\/\//i.test(src) && src.length < 2000) {
+                buf = await fetchImageBuffer(src, 0);
+            }
+            if (!buf || !buf.length) return '';
+            const { nativeImage } = require('electron');
+            let img = nativeImage.createFromBuffer(buf);
+            if (img.isEmpty()) return '';
+            const sz = img.getSize();
+            if (sz.width > 728) img = img.resize({ width: 728, quality: 'good' });
+            fs.mkdirSync(NOTIF_IMG_DIR(), { recursive: true });
+            const file = path.join(NOTIF_IMG_DIR(), 'n' + Date.now() + '_' + Math.floor(Math.random() * 1e6) + '.png');
+            fs.writeFileSync(file, img.toPNG());
+            // تنظيف: نبقي آخر 10 صور فقط
+            try {
+                const old = fs.readdirSync(NOTIF_IMG_DIR()).filter((f) => /\.png$/.test(f) && f !== 'logo.png').sort();
+                old.slice(0, Math.max(0, old.length - 10)).forEach((f) => { try { fs.unlinkSync(path.join(NOTIF_IMG_DIR(), f)); } catch (e) { } });
+            } catch (e) { }
+            return file;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function notificationLogoFile() {
+        try {
+            const file = path.join(NOTIF_IMG_DIR(), 'logo.png');
+            if (fs.existsSync(file)) return file;
+            const { nativeImage } = require('electron');
+            const img = nativeImage.createFromPath(path.join(__dirname, '../photo/logo.ico'));
+            if (img.isEmpty()) return '';
+            fs.mkdirSync(NOTIF_IMG_DIR(), { recursive: true });
+            fs.writeFileSync(file, img.toPNG());
+            return file;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function xmlEsc(s) {
+        return String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+    }
+    function fileUri(p) {
+        return 'file:///' + encodeURI(String(p).replace(/\\/g, '/'));
+    }
+
+    ipcMain.on('show-notification', async (event, data) => {
         try {
             const { Notification: ElectronNotification } = require('electron');
-            if (ElectronNotification.isSupported() && data && data.title) {
-                const n = new ElectronNotification({
-                    title: String(data.title).slice(0, 200),
-                    body: String(data.message || '').slice(0, 500),
-                    icon: path.join(__dirname, '../photo/logo.ico'),
-                    // صوت سيرفرات الميزو الخاص يعزفه البرنامج نفسه (لا صوت ويندوز الافتراضي معه)
-                    silent: true
-                });
-                // الضغط: يُظهر البرنامج، ويفتح رابط الإشعار إن وُجد (واتساب، صفحة عرض...)، ويُحسب ضغطة
-                n.on('click', () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        if (mainWindow.isMinimized()) mainWindow.restore();
-                        mainWindow.show();
-                        mainWindow.focus();
-                        if (data.id) mainWindow.webContents.send('notification-clicked', String(data.id));
-                    }
-                    if (data.actionUrl && /^https?:\/\//i.test(String(data.actionUrl))) openExternalSafe(String(data.actionUrl));
-                });
-                n.show();
+            if (!ElectronNotification.isSupported() || !data || !data.title) return;
+            const title = String(data.title).slice(0, 200);
+            const body = String(data.message || '').slice(0, 500);
+            const opts = {
+                title,
+                body,
+                icon: path.join(__dirname, '../photo/logo.ico'),
+                // صوت سيرفرات الميزو الخاص يعزفه البرنامج نفسه (لا صوت ويندوز الافتراضي معه)
+                silent: true
+            };
+            const imgFile = data.image ? await notificationImageFile(data.image) : '';
+            if (imgFile) {
+                if (process.platform === 'win32') {
+                    const logo = notificationLogoFile();
+                    opts.toastXml = '<toast><visual><binding template="ToastGeneric">' +
+                        '<text>' + xmlEsc(title) + '</text><text>' + xmlEsc(body) + '</text>' +
+                        (logo ? '<image placement="appLogoOverride" hint-crop="circle" src="' + xmlEsc(fileUri(logo)) + '"/>' : '') +
+                        '<image placement="hero" src="' + xmlEsc(fileUri(imgFile)) + '"/>' +
+                        '</binding></visual><audio silent="true"/></toast>';
+                } else {
+                    opts.icon = imgFile;
+                }
             }
+            const n = new ElectronNotification(opts);
+            // الضغط: يُظهر البرنامج، ويفتح رابط الإشعار إن وُجد (واتساب، صفحة عرض...)، ويُحسب ضغطة
+            n.on('click', () => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    if (mainWindow.isMinimized()) mainWindow.restore();
+                    mainWindow.show();
+                    mainWindow.focus();
+                    if (data.id) mainWindow.webContents.send('notification-clicked', String(data.id));
+                }
+                if (data.actionUrl && /^https?:\/\//i.test(String(data.actionUrl))) openExternalSafe(String(data.actionUrl));
+            });
+            n.show();
         } catch (e) { }
     });
 

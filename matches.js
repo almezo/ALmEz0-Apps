@@ -1,5 +1,5 @@
 /**
- * جدول المباريات داخل مشغل الميزو (الويب وبرنامج الكمبيوتر): زر ⚽ بجانب المساعد والجرس.
+ * جدول المباريات داخل مشغل الميزو (الويب وبرنامج الكمبيوتر): كرة ⚽ بيضاء وسوداء بجانب المساعد والجرس.
  *
  * البيانات: وثيقة واحدة عامة sports/schedule يكتبها السيرفر (functions/sports.js) من ESPN كل
  * ساعتين، والنتائج المباشرة كل 5 دقائق أثناء المباريات. طلب REST واحد بلا تسجيل دخول.
@@ -19,6 +19,10 @@
     var schedule = null, loadedAt = 0, loading = null;
     var activeDay = null, onlyStar = true;
     var lastFocus = null;
+    // كرة قدم كلاسيكية بالأبيض والأسود (نفس nat_soccer_ball.xml في المشغل الأصلي)
+    var BALL_SVG = '<svg class="mz-ball-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="mzBallClip"><path d="M50,2 A48,48 0 1,1 49.99,2 Z"/></clipPath><radialGradient id="mzBallShade" cx="0.36" cy="0.3" r="0.75"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.28"/></radialGradient></defs><path fill="#fff" d="M50,2 A48,48 0 1,1 49.99,2 Z"/><g clip-path="url(#mzBallClip)"><path fill="#111827" d="M50.00,23.00 L37.64,14.02 L42.36,-0.52 L57.64,-0.52 L62.36,14.02 Z M75.68,41.66 L80.40,27.12 L95.68,27.12 L100.41,41.66 L88.04,50.64 Z M65.87,71.84 L81.15,71.84 L85.88,86.38 L73.51,95.36 L61.15,86.38 Z M34.13,71.84 L38.85,86.38 L26.49,95.36 L14.12,86.38 L18.85,71.84 Z M24.32,41.66 L11.96,50.64 L-0.41,41.66 L4.32,27.12 L19.60,27.12 Z"/><path fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round" d="M50.00,35.00 L50.00,23.00 M64.27,45.36 L75.68,41.66 M58.82,62.14 L65.87,71.84 M41.18,62.14 L34.13,71.84 M35.73,45.36 L24.32,41.66 M62.36,14.02 L80.40,27.12 M42.36,-0.52 L42.52,0.56 M57.64,-0.52 L57.48,0.56 M88.04,50.64 L81.15,71.84 M95.68,27.12 L94.71,27.61 M100.41,41.66 L99.33,41.83 M61.15,86.38 L38.85,86.38 M85.88,86.38 L85.11,85.60 M73.51,95.36 L73.01,94.39 M18.85,71.84 L11.96,50.64 M26.49,95.36 L26.99,94.39 M14.12,86.38 L14.89,85.60 M19.60,27.12 L37.64,14.02 M-0.41,41.66 L0.67,41.83 M4.32,27.12 L5.29,27.61"/></g><path fill="#111827" d="M50.00,35.00 L64.27,45.36 L58.82,62.14 L41.18,62.14 L35.73,45.36 Z"/><path fill="url(#mzBallShade)" d="M50,2 A48,48 0 1,1 49.99,2 Z"/><path fill="none" stroke="#111827" stroke-width="2.4" d="M50,2 A48,48 0 1,1 49.99,2 Z"/></svg>';
+    var WEEK_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    var WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
     function isEn() { try { return !!(window.MizoLang && window.MizoLang.isEnglish()); } catch (e) { return false; } }
     function L(ar, en) { return isEn() ? en : ar; }
@@ -31,6 +35,11 @@
     function addDays(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
     function hhmm(ms) { return new Date(ms + LIBYA_OFFSET).toISOString().slice(11, 16); }
     function teamName(t) { return isEn() ? (t.n || t.ar) : (t.ar || t.n); }
+    function dayLabel(day) {
+        var d = new Date(Date.parse(day + 'T00:00:00Z'));
+        return (isEn() ? WEEK_EN : WEEK_AR)[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1);
+    }
+    function allOfDay(day) { return (schedule && schedule.days && schedule.days[day]) || []; }
 
     // ------------------------------------------------------------------ البيانات
 
@@ -55,7 +64,7 @@
     }
 
     function dayList(day) {
-        var list = (schedule && schedule.days && schedule.days[day]) || [];
+        var list = allOfDay(day);
         return onlyStar ? list.filter(function (m) { return m.imp >= 7; }) : list;
     }
 
@@ -242,16 +251,17 @@
     function statusHtml(m) {
         var now = Date.now();
         var stn = String(m.stn || '');
-        if (/POSTPONED/.test(stn)) return '<div class="mzm-time">' + L('مؤجلة', 'Postponed') + '</div>';
-        if (/CANCEL|ABANDON/.test(stn)) return '<div class="mzm-time">' + L('ألغيت', 'Cancelled') + '</div>';
+        // النتيجة من اليسار لليمين: بالعربي صاحب الأرض على اليمين فنتيجته يميناً
+        var hs = esc(m.h.s || '0'), as = esc(m.a.s || '0');
+        var score = isEn() ? hs + ' - ' + as : as + ' - ' + hs;
+        if (/POSTPONED/.test(stn)) return '<div class="mzm-time mzm-word">' + L('مؤجلة', 'Postponed') + '</div>';
+        if (/CANCEL|ABANDON/.test(stn)) return '<div class="mzm-time mzm-word">' + L('ألغيت', 'Cancelled') + '</div>';
         if (m.st === 'in') {
-            var clk = /HALF|HT/.test(stn) || m.det === 'HT' ? L('استراحة', 'HT') : (m.clk || '');
-            return '<div class="mzm-score">' + esc(m.h.s || '0') + ' - ' + esc(m.a.s || '0') + '</div>' +
-                '<div class="mzm-live"><span class="mzm-dot"></span>' + L('مباشر', 'LIVE') + (clk ? ' ' + esc(clk) : '') + '</div>';
+            var clk = /HALF|HT/.test(stn) || m.det === 'HT' ? L('استراحة', 'HT') : (m.clk || L('مباشر', 'LIVE'));
+            return '<div class="mzm-score">' + score + '</div><span class="mzm-pill live"><span class="mzm-dot"></span>' + esc(clk) + '</span>';
         }
         if (m.st === 'post') {
-            return '<div class="mzm-score">' + esc(m.h.s || '0') + ' - ' + esc(m.a.s || '0') + '</div>' +
-                '<div class="mzm-sub">' + L('انتهت', 'FT') + '</div>';
+            return '<div class="mzm-score ft">' + score + '</div><span class="mzm-pill ft">' + L('انتهت', 'Full time') + '</span>';
         }
         var left = m.ko - now, sub = '';
         if (left > 0 && left < 12 * 3600 * 1000) {
@@ -260,13 +270,15 @@
         } else if (left <= 0 && left > -3 * 3600 * 1000) {
             sub = L('تبدأ الآن', 'Starting');
         }
-        return '<div class="mzm-time">' + hhmm(m.ko) + '</div>' + (sub ? '<div class="mzm-sub">' + sub + '</div>' : '');
+        return '<div class="mzm-time">' + hhmm(m.ko) + '</div>' + (sub ? '<span class="mzm-pill soon">' + sub + '</span>' : '');
     }
 
-    function teamHtml(t) {
+    /** الشعار ملاصق للنتيجة في الوسط والاسم للخارج (نفس الشكل بالعربي والإنجليزي). */
+    function teamHtml(t, home, lost) {
         var logo = t.logo ? '<img class="mzm-logo" src="' + esc(t.logo) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' :
             '<span class="mzm-logo mzm-logo-ph"><i class="fas fa-shield-halved"></i></span>';
-        return '<div class="mzm-team">' + logo + '<span class="mzm-tname">' + esc(teamName(t)) + '</span></div>';
+        var name = '<span class="mzm-tname' + (lost ? ' lost' : '') + '">' + esc(teamName(t)) + '</span>';
+        return '<div class="mzm-team ' + (home ? 'mzm-home">' + name + logo : 'mzm-away">' + logo + name) + '</div>';
     }
 
     function cardHtml(m, idx) {
@@ -274,19 +286,32 @@
         var rem = reminders()[m.id];
         var canWatch = m.ch && (m.st === 'in' || (m.st === 'pre' && m.ko - now < 60 * 60 * 1000));
         var canRemind = m.st === 'pre' && m.ko - now > REMIND_BEFORE;
-        var lg = isEn() ? '' : (m.lgAr || '');
-        var meta = (lg ? '<span><i class="fas fa-trophy"></i> ' + esc(lg) + '</span>' : '') +
-            (m.ch ? '<span><i class="fas fa-tv"></i> ' + esc(m.ch) + '</span>' : '') +
-            (m.imp >= 9 ? '<span class="mzm-hot">🔥 ' + L('قمة', 'Big match') + '</span>' : '');
+        var hot = m.imp >= 9;
+        // المنتهية: الخاسر باهت
+        var hl = false, al = false;
+        if (m.st === 'post') {
+            var hs = parseInt(m.h.s, 10), as = parseInt(m.a.s, 10);
+            if (!isNaN(hs) && !isNaN(as)) { hl = hs < as; al = as < hs; }
+        }
+        var meta = (hot ? '🔥 ' + L('قمة', 'Big match') : '') + (hot && m.ch ? '  ·  ' : '') + (m.ch ? '📺 ' + esc(m.ch) : '');
         var btns = '';
-        if (canWatch) btns += '<button type="button" class="mzm-btn mzm-watch" data-act="watch" data-i="' + idx + '"><i class="fas fa-play"></i> ' + L('شاهد الآن', 'Watch now') + '</button>';
-        if (canRemind) btns += '<button type="button" class="mzm-btn mzm-remind' + (rem ? ' on' : '') + '" data-act="remind" data-i="' + idx + '"><i class="fas ' + (rem ? 'fa-bell' : 'fa-bell') + '"></i> ' +
+        if (canWatch) btns += '<button type="button" class="mzm-btn mzm-watch" data-act="watch" data-i="' + idx + '"><i class="fas fa-play"></i>' + L('شاهد الآن', 'Watch') + '</button>';
+        if (canRemind) btns += '<button type="button" class="mzm-btn mzm-remind' + (rem ? ' on' : '') + '" data-act="remind" data-i="' + idx + '"><i class="fas fa-bell"></i>' +
             (rem ? L('سيتم تذكيرك ✓', 'Reminder set ✓') : L('ذكّرني', 'Remind me')) + '</button>';
-        return '<div class="mzm-card' + (m.st === 'in' ? ' is-live' : '') + (m.imp >= 9 ? ' is-hot' : '') + '"' + (btns ? '' : ' tabindex="0"') + '>' +
-            '<div class="mzm-row">' + teamHtml(m.h) + '<div class="mzm-mid">' + statusHtml(m) + '</div>' + teamHtml(m.a) + '</div>' +
-            (meta ? '<div class="mzm-meta">' + meta + '</div>' : '') +
-            (btns ? '<div class="mzm-actions">' + btns + '</div>' : '') +
+        var side = (meta ? '<div class="mzm-meta' + (hot ? ' hot' : '') + '">' + meta + '</div>' : '') +
+            (btns ? '<div class="mzm-actions">' + btns + '</div>' : '');
+        return '<div class="mzm-card' + (m.st === 'in' ? ' is-live' : '') + (hot ? ' is-hot' : '') + '"' + (btns ? '' : ' tabindex="0"') + '>' +
+            '<div class="mzm-row">' + teamHtml(m.h, true, hl) + '<div class="mzm-mid">' + statusHtml(m) + '</div>' + teamHtml(m.a, false, al) + '</div>' +
+            '<div class="mzm-side' + (side ? ' has-content' : '') + '">' + side + '</div>' +
             '</div>';
+    }
+
+    function leagueHtml(name, logo, count, live) {
+        var cnt = isEn() ? count + (count === 1 ? ' match' : ' matches') : (count === 1 ? 'مباراة واحدة' : count === 2 ? 'مباراتان' : count + ' مباريات');
+        var icon = live ? '<span class="mzm-dot"></span>' :
+            (logo ? '<img class="mzm-lg-logo" src="' + esc(logo) + '" alt="" onerror="this.remove()">' : '<i class="fas fa-futbol"></i>');
+        return '<div class="mzm-league' + (live ? ' mzm-league-live' : '') + '">' + icon +
+            '<span class="mzm-lg-name">' + esc(name) + '</span><span class="mzm-lg-count">' + cnt + '</span></div>';
     }
 
     var shown = [];
@@ -298,43 +323,58 @@
         [].forEach.call(document.querySelectorAll('#mzMatchesModal .mzm-tab'), function (b) {
             b.classList.toggle('active', b.getAttribute('data-day') === activeDay);
         });
-        var star = document.getElementById('mzmStar');
-        if (star) {
-            star.classList.toggle('active', onlyStar);
-            star.innerHTML = onlyStar ? '⭐ ' + L('المهمة فقط', 'Top matches') : '📋 ' + L('كل المباريات', 'All matches');
+        var all = allOfDay(activeDay);
+        var nStar = all.filter(function (m) { return m.imp >= 7; }).length;
+        var nLive = allOfDay(today).filter(function (m) { return m.st === 'in'; }).length;
+        var fs = document.getElementById('mzmFStar'), fa = document.getElementById('mzmFAll');
+        if (fs) {
+            fs.classList.toggle('active', onlyStar);
+            fs.innerHTML = '⭐ ' + L('المهمة', 'Top matches') + (schedule ? '<span class="mzm-count">' + nStar + '</span>' : '');
+        }
+        if (fa) {
+            fa.classList.toggle('active', !onlyStar);
+            fa.innerHTML = '📋 ' + L('كل المباريات', 'All matches') + (schedule ? '<span class="mzm-count">' + all.length + '</span>' : '');
+        }
+        var chip = document.getElementById('mzmLiveChip');
+        if (chip) {
+            chip.classList.toggle('on', nLive > 0);
+            chip.textContent = '● ' + nLive + ' ' + L('مباشر الآن', 'live now');
         }
         if (!schedule) {
             box.innerHTML = '<div class="mzm-empty">' + L('جاري تحميل الجدول...', 'Loading...') + '</div>';
             return;
         }
-        shown = dayList(activeDay);
-        if (!shown.length) {
-            var any = ((schedule.days && schedule.days[activeDay]) || []).length;
+        box.scrollTop = 0;
+        var list = dayList(activeDay);
+        if (!list.length) {
+            shown = [];
             box.innerHTML = '<div class="mzm-empty"><i class="fas fa-futbol"></i><br>' +
-                (any && onlyStar ? L('لا توجد مباريات قوية في هذا اليوم — اضغط "المهمة فقط" لعرض كل المباريات', 'No top matches — switch to all matches')
+                (all.length && onlyStar ? L('لا توجد مباريات مهمة في هذا اليوم.<br>اختر «كل المباريات» لعرض جميع المباريات.', 'No top matches on this day.<br>Pick "All matches" to see every game.')
                     : L('لا توجد مباريات في هذا اليوم', 'No matches on this day')) + '</div>';
             return;
         }
-        // مجمّعة حسب البطولة، والمباشر أولاً
-        var order = shown.slice().sort(function (a, b) {
-            var la = a.st === 'in' ? 0 : 1, lb = b.st === 'in' ? 0 : 1;
-            return la - lb || a.ko - b.ko;
+        // المباشر أولاً، ثم كل بطولة مجتمعة بترتيب أول مبارياتها
+        var byTime = list.slice().sort(function (a, b) { return a.ko - b.ko; });
+        var live = [], groups = [], gIndex = {};
+        byTime.forEach(function (m) {
+            if (m.st === 'in') { live.push(m); return; }
+            var key = m.lg + '|' + (m.lgAr || '');
+            if (gIndex[key] === undefined) { gIndex[key] = groups.length; groups.push([]); }
+            groups[gIndex[key]].push(m);
         });
-        shown = order;
-        var html = '', lastLg = null;
-        order.forEach(function (m, i) {
-            var lgKey = m.st === 'in' ? '__live' : (m.lg + '|' + (m.lgAr || ''));
-            if (lgKey !== lastLg) {
-                lastLg = lgKey;
-                if (m.st === 'in') {
-                    html += '<div class="mzm-league mzm-league-live"><span class="mzm-dot"></span> ' + L('مباشر الآن', 'Live now') + '</div>';
-                } else {
-                    var lgInfo = (schedule.leagues && schedule.leagues[m.lg]) || {};
-                    html += '<div class="mzm-league">' + (lgInfo.logo ? '<img src="' + esc(lgInfo.logo) + '" alt="" onerror="this.remove()">' : '<i class="fas fa-trophy"></i>') +
-                        ' ' + esc(isEn() ? (m.lg === 'ai' ? (m.lgAr || '') : m.lg.toUpperCase()) : (m.lgAr || '')) + '</div>';
-                }
-            }
-            html += cardHtml(m, i);
+        shown = [];
+        var html = '';
+        var add = function (m) { html += cardHtml(m, shown.length); shown.push(m); };
+        if (live.length) {
+            html += leagueHtml(L('مباشر الآن', 'Live now'), '', live.length, true);
+            live.forEach(add);
+        }
+        groups.forEach(function (g) {
+            var m0 = g[0];
+            var lgInfo = (schedule.leagues && schedule.leagues[m0.lg]) || {};
+            var name = isEn() && m0.lg !== 'ai' ? String(m0.lg).toUpperCase() : (m0.lgAr || '');
+            html += leagueHtml(name, lgInfo.logo || '', g.length, false);
+            g.forEach(add);
         });
         box.innerHTML = html;
     }
@@ -352,17 +392,23 @@
         m.id = 'mzMatchesModal';
         m.className = 'mzm-overlay';
         m.setAttribute('dir', isEn() ? 'ltr' : 'rtl');
+        var dayBtn = function (day, label) {
+            return '<button type="button" class="mzm-tab" data-day="' + day + '"><b>' + label + '</b><small>' + dayLabel(day) + '</small></button>';
+        };
         m.innerHTML =
             '<div class="mzm-card-wrap">' +
             '  <div class="mzm-head">' +
-            '    <div class="mzm-title"><i class="fas fa-futbol"></i> ' + L('جدول المباريات', 'Match schedule') + ' <small id="mzmUpdated"></small></div>' +
+            '    <div class="mzm-head-ball">' + BALL_SVG + '</div>' +
+            '    <div class="mzm-title-box"><div class="mzm-title">' + L('جدول المباريات', 'Match schedule') + '</div><div class="mzm-subtitle" id="mzmUpdated"></div></div>' +
+            '    <button type="button" class="mzm-live-chip" id="mzmLiveChip"></button>' +
             '    <button type="button" class="mzm-close" id="mzmClose" aria-label="close"><i class="fas fa-times"></i></button>' +
             '  </div>' +
-            '  <div class="mzm-tabs">' +
-            '    <button type="button" class="mzm-tab" data-day="' + addDays(today, -1) + '">' + L('أمس', 'Yesterday') + '</button>' +
-            '    <button type="button" class="mzm-tab" data-day="' + today + '">' + L('اليوم', 'Today') + '</button>' +
-            '    <button type="button" class="mzm-tab" data-day="' + addDays(today, 1) + '">' + L('غداً', 'Tomorrow') + '</button>' +
-            '    <button type="button" class="mzm-star" id="mzmStar"></button>' +
+            '  <div class="mzm-bar">' +
+            '    <div class="mzm-days">' + dayBtn(addDays(today, -1), L('أمس', 'Yesterday')) + dayBtn(today, L('اليوم', 'Today')) + dayBtn(addDays(today, 1), L('غداً', 'Tomorrow')) + '</div>' +
+            '    <div class="mzm-filters">' +
+            '      <button type="button" class="mzm-filter f-star" id="mzmFStar"></button>' +
+            '      <button type="button" class="mzm-filter f-all" id="mzmFAll"></button>' +
+            '    </div>' +
             '  </div>' +
             '  <div class="mzm-list" id="mzmList"></div>' +
             '</div>';
@@ -373,7 +419,9 @@
             if (!t) return;
             if (t.id === 'mzmClose') { closeModal(); return; }
             if (t.classList.contains('mzm-tab')) { activeDay = t.getAttribute('data-day'); renderList(); t.focus(); return; }
-            if (t.id === 'mzmStar') { onlyStar = !onlyStar; renderList(); t.focus(); return; }
+            if (t.id === 'mzmFStar') { onlyStar = true; renderList(); t.focus(); return; }
+            if (t.id === 'mzmFAll') { onlyStar = false; renderList(); t.focus(); return; }
+            if (t.id === 'mzmLiveChip') { activeDay = libyaDay(Date.now()); onlyStar = false; renderList(); t.focus(); return; }
             var act = t.getAttribute('data-act');
             var match = shown[Number(t.getAttribute('data-i'))];
             if (!match) return;
@@ -500,8 +548,8 @@
         var btn = document.getElementById('mzMatchesBtn');
         if (!badge || !btn || !schedule) return;
         var s = importantToday();
-        badge.textContent = s.n > 9 ? '9+' : String(s.n);
-        badge.style.display = s.n ? '' : 'none';
+        badge.textContent = s.n > 9 ? '9+' : String(Math.max(s.n, 1));
+        badge.style.display = s.n || s.live ? '' : 'none';
         btn.classList.toggle('has-live', s.live);
         btn.title = s.live ? L('مباراة مهمة مباشرة الآن!', 'A big match is live!') : L('جدول المباريات', 'Match schedule');
     }
@@ -518,7 +566,7 @@
             btn.title = L('جدول المباريات', 'Match schedule');
             btn.setAttribute('aria-label', btn.title);
             btn.setAttribute('tabindex', '0');
-            btn.innerHTML = '<i class="fas fa-futbol"></i><span class="mz-matches-badge" id="mzMatchesBadge" style="display:none"></span>';
+            btn.innerHTML = BALL_SVG + '<span class="mz-matches-badge" id="mzMatchesBadge" style="display:none"></span>';
             btn.addEventListener('click', openModal);
         }
         if (btn.parentNode !== row) row.appendChild(btn);
