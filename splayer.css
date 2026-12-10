@@ -9506,6 +9506,8 @@ body.in-live-fullscreen #mizoFeedbackBtn,
 .mzfb-text { resize: vertical; min-height: 92px; line-height: 1.6; }
 .mzfb-input:focus, .mzfb-text:focus { outline: none; border-color: #ec4899; box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.25); }
 .mzfb-input::placeholder, .mzfb-text::placeholder { color: #64748b; }
+.mzfb-count { margin-top: 4px; font-size: 11.5px; color: #64748b; text-align: end; }
+.mzfb-count.near { color: #f9a8d4; }
 .mzfb-check { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; font-size: 13px; color: #cbd5e1; line-height: 1.55; cursor: pointer; }
 .mzfb-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: #ec4899; flex: 0 0 auto; }
 .mzfb-err {
@@ -9536,4 +9538,8 @@ body.in-live-fullscreen #mizoFeedbackBtn,
     .mzfb-body { padding: 12px 14px 16px; }
     .mzfb-title { font-size: 17px; }
     .mzfb-star { font-size: 34px; }
+    /* خانة الاسم بعرض كامل والسنة تحتها: كان مثال الاسم مقصوصاً بجانب خانة السنة */
+    .mzfb-row { flex-wrap: wrap; }
+    .mzfb-row .mzfb-input:not(.mzfb-year) { flex: 1 1 100%; }
+    .mzfb-year { flex: 0 0 130px; width: 130px; }
 }

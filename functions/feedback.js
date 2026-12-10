@@ -304,10 +304,14 @@ module.exports = function (deps) {
         }
 
         if (action === "list") {
-            // بلا فهارس مركّبة: آخر 500 ملاحظة ثم التصفية هنا
-            const snap = await col.orderBy("createdAt", "desc").limit(500).get();
+            // بلا فهارس مركّبة: آخر 300 ملاحظة (القائمة والإحصاء من نفس المجموعة فتتطابق الأرقام)،
+            // وعدد "الجديدة" الكامل من count() (رخيص) للشارات
+            const [snap, newSnap] = await Promise.all([
+                col.orderBy("createdAt", "desc").limit(300).get(),
+                col.where("status", "==", "new").count().get()
+            ]);
             const all = snap.docs.map(publicItem);
-            return { items: all.slice(0, 300), stats: stats(all) };
+            return { items: all, stats: stats(all), newTotal: newSnap.data().count || 0 };
         }
 
         const id = String(d.id || "");
@@ -322,7 +326,7 @@ module.exports = function (deps) {
             const status = String(d.status || "");
             if (STATUSES.indexOf(status) === -1) throw new HttpsError("invalid-argument", "حالة غير معروفة.");
             await ref.update({ status, updatedAt: now });
-            return { ok: true };
+            return { ok: true, status, updatedAt: now };
         }
 
         if (action === "remove") {
@@ -334,9 +338,15 @@ module.exports = function (deps) {
             const text = para(d.text, REPLY_MAX);
             if (text.length < 2) throw new HttpsError("invalid-argument", "اكتب الرد أولاً.");
             const status = STATUSES.indexOf(String(d.status || "")) !== -1 ? String(d.status) : "done";
-            const replies = (Array.isArray(cur.replies) ? cur.replies : []).concat([{ text, at: now }]).slice(-10);
-            await ref.update({ replies, status, updatedAt: now });
-            if (!cur.uid) return { ok: true, delivered: false };
+            // داخل معاملة: ردّان في نفس اللحظة (من جهازين) لا يمحو أحدهما الآخر
+            const reply = { text, at: now };
+            await db().runTransaction(async (tx) => {
+                const fresh = await tx.get(ref);
+                if (!fresh.exists) throw new HttpsError("not-found", "الملاحظة لم تعد موجودة.");
+                const prev = Array.isArray((fresh.data() || {}).replies) ? fresh.data().replies : [];
+                tx.update(ref, { replies: prev.concat([reply]).slice(-10), status, updatedAt: now });
+            });
+            if (!cur.uid) return { ok: true, delivered: false, reply, status };
             // إشعار شخصي لصاحب الملاحظة وحده (targetUid)؛ pushBroadcastNotification يرسل له Push فوراً
             const about = summary(cur);
             await db().collection("broadcast_notifications").add({
@@ -355,7 +365,7 @@ module.exports = function (deps) {
                 targetUid: cur.uid,
                 feedbackId: id
             });
-            return { ok: true, delivered: true };
+            return { ok: true, delivered: true, reply, status };
         }
 
         throw new HttpsError("invalid-argument", "طلب غير معروف.");

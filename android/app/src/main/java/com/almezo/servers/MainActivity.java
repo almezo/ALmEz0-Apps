@@ -670,22 +670,8 @@ public class MainActivity extends BridgeActivity {
         private void installDownloadedApk(java.io.File apkFile) {
             try {
                 if (apkFile == null || !apkFile.exists()) return;
-                Intent intent = new Intent(Intent.ACTION_VIEW);
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-                android.net.Uri apkUri;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    apkUri = androidx.core.content.FileProvider.getUriForFile(
-                        MainActivity.this,
-                        getPackageName() + ".fileprovider",
-                        apkFile
-                    );
-                } else {
-                    apkUri = android.net.Uri.fromFile(apkFile);
-                }
-
-                intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                startActivity(intent);
+                // التثبيت بجلسة PackageInstaller: الاسم والشعار صحيحان بدل com.almezo.servers وأيقونة أندرويد
+                com.almezo.servers.nat.ApkInstaller.install(MainActivity.this, apkFile);
             } catch (Throwable t) {
                 android.util.Log.e("MainActivity", "Install APK failed", t);
             }

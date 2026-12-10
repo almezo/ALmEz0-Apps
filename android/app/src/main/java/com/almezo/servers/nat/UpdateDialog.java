@@ -459,19 +459,9 @@ public final class UpdateDialog {
         }, "update-download").start();
     }
 
+    /** التثبيت بجلسة PackageInstaller (الاسم والشعار يظهران صحيحين، انظر ApkInstaller). */
     private static void install(Activity a, File apk) {
-        try {
-            if (apk == null || !apk.exists()) return;
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Uri uri = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-                    ? androidx.core.content.FileProvider.getUriForFile(a, a.getPackageName() + ".fileprovider", apk)
-                    : Uri.fromFile(apk);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            a.startActivity(i);
-        } catch (Throwable t) {
-            android.util.Log.w("UpdateDialog", "install failed", t);
-        }
+        ApkInstaller.install(a, apk);
     }
 
     // ------------------------------------------------------------------ المجرّبون (نفس حساب app-bridge.js)
@@ -519,6 +509,10 @@ public final class UpdateDialog {
         try {
             Uri u = Uri.parse(url);
             String path = u.getPath() == null ? "" : u.getPath();
+            try {  // نسخة التطوير وحدها: ملف التحديث من سيرفر الاختبار المحلي (DebugServers في مجلد debug فقط)
+                Object ok = Class.forName("com.almezo.servers.nat.DebugServers").getMethod("allowApkUrl", String.class).invoke(null, url);
+                if (Boolean.TRUE.equals(ok)) return true;
+            } catch (Throwable ignored) { }
             return "https".equalsIgnoreCase(u.getScheme()) && "github.com".equalsIgnoreCase(u.getHost())
                     && path.toLowerCase(Locale.ROOT).startsWith("/almezo/almez0-downloads/releases/") && !path.contains("..");
         } catch (Exception e) { return false; }

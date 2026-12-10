@@ -10110,6 +10110,8 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
 .bc-fb-list { display: flex; flex-direction: column; gap: 10px; }
 .bc-fb-empty { text-align: center; color: #94a3b8; padding: 26px 12px; font-size: .9rem; line-height: 1.7; }
 .bc-fb-empty small { color: #64748b; }
+.bc-fb-more { display: block; width: 100%; margin: 4px 0 8px; padding: 11px 14px; border-radius: 12px; border: 1px dashed rgba(236,72,153,.45); background: rgba(236,72,153,.08); color: #f9a8d4; font-family: inherit; font-weight: 800; font-size: .88rem; cursor: pointer; transition: background .15s; }
+.bc-fb-more:hover, .bc-fb-more:focus-visible { background: rgba(236,72,153,.18); }
 .bc-fb-card {
     background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); border-inline-start: 4px solid var(--cat);
     border-radius: 13px; padding: 11px 13px; color: #e2e8f0; font-size: .86rem;

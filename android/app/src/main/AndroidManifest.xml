@@ -129,6 +129,18 @@
         <receiver
             android:name=".nat.MatchReminder$Receiver"
             android:exported="false" />
+        <!-- تثبيت التحديث بجلسة PackageInstaller: نتيجة الجلسة (نافذة التأكيد / رسالة الفشل) -->
+        <receiver
+            android:name=".nat.ApkInstaller$Result"
+            android:exported="false" />
+        <!-- بعد أي تحديث للبرنامج: إشعار "تم تحديث مشغل الميزو" باسمه وشعاره -->
+        <receiver
+            android:name=".nat.ApkInstaller$Updated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- أيقونة وإطار لون أي إشعار يعرضه Firebase بنفسه (رسالة عرض من لوحة Firebase مثلاً):
              شعار الميزو أبيض بدل أيقونة التطبيق الملونة التي تظهر دائرة/مربعاً فارغاً -->
         <meta-data
@@ -170,6 +182,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- أندرويد 12+: تحديثات البرنامج لنفسه بلا نافذة تأكيد حين يسمح النظام (إذن عادي لا يُطلب من العميل) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />

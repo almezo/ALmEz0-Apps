@@ -37,6 +37,11 @@ public final class DebugServers {
         return "http://127.0.0.1:8765/version.json";
     }
 
+    /** ملف تحديث APK من سيرفر الاختبار المحلي (لتجربة التثبيت بجلسة PackageInstaller على المحاكي). */
+    public static boolean allowApkUrl(String url) {
+        return url != null && url.startsWith("http://127.0.0.1:8765/");
+    }
+
     /** قائمة هوستات المدير من سيرفر الاختبار بدل وثيقة server_hosts/current الحقيقية. */
     public static String serverHostsUrl() {
         return "http://127.0.0.1:8765/server_hosts";

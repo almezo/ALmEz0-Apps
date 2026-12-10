@@ -191,10 +191,26 @@ public final class FeedbackDialog {
         Chip(TextView v, String value, String ar) { this.view = v; this.value = value; this.ar = ar; }
     }
 
+    /**
+     * مسودة لكل نوع: زر الرجوع بالريموت أو الإغلاق بالخطأ كان يمحو كل ما كتبه العميل. تبقى 30 دقيقة
+     * طالما البرنامج مفتوح، وتُمسح بعد الإرسال الناجح.
+     */
+    private static final class Draft {
+        final java.util.Map<String, java.util.Set<String>> chips = new java.util.HashMap<>();
+        int rating;
+        String name = "", year = "", text = "";
+        boolean contact, attachDiag = true;
+        long at;
+    }
+
+    private static final java.util.Map<String, Draft> DRAFTS = new java.util.HashMap<>();
+    private static final long DRAFT_MS = 30 * 60 * 1000L;
+
     private static final class State {
         Activity a;
         NatDialog d;
-        boolean en, wide, sending;
+        boolean en, wide, sending, sent;
+        TextView contactView, diagView;
         LinearLayout body;
         ScrollView scroll;
         Cat cat;
@@ -260,9 +276,11 @@ public final class FeedbackDialog {
         d.setKeyInterceptor(ev -> {
             if (ev.getKeyCode() != KeyEvent.KEYCODE_BACK && ev.getKeyCode() != KeyEvent.KEYCODE_ESCAPE) return false;
             if (st.cat == null || st.sending) return false;
-            if (ev.getAction() == KeyEvent.ACTION_UP) renderPick(st);
+            if (ev.getAction() == KeyEvent.ACTION_UP) { saveDraft(st); renderPick(st); }
             return true;
         });
+
+        d.setOnDismissListener(x -> saveDraft(st));
 
         markIntroSeen(a);
         if (prefill != null && cat(prefill.category) != null) renderForm(st, cat(prefill.category), prefill);
@@ -336,7 +354,7 @@ public final class FeedbackDialog {
         crumb.setGravity(Gravity.CENTER_VERTICAL);
         crumb.setPadding(0, dp(a, 8), 0, dp(a, 2));
         TextView back = pill(st, st.en ? "← Back" : "→ رجوع", false);
-        back.setOnClickListener(v -> renderPick(st));
+        back.setOnClickListener(v -> { saveDraft(st); renderPick(st); });
         crumb.addView(back);
         TextView ct = text(st, c.icon + "  " + (st.en ? c.en : c.ar), 16, C_TEXT, true);
         ct.setPadding(dp(a, 12), 0, dp(a, 12), 0);
@@ -394,6 +412,8 @@ public final class FeedbackDialog {
         if (firstFocus == null) firstFocus = st.text;
 
         final TextView contact = toggle(st, st.en ? "I want the support team to contact me" : "أريد أن يتواصل معي فريق الدعم", false);
+        st.contactView = contact;
+        st.diagView = null;
         contact.setOnClickListener(v -> { st.contact = !st.contact; setToggle(st, contact, st.contact); });
         st.body.addView(contact);
         if (c.diag) {
@@ -401,6 +421,7 @@ public final class FeedbackDialog {
                     ? "Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster"
                     : "أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع", true);
             diag.setOnClickListener(v -> { st.attachDiag = !st.attachDiag; setToggle(st, diag, st.attachDiag); });
+            st.diagView = diag;
             st.body.addView(diag);
         }
 
@@ -433,6 +454,8 @@ public final class FeedbackDialog {
             if (when != null && !when.isEmpty()) setChip(st, when.get(0), true);
             // كل شيء جاهز: التركيز على زر الإرسال مباشرة (والكتابة اختيارية)
             firstFocus = st.sendBtn;
+        } else {
+            restoreDraft(st, c);
         }
         st.scroll.scrollTo(0, 0);
         focusLater(st, firstFocus);
@@ -503,19 +526,61 @@ public final class FeedbackDialog {
     private static void addName(State st, Cat c) {
         Activity a = st.a;
         label(st, (st.en ? "Name" : "الاسم") + (c.nameRequired ? " *" : ""));
+        // الشاشات الضيقة: السنة تحت الاسم (بجانبه كانت تقص مثال الاسم)
         LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setOrientation(st.wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         st.name = input(st, st.en ? c.nameHintEn : c.nameHintAr, 120, false);
-        row.addView(st.name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(st.name, st.wide
+                ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (c.year) {
             st.year = input(st, st.en ? "Year" : "السنة", 4, false);
             st.year.setInputType(InputType.TYPE_CLASS_NUMBER);
             st.year.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(dp(a, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
-            ylp.setMarginStart(dp(a, 8));
+            LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(dp(a, st.wide ? 96 : 130), ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (st.wide) ylp.setMarginStart(dp(a, 8)); else ylp.topMargin = dp(a, 8);
             row.addView(st.year, ylp);
         }
         st.body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** يحفظ ما في النموذج المفتوح كمسودة لنوعه (أو يمسحها إن كان فارغاً). */
+    private static void saveDraft(State st) {
+        if (st.cat == null || st.sent) return;
+        Draft d = new Draft();
+        for (java.util.Map.Entry<String, List<Chip>> e : st.groups.entrySet()) {
+            java.util.Set<String> on = new java.util.LinkedHashSet<>();
+            for (Chip ch : e.getValue()) if (ch.on) on.add(ch.value);
+            if (!on.isEmpty()) d.chips.put(e.getKey(), on);
+        }
+        d.rating = st.rating;
+        d.name = st.name != null ? st.name.getText().toString() : "";
+        d.year = st.year != null ? st.year.getText().toString() : "";
+        d.text = st.text != null ? st.text.getText().toString() : "";
+        d.contact = st.contact;
+        d.attachDiag = st.attachDiag;
+        d.at = System.currentTimeMillis();
+        boolean empty = d.chips.isEmpty() && d.rating == 0 && d.name.trim().isEmpty() && d.year.trim().isEmpty()
+                && d.text.trim().isEmpty() && !d.contact;
+        if (empty) DRAFTS.remove(st.cat.key); else DRAFTS.put(st.cat.key, d);
+    }
+
+    private static void restoreDraft(State st, Cat c) {
+        Draft d = DRAFTS.get(c.key);
+        if (d == null) return;
+        if (System.currentTimeMillis() - d.at > DRAFT_MS) { DRAFTS.remove(c.key); return; }
+        for (java.util.Map.Entry<String, java.util.Set<String>> e : d.chips.entrySet()) {
+            List<Chip> chips = st.groups.get(e.getKey());
+            if (chips != null) for (Chip ch : chips) if (e.getValue().contains(ch.value)) setChip(st, ch, true);
+        }
+        if (d.rating > 0 && !st.stars.isEmpty()) setStars(st, d.rating);
+        if (st.name != null && !d.name.isEmpty()) st.name.setText(d.name);
+        if (st.year != null && !d.year.isEmpty()) st.year.setText(d.year);
+        if (st.text != null && !d.text.isEmpty()) st.text.setText(d.text);
+        st.contact = d.contact;
+        if (st.contactView != null) setToggle(st, st.contactView, st.contact);
+        st.attachDiag = d.attachDiag;
+        if (st.diagView != null) setToggle(st, st.diagView, st.attachDiag);
     }
 
     private static void setStars(State st, int n) {
@@ -622,6 +687,8 @@ public final class FeedbackDialog {
                 st.sending = false;
                 if (st.a.isFinishing() || !st.d.isShowing()) return;
                 if (fe == null) {
+                    DRAFTS.remove(c.key);
+                    st.sent = true;
                     renderDone(st, fr);
                 } else {
                     if (st.sendBtn != null) { st.sendBtn.setEnabled(true); st.sendBtn.setAlpha(1f); st.sendBtn.setText(st.en ? "Send ➤" : "إرسال"); }

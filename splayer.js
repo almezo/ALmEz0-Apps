@@ -8281,6 +8281,10 @@ window.MizoFeedback = (function () {
 
     let st = null;
     let lastTrigger = null;
+    // مسودة لكل نوع: زر الرجوع (خصوصاً بالريموت) أو الإغلاق بالخطأ كان يمحو كل ما كتبه العميل.
+    // تبقى 30 دقيقة في ذاكرة الصفحة، وتُمسح بعد الإرسال الناجح.
+    const drafts = {};
+    const DRAFT_MS = 30 * 60 * 1000;
 
     function en() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
     function t(ar, e) { return en() ? e : ar; }
@@ -8370,7 +8374,8 @@ window.MizoFeedback = (function () {
         if (c.liked) h += section(t(c.liked.ar, c.liked.en), chipsHtml('liked', c.liked.opts, true));
         if (c.disliked) h += section(t(c.disliked.ar, c.disliked.en), chipsHtml('disliked', c.disliked.opts, true));
         if (c.when) h += section(t('متى؟', 'When?'), chipsHtml('when', WHEN, false));
-        h += section(t('رسالتك', 'Your message'), '<textarea class="mzfb-text" id="mzfbText" maxlength="1500" rows="4" placeholder="' + esc(t(c.phAr, c.phEn)) + '"></textarea>');
+        h += section(t('رسالتك', 'Your message'), '<textarea class="mzfb-text" id="mzfbText" maxlength="1500" rows="4" placeholder="' + esc(t(c.phAr, c.phEn)) + '"></textarea>' +
+            '<div class="mzfb-count" aria-hidden="true">\u20660 / 1500\u2069</div>');
         h += '<label class="mzfb-check"><input type="checkbox" id="mzfbContact"> <span>' + esc(t('أريد أن يتواصل معي فريق الدعم', 'I want the support team to contact me')) + '</span></label>';
         if (c.diag) {
             h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع', 'Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
@@ -8398,6 +8403,47 @@ window.MizoFeedback = (function () {
         if (f) setTimeout(() => { try { f.focus(); } catch (e) { } }, 30);
     }
 
+    /** يحفظ ما في النموذج الحالي كمسودة لنوعه (إن كان فيه شيء). */
+    function saveDraft() {
+        const m = document.getElementById(MODAL_ID);
+        if (!m || !st || !st.cat || st.sent) return;
+        const d = { chips: {}, rating: st.rating || 0, at: Date.now() };
+        m.querySelectorAll('.mzfb-chips').forEach((box) => {
+            const on = Array.from(box.querySelectorAll('.mzfb-chip.on')).map((b) => b.getAttribute('data-val'));
+            if (on.length) d.chips[box.getAttribute('data-group')] = on;
+        });
+        const v = (sel) => { const el = m.querySelector(sel); return el ? el.value : ''; };
+        d.name = v('#mzfbName'); d.year = v('#mzfbYear'); d.text = v('#mzfbText');
+        const ck = (sel) => { const el = m.querySelector(sel); return el ? el.checked : null; };
+        d.contact = ck('#mzfbContact'); d.diag = ck('#mzfbDiag');
+        const empty = !Object.keys(d.chips).length && !d.rating && !d.name.trim() && !d.year.trim() && !d.text.trim() && !d.contact;
+        if (empty) delete drafts[st.cat]; else drafts[st.cat] = d;
+    }
+
+    function restoreDraft(m, key) {
+        const d = drafts[key];
+        if (!d || Date.now() - d.at > DRAFT_MS) { delete drafts[key]; return; }
+        Object.keys(d.chips).forEach((g) => d.chips[g].forEach((val) => {
+            const chip = Array.from(m.querySelectorAll('.mzfb-chips[data-group="' + g + '"] .mzfb-chip')).find((b) => b.getAttribute('data-val') === val);
+            if (chip) chip.classList.add('on');
+        }));
+        if (d.rating) setStars(d.rating);
+        const set = (sel, val) => { const el = m.querySelector(sel); if (el && val) el.value = val; };
+        set('#mzfbName', d.name); set('#mzfbYear', d.year); set('#mzfbText', d.text);
+        const ck = (sel, val) => { const el = m.querySelector(sel); if (el && val !== null && val !== undefined) el.checked = val; };
+        ck('#mzfbContact', d.contact); ck('#mzfbDiag', d.diag);
+        updateCount(m);
+    }
+
+    function updateCount(m) {
+        const tx = m && m.querySelector('#mzfbText');
+        const cn = m && m.querySelector('.mzfb-count');
+        if (tx && cn) {
+            cn.textContent = '\u2066' + tx.value.length + ' / 1500\u2069';   // معزول اتجاهه: يبقى "120 / 1500" في الواجهة العربية
+            cn.classList.toggle('near', tx.value.length > 1350);
+        }
+    }
+
     function showForm(key, prefill) {
         const c = cat(key);
         if (!c) return;
@@ -8405,6 +8451,7 @@ window.MizoFeedback = (function () {
         st.rating = 0;
         paint(renderForm(c));
         const m = document.getElementById(MODAL_ID);
+        if (m && !prefill) restoreDraft(m, key);
         if (prefill && m) {
             if (prefill.contentType) {
                 const chip = m.querySelector('.mzfb-chips[data-group="ctype"] .mzfb-chip[data-val="' + prefill.contentType + '"]');
@@ -8475,6 +8522,8 @@ window.MizoFeedback = (function () {
         try {
             const res = await functions.httpsCallable('submitFeedback')(payload);
             const r = (res && res.data) || {};
+            delete drafts[c.key];
+            st.sent = true;
             paint(renderDone(!!r.canReply), '.mzfb-send');
         } catch (e) {
             const msg = (e && e.code && /resource-exhausted|invalid-argument/.test(e.code) && e.message) ? e.message : t('تعذّر الإرسال، تحقق من الإنترنت وحاول مجدداً', "Couldn't send, check your internet and try again");
@@ -8493,7 +8542,7 @@ window.MizoFeedback = (function () {
         if (!b || !m.contains(b)) return;
         const act = b.getAttribute('data-act');
         if (act === 'close') return close();
-        if (act === 'back') { st.cat = null; return paint(renderPick()); }
+        if (act === 'back') { saveDraft(); st.cat = null; return paint(renderPick()); }
         if (act === 'send') return send(b);
         if (b.hasAttribute('data-cat')) return showForm(b.getAttribute('data-cat'));
         if (b.hasAttribute('data-star')) return setStars(Number(b.getAttribute('data-star')));
@@ -8512,7 +8561,7 @@ window.MizoFeedback = (function () {
         if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack') {
             e.preventDefault();
             e.stopPropagation();
-            if (st && st.cat) { st.cat = null; paint(renderPick()); } else close();
+            if (st && st.cat) { saveDraft(); st.cat = null; paint(renderPick()); } else close();
         }
     }
 
@@ -8525,6 +8574,7 @@ window.MizoFeedback = (function () {
         m.className = 'mzfb-modal';
         document.body.appendChild(m);
         m.addEventListener('click', onClick);
+        m.addEventListener('input', (e) => { if (e.target && e.target.id === 'mzfbText') updateCount(m); });
         document.addEventListener('keydown', onKey, true);
         if (prefill && prefill.category) showForm(prefill.category, prefill);
         else paint(renderPick());
@@ -8536,6 +8586,7 @@ window.MizoFeedback = (function () {
         const m = document.getElementById(MODAL_ID);
         document.removeEventListener('keydown', onKey, true);
         if (!m) return;
+        saveDraft();
         m.remove();
         // فك العزل قبل إرجاع التركيز (انظر "المشغل المتجمد" في برنامج الكمبيوتر: inert عالق)
         if (typeof syncModalInertState === 'function') syncModalInertState();

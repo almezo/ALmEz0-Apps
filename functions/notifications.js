@@ -72,6 +72,7 @@ const ADULT_RE = /xxx|adult|porn|erotic|sex|\+ ?18|18 ?\+|للكبار|اباح�
 
 module.exports = function (deps) {
     const { aiCallGemini, GEMINI_API_KEY, AI_ADMIN_UID, logger, sports } = deps;
+    const matchImage = require("./matchImage")({ logger });
     const db = () => getFirestore();
 
     // ------------------------------------------------------------------ أدوات
@@ -474,7 +475,10 @@ module.exports = function (deps) {
             out.push({
                 key, id: m.id, home: (m.h && (m.h.ar || m.h.n)) || "", away: (m.a && (m.a.ar || m.a.n)) || "",
                 competition: m.lgAr || "", time: hhmmLibya(m.ko), channel: m.ch || "", importance: Number(m.imp) || 0,
-                kickoff: m.ko, announced
+                kickoff: m.ko, announced,
+                // الشعارات لصورة الإشعار (فريق ضد فريق)
+                homeLogo: (m.h && m.h.logo) || "", awayLogo: (m.a && m.a.logo) || "",
+                leagueLogo: (sch.leagues && sch.leagues[m.lg] && sch.leagues[m.lg].logo) || ""
             });
         }
         return out.filter((m) => m.home && m.away).sort((a, b) => b.importance - a.importance || a.kickoff - b.kickoff);
@@ -506,16 +510,23 @@ module.exports = function (deps) {
         return cands.slice(0, 3);
     }
 
+    /** صورة الإشعار: شعار ضد شعار، بنفس ترتيب المباريات في النص (حسب موعدها). */
+    async function matchPicture(group) {
+        const g = group.slice().sort((a, b) => a.kickoff - b.kickoff);
+        return matchImage.buildMatchImage(g.map((m) => ({ homeLogo: m.homeLogo, awayLogo: m.awayLogo })), g.length === 1 ? g[0].leagueLogo : "");
+    }
+
     async function sendMatches(group, now, by) {
         const t = matchText(group);
+        const image = await matchPicture(group);
         const id = await createAutoNotification({
-            type: "match", kind: "auto_match", title: clip(t.title, 70), message: clipLines(t.message, 400)
+            type: "match", kind: "auto_match", title: clip(t.title, 70), message: clipLines(t.message, 400), image
         });
         for (const m of group) await logAnnounced(m.key, { kind: "match", notificationId: id, title: m.home + " × " + m.away, by: by || "auto" });
         const { ref, s } = await loadState(now);
         noteSent(s, "match", "", now);
         await ref.set(countFields(s), { merge: true });
-        logger.info("auto match sent", { id, matches: group.map((m) => m.home + " × " + m.away), by: by || "auto" });
+        logger.info("auto match sent", { id, matches: group.map((m) => m.home + " × " + m.away), by: by || "auto", image: !!image });
         return { id, title: t.title };
     }
 
@@ -1388,6 +1399,6 @@ module.exports = function (deps) {
         },
         sendPush,
         pushData,
-        _test: { clipLines, contentRef, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, aiBlurb, contentDetails, checkSchedule, normalizeSettings, rankKinds, matchText, runDueSlot, slotPlan, upcoming, prepareNext, episodeKey }
+        _test: { matchPicture, matchText, strongMatchesToday, clipLines, contentRef, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, aiBlurb, contentDetails, checkSchedule, normalizeSettings, rankKinds, matchText, runDueSlot, slotPlan, upcoming, prepareNext, episodeKey }
     };
 };

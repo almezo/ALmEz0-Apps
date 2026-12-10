@@ -7449,7 +7449,34 @@ const BC_FB_QUICK = [
     'نعتذر عن الإزعاج 🔧 نعمل على إصلاح المشكلة الآن وسنخبرك فور الانتهاء.',
     'شكراً على تقييمك 💚 رأيك يساعدنا نطوّر مشغل الميزو.'
 ];
-const bcFb = { items: [], stats: null, status: 'open', cat: 'all', q: '', loading: false, replyFor: '' };
+const BC_FB_PAGE = 25;   // عدد البطاقات المعروضة أولاً (والباقي بزر "عرض المزيد")
+const bcFb = { items: [], stats: null, status: 'open', cat: 'all', q: '', loading: false, replyFor: '', shown: BC_FB_PAGE, loadedAt: 0, newTotal: 0 };
+
+/** نفس إحصاء السيرفر، محسوباً هنا من القائمة نفسها: يتحدث فوراً بعد أي تغيير بلا إعادة جلب. */
+function bcFbComputeStats(items) {
+    let sum = 0, n = 0;
+    const issues = {}, requests = {};
+    const counts = { new: 0, progress: 0, done: 0, archived: 0, total: items.length };
+    items.forEach((it) => {
+        counts[it.status] = (counts[it.status] || 0) + 1;
+        if (it.rating) { sum += it.rating; n++; }
+        if (it.category === 'bug' || it.category === 'stream') (it.issues || []).forEach((x) => { issues[x] = (issues[x] || 0) + 1; });
+        if (it.category === 'request' && it.contentName) { const k = it.contentName.trim(); requests[k] = (requests[k] || 0) + 1; }
+    });
+    const top = (m) => Object.keys(m).map((k) => ({ name: k, count: m[k] })).sort((a, b) => b.count - a.count).slice(0, 3);
+    return { counts, avgRating: n ? Math.round((sum / n) * 10) / 10 : 0, ratingCount: n, topIssues: top(issues), topRequests: top(requests) };
+}
+
+/** تغيير حالة ملاحظة محلياً + عدّاد "الجديدة" في الشارات (بلا إعادة جلب كل الملاحظات). */
+function bcFbApplyStatus(it, status) {
+    if (!it || it.status === status) return;
+    if (it.status === 'new') bcFb.newTotal = Math.max(0, bcFb.newTotal - 1);
+    if (status === 'new') bcFb.newTotal += 1;
+    it.status = status;
+    it.updatedAt = Date.now();
+    bcFb.stats = bcFbComputeStats(bcFb.items);
+    bcFbSetBadges(bcFb.newTotal);
+}
 
 async function bcFbCall(action, extra) {
     const fns = bcFns();
@@ -7500,16 +7527,21 @@ window.openFeedbackInbox = function () {
     switchInboxSub('fb');
 };
 
-window.loadFeedbackPanel = async function () {
+window.loadFeedbackPanel = async function (force) {
     const box = document.getElementById('bcFbBody');
     if (!box) return;
+    // فتح الصفحة مرة ثانية خلال دقيقة يعرض ما جُلب (كل جلب = قراءة 300 ملاحظة من القاعدة)؛ زر التحديث يجلب دائماً
+    if (!force && bcFb.items.length && Date.now() - bcFb.loadedAt < 60000) { bcFbRender(); return; }
+    if (bcFb.loading) return;
     if (!bcFb.items.length) box.innerHTML = '<div class="empty-state-sm" style="color:#64748b; text-align:center; padding:18px;"><i class="fas fa-spinner fa-spin"></i> جاري جلب الملاحظات...</div>';
     bcFb.loading = true;
     try {
         const r = await bcFbCall('list');
         bcFb.items = r.items || [];
-        bcFb.stats = r.stats || null;
-        bcFbSetBadges(bcFb.stats && bcFb.stats.counts ? bcFb.stats.counts.new || 0 : 0);
+        bcFb.stats = bcFbComputeStats(bcFb.items);
+        bcFb.newTotal = typeof r.newTotal === 'number' ? r.newTotal : bcFb.stats.counts.new;
+        bcFb.loadedAt = Date.now();
+        bcFbSetBadges(bcFb.newTotal);
         bcFbRender();
     } catch (e) {
         box.innerHTML = '<div class="bc-auto-card bc-auto-warn"><b>تعذر جلب ملاحظات العملاء.</b><br>' +
@@ -7523,11 +7555,13 @@ function bcFbTime(ms) {
     if (!ms) return '';
     const d = new Date(ms);
     const diff = Date.now() - ms;
+    // العدد بصيغته العربية: دقيقة / دقيقتين / 3 دقائق / 11 دقيقة
+    const ar = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10) ? n + ' ' + few : n + ' ' + many;
     let rel;
     if (diff < 60000) rel = 'الآن';
-    else if (diff < 3600000) rel = 'منذ ' + Math.round(diff / 60000) + ' دقيقة';
-    else if (diff < 86400000) rel = 'منذ ' + Math.round(diff / 3600000) + ' ساعة';
-    else rel = 'منذ ' + Math.round(diff / 86400000) + ' يوم';
+    else if (diff < 3600000) rel = 'منذ ' + ar(Math.round(diff / 60000), 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
+    else if (diff < 86400000) rel = 'منذ ' + ar(Math.round(diff / 3600000), 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+    else rel = 'منذ ' + ar(Math.round(diff / 86400000), 'يوم', 'يومين', 'أيام', 'يوماً');
     const abs = d.toLocaleDateString('ar-LY', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('ar-LY', { hour: 'numeric', minute: '2-digit' });
     return rel + ' · ' + abs;
 }
@@ -7581,7 +7615,7 @@ function bcFbFiltersHtml() {
         '<div class="bc-fb-row2">' +
         '<select class="bc-fb-select" onchange="bcFbFilter(\'cat\', this.value)">' + cats.map(([k, l]) => '<option value="' + k + '"' + (bcFb.cat === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
         '<input type="search" class="bc-fb-search" placeholder="بحث بالاسم أو الرقم أو النص..." value="' + bcEsc(bcFb.q) + '" oninput="bcFbFilter(\'q\', this.value)">' +
-        '<button type="button" class="bc-fb-refresh" title="تحديث" onclick="loadFeedbackPanel()"><i class="fas fa-sync-alt"></i></button>' +
+        '<button type="button" class="bc-fb-refresh" title="تحديث" aria-label="تحديث" onclick="loadFeedbackPanel(true)"><i class="fas fa-sync-alt"></i></button>' +
         '</div></div>';
 }
 
@@ -7638,32 +7672,66 @@ function bcFbCardHtml(it) {
         who + body + '<div class="bc-fb-actions">' + actions + '</div>' + replyBox + '</div>';
 }
 
+/** محتوى القائمة: أول BC_FB_PAGE بطاقة ثم زر "عرض المزيد" (مئات البطاقات دفعة واحدة تثقل الهاتف). */
+function bcFbListHtml() {
+    const list = bcFbVisible();
+    if (!list.length) {
+        return bcFb.items.length
+            ? '<div class="bc-fb-empty">' + (bcFb.q.trim() ? 'لا نتائج لهذا البحث.' : 'لا توجد ملاحظات بهذه التصفية.') + '</div>'
+            : '<div class="bc-fb-empty">💬 لا توجد ملاحظات من العملاء بعد.<br><small>تصل هنا من زر "رأيك يهمنا" الوردي في المشغل.</small></div>';
+    }
+    const shown = list.slice(0, Math.max(bcFb.shown, BC_FB_PAGE));
+    let h = shown.map(bcFbCardHtml).join('');
+    if (list.length > shown.length) {
+        h += '<button type="button" class="bc-fb-more" onclick="bcFbMore()">عرض المزيد (' + (list.length - shown.length) + ' متبقية)</button>';
+    }
+    return h;
+}
+
+/** يعيد رسم القائمة مع الحفاظ على رد قيد الكتابة (البحث أو زر آخر كان يمحو ما كُتب). */
+function bcFbKeepReply(fn) {
+    const t = document.getElementById('bcFbReplyText');
+    const s = document.getElementById('bcFbReplyStatus');
+    const draft = t ? t.value : null, st = s ? s.value : null, hadFocus = t && document.activeElement === t;
+    fn();
+    const t2 = document.getElementById('bcFbReplyText');
+    if (t2 && draft !== null) { t2.value = draft; if (hadFocus) t2.focus(); }
+    const s2 = document.getElementById('bcFbReplyStatus');
+    if (s2 && st) s2.value = st;
+}
+
 function bcFbRender() {
     const box = document.getElementById('bcFbBody');
     if (!box) return;
-    const list = bcFbVisible();
-    const empty = bcFb.items.length
-        ? '<div class="bc-fb-empty">لا توجد ملاحظات بهذا التصفية.</div>'
-        : '<div class="bc-fb-empty">💬 لا توجد ملاحظات من العملاء بعد.<br><small>تصل هنا من زر "رأيك يهمنا" الوردي في المشغل.</small></div>';
-    box.innerHTML = bcFbStatsHtml() + bcFbFiltersHtml() +
-        '<div class="bc-fb-list">' + (list.length ? list.map(bcFbCardHtml).join('') : empty) + '</div>';
+    bcFbKeepReply(() => {
+        box.innerHTML = bcFbStatsHtml() + bcFbFiltersHtml() + '<div class="bc-fb-list">' + bcFbListHtml() + '</div>';
+    });
 }
+
+/** يعيد رسم القائمة وحدها (البحث): يبقى خانة البحث كما هي بتركيزها ومؤشرها. */
+function bcFbRenderList() {
+    const box = document.getElementById('bcFbBody');
+    const listEl = box && box.querySelector('.bc-fb-list');
+    if (!listEl) return bcFbRender();
+    bcFbKeepReply(() => { listEl.innerHTML = bcFbListHtml(); });
+}
+
+window.bcFbMore = function () {
+    bcFb.shown += BC_FB_PAGE;
+    bcFbRenderList();
+};
 
 window.bcFbFilter = function (k, v) {
     bcFb[k] = v;
-    if (k === 'q') {
-        const box = document.getElementById('bcFbBody');
-        const listEl = box && box.querySelector('.bc-fb-list');
-        if (listEl) {
-            const list = bcFbVisible();
-            listEl.innerHTML = list.length ? list.map(bcFbCardHtml).join('') : '<div class="bc-fb-empty">لا نتائج.</div>';
-            return;
-        }
-    }
+    bcFb.shown = BC_FB_PAGE;
+    if (k === 'q') return bcFbRenderList();
     bcFbRender();
 };
 
 window.bcFbOpenReply = function (id) {
+    // رد على بطاقة أخرى أو إلغاء: لا يُنقل نص الرد السابق
+    const old = document.getElementById('bcFbReplyText');
+    if (old && bcFb.replyFor !== (id || '')) old.value = '';
     bcFb.replyFor = id || '';
     bcFbRender();
     const t = document.getElementById('bcFbReplyText');
@@ -7685,8 +7753,15 @@ window.bcFbSendReply = async function (id) {
     try {
         const r = await bcFbCall('reply', { id: id, text: text, status: s ? s.value : 'done' });
         bcFb.replyFor = '';
+        if (t) t.value = '';
+        // تحديث البطاقة محلياً (بلا إعادة جلب كل الملاحظات)
+        const it = bcFb.items.find((x) => x.id === id);
+        if (it) {
+            it.replies = (it.replies || []).concat([r.reply || { text: text, at: Date.now() }]).slice(-10);
+            bcFbApplyStatus(it, r.status || (s ? s.value : 'done'));
+        }
+        bcFbRender();
         if (typeof showToast === 'function') showToast(r.delivered ? 'تم إرسال ردك للعميل ✅' : 'تم حفظ الرد (العميل بلا حساب فلن يصله إشعار)', 'success');
-        await loadFeedbackPanel();
     } catch (e) {
         if (typeof showToast === 'function') showToast('تعذر إرسال الرد: ' + (e.message || 'خطأ في الاتصال'), 'error');
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i> إرسال الرد'; }
@@ -7696,12 +7771,12 @@ window.bcFbSendReply = async function (id) {
 window.bcFbSetStatus = async function (id, status) {
     const it = bcFb.items.find((x) => x.id === id);
     const prev = it ? it.status : '';
-    if (it) { it.status = status; bcFbRender(); }
+    // يتغير فوراً على الشاشة، ويُرجع كما كان إن فشل الحفظ
+    if (it) { bcFbApplyStatus(it, status); bcFbRender(); }
     try {
         await bcFbCall('setStatus', { id: id, status: status });
-        await loadFeedbackPanel();
     } catch (e) {
-        if (it) { it.status = prev; bcFbRender(); }
+        if (it) { bcFbApplyStatus(it, prev); bcFbRender(); }
         if (typeof showToast === 'function') showToast('تعذر تغيير الحالة: ' + (e.message || ''), 'error');
     }
 };
@@ -7717,9 +7792,12 @@ window.bcFbRemove = async function (id) {
     if (!ok) return;
     try {
         await bcFbCall('remove', { id: id });
+        const gone = bcFb.items.find((x) => x.id === id);
+        if (gone && gone.status === 'new') bcFb.newTotal = Math.max(0, bcFb.newTotal - 1);
         bcFb.items = bcFb.items.filter((x) => x.id !== id);
+        bcFb.stats = bcFbComputeStats(bcFb.items);
+        bcFbSetBadges(bcFb.newTotal);
         bcFbRender();
-        loadFeedbackPanel();
     } catch (e) {
         if (typeof showToast === 'function') showToast('تعذر الحذف: ' + (e.message || ''), 'error');
     }

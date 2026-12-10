@@ -28,11 +28,11 @@
     "windows": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe"
   },
   "beta": {
-    "version": "2.0.5",
-    "versionCode": 159,
+    "version": "2.0.6",
+    "versionCode": 160,
     "releaseDate": "2026-12-10",
-    "title": "🧪 نسخة تجريبية — v2.0.5",
-    "notes": "🧪 للمجرّبين: «رأيك يهمنا» 💬، زر الهوم 🏠، وصندوق تحديث يظهر فيه الزر دائماً.",
+    "title": "🧪 نسخة تجريبية — v2.0.6",
+    "notes": "🧪 للمجرّبين: صور المباريات، زر الهوم، تحسين «رأيك يهمنا»، وتثبيت تحديث أوضح.",
     "testers": [
       "e6e1984a135b01c2473136b4ce0dfe69",
       "4d2faf2ef0dcccac5f08917f01e9d623"
