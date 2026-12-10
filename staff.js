@@ -911,6 +911,8 @@ document.addEventListener('DOMContentLoaded', () => {
             .onSnapshot({ includeMetadataChanges: true }, snapshot => {
                 staffTransactionsDocs = snapshot.docs;
                 renderStaffHistory();
+                // لمستمع تغيير القوانين خارج هذا النطاق (كان يبحث عن الاسم فلا يجده فلا يُحدَّث السجل)
+                window.renderStaffHistory = renderStaffHistory;
             }, err => {
                 console.error("Error listening to history:", err);
             });
@@ -1234,7 +1236,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 creditRecipientId = saleRecipientSelect.value;
                 const selectedOption = (saleRecipientSelect.selectedIndex >= 0) ? saleRecipientSelect.options[saleRecipientSelect.selectedIndex] : null;
-                creditRecipientName = selectedOption ? selectedOption.text.replace(/\s*\(.*?\)\s*/g, '').trim().split(' ')[0] : (currentStaffName ? currentStaffName.split(' ')[0] : 'مندوب');
+                creditRecipientName = selectedOption ? selectedOption.text.replace(/\s*\(.*?\)\s*/g, '').trim().split(' ')[0] : (window.currentActiveStaffName ? String(window.currentActiveStaffName).split(' ')[0] : 'مندوب');
             } else if (method === 'دفع مشترك (ليبيانا + مدار)') {
                 const libVal = splitLibyanaAmountInput ? parseFloat(splitLibyanaAmountInput.value) : NaN;
                 const almVal = splitAlmadarAmountInput ? parseFloat(splitAlmadarAmountInput.value) : NaN;
@@ -2109,7 +2111,7 @@ window.addEventListener('staffRulesChanged', () => {
     } else if (typeof window.reprocessStaffBalances === 'function') {
         window.reprocessStaffBalances();
     }
-    if (typeof renderStaffHistory === 'function') {
-        renderStaffHistory();
+    if (typeof window.renderStaffHistory === 'function') {
+        window.renderStaffHistory();
     }
 });

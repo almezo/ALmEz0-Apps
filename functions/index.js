@@ -3,10 +3,12 @@ const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 
 const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+// مفتاح CallMeBot صار سراً في Firebase بدل كتابته في الكود (المستودع على GitHub عام)
+const CALLMEBOT_KEY = defineSecret("CALLMEBOT_KEY");
 
-exports.sendWhatsAppNotification = onCall(async (request) => {
+exports.sendWhatsAppNotification = onCall({ secrets: [CALLMEBOT_KEY] }, async (request) => {
     if (!request.auth) {
-        throw new Error("يجب أن تكون مسجلاً للدخول لاستخدام هذه الخدمة.");
+        throw new HttpsError("unauthenticated", "يجب أن تكون مسجلاً للدخول لاستخدام هذه الخدمة.");
     }
 
     const message = String((request.data && request.data.message) || "").slice(0, 1000);
@@ -24,7 +26,8 @@ exports.sendWhatsAppNotification = onCall(async (request) => {
         });
         if (n >= 25) throw new HttpsError("resource-exhausted", "تم تجاوز الحد اليومي للإشعارات.");
     }
-    const API_KEY = "6716065";
+    const API_KEY = CALLMEBOT_KEY.value();
+    if (!API_KEY) throw new HttpsError("failed-precondition", "مفتاح واتساب غير مضبوط.");
     const ADMIN_PHONE = "218945772649";
     const url = `https://api.callmebot.com/whatsapp.php?phone=${ADMIN_PHONE}&text=${encodeURIComponent(message)}&apikey=${API_KEY}`;
 
@@ -495,7 +498,15 @@ exports.subscriptionExpiryReminders = onSchedule({ schedule: "0 10 * * *", timeZ
         const daysLeft = Math.ceil((expiresAt - now) / DAY);
         const stage = EXPIRY_STAGES.find((st) => (st.days === 0 ? daysLeft <= 0 : daysLeft === st.days));
         if (!stage) continue;
-        const notified = d.notified || {};
+        // علامات المراحل تخص تاريخ انتهاء بعينه (notified.exp). كانت تبقى بعد التجديد، فالعميل الذي
+        // جدّد مرة لا يصله أي تنبيه بعدها أبداً. السجلات القديمة بلا exp: إن كانت فيها مرحلة لاحقة
+        // (أقرب للانتهاء) من موقعنا الآن فهي من فترة سابقة قطعاً.
+        let notified = d.notified || {};
+        if (notified.exp != null) {
+            if (Number(notified.exp) !== expiresAt) notified = {};
+        } else if (EXPIRY_STAGES.some((st) => notified[st.key] && st.days < daysLeft)) {
+            notified = {};
+        }
         if (notified[stage.key]) continue;
 
         const serverName = String(d.serverName || "الميزو").slice(0, 60);
@@ -524,7 +535,8 @@ exports.subscriptionExpiryReminders = onSchedule({ schedule: "0 10 * * *", timeZ
         } catch (err) {
             logger.error("expiry push failed", { sub: doc.id, error: err.message });
         }
-        await doc.ref.update({ ["notified." + stage.key]: true });
+        // داخل الحقل notified نفسه (لا حقل جديد): قواعد الحماية تقبل من جهاز العميل مفاتيح محددة فقط
+        await doc.ref.update({ notified: Object.assign({}, notified, { exp: expiresAt, [stage.key]: true }) });
         sent++;
     }
     logger.info("subscription expiry reminders", { checked: snap.size, sent: sent, removed: removed });
@@ -982,14 +994,20 @@ exports.cleanupActivityLogs = onSchedule({ schedule: "30 2 * * *", timeZone: "Af
         removed += snap.size;
         if (snap.size < 450) break;
     }
-    // عدّادات الحدّ اليومي القديمة
-    const oldUsage = await db.collection("log_usage")
-        .where("day", "<", new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10))
-        .limit(400).get();
-    if (!oldUsage.empty) {
-        const b = db.batch();
-        oldUsage.docs.forEach((doc) => b.delete(doc.ref));
-        await b.commit();
+    // عدّادات الحدّ اليومي القديمة (السجل، المساعد، واتساب المدير، التسجيل): لا يقرأها إلا يومها،
+    // وكانت ثلاثة منها تتراكم بلا حذف أبداً (مستند لكل عميل في كل يوم)
+    const usageCutoff = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    for (const col of ["log_usage", "ai_usage", "wa_usage", "reg_usage"]) {
+        try {
+            for (let round = 0; round < 10; round++) {
+                const old = await db.collection(col).where("day", "<", usageCutoff).limit(400).get();
+                if (old.empty) break;
+                const b = db.batch();
+                old.docs.forEach((doc) => b.delete(doc.ref));
+                await b.commit();
+                if (old.size < 400) break;
+            }
+        } catch (e) { logger.warn("usage cleanup failed", { col: col, error: e.message }); }
     }
     let lockouts = 0;
     try { lockouts = await guardCleanup(db); } catch (e) { logger.warn("lockout cleanup failed", { error: e.message }); }

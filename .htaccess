@@ -30,6 +30,18 @@ Options -Indexes
     Header set Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
 </IfModule>
 
+# 2b. Security headers (added 2026-12-10)
+#     - SAMEORIGIN: no other site may load our pages (admin dashboard, login) inside a hidden frame
+#       to trick a click (clickjacking). Our own pages may still frame each other.
+#     - nosniff: the browser never runs a file as a script unless the server says it is one.
+#     - Referrer: other sites see only "almezo.store", never the full page address.
+#     No HSTS on purpose: if the certificate ever lapses, browsers would refuse the site entirely.
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
 # 3. Add Media & Video MIME Types
 <IfModule mod_mime.c>
     AddType application/vnd.apple.mpegurl .m3u8

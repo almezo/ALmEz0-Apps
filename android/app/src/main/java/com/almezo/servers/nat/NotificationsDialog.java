@@ -119,7 +119,7 @@ public final class NotificationsDialog {
                 long newest = 0;
                 long seen = parseLong(store.getString(SEEN_KEY, "0"));
                 for (JSONObject o : fi) {
-                    list.addView(row(a, o, o.optLong("ts") > seen));
+                    list.addView(row(a, d, o, o.optLong("ts") > seen));
                     newest = Math.max(newest, o.optLong("ts"));
                 }
                 scroll.setVisibility(View.VISIBLE);
@@ -129,7 +129,7 @@ public final class NotificationsDialog {
         });
     }
 
-    private static View row(Activity a, JSONObject o, boolean unread) {
+    private static View row(Activity a, NatDialog d, JSONObject o, boolean unread) {
         float dp = a.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -193,8 +193,14 @@ public final class NotificationsDialog {
             open.setPadding(0, Math.round(6 * dp), 0, 0);
             box.addView(open);
         }
+        // إشعار فيلم/مسلسل: صفحته في المشغل (غير موجود في سيرفر العميل = لا شيء)
+        final ContentLink content = hasLink ? null : ContentLink.fromJson(o);
         box.setOnClickListener(v -> {
             NotifTracker.click(a, nid);
+            if (content != null) {
+                ContentLink.open(a, content, null, d::dismiss);
+                return;
+            }
             if (!hasLink) return;
             try {
                 a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));

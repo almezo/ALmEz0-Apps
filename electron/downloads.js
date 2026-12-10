@@ -109,6 +109,9 @@ function notify(immediate) {
 function safeName(s) {
     let n = String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
     if (n.length > 80) n = n.slice(0, 80).trim();
+    // ويندوز يرفض الأسماء المنتهية بنقطة وأسماء الأجهزة المحجوزة (فيلم اسمه "Con" يفشل تنزيله)
+    n = n.replace(/[. ]+$/, '');
+    if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) n += ' _';
     return n || 'ALmEz0';
 }
 

@@ -34,8 +34,13 @@ public final class InAppBanner {
     private static volatile String nextImage = "";
     public static void setNextImage(String img) { nextImage = img == null ? "" : img; }
 
+    /** فيلم/مسلسل الإشعار التالي: الضغط على المربع يفتح صفحته بدل صندوق الإشعارات. */
+    private static volatile ContentLink nextLink = null;
+    public static void setNextLink(ContentLink l) { nextLink = l; }
+
     /** إشعار وصل أثناء تبديل الشاشات (أو والمشغل في الخلفية): يُعرض فور ظهور الشاشة التالية، خلال دقيقتين. */
     private static String pendingTitle, pendingMessage, pendingImage;
+    private static ContentLink pendingLink;
     private static long pendingAt;
 
     /** تُنادى من onResume لشاشات المشغل. */
@@ -49,6 +54,7 @@ public final class InAppBanner {
             final String t = pendingTitle, m = pendingMessage, img = pendingImage;
             pendingTitle = null;
             nextImage = img == null ? "" : img;
+            nextLink = pendingLink;
             // بعد اكتمال رسم الشاشة الجديدة
             UI.postDelayed(() -> show(t, m), 600);
         } else {
@@ -63,6 +69,8 @@ public final class InAppBanner {
     public static void show(final String title, final String message) {
         final String image = nextImage;
         nextImage = "";
+        final ContentLink link = nextLink;
+        nextLink = null;
         // مهلة قصيرة: الإشعار قد يصل وشاشة عابرة (الافتتاحية/الدخول) على وشك الإغلاق، فيُعرض على الشاشة الباقية
         UI.postDelayed(() -> {
             if (title == null || title.trim().isEmpty()) return;
@@ -71,11 +79,12 @@ public final class InAppBanner {
                 pendingTitle = title;
                 pendingMessage = message;
                 pendingImage = image;
+                pendingLink = link;
                 pendingAt = android.os.SystemClock.uptimeMillis();
                 return;
             }
             try {
-                display(a, title, message, image);
+                display(a, title, message, image, link);
                 playSound(a);
                 if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
             } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }
@@ -96,7 +105,7 @@ public final class InAppBanner {
         } catch (Throwable ignored) { }
     }
 
-    private static void display(final Activity a, String title, String message, String image) {
+    private static void display(final Activity a, String title, String message, String image, final ContentLink link) {
         final ViewGroup root = a.findViewById(android.R.id.content);
         if (root == null) return;
         float dp = a.getResources().getDisplayMetrics().density;
@@ -166,11 +175,16 @@ public final class InAppBanner {
         card.setOnClickListener(v -> {
             UI.removeCallbacksAndMessages(card);
             remove.run();
-            if (a instanceof DashboardActivity) {
-                NotificationsDialog.show(a, ((DashboardActivity) a)::refreshNotifBadge);
-            } else {
-                NotificationsDialog.show(a, null);
-            }
+            final Runnable box = () -> {
+                if (a instanceof DashboardActivity) {
+                    NotificationsDialog.show(a, ((DashboardActivity) a)::refreshNotifBadge);
+                } else {
+                    NotificationsDialog.show(a, null);
+                }
+            };
+            // فيلم/مسلسل: صفحته مباشرة؛ غير موجود في سيرفر العميل = صندوق الإشعارات كالعادة
+            if (link != null) ContentLink.open(a, link, box);
+            else box.run();
         });
 
         card.setAlpha(0f);

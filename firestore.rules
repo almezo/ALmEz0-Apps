@@ -231,8 +231,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         request.auth != null &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenCount', 'clickCount']) &&
-        request.resource.data.get('seenCount', 0) <= resource.data.get('seenCount', 0) + 1 &&
-        request.resource.data.get('clickCount', 0) <= resource.data.get('clickCount', 0) + 1
+        // زيادة بواحد بالضبط أو بلا تغيير. كان "أقل من أو يساوي" يسمح لأي حساب بتصفير العدّاد
+        // أو جعله سالباً. (النسخ 2.0.0 وما قبلها تزيده من الجهاز بـ increment(1)؛ الأحدث من السيرفر)
+        (request.resource.data.get('seenCount', 0) == resource.data.get('seenCount', 0) ||
+          request.resource.data.get('seenCount', 0) == resource.data.get('seenCount', 0) + 1) &&
+        (request.resource.data.get('clickCount', 0) == resource.data.get('clickCount', 0) ||
+          request.resource.data.get('clickCount', 0) == resource.data.get('clickCount', 0) + 1)
       );
     }
 

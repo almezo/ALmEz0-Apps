@@ -864,6 +864,8 @@ let currentScreenId = null;
 let isInitialRoute = true;
 
 function showScreen(screenId, isBackNavigation = false) {
+    // أي شاشة غير صفحات التفاصيل تُنهي "فُتحت من إشعار" (الرجوع بعدها يعمل كالعادة)
+    if (screenId !== 'movie-details-screen' && screenId !== 'series-details-screen') window.mzDetailsFromNotif = false;
     if (screenId === 'dashboard-screen' && typeof mzUpdateExpiryBar === 'function') setTimeout(mzUpdateExpiryBar, 0);
     // حماية أمنية ومنع أخطاء التوجيه: إذا كان المستخدم غير مسجل الدخول، امنع فتح أي شاشة سوى شاشات الدخول
     const isAuthed = !!(state.username || (localStorage.getItem('sp_user') && !localStorage.getItem('sp_logged_out')) || sessionStorage.getItem('sp_user'));
@@ -1103,6 +1105,8 @@ window.backToAuth1 = backToAuth1;
 
 function goBack() {
     if (currentScreenId === 'movie-details-screen' || currentScreenId === 'series-details-screen') {
+        // صفحة فُتحت من إشعار: الرجوع للرئيسية (قائمة الأفلام خلفها لم تُفتح أصلاً)
+        if (window.mzDetailsFromNotif) { window.mzDetailsFromNotif = false; showScreen('dashboard-screen'); return; }
         showScreen('vod-screen');
     } else if (currentScreenId === 'auth2-screen') {
         backToAuth1();
@@ -1854,6 +1858,22 @@ async function handleLogin() {
     const apiUrl = `${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
     const proxyUrl = getProxyUrl(apiUrl);
 
+    // تعريف السيرفر قبل أي استخدام وخارج فرع النجاح: كان فرع البيانات الخاطئة يستعمل sInfo غير المعرّف
+    // فيرمي ReferenceError، فيظهر للعميل "تعذر الاتصال بالسيرفر" بدل "بيانات الدخول غير صحيحة"
+    // ولا تُسجَّل المحاولة الفاشلة في غرفة المراقبة. (وقبلها كانت هذه الثوابت تحت نداء الافتتاحية،
+    // فكان كل دخول ناجح يرمي نفس الخطأ.)
+    const currentCode = state.serverCode || sessionStorage.getItem('sp_server_code') || localStorage.getItem('sp_server_code') || '001';
+    const serverMap = {
+        '001': { name: 'سيرفر اكس', logo: 'photo/x.jpeg' },
+        '002': { name: 'سيرفر نوفا', logo: 'photo/nova.jpeg' },
+        '003': { name: 'سيرفر مارفل', logo: 'photo/marvel.jpeg' },
+        '004': { name: 'سيرفر مافين', logo: 'photo/maven.jpeg' },
+        '005': { name: 'سيرفر ميجا', logo: 'photo/mega.jpeg' },
+        '006': { name: 'سيرفر نينجا', logo: 'photo/ninja.jpeg' },
+        '007': { name: 'سيرفر MH', logo: 'photo/mh.png' }
+    };
+    const sInfo = serverMap[currentCode] || { name: `سيرفر (${currentCode})`, logo: 'photo/logo.ico' };
+
     try {
         const res = await panelFetch(proxyUrl);
         const data = await res.json();
@@ -1861,19 +1881,6 @@ async function handleLogin() {
         if (data && data.user_info && data.user_info.auth === 1) {
             // دخول بحساب جديد: تحديث إجباري للباقات مثل تطبيق أندرويد
             try { sessionStorage.setItem('sp_account_changed', '1'); } catch (e) { }
-            // تعريف السيرفر قبل أي استخدام: كانت هذه الثوابت مُعرَّفة تحت نداء الافتتاحية،
-            // فكان كل دخول ناجح يرمي ReferenceError ويظهر للمستخدم كـ"تعذر الاتصال بالسيرفر".
-            const currentCode = state.serverCode || sessionStorage.getItem('sp_server_code') || localStorage.getItem('sp_server_code') || '001';
-            const serverMap = {
-                '001': { name: 'سيرفر اكس', logo: 'photo/x.jpeg' },
-                '002': { name: 'سيرفر نوفا', logo: 'photo/nova.jpeg' },
-                '003': { name: 'سيرفر مارفل', logo: 'photo/marvel.jpeg' },
-                '004': { name: 'سيرفر مافين', logo: 'photo/maven.jpeg' },
-                '005': { name: 'سيرفر ميجا', logo: 'photo/mega.jpeg' },
-                '006': { name: 'سيرفر نينجا', logo: 'photo/ninja.jpeg' },
-                '007': { name: 'سيرفر MH', logo: 'photo/mh.png' }
-            };
-            const sInfo = serverMap[currentCode] || { name: `سيرفر (${currentCode})`, logo: 'photo/logo.ico' };
 
             if (window.MizoIntro && typeof window.MizoIntro.showServer === 'function') {
                 window.MizoIntro.showServer(sInfo.logo || 'photo/logo.ico', sInfo.name || 'سيرفر');
@@ -5384,12 +5391,6 @@ function openTrailerModal(trailerKey, title) {
     }
 }
 
-/** النسخة القديمة بالتضمين — محفوظة للرجوع إليها إن لزم، ولا يناديها أحد. */
-function openTrailerModalEmbedded(trailerKey, title) {
-    videoWrap.innerHTML = `<iframe src="${embedUrl}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
-    modal.classList.remove('hidden');
-}
-
 function closeTrailerModal() {
     const modal = document.getElementById('trailerModal');
     const videoWrap = document.getElementById('trailerVideoWrapper');
@@ -5635,6 +5636,108 @@ function mizoNormalizeChannel(name) {
     s = s.replace(/\b(hd|fhd|uhd|sd|4k|8k|1080p?|720p?|h265|hevc|raw|backup|multi|vip|plus)\b/g, ' ');
     return s.replace(/\s+/g, ' ').trim();
 }
+
+// ==========================================
+// إشعار فيلم/مسلسل جديد → صفحته في المشغل
+// ==========================================
+// الإشعار يُكتب من سيرفر المدير المصدر، والعميل قد يكون على سيرفر آخر بأرقام مختلفة: البحث
+// بالاسم بعد تنظيفه في قائمة سيرفر العميل نفسه (من الكاش غالباً)، والرقم والسنة للترجيح فقط.
+// نفس قواعد ContentLink.java في أندرويد وcleanName في دالة الإشعارات.
+// loose: يحذف أيضاً سنة في آخر الاسم ("Dune - 2026")، فلا يُقبل إلا مع تطابق السنة (mzFindContent)
+function mzContentNorm(raw, loose) {
+    var s = String(raw || '').replace(/\s+/g, ' ').trim();
+    // البادئة "EN - " بحروف كبيرة فقط كالسيرفر: "Dune: Part Three" ليست بادئة
+    for (var i = 0; i < 3; i++) {
+        s = s.replace(/^\s*\|?\s*[A-Za-z0-9]{2,5}\s*\|\s*/, '').replace(/^\s*[A-Z]{2,4}\s*[:\-–]\s+/, '');
+    }
+    s = s.toLowerCase()
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\((?:multi[- ]?sub|dubbed|مدبلج|مترجم|vip)[^)]*\)/g, ' ')
+        .replace(/\b(4k|uhd|fhd|hd|sd|hevc|h\.?26[45]|1080p|720p|2160p|multi[- ]?sub|vip)\b/g, ' ');
+    // السنة بين قوسين أينما كانت. رقم هو الاسم نفسه يبقى ("1917"، "Blade Runner 2049")
+    s = s.replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ').replace(/^\s*(?:مسلسل|فيلم)\s+/, '');
+    if (loose) {
+        var noTail = s.replace(/[\s\-–:|.]+(?:19|20)\d{2}\s*$/, '');
+        if (noTail.trim()) s = noTail;
+    }
+    try { s = s.normalize('NFKD').replace(/\p{M}+/gu, ''); } catch (e) { }
+    s = s.replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ـ/g, '');
+    try { s = s.replace(/[^\p{L}\p{N}]+/gu, ' '); } catch (e) { s = s.replace(/[^\w؀-ۿ]+/g, ' '); }
+    return s.trim();
+}
+
+/**
+ * طي سريع للفرز المبدئي (مثل fold في ContentLink.java): أحرف صغيرة، الألف والتاء والياء موحّدة، بلا تشكيل.
+ * الحروف النادرة (é في "Amélie"، أشكال العرض ﻻ) تُفكّ كما يفعل mzContentNorm، وإلا رُفض الاسم الصحيح.
+ */
+function mzContentFold(s) {
+    s = String(s || '');
+    if (/[^\x00-\x7fء-ٰٟ]/.test(s)) {
+        try { s = s.normalize('NFKD').replace(/\p{M}+/gu, ''); } catch (e) { }
+    }
+    return s.toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و')
+        .replace(/[ـً-ٰٟ]/g, '');
+}
+
+/** كلمات المفتاح (حروف لاتينية صغيرة وأرقام وعربية، حرفان فأكثر)، الأطول أولاً. */
+function mzContentKeys(normed) {
+    return String(normed || '').split(' ')
+        .filter(function (w) { return w.length >= 2 && /^[a-z0-9ء-ي]+$/.test(w); })
+        .sort(function (a, b) { return b.length - a.length; });
+}
+
+function mzYearIn(s) {
+    var m = String(s || '').match(/(?:^|\D)((?:19|20)\d{2})(?=\D|$)/g);
+    return m ? m[m.length - 1].replace(/\D/g, '') : '';
+}
+
+/** link: { contentType: movie|series, contentName, contentYear, contentId } → عنصر من سيرفر العميل أو null */
+async function mzFindContent(link) {
+    if (!link || !link.contentType || !state.username) return null;
+    var isMovie = link.contentType === 'movie';
+    var want = mzContentNorm(link.contentName), wantLoose = mzContentNorm(link.contentName, true);
+    if (!want) return null;
+    var list;
+    try { list = await getAllStreamsForType(isMovie ? 'vod' : 'series', isMovie ? 'get_vod_streams' : 'get_series'); } catch (e) { return null; }
+    if (!Array.isArray(list)) return null;
+    var year = /^\d{4}$/.test(String(link.contentYear || '')) ? String(link.contentYear) : mzYearIn(link.contentName);
+    var wantId = String(link.contentId || '');
+    var best = null, bestScore = -1;
+    // فرز مبدئي رخيص: كل كلمات الاسم المطلوب موجودة في اسم العنصر، وإلا لا داعي للتنظيف الكامل.
+    // كان التنظيف الكامل لكل عنصر يحجز الصفحة قرابة ثانية مع 30 ألف فيلم (يتقطع الفيديو إن وصل الإشعار أثناءه)
+    var keys = mzContentKeys(wantLoose);
+    for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        if (!it || !it.name) continue;
+        if (keys.length) {
+            var folded = mzContentFold(it.name), miss = false;
+            for (var k = 0; k < keys.length; k++) { if (folded.indexOf(keys[k]) < 0) { miss = true; break; } }
+            if (miss) continue;
+        }
+        var itYear = mzYearIn(it.name);
+        if (mzContentNorm(it.name) !== want) {
+            // "Dune - 2026" مقابل "Dune (2026)": يُقبل فقط إن لم تختلف السنتان
+            if (mzContentNorm(it.name, true) !== wantLoose || (year && itYear && year !== itYear)) continue;
+        }
+        var id = String(isMovie ? it.stream_id : it.series_id);
+        var score = (wantId && id === wantId ? 2 : 0) + (year && itYear === year ? 1 : 0);
+        if (score > bestScore) { best = it; bestScore = score; }
+    }
+    return best;
+}
+
+/** يفتح صفحة الفيلم/المسلسل؛ غير موجود في سيرفر العميل (أو فيديو يُعرض الآن) = لا شيء، ويعيد false. */
+window.mzFindContentLink = mzFindContent;
+window.mzOpenContentLink = async function (link) {
+    var it = await mzFindContent(link);
+    if (!it) return false;
+    var video = document.getElementById('fullscreenVideoModal');
+    if (video && !video.classList.contains('hidden')) return false;
+    window.mzDetailsFromNotif = (typeof currentScreenId !== 'undefined' && currentScreenId !== 'vod-screen');
+    if (link.contentType === 'movie') showMovieDetails(it.stream_id, it.name, it.stream_icon, it.container_extension);
+    else showSeriesDetails(it.series_id, it.name, it.cover);
+    return true;
+};
 
 /** رابط شعار القناة من الفهرس، أو '' إن لم تُعرف. */
 function mizoChannelLogo(name) {

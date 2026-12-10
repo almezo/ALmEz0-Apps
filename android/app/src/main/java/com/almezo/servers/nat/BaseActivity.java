@@ -129,7 +129,17 @@ public abstract class BaseActivity extends AppCompatActivity {
         // حضور المستخدم في صفحة "مستخدمو المشغل" لدى المدير
         PlayerPresence.ping(this, true, "");
         enterImmersive();
+        // ضغطة على إشعار فيلم/مسلسل: صفحته فوق هذه الشاشة
+        if (opensContentLinks() && ContentLink.hasPending(this)) {
+            final ContentLink link = ContentLink.takePending(this);
+            if (link != null) ui.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) ContentLink.open(this, link);
+            }, 300);
+        }
     }
+
+    /** الافتتاحيات وشاشة الدخول عابرة: الفتح ينتظر أول شاشة حقيقية بحساب مفعّل. */
+    protected boolean opensContentLinks() { return true; }
 
     @Override
     protected void onPause() {

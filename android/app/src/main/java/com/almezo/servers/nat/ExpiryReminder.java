@@ -133,7 +133,7 @@ public final class ExpiryReminder {
                 ? "Tap to renew via WhatsApp (username: " + acc.username + ")"
                 : "اضغط هنا لتجديد اشتراكك عبر واتساب — اسم المستخدم: " + acc.username;
         NotificationCompat.Builder b = new NotificationCompat.Builder(context, BroadcastNotifier.CHANNEL_ID)
-                .setSmallIcon(R.drawable.fa_bell)
+                .setSmallIcon(R.drawable.ic_stat_almezo)
                 .setLargeIcon(BroadcastNotifier.appLogo(context))
                 .setContentTitle(title)
                 .setContentText(body)

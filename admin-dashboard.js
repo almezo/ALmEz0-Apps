@@ -1709,6 +1709,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.searchCompanySales) window.searchCompanySales();
     };
 
+    // لمن خارج هذا النطاق (حفظ القوانين ومستمع تغييرها): كانا يناديان الاسم مباشرة فلا يجدانه، فلا تتحدث
+    // الأرصدة بعد تغيير العمولات. قبل وصول المناديب لا نرسم شيئاً حتى لا تظهر "لا يوجد مناديب" لحظة الفتح.
+    window.renderRealtimeBalances = function () { if (staffDocs && staffDocs.length) renderRealtimeBalances(); };
     function renderRealtimeBalances() {
         const grid = document.getElementById('staffBalancesGrid');
         if (!grid) return;
@@ -3878,7 +3881,7 @@ window.saveStaffRulesFromModal = async function () {
         }
 
         // تحديث الواجهة فوراً
-        if (typeof renderRealtimeBalances === 'function') renderRealtimeBalances();
+        if (typeof window.renderRealtimeBalances === 'function') window.renderRealtimeBalances();
         if (typeof searchCompanySales === 'function') searchCompanySales();
     } catch (err) {
         console.error('Error saving staff rules:', err);
@@ -3908,8 +3911,8 @@ window.addEventListener('staffRulesChanged', () => {
     if (typeof window.fetchMasterHistory === 'function') {
         window.fetchMasterHistory();
     }
-    if (typeof renderRealtimeBalances === 'function') {
-        renderRealtimeBalances();
+    if (typeof window.renderRealtimeBalances === 'function') {
+        window.renderRealtimeBalances();
     }
     if (typeof searchCompanySales === 'function') {
         searchCompanySales();

@@ -25,6 +25,10 @@ import org.json.JSONObject;
  */
 public class AuthActivity extends BaseActivity {
 
+    /** شاشة عابرة: إشعار فيلم/مسلسل ينتظر شاشة المشغل التالية (بعد الدخول). */
+    @Override protected boolean opensContentLinks() { return false; }
+
+
     public static final String EXTRA_ADD_ACCOUNT = "add_account";
 
     private Store store;

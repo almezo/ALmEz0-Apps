@@ -34,6 +34,9 @@ public class NotifOpenActivity extends Activity {
                 opened = true;
             } catch (Exception ignored) { }
         }
+        // فيلم/مسلسل: تفتحه أول شاشة للمشغل تظهر بحساب مفعّل (BaseActivity.onResume)
+        ContentLink link = opened ? null : ContentLink.fromIntent(in);
+        if (link != null) ContentLink.setPending(this, link);
         if (!opened && !bringAppToFront()) {
             // البرنامج غير مفتوح: يبدأ من البوابة ثم المشغل
             Intent main = new Intent(this, MainActivity.class);

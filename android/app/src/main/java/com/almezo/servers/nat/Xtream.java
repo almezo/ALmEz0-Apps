@@ -84,7 +84,7 @@ public final class Xtream {
             String e = "ts".equalsIgnoreCase(ext) ? "ts" : "m3u8";
             return base + "/live/" + u + "/" + p + "/" + id + "." + e;
         }
-        String e = (ext == null || ext.isEmpty()) ? "mp4" : ext.toLowerCase();
+        String e = (ext == null || ext.isEmpty()) ? "mp4" : ext.toLowerCase(java.util.Locale.ROOT);
         if (Models.SERIES.equals(type)) return base + "/series/" + u + "/" + p + "/" + id + "." + e;
         return base + "/movie/" + u + "/" + p + "/" + id + "." + e;
     }
@@ -276,7 +276,7 @@ public final class Xtream {
                 }
                 r.endObject();
                 if (id == null) continue;
-                String upper = name == null ? "" : name.trim().toUpperCase();
+                String upper = name == null ? "" : name.trim().toUpperCase(java.util.Locale.ROOT);
                 // نفس الويب: "المضافة حديثاً" قسم خاص ثابت، فلا نكرّره من السيرفر
                 if ("LAST ADDED".equals(upper) || "المضافة حديثاً".equals(name) || "المضاف حديثا".equals(name)) continue;
                 out.add(new Models.Category(id, name == null ? "" : name.trim(), 0, false));

@@ -1280,7 +1280,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.0.2';
+    const CURRENT_APP_VERSION = '2.0.3';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
 
     function compareVersions(v1, v2) {
@@ -2305,6 +2305,14 @@
             if (window.firebase && firebase.auth && !firebase.auth().currentUser) return;
         } catch (e) { }
 
+        // للضغط على إشعار ويندوز لاحقاً (يصل بالمعرّف فقط)
+        try {
+            if (notif.id) {
+                var byId = window.__mzNotifById = window.__mzNotifById || {};
+                byId[notif.id] = notif;
+            }
+        } catch (e) { }
+
         function safeEsc(s) {
             if (typeof window.escapeHtml === 'function') return window.escapeHtml(s);
             return String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -2534,6 +2542,27 @@
         if (actBtn) actBtn.addEventListener('click', () => {
             if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(actBtn.getAttribute('data-notif-id') || '');
         });
+        // فيلم/مسلسل موجود فعلاً في سيرفر العميل: زر يفتح صفحته (يُضاف بعد التأكد، فلا زر لا يعمل)
+        if (!notif.actionUrl && notif.contentType && typeof window.mzFindContentLink === 'function') {
+            window.mzFindContentLink(notif).then((it) => {
+                if (!it || !banner.parentElement) return;
+                const box = document.createElement('div');
+                box.className = 'push-banner-actions';
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'push-action-btn';
+                b.style.cssText = 'border:0;cursor:pointer;font:inherit;';
+                b.innerHTML = '<i class="fas fa-play"></i> ' + (notif.contentType === 'movie' ? 'افتح صفحة الفيلم' : 'افتح صفحة المسلسل');
+                b.addEventListener('click', () => {
+                    if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(notif.id || '');
+                    banner.remove();
+                    window.mzOpenContentLink(notif);
+                });
+                box.appendChild(b);
+                const inner = banner.querySelector('.push-banner-inner');
+                if (inner) inner.appendChild(box);
+            }).catch(() => { });
+        }
         requestAnimationFrame(() => {
             banner.classList.add('visible');
         });
@@ -2550,6 +2579,11 @@
             if (window.electronAPI && typeof window.electronAPI.onNotificationClicked === 'function') {
                 window.electronAPI.onNotificationClicked((id) => {
                     if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(id);
+                    // إشعار فيلم/مسلسل: صفحته في المشغل (غير موجود في سيرفر العميل = يبقى البرنامج كما هو)
+                    const n = window.__mzNotifById && window.__mzNotifById[id];
+                    if (n && !n.actionUrl && n.contentType && typeof window.mzOpenContentLink === 'function') {
+                        window.mzOpenContentLink(n).catch(() => { });
+                    }
                 });
             }
         } catch (e) { }

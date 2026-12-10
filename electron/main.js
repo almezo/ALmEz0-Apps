@@ -1,7 +1,6 @@
 const { app, BrowserWindow, shell, ipcMain, Menu } = require('electron');
 const path = require('path');
 const https = require('https');
-const http = require('http');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { readMachineDeviceId, ARG_PREFIX: DEVICE_ID_ARG } = require('./device-id');
@@ -441,7 +440,9 @@ if (!gotTheLock) {
 
     function requestUpdate(url, from, redirects) {
         if (redirects > 8) return failUpdate('Too many redirects');
-        const client = url.startsWith('https') ? https : http;
+        // المثبّت يُشغَّل تلقائياً: لا نقبل تحويلاً إلى http عادي (يمكن تبديل الملف في الطريق)
+        if (!/^https:\/\//i.test(String(url))) return failUpdate('Insecure update redirect');
+        const client = https;
         const headers = { 'User-Agent': 'ALmEz0-App', 'Accept-Encoding': 'identity' };
         if (from > 0) headers.Range = `bytes=${from}-`;
         const req = client.get(url, { headers }, (res) => {

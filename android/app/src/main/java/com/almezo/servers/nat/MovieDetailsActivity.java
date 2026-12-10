@@ -320,7 +320,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         String[] parts = raw.split("[,|/]");
         StringBuilder sb = new StringBuilder();
         for (String p : parts) {
-            String clean = p.trim().toLowerCase();
+            String clean = p.trim().toLowerCase(java.util.Locale.ROOT);
             String ar = SeriesDetailsActivity.GENRE_MAP.get(clean);
             if (sb.length() > 0) sb.append("، ");
             sb.append(ar != null ? ar : p.trim());

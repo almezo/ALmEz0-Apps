@@ -123,6 +123,14 @@
         <receiver
             android:name=".nat.MatchReminder$Receiver"
             android:exported="false" />
+        <!-- أيقونة وإطار لون أي إشعار يعرضه Firebase بنفسه (رسالة عرض من لوحة Firebase مثلاً):
+             شعار الميزو أبيض بدل أيقونة التطبيق الملونة التي تظهر دائرة/مربعاً فارغاً -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_almezo" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/almezo_notif_green" />
         <!-- إشعارات المدير الفورية عبر FCM (nat.PushService) -->
         <service
             android:name=".nat.PushService"

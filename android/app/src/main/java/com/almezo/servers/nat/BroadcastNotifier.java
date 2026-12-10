@@ -122,6 +122,7 @@ public final class BroadcastNotifier {
             item.put("url", stringField(f, "actionUrl"));
             item.put("image", stringField(f, "image"));
             item.put("type", stringField(f, "type"));
+            putContent(item, f);
             out.add(item);
         }
         return out;
@@ -161,6 +162,7 @@ public final class BroadcastNotifier {
                 item.put("url", stringField(f, "actionUrl"));
                 item.put("image", stringField(f, "image"));
                 item.put("type", stringField(f, "type"));
+                putContent(item, f);
                 fresh.add(item);
             }
             // من الأقدم للأحدث، فيظهر آخر إشعار في أعلى الشريط
@@ -171,7 +173,7 @@ public final class BroadcastNotifier {
                         && NotifPrefs.wants(context, n.optString("type", ""))) {
                     InAppBanner.setNextImage(n.optString("image", ""));
                     show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"),
-                            n.optString("type", ""), n.optString("image", ""));
+                            n.optString("type", ""), n.optString("image", ""), ContentLink.fromJson(n));
                 }
             }
         } catch (Throwable t) {
@@ -214,7 +216,14 @@ public final class BroadcastNotifier {
      */
     public static void show(final Context context, final String id, final String title, final String message,
                             final String actionUrl, final String type, final String image) {
+        show(context, id, title, message, actionUrl, type, image, null);
+    }
+
+    /** link: فيلم/مسلسل الإشعار، يفتح صفحته في المشغل عند الضغط (null = يفتح المشغل فقط). */
+    public static void show(final Context context, final String id, final String title, final String message,
+                            final String actionUrl, final String type, final String image, final ContentLink link) {
         // مربع داخل المشغل لمدة 5 ثوانٍ إن كانت إحدى شاشاته ظاهرة (إضافة لإشعار شريط الحالة)
+        InAppBanner.setNextLink(link);
         InAppBanner.show(title, message);
         NotifTracker.seen(context, id);
         if (appForeground) {
@@ -223,14 +232,14 @@ public final class BroadcastNotifier {
         }
         // تحميل الصورة شبكة: لا على الخيط الرئيسي أبداً
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            new Thread(() -> post(context, id, title, message, actionUrl, type, image), "notif-post").start();
+            new Thread(() -> post(context, id, title, message, actionUrl, type, image, link), "notif-post").start();
         } else {
-            post(context, id, title, message, actionUrl, type, image);
+            post(context, id, title, message, actionUrl, type, image, link);
         }
     }
 
     private static void post(Context context, String id, String title, String message,
-                             String actionUrl, String type, String image) {
+                             String actionUrl, String type, String image, ContentLink link) {
         try {
             NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager == null) return;
@@ -239,6 +248,7 @@ public final class BroadcastNotifier {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.putExtra(NotifOpenActivity.EXTRA_ID, id);
             if (actionUrl != null && !actionUrl.trim().isEmpty()) intent.putExtra(NotifOpenActivity.EXTRA_URL, actionUrl.trim());
+            if (link != null) link.putInto(intent);
             int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                     : PendingIntent.FLAG_UPDATE_CURRENT;
@@ -246,7 +256,7 @@ public final class BroadcastNotifier {
             PendingIntent pi = PendingIntent.getActivity(context, code, intent, flags);
             String body = message != null ? message : "";
             NotificationCompat.Builder b = new NotificationCompat.Builder(context, channelFor(type))
-                    .setSmallIcon(R.drawable.fa_bell)
+                    .setSmallIcon(R.drawable.ic_stat_almezo)
                     .setLargeIcon(appLogo(context))
                     .setContentTitle(title != null && !title.isEmpty() ? title : "سيرفرات الميزو")
                     .setContentText(body)
@@ -481,6 +491,16 @@ public final class BroadcastNotifier {
         } finally {
             c.disconnect();
         }
+    }
+
+    /** فيلم/مسلسل الإشعار (إشعارات المحتوى الآلية فقط) لفتح صفحته عند الضغط. */
+    private static void putContent(JSONObject item, JSONObject f) throws org.json.JSONException {
+        String ct = stringField(f, "contentType");
+        if (ct.isEmpty()) return;
+        item.put("contentType", ct);
+        item.put("contentName", stringField(f, "contentName"));
+        item.put("contentYear", stringField(f, "contentYear"));
+        item.put("contentId", stringField(f, "contentId"));
     }
 
     private static String stringField(JSONObject f, String key) {

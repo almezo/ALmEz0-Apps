@@ -151,6 +151,13 @@ module.exports = function (deps) {
             kind: String(d.kind || ""),
             ts: String(ts || Date.now())
         };
+        // فيلم/مسلسل: المشغل يفتح صفحته عند الضغط (يبحث بالاسم في سيرفر العميل نفسه)
+        if (d.contentType) {
+            data.contentType = String(d.contentType);
+            data.contentName = clip(d.contentName || "", 120);
+            data.contentYear = String(d.contentYear || "");
+            data.contentId = String(d.contentId || "");
+        }
         if (/^https:\/\//i.test(img) && img.length < 1500) data.image = img;
         else if (img) data.hasImage = "1";
         return data;
@@ -794,19 +801,34 @@ module.exports = function (deps) {
         return {
             chosen,
             payload: {
-                key: chosen.key, kind: chosen.kind, name: chosen.name, seriesId: chosen.seriesId || "",
+                key: chosen.key, kind: chosen.kind, name: chosen.name, seriesId: chosen.seriesId || "", year: String(chosen.year || ""),
                 title: text.title, message: clipLines(text.message, 400), image: det.image, blurb,
                 episode: ep ? ep.episode : 0, season: ep ? ep.season : 0
             }
         };
     }
 
+    /**
+     * ما يحتاجه المشغل لفتح صفحة الفيلم/المسلسل عند الضغط على الإشعار. الحلقة الجديدة تفتح
+     * صفحة مسلسلها. الرقم من سيرفرنا المصدر (للترجيح فقط: العميل قد يكون على سيرفر آخر).
+     */
+    function contentRef(p) {
+        if (!p || !p.name || !["movie", "series", "episode"].includes(p.kind)) return {};
+        const isMovie = p.kind === "movie";
+        return {
+            contentType: isMovie ? "movie" : "series",
+            contentName: String(p.name),
+            contentYear: String(p.year || ""),
+            contentId: isMovie ? String(p.key || "").replace(/^vod_/, "") : String(p.seriesId || "")
+        };
+    }
+
     /** يرسل إشعاراً جاهزاً (من الخانة الآلية أو زر المدير) ويسجّله حتى لا يتكرر. */
     async function sendPrepared(p, s, ref, now, by) {
-        const id = await createAutoNotification({
+        const id = await createAutoNotification(Object.assign({
             type: "content", kind: "auto_content",
             title: p.title, message: p.message, image: p.image || ""
-        });
+        }, contentRef(p)));
         await logAnnounced(p.key, { kind: p.kind, notificationId: id, title: p.name, by: by || "auto" });
         if (p.seriesId) await logAnnounced("sercool_" + p.seriesId, { kind: "series_cooldown", title: p.name });
         const poolRef = db().collection("notif_auto").doc("pool");
@@ -1112,6 +1134,6 @@ module.exports = function (deps) {
         },
         sendPush,
         pushData,
-        _test: { clipLines, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, runMatches, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, nextContentSlots, aiBlurb, contentDetails }
+        _test: { clipLines, contentRef, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, runMatches, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, nextContentSlots, aiBlurb, contentDetails }
     };
 };

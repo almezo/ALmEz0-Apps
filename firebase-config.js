@@ -190,14 +190,14 @@ function _calcCommissionForSale(productName, duration, storedCategory) {
     let pool = 0;
     const durStr = String(duration);
     if (cat === 'iptv') {
-        if (durStr.includes('3')) pool = Number(rules.iptv_3m) !== undefined ? Number(rules.iptv_3m) : 9;
-        else if (durStr.includes('6')) pool = Number(rules.iptv_6m) !== undefined ? Number(rules.iptv_6m) : 12;
-        else if (durStr.includes('12') || durStr.includes('سنة') || durStr.includes('عام')) pool = Number(rules.iptv_12m) !== undefined ? Number(rules.iptv_12m) : 15;
+        if (durStr.includes('3')) pool = (Number(rules.iptv_3m) || 0);
+        else if (durStr.includes('6')) pool = (Number(rules.iptv_6m) || 0);
+        else if (durStr.includes('12') || durStr.includes('سنة') || durStr.includes('عام')) pool = (Number(rules.iptv_12m) || 0);
     } else if (cat === 'smartApps' || cat === 'smart') {
-        if (durStr.includes('12') || durStr.includes('سنة') || durStr.includes('عام')) pool = Number(rules.smart_12m) !== undefined ? Number(rules.smart_12m) : 10;
-        else if (durStr.includes('مدى') || durStr.toLowerCase().includes('life')) pool = Number(rules.smart_life) !== undefined ? Number(rules.smart_life) : 20;
+        if (durStr.includes('12') || durStr.includes('سنة') || durStr.includes('عام')) pool = (Number(rules.smart_12m) || 0);
+        else if (durStr.includes('مدى') || durStr.toLowerCase().includes('life')) pool = (Number(rules.smart_life) || 0);
     } else if (cat === 'vip') {
-        pool = Number(rules.vip_default) !== undefined ? Number(rules.vip_default) : 7.5;
+        pool = (Number(rules.vip_default) || 0);
     }
     return pool;
 }
@@ -3395,7 +3395,10 @@ window.MizoLedger = (function () {
 
             return '<div class="mz-notif-item' + (isNew ? ' is-new' : '') + (isSec ? ' is-sec' : '') + (n.type ? ' t-' + esc(n.type) : '') + '" tabindex="0"' +
                 ' data-id="' + esc(n.id) + '"' +
-                (link ? ' data-link="' + esc(link) + '"' : '') + '>' +
+                (link ? ' data-link="' + esc(link) + '"' : '') +
+                // فيلم/مسلسل: المشغل يفتح صفحته عند الضغط (الموقع لا يعرّف mzOpenContentLink فلا يتغير شيء)
+                (!link && n.contentType ? ' data-ctype="' + esc(n.contentType) + '" data-cname="' + esc(n.contentName || '') +
+                    '" data-cyear="' + esc(n.contentYear || '') + '" data-cid="' + esc(n.contentId || '') + '"' : '') + '>' +
                 '<div class="mz-notif-ic"><i class="fas ' + icon + '"></i></div>' +
                 '<div class="mz-notif-body">' +
                 '<div class="mz-notif-title">' + esc(n.title || '') + '</div>' +
@@ -3483,6 +3486,8 @@ window.MizoLedger = (function () {
                 if (link) {
                     if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(el.getAttribute('data-id'));
                     window.open(link, '_blank', 'noopener');
+                } else {
+                    openContentFrom(el);
                 }
             }
         }
@@ -3510,6 +3515,17 @@ window.MizoLedger = (function () {
                 if (window.mzSetNotifPref) window.mzSetNotifPref(inp.getAttribute('data-pref'), inp.checked);
             });
         });
+    }
+
+    /** إشعار فيلم/مسلسل داخل المشغل: صفحته (غير موجود في سيرفر العميل = لا شيء). */
+    function openContentFrom(el) {
+        var t = el && el.getAttribute('data-ctype');
+        if (!t || typeof window.mzOpenContentLink !== 'function') return;
+        if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(el.getAttribute('data-id'));
+        window.mzOpenContentLink({
+            contentType: t, contentName: el.getAttribute('data-cname') || '',
+            contentYear: el.getAttribute('data-cyear') || '', contentId: el.getAttribute('data-cid') || ''
+        }).then(function (ok) { if (ok) closePanel(); }).catch(function () { });
     }
 
     function closePanel() {
@@ -3559,6 +3575,7 @@ window.MizoLedger = (function () {
             var link = item.getAttribute('data-link');
             if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(item.getAttribute('data-id'));
             if (link && !(e.target.closest && e.target.closest('[data-notif-open]'))) window.open(link, '_blank', 'noopener');
+            else if (!link) openContentFrom(item);
         });
         window.addEventListener('keydown', onPanelKey, true);
 

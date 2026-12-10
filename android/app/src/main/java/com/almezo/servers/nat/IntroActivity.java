@@ -18,6 +18,10 @@ import com.almezo.servers.R;
  */
 public class IntroActivity extends BaseActivity {
 
+    /** شاشة عابرة: إشعار فيلم/مسلسل ينتظر شاشة المشغل التالية (بعد الدخول). */
+    @Override protected boolean opensContentLinks() { return false; }
+
+
     /** نمط الافتتاحية: الافتراضي مقدمة المشغل (لا صفحة رئيسية للموقع في البرنامج، فلا افتتاحية عودة لها). */
     public static final String EXTRA_MODE = "intro_mode";
     /** نمط الاتصال بسيرفر: شعار السيرفر الداخل عليه مع "جارٍ الاتصال". */
