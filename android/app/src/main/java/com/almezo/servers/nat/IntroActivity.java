@@ -22,8 +22,9 @@ public class IntroActivity extends BaseActivity {
     @Override protected boolean opensContentLinks() { return false; }
 
 
-    /** نمط الافتتاحية: الافتراضي مقدمة المشغل (لا صفحة رئيسية للموقع في البرنامج، فلا افتتاحية عودة لها). */
+    /** نمط الافتتاحية: الافتراضي مقدمة المشغل، و MODE_HOME مقدمة فتح الموقع بزر الهوم. */
     public static final String EXTRA_MODE = "intro_mode";
+    public static final String MODE_HOME = "home";
     /** نمط الاتصال بسيرفر: شعار السيرفر الداخل عليه مع "جارٍ الاتصال". */
     public static final String MODE_SERVER = "server";
     public static final String EXTRA_SERVER_CODE = "server_code";
@@ -31,7 +32,7 @@ public class IntroActivity extends BaseActivity {
     private static final long DURATION = 1900;
     private boolean leaving = false;
     private boolean started = false;
-    /** افتتاحية سيرفر: تُغلق نفسها فقط عند انتهائها (الشاشة التالية تنتظر تحتها). */
+    /** افتتاحية سيرفر أو الموقع: تُغلق نفسها فقط عند انتهائها (الشاشة التالية تنتظر تحتها). */
     private boolean toHome = false;
 
     /**
@@ -43,6 +44,20 @@ public class IntroActivity extends BaseActivity {
         Intent i = new Intent(a, ServerIntroActivity.class);
         i.putExtra(EXTRA_MODE, MODE_SERVER);
         i.putExtra(EXTRA_SERVER_CODE, serverCode);
+        a.startActivity(i);
+        a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    /**
+     * زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل. يغلق شاشات المشغل ويعود لصفحة البرنامج
+     * (MainActivity) التي تعرض افتتاحية "سيرفرات الميزو" ثم الصفحة الرئيسية للموقع. زر الرجوع في
+     * المشغل لا يمر من هنا: يبقى ضغطتين للخروج من البرنامج.
+     */
+    public static void showHome(android.app.Activity a) {
+        if (a == null || a.isFinishing()) return;
+        Intent i = new Intent(a, com.almezo.servers.MainActivity.class);
+        i.putExtra(com.almezo.servers.MainActivity.EXTRA_OPEN_SITE, true);
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         a.startActivity(i);
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
@@ -59,7 +74,7 @@ public class IntroActivity extends BaseActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String mode = getIntent().getStringExtra(EXTRA_MODE);
-        toHome = MODE_SERVER.equals(mode);
+        toHome = MODE_HOME.equals(mode) || MODE_SERVER.equals(mode);
 
         setContentView(R.layout.nat_activity_intro);
         if (MODE_SERVER.equals(mode)) {
@@ -69,6 +84,9 @@ public class IntroActivity extends BaseActivity {
                 ((android.widget.TextView) findViewById(R.id.intro_title)).setText(srv.name);
             }
             ((android.widget.TextView) findViewById(R.id.intro_sub)).setText("جارٍ الاتصال بالسيرفر");
+        } else if (MODE_HOME.equals(mode)) {
+            ((android.widget.TextView) findViewById(R.id.intro_title)).setText("سيرفرات الميزو");
+            ((android.widget.TextView) findViewById(R.id.intro_sub)).setText("ALmEz0 SERVERS");
         }
         // افتتاحية المشغل: الشعار الأصلي (almezo_logo من التخطيط) وتحته "مشغل الميزو" / ALmEz0 PLAYER
         // احتياط إن لم تصل إشارة ظهور النافذة
@@ -148,7 +166,7 @@ public class IntroActivity extends BaseActivity {
     public void onBackPressed() {
         leaving = true;
         // افتتاحية المشغل عند فتح البرنامج: الرجوع يغلق البرنامج، لا يكشف صفحة البوابة تحتها.
-        // افتتاحية السيرفر تُغلق فقط فيعود المستخدم لشاشته.
+        // افتتاحية السيرفر أو الموقع تُغلق فقط فيظهر ما تحتها.
         if (!toHome) {
             finishAffinity();
             return;

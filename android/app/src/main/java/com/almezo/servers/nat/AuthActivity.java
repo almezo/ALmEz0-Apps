@@ -46,6 +46,8 @@ public class AuthActivity extends BaseActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
+        // أحدث هوستات السيرفرات من المدير قبل إدخال الكود (مرة في الدقيقة على الأكثر)
+        Servers.refresh(this, 60L * 1000, null);
 
         addingAccount = getIntent().getBooleanExtra(EXTRA_ADD_ACCOUNT, false);
         if (!addingAccount && store.active() != null) {
@@ -84,6 +86,7 @@ public class AuthActivity extends BaseActivity {
         back.setOnClickListener(v -> {
             if (stepLogin.getVisibility() == View.VISIBLE) showCodeStep();
             else if (addingAccount) finish();
+            else IntroActivity.showHome(this); // زر الهوم: يفتح الموقع للتصفح
         });
         toggle.setOnClickListener(v -> {
             passVisible = !passVisible;
@@ -137,7 +140,7 @@ public class AuthActivity extends BaseActivity {
         showCodeStep();
     }
 
-    /** الرجوع: من خطوة الدخول إلى خطوة الكود، ومن خطوة الكود ضغطتان للخروج من البرنامج. */
+    /** الرجوع: من خطوة الدخول إلى خطوة الكود، ومن خطوة الكود ضغطتان للخروج من البرنامج (لا الموقع). */
     @Override
     public void onBackPressed() {
         if (stepLogin != null && stepLogin.getVisibility() == View.VISIBLE) {
@@ -174,10 +177,10 @@ public class AuthActivity extends BaseActivity {
     private void showCodeStep() {
         stepLogin.setVisibility(View.GONE);
         stepCode.setVisibility(View.VISIBLE);
-        // خطوة الكود هي الشاشة الأولى: لا زر رجوع ولا هوم (الخروج بالرجوع مرتين). عند إضافة حساب
-        // من لوحة المشغل يبقى سهم الرجوع إليها.
+        // خطوة الكود هي الشاشة الأولى: زر الهوم يفتح الموقع للتصفح (زر الرجوع في الجهاز يبقى ضغطتين
+        // للخروج). عند إضافة حساب من لوحة المشغل يبقى سهم الرجوع إليها.
         if (addingAccount) setBackButton(R.drawable.fa_arrow_right, "الرجوع للمشغل");
-        else setBackButton(0, "");
+        else setBackButton(R.drawable.fa_house, "الرجوع للرئيسية");
         logo.setImageResource(R.drawable.almezo_logo);
         title.setText("مشغل الميزو - ALmEz0");
         // لا نفتح لوحة المفاتيح تلقائياً: التركيز على الزر، والحقل يُفتح عند اختيار المستخدم له

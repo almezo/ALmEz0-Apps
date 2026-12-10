@@ -214,6 +214,12 @@ service cloud.firestore {
       allow create, update: if false;
     }
 
+    // ملاحظات العملاء (زر "رأيك يهمنا" في المشغل): الكتابة والقراءة من السيرفر وحده
+    // (submitFeedback / adminFeedback). مغلقة أمام كل الأجهزة حتى المدير: فيها عنوان IP المرسل.
+    match /customer_feedback/{feedbackId} {
+      allow read, write: if false;
+    }
+
     // إشعارات وتنبيهات المدير العامة لجميع مستخدمي التطبيق والموقع
     match /broadcast_notifications/{notificationId} {
       // قراءة وثيقة مفردة

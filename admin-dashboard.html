@@ -18,7 +18,7 @@
     <title>AlMeZ0 Servers - تقارير المبيعات</title>
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <!-- CSS -->
-    <link rel="stylesheet" href="style.css?v=4097.0">
+    <link rel="stylesheet" href="style.css?v=4100.0">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -1415,9 +1415,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <!-- Config & Screen Intelligence -->
-    <script src="firebase-config.js?v=4102.0"></script>
+    <script src="firebase-config.js?v=4103.0"></script>
     <script src="screen-adapter.js?v=4070.0"></script>
-    <script src="app-bridge.js?v=4082.0"></script>
+    <script src="app-bridge.js?v=4084.0"></script>
 </head>
 
 <body>
@@ -2114,115 +2114,8 @@
         </div>
     </div>
 
-    <!-- Broadcast Notification Modal (إرسال إشعارات عامة للأجهزة) -->
-    <div id="broadcastNotificationModal" class="modal">
-        <div class="modal-content broadcast-modal-content">
-            <div class="modal-header broadcast-modal-header">
-                <h2 class="broadcast-modal-title">
-                    <i class="fas fa-bullhorn icon-amber"></i>
-                    مركز إرسال الإشعارات العامة لجميع الأجهزة والعملاء
-                </h2>
-                <span class="close-modal" onclick="closeBroadcastModal()">&times;</span>
-            </div>
-            <div class="modal-body broadcast-modal-body">
-                <div class="broadcast-tabs">
-                    <button type="button" class="broadcast-tab active" id="bcTabSend" onclick="switchBroadcastTab('send')">
-                        <i class="fas fa-paper-plane"></i> إرسال إشعار
-                    </button>
-                    <button type="button" class="broadcast-tab" id="bcTabInbox" onclick="switchBroadcastTab('inbox')">
-                        <i class="fas fa-inbox"></i> الإشعارات الواردة
-                        <span class="broadcast-tab-badge hidden" id="bcInboxBadge"></span>
-                    </button>
-                </div>
-
-                <div id="broadcastInboxView">
-                    <div class="mz-notif-list" id="adminInboxList"></div>
-                </div>
-
-                <div id="broadcastSendView">
-                <div class="broadcast-info-banner">
-                    <i class="fas fa-info-circle"></i>
-                    <span>سيصل هذا الإشعار فوراً لشريط الإشعارات في أجهزة العملاء (أندرويد، كمبيوتر، متصفح) مع تنبيه مرئي وصوتي فور الإرسال.</span>
-                </div>
-
-                <div class="broadcast-form-grid">
-                    <div class="broadcast-field-group">
-                        <label for="broadcastNotifType" class="broadcast-label">
-                            <i class="fas fa-tag"></i> نوع الإشعار:
-                        </label>
-                        <select id="broadcastNotifType" class="broadcast-select" onchange="updateBroadcastPreview()">
-                            <option value="update">🚀 تحديث جديد للتطبيق (App Update)</option>
-                            <option value="promo">🔥 عرض خاص وتخفيضات (Offers & Promos)</option>
-                            <option value="product">✨ توفر منتج جديد (New Product)</option>
-                            <option value="general">📢 تنبيه عام وصيانة (General Announcement)</option>
-                        </select>
-                    </div>
-
-                    <div class="broadcast-field-group">
-                        <label for="broadcastNotifTitle" class="broadcast-label">
-                            <i class="fas fa-heading"></i> عنوان الإشعار:
-                        </label>
-                        <input type="text" id="broadcastNotifTitle" class="broadcast-input" placeholder="مثال: تحديث جديد لتطبيق الميزو v23.4 متاح الآن!" maxlength="80" oninput="updateBroadcastPreview()">
-                    </div>
-
-                    <div class="broadcast-field-group full-width">
-                        <label for="broadcastNotifMessage" class="broadcast-label">
-                            <i class="fas fa-comment-dots"></i> نص رسالة الإشعار:
-                        </label>
-                        <textarea id="broadcastNotifMessage" class="broadcast-textarea" rows="3" placeholder="اكتب تفاصيل الإشعار هنا... مثال: يتضمن التحديث الجديد سرعة تشغيل فائقة وتحديثات للأفلام والمسلسلات." maxlength="250" oninput="updateBroadcastPreview()"></textarea>
-                    </div>
-
-                    <div class="broadcast-field-group full-width">
-                        <label for="broadcastNotifActionUrl" class="broadcast-label">
-                            <i class="fas fa-link"></i> رابط الوجهة (اختياري - يفتح عند الضغط على الإشعار):
-                        </label>
-                        <input type="text" id="broadcastNotifActionUrl" class="broadcast-input" placeholder="مثال: index.html#download-section أو https://wa.me/218945772649">
-                    </div>
-                </div>
-
-                <!-- معاينة حية لشكل الإشعار في جهاز العميل -->
-                <div class="broadcast-preview-container">
-                    <span class="preview-heading"><i class="fas fa-mobile-alt"></i> معاينة شكل الإشعار كما سيظهر في شريط هاتف أو كمبيوتر العميل:</span>
-                    <div class="broadcast-preview-card" id="broadcastPreviewCard">
-                        <div class="preview-top-row">
-                            <div class="preview-app-identity">
-                                <img src="photo/logo.ico" alt="ALmEz0" class="preview-app-icon">
-                                <span class="preview-app-name">سيرفرات الميزو • ALmEz0</span>
-                            </div>
-                            <span class="preview-badge" id="previewBadge">🚀 تحديث جديد</span>
-                            <span class="preview-time">الآن</span>
-                        </div>
-                        <div class="preview-body-row">
-                            <div class="preview-text-block">
-                                <h4 id="previewTitle" class="preview-title">تحديث جديد لتطبيق الميزو متاح الآن!</h4>
-                                <p id="previewMessage" class="preview-message">يتضمن التحديث الجديد سرعة تشغيل فائقة وتحديثات للأفلام والمسلسلات.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- جدول آخر الإشعارات المرسلة -->
-                <div class="broadcast-history-section">
-                    <div class="broadcast-history-header">
-                        <h4 class="broadcast-history-title"><i class="fas fa-history"></i> سجل آخر الإشعارات المرسلة</h4>
-                        <button type="button" class="btn-refresh-history" onclick="loadBroadcastHistory()" title="تحديث السجل">
-                            <i class="fas fa-sync-alt"></i>
-                        </button>
-                    </div>
-                    <div id="broadcastHistoryList" class="broadcast-history-list">
-                        <div class="empty-state-sm">جاري جلب السجل...</div>
-                    </div>
-                </div>
-                </div>
-            </div>
-
-            <div class="modal-footer broadcast-modal-footer">
-                <button type="button" class="btn-broadcast-cancel" onclick="closeBroadcastModal()">إلغاء</button>
-                <button type="button" id="btnSendBroadcast" class="btn-send-broadcast" onclick="sendBroadcastNotification()">
-                    <i class="fas fa-paper-plane"></i> إرسال الإشعار لجميع الأجهزة الآن
-                </button>
-            </div>
-        </div>
+    <!-- نافذة الإشعارات (إرسال / تلقائية / الواردة / ملاحظات العملاء) يبنيها ui.js بنفسه:
+         كانت هنا نسخة قديمة ثابتة تمنع ظهور التبويبات الجديدة، وكان ينقصها وسم إغلاق فابتلعت تذييل الصفحة. -->
     <footer>
         <div class="container footer-content">
             <div class="copyright">
@@ -2234,7 +2127,7 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="ui.js?v=4099.2"></script>
+    <script src="ui.js?v=4103.0"></script>
     <script src="admin-dashboard.js?v=4077.0"></script>
 </body>
 

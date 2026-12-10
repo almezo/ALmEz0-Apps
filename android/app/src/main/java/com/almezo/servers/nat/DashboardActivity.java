@@ -57,8 +57,11 @@ public class DashboardActivity extends BaseActivity {
         setContentView(R.layout.nat_activity_dashboard);
 
         nav = new NavBar(this);
-        // لا زر رجوع للصفحة الرئيسية: البرنامج مشغل الميزو فقط
-        if (nav.home != null) nav.home.setVisibility(View.GONE);
+        // زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل. زر الرجوع لا يذهب للموقع (ضغطتان للخروج).
+        if (nav.home != null) {
+            nav.home.setVisibility(View.VISIBLE);
+            nav.home.setOnClickListener(v -> IntroActivity.showHome(this));
+        }
         nav.accounts.setOnClickListener(v -> AccountsDialog.show(this));
         nav.profile.setOnClickListener(v -> startActivity(new Intent(this, ProfileActivity.class)));
         nav.logout.setOnClickListener(v -> confirmLogout());
@@ -111,8 +114,10 @@ public class DashboardActivity extends BaseActivity {
         View langBtn = findViewById(R.id.dash_btn_lang);
         if (langBtn != null) {
             applyFocusScale(langBtn, 1.08f);
+            // زر دائري بحجم الجرس والكرة: حرفان فقط
             android.widget.TextView langLabel = findViewById(R.id.dash_lang_label);
-            if (langLabel != null) langLabel.setText(Lang.isEnglish(this) ? "العربية" : "English");
+            if (langLabel != null) langLabel.setText(Lang.isEnglish(this) ? "ع" : "EN");
+            langBtn.setContentDescription(Lang.isEnglish(this) ? "التبديل إلى العربية" : "Switch to English");
             langBtn.setOnClickListener(v -> {
                 Lang.setEnglish(this, !Lang.isEnglish(this));
                 IntroActivity.showPlayer(this);
@@ -120,10 +125,19 @@ public class DashboardActivity extends BaseActivity {
             });
         }
 
+        // 💬 رأيك يهمنا (ملاحظات العملاء): وردي بين قياس السرعة واللغة، وينبض أول 3 فتحات
+        View feedbackBtn = findViewById(R.id.dash_btn_feedback);
+        if (feedbackBtn != null) {
+            applyFocusScale(feedbackBtn, 1.1f);
+            feedbackBtn.setContentDescription(Lang.isEnglish(this) ? "Your feedback" : "رأيك يهمنا");
+            feedbackBtn.setOnClickListener(v -> FeedbackDialog.show(this));
+            if (savedInstanceState == null) FeedbackDialog.introPulse(this, feedbackBtn);
+        }
+
         fitCardsWidth();
         setupFooter();
         cardLive.requestFocus();
-        Fx.enter(cardLive, cardMovies, cardSeries, aiBtn, speedBtn, langBtn);
+        Fx.enter(cardLive, cardMovies, cardSeries, aiBtn, speedBtn, feedbackBtn, langBtn);
         boolean accountChanged = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_ACCOUNT_CHANGED, false);
         boolean freshOpen = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_FRESH_OPEN, false);
         if (accountChanged || (freshOpen && packagesStale())) refreshAllOnOpen();
@@ -471,7 +485,7 @@ public class DashboardActivity extends BaseActivity {
         confirm.requestFocus();
     }
 
-    /** الرجوع من لوحة المشغل: ضغطتان للخروج من البرنامج (لا صفحة رئيسية للموقع بعد اليوم). */
+    /** الرجوع من لوحة المشغل: ضغطتان للخروج من البرنامج. الموقع يُفتح بزر الهوم فقط، لا بالرجوع. */
     @Override
     public void onBackPressed() {
         exitOnDoubleBack();
@@ -489,6 +503,11 @@ public class DashboardActivity extends BaseActivity {
             recreate();
             return;
         }
+        // هوستات السيرفرات من المدير: الحساب المفتوح يتبع أي تغيير فوراً (بلا إعادة دخول)
+        if (account != null) account.host = Servers.hostFor(account.serverCode, account.host);
+        Servers.refresh(this, 2L * 60 * 1000, () -> {
+            if (account != null) account.host = Servers.hostFor(account.serverCode, account.host);
+        });
         updateExpiryBar();
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
         refreshMatchesBadge();

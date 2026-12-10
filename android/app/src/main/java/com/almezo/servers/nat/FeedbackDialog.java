@@ -1,0 +1,990 @@
+package com.almezo.servers.nat;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.core.content.res.ResourcesCompat;
+
+import com.almezo.servers.R;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 💬 رأيك يهمنا — ملاحظات العملاء (الزر الوردي بجانب زر اللغة، و"أبلغ عن المشكلة" عند تعذّر التشغيل).
+ *
+ * نفس محتوى نافذة الموقع وبرنامج الكمبيوتر (MizoFeedback في splayer.js): ستة أنواع، لكل نوع
+ * خيارات جاهزة وخانة كتابة بمثال، والإرسال إلى دالة submitFeedback (السيرفر يحفظ ويُنبّه المدير).
+ * الخيار يُرسل للمدير بالعربية دائماً، والعرض بلغة المشغل. كل العناصر تعمل بالريموت.
+ */
+public final class FeedbackDialog {
+
+    private static final String FUNCTION_URL = "https://us-central1-almez0-servers.cloudfunctions.net/submitFeedback";
+    static final String INTRO_KEY = "fb_btn_intro_count";
+
+    private static final int C_TEXT = 0xFFF1F5F9;
+    private static final int C_MUTED = 0xFF94A3B8;
+    private static final int C_PINK = 0xFFEC4899;
+    private static final int C_PINK_DARK = 0xFFBE185D;
+    private static final int C_LABEL = 0xFFF9A8D4;
+
+    /** آخر ما شوهد (يسجّله PlayerActivity) — يُرفق مع البلاغ إن وافق العميل. */
+    static volatile String lastContent = "";
+
+    public static void noteWatching(boolean live, boolean series, String title) {
+        if (title == null || title.trim().isEmpty()) return;
+        lastContent = (live ? "live: " : series ? "series: " : "movie: ") + title.trim();
+    }
+
+    /** تعبئة مسبقة (زر "أبلغ عن المشكلة" في المشغل). */
+    public static final class Prefill {
+        public String category = "stream";
+        public String contentType = "";
+        public String contentName = "";
+        public String issue = "";
+    }
+
+    // ------------------------------------------------------------------ المحتوى
+
+    private static final String[][] WHEN = {{"الآن", "Right now"}, {"اليوم", "Today"}, {"منذ أيام", "For a few days"}, {"دائماً", "Always"}};
+
+    private static final class Group {
+        final String key, ar, en;
+        final String[][] opts; // {ar, en} أو {value, ar, en}
+        final boolean multi;
+        Group(String key, String ar, String en, boolean multi, String[][] opts) {
+            this.key = key; this.ar = ar; this.en = en; this.multi = multi; this.opts = opts;
+        }
+    }
+
+    private static final class Cat {
+        final String key, icon, ar, en, subAr, subEn, phAr, phEn;
+        final int color;
+        final List<Group> groups = new ArrayList<>();
+        boolean stars, name, nameRequired, year, when, diag;
+        String nameHintAr = "", nameHintEn = "";
+        Cat(String key, String icon, int color, String ar, String en, String subAr, String subEn, String phAr, String phEn) {
+            this.key = key; this.icon = icon; this.color = color; this.ar = ar; this.en = en;
+            this.subAr = subAr; this.subEn = subEn; this.phAr = phAr; this.phEn = phEn;
+        }
+    }
+
+    private static final List<Cat> CATS = new ArrayList<>();
+
+    static {
+        Cat bug = new Cat("bug", "🐞", 0xFFEF4444, "مشكلة واجهتني", "I had a problem",
+                "شيء لا يعمل كما يجب", "Something isn't working right",
+                "اشرح لنا ماذا حدث بالضبط… مثال: عند فتح قناة beIN 1 تتوقف الصورة بعد دقيقة",
+                "Tell us exactly what happened… e.g. beIN 1 freezes after a minute");
+        bug.groups.add(new Group("area", "أين حدثت المشكلة؟", "Where did it happen?", false, new String[][]{
+                {"البث المباشر", "Live TV"}, {"الأفلام", "Movies"}, {"المسلسلات", "Series"}, {"التحميلات", "Downloads"},
+                {"تسجيل الدخول", "Login"}, {"المشغل عموماً", "The player in general"}}));
+        bug.groups.add(new Group("issues", "ماذا حدث؟ (اختر ما ينطبق)", "What happened? (pick all that apply)", true, new String[][]{
+                {"التشغيل يتقطع", "Playback stutters"}, {"لا يشتغل نهائياً", "Doesn't play at all"}, {"صورة بدون صوت", "Picture, no sound"},
+                {"صوت بدون صورة", "Sound, no picture"}, {"الترجمة لا تظهر", "Subtitles missing"}, {"بطء في فتح الصفحات", "Pages load slowly"},
+                {"البرنامج يغلق وحده", "App closes by itself"}, {"البحث لا يجد شيئاً", "Search finds nothing"}, {"شيء آخر", "Something else"}}));
+        bug.when = true;
+        bug.diag = true;
+        CATS.add(bug);
+
+        Cat stream = new Cat("stream", "📡", 0xFF06B6D4, "مشكلة في السيرفر أو البث", "Server or stream issue",
+                "قناة أو فيلم أو حلقة لا تعمل", "A channel, movie or episode won't work",
+                "أي تفاصيل إضافية… مثال: المشكلة تحدث في المساء فقط",
+                "Any extra details… e.g. it only happens in the evening");
+        stream.groups.add(new Group("ctype", "ما نوعه؟", "What is it?", false, new String[][]{
+                {"live", "قناة مباشرة", "Live channel"}, {"movie", "فيلم", "Movie"}, {"series", "مسلسل", "Series"}}));
+        stream.name = true;
+        stream.nameHintAr = "اسم القناة أو الفيلم أو المسلسل";
+        stream.nameHintEn = "Channel, movie or series name";
+        stream.groups.add(new Group("issues", "ما المشكلة؟", "What's wrong?", true, new String[][]{
+                {"لا تفتح", "Won't open"}, {"تقطيع مستمر", "Keeps buffering"}, {"جودة ضعيفة", "Poor quality"},
+                {"الصوت متأخر عن الصورة", "Audio out of sync"}, {"بدون صوت", "No sound"}, {"ترجمة خاطئة", "Wrong subtitles"},
+                {"حلقة ناقصة أو خطأ", "Missing or wrong episode"}}));
+        stream.when = true;
+        stream.diag = true;
+        CATS.add(stream);
+
+        Cat req = new Cat("request", "🎬", 0xFFF59E0B, "أطلب فيلماً أو مسلسلاً أو قناة", "Request a movie, series or channel",
+                "شيء تريد أن نضيفه", "Something you'd like us to add",
+                "ملاحظة إضافية (اختياري)…", "Anything else? (optional)…");
+        req.groups.add(new Group("ctype", "ماذا تطلب؟", "What are you requesting?", false, new String[][]{
+                {"movie", "فيلم", "Movie"}, {"series", "مسلسل", "Series"}, {"live", "قناة", "Channel"}, {"league", "دوري أو بطولة", "League / tournament"}}));
+        req.name = true;
+        req.nameRequired = true;
+        req.year = true;
+        req.nameHintAr = "مثال: Interstellar أو مسلسل الحشاشين";
+        req.nameHintEn = "e.g. Interstellar";
+        req.groups.add(new Group("issues", "تفضيلات (اختياري)", "Preferences (optional)", true, new String[][]{
+                {"مترجم عربي", "Arabic subtitles"}, {"مدبلج عربي", "Arabic dub"}, {"جودة 4K", "4K quality"}, {"كل المواسم", "All seasons"}}));
+        CATS.add(req);
+
+        Cat imp = new Cat("improve", "✨", 0xFF8B5CF6, "تحسين في المشغل", "Improve the player",
+                "شيء يمكن أن يكون أفضل", "Something that could be better",
+                "ما الذي تريد أن نحسّنه؟ مثال: أتمنى إضافة قائمة مفضلة للقنوات",
+                "What would you like improved? e.g. a favourites list for channels");
+        imp.groups.add(new Group("issues", "ماذا نحسّن؟", "What should we improve?", true, new String[][]{
+                {"التصميم والألوان", "Design & colors"}, {"سرعة البرنامج", "App speed"}, {"البحث", "Search"}, {"الترجمة", "Subtitles"},
+                {"التحكم بالريموت", "Remote control"}, {"قائمة القنوات", "Channel list"}, {"صفحات الأفلام والمسلسلات", "Movie & series pages"},
+                {"التحميلات", "Downloads"}, {"الإشعارات", "Notifications"}}));
+        CATS.add(imp);
+
+        Cat idea = new Cat("idea", "💡", 0xFFFACC15, "فكرة جديدة", "A new idea",
+                "كل الأفكار مرحّب بها", "All ideas are welcome",
+                "اكتب فكرتك بحرية… مثال: إضافة ملف خاص لكل فرد في العائلة",
+                "Write your idea freely… e.g. a separate profile for each family member");
+        idea.groups.add(new Group("issues", "أفكار سريعة (اختياري)", "Quick ideas (optional)", true, new String[][]{
+                {"قائمة المفضلة", "Favourites list"}, {"ملف لكل فرد في العائلة", "Family profiles"}, {"تذكير بالمباريات", "Match reminders"},
+                {"وضع الأطفال", "Kids mode"}, {"متابعة المشاهدة على أكثر من جهاز", "Continue watching across devices"}}));
+        CATS.add(idea);
+
+        Cat rating = new Cat("rating", "⭐", 0xFFEC4899, "تقييمي للمشغل", "Rate the player",
+                "رأيك بالنجوم", "Your opinion in stars",
+                "كلمة أخيرة لنا؟ (اختياري)", "Any last words? (optional)");
+        rating.stars = true;
+        rating.groups.add(new Group("liked", "ما الذي أعجبك؟", "What did you like?", true, new String[][]{
+                {"سهولة الاستخدام", "Easy to use"}, {"سرعة التشغيل", "Fast playback"}, {"كثرة المحتوى", "Lots of content"},
+                {"جودة الصورة", "Picture quality"}, {"التصميم", "Design"}, {"مساعد الميزو", "ALmEz0 assistant"}, {"جدول المباريات", "Match schedule"}}));
+        rating.groups.add(new Group("disliked", "ما الذي لم يعجبك؟", "What didn't you like?", true, new String[][]{
+                {"التقطيع", "Buffering"}, {"البطء", "Slowness"}, {"صعوبة البحث", "Hard to search"}, {"نقص المحتوى", "Missing content"},
+                {"كثرة الإشعارات", "Too many notifications"}, {"التصميم", "Design"}}));
+        CATS.add(rating);
+    }
+
+    private static Cat cat(String key) {
+        for (Cat c : CATS) if (c.key.equals(key)) return c;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ الحالة
+
+    private static final class Chip {
+        final TextView view;
+        final String value, ar;
+        boolean on;
+        Chip(TextView v, String value, String ar) { this.view = v; this.value = value; this.ar = ar; }
+    }
+
+    private static final class State {
+        Activity a;
+        NatDialog d;
+        boolean en, wide, sending;
+        LinearLayout body;
+        ScrollView scroll;
+        Cat cat;
+        int rating;
+        final java.util.Map<String, List<Chip>> groups = new java.util.HashMap<>();
+        final List<TextView> stars = new ArrayList<>();
+        TextView starLabel, error, sendBtn;
+        EditText name, year, text;
+        boolean contact, attachDiag = true;
+        Typeface fBold, fExtra;
+    }
+
+    private FeedbackDialog() { }
+
+    public static void show(Activity a) {
+        show(a, null);
+    }
+
+    public static void show(Activity a, Prefill prefill) {
+        if (a == null || a.isFinishing()) return;
+        final State st = new State();
+        st.a = a;
+        st.en = Lang.isEnglish(a);
+        try {
+            st.fBold = ResourcesCompat.getFont(a, R.font.tajawal_bold);
+            st.fExtra = ResourcesCompat.getFont(a, R.font.tajawal_extrabold);
+        } catch (Throwable ignored) { }
+        final NatDialog d = new NatDialog(a);
+        st.d = d;
+        d.setContentView(R.layout.nat_dialog_feedback);
+        DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        int w = Math.min(dm.widthPixels - dp(a, 28), dp(a, 820));
+        int h = Math.min(dm.heightPixels - dp(a, 24), dp(a, 720));
+        if (d.getWindow() != null) {
+            d.getWindow().setLayout(w, h);
+            // لوحة المفاتيح تُصغّر النافذة بدل أن تغطي خانة الكتابة
+            d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        st.wide = w >= dp(a, 600);
+
+        View root = d.findViewById(R.id.fb_root);
+        root.setLayoutDirection(st.en ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        ((TextView) d.findViewById(R.id.fb_title)).setText(st.en ? "We value your opinion" : "رأيك يهمنا");
+        ((TextView) d.findViewById(R.id.fb_subtitle)).setText(st.en
+                ? "Help us improve the ALmEz0 player — every message reaches the team directly"
+                : "ساعدنا نطوّر مشغل الميزو — كل رسالة تصل للإدارة مباشرة");
+        View close = d.findViewById(R.id.fb_btn_close);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(close, 1.1f);
+        close.setOnClickListener(v -> d.dismiss());
+        st.body = d.findViewById(R.id.fb_body);
+        st.scroll = d.findViewById(R.id.fb_scroll);
+
+        // القصّ يبقى مفعّلاً على إطار النافذة: تكبير زر الإغلاق عند التركيز كان يُلغيه، فيُرسم
+        // المحتوى الممرَّر فوق العنوان. نعيده بعد كل تغيّر في التركيز (نفس حل نافذة المساعد).
+        final View fbRoot = d.findViewById(R.id.fb_root);
+        if (fbRoot instanceof ViewGroup) {
+            final ViewGroup rootGroup = (ViewGroup) fbRoot;
+            final Runnable reclip = () -> rootGroup.setClipChildren(true);
+            fbRoot.getViewTreeObserver().addOnGlobalFocusChangeListener((o, n) -> { reclip.run(); fbRoot.post(reclip); });
+        }
+
+        // زر الرجوع داخل النموذج: يعود لاختيار النوع بدل إغلاق النافذة
+        d.setKeyInterceptor(ev -> {
+            if (ev.getKeyCode() != KeyEvent.KEYCODE_BACK && ev.getKeyCode() != KeyEvent.KEYCODE_ESCAPE) return false;
+            if (st.cat == null || st.sending) return false;
+            if (ev.getAction() == KeyEvent.ACTION_UP) renderPick(st);
+            return true;
+        });
+
+        markIntroSeen(a);
+        if (prefill != null && cat(prefill.category) != null) renderForm(st, cat(prefill.category), prefill);
+        else renderPick(st);
+        d.show();
+    }
+
+    // ------------------------------------------------------------------ الشاشات
+
+    private static void renderPick(State st) {
+        st.cat = null;
+        st.body.removeAllViews();
+        Activity a = st.a;
+        TextView q = text(st, st.en ? "What would you like to tell us?" : "ماذا تريد أن تخبرنا؟", 16, C_TEXT, true);
+        q.setPadding(0, dp(a, 10), 0, dp(a, 10));
+        st.body.addView(q);
+        int cols = st.wide ? 3 : 2;
+        LinearLayout row = null;
+        View first = null;
+        for (int i = 0; i < CATS.size(); i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                st.body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            final Cat c = CATS.get(i);
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(dp(a, 10), dp(a, 14), dp(a, 10), dp(a, 12));
+            card.setFocusable(true);
+            card.setClickable(true);
+            card.setBackground(withFocus(a, rounded(a, 16, 0x0AFFFFFF, (c.color & 0x00FFFFFF) | 0x73000000, 1.5f)));
+            TextView ico = new TextView(a);
+            ico.setText(c.icon);
+            ico.setTextSize(30);
+            ico.setGravity(Gravity.CENTER);
+            card.addView(ico);
+            TextView t = text(st, st.en ? c.en : c.ar, 14.5f, C_TEXT, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(a, 4), 0, 0);
+            card.addView(t);
+            TextView s = text(st, st.en ? c.subEn : c.subAr, 11.5f, C_MUTED, false);
+            s.setGravity(Gravity.CENTER);
+            s.setPadding(0, dp(a, 3), 0, 0);
+            card.addView(s);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            lp.setMargins(dp(a, 5), dp(a, 5), dp(a, 5), dp(a, 5));
+            row.addView(card, lp);
+            if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(card, 1.05f);
+            card.setOnClickListener(v -> renderForm(st, c, null));
+            if (first == null) first = card;
+        }
+        focusLater(st, first);
+    }
+
+    private static void renderForm(State st, Cat c, Prefill prefill) {
+        Activity a = st.a;
+        st.cat = c;
+        st.rating = 0;
+        st.groups.clear();
+        st.stars.clear();
+        st.name = st.year = st.text = null;
+        st.contact = false;
+        st.attachDiag = true;
+        st.body.removeAllViews();
+
+        // رجوع + اسم النوع
+        LinearLayout crumb = new LinearLayout(a);
+        crumb.setOrientation(LinearLayout.HORIZONTAL);
+        crumb.setGravity(Gravity.CENTER_VERTICAL);
+        crumb.setPadding(0, dp(a, 8), 0, dp(a, 2));
+        TextView back = pill(st, st.en ? "← Back" : "→ رجوع", false);
+        back.setOnClickListener(v -> renderPick(st));
+        crumb.addView(back);
+        TextView ct = text(st, c.icon + "  " + (st.en ? c.en : c.ar), 16, C_TEXT, true);
+        ct.setPadding(dp(a, 12), 0, dp(a, 12), 0);
+        crumb.addView(ct);
+        st.body.addView(crumb);
+        View firstFocus = null;
+
+        if (c.stars) {
+            label(st, st.en ? "How many stars for the ALmEz0 player?" : "كم نجمة تعطي مشغل الميزو؟");
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            for (int n = 1; n <= 5; n++) {
+                final int val = n;
+                TextView s = new TextView(a);
+                s.setText("★");
+                s.setTextSize(38);
+                s.setTextColor(0xFF475569);
+                s.setGravity(Gravity.CENTER);
+                s.setPadding(dp(a, 8), 0, dp(a, 8), dp(a, 2));
+                s.setFocusable(true);
+                s.setClickable(true);
+                s.setBackground(withFocus(a, rounded(a, 12, 0x00000000, 0, 0)));
+                if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(s, 1.15f);
+                s.setOnClickListener(v -> setStars(st, val));
+                row.addView(s);
+                st.stars.add(s);
+            }
+            st.body.addView(row);
+            st.starLabel = text(st, "", 14, 0xFFFDE68A, true);
+            st.starLabel.setGravity(Gravity.CENTER);
+            st.starLabel.setMinHeight(dp(a, 20));
+            st.body.addView(st.starLabel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            firstFocus = st.stars.get(4);
+        }
+
+        for (Group g : c.groups) {
+            if (g.key.equals("ctype")) {
+                addGroup(st, g);
+                if (firstFocus == null) firstFocus = st.groups.get(g.key).get(0).view;
+                if (c.name) addName(st, c);
+            }
+        }
+        for (Group g : c.groups) {
+            if (g.key.equals("ctype")) continue;
+            addGroup(st, g);
+            if (firstFocus == null) firstFocus = st.groups.get(g.key).get(0).view;
+        }
+        if (c.when) addGroup(st, new Group("when", "متى؟", "When?", false, WHEN));
+
+        label(st, st.en ? "Your message" : "رسالتك");
+        st.text = input(st, st.en ? c.phEn : c.phAr, 1500, true);
+        st.body.addView(st.text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (firstFocus == null) firstFocus = st.text;
+
+        final TextView contact = toggle(st, st.en ? "I want the support team to contact me" : "أريد أن يتواصل معي فريق الدعم", false);
+        contact.setOnClickListener(v -> { st.contact = !st.contact; setToggle(st, contact, st.contact); });
+        st.body.addView(contact);
+        if (c.diag) {
+            final TextView diag = toggle(st, st.en
+                    ? "Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster"
+                    : "أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع", true);
+            diag.setOnClickListener(v -> { st.attachDiag = !st.attachDiag; setToggle(st, diag, st.attachDiag); });
+            st.body.addView(diag);
+        }
+
+        st.error = text(st, "", 13.5f, 0xFFFECACA, true);
+        st.error.setBackground(rounded(a, 10, 0x24EF4444, 0x73EF4444, 1));
+        st.error.setPadding(dp(a, 12), dp(a, 9), dp(a, 12), dp(a, 9));
+        st.error.setVisibility(View.GONE);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.topMargin = dp(a, 12);
+        st.body.addView(st.error, elp);
+
+        st.sendBtn = bigButton(st, st.en ? "Send ➤" : "إرسال");
+        st.sendBtn.setOnClickListener(v -> send(st));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(a, 14);
+        slp.bottomMargin = dp(a, 6);
+        st.body.addView(st.sendBtn, slp);
+
+        if (prefill != null) {
+            List<Chip> types = st.groups.get("ctype");
+            if (types != null && prefill.contentType != null) {
+                for (Chip ch : types) if (ch.value.equals(prefill.contentType)) setChip(st, ch, true);
+            }
+            if (st.name != null && prefill.contentName != null) st.name.setText(clip(prefill.contentName, 120));
+            List<Chip> iss = st.groups.get("issues");
+            if (iss != null && prefill.issue != null) {
+                for (Chip ch : iss) if (ch.ar.equals(prefill.issue)) setChip(st, ch, true);
+            }
+            List<Chip> when = st.groups.get("when");
+            if (when != null && !when.isEmpty()) setChip(st, when.get(0), true);
+            // كل شيء جاهز: التركيز على زر الإرسال مباشرة (والكتابة اختيارية)
+            firstFocus = st.sendBtn;
+        }
+        st.scroll.scrollTo(0, 0);
+        focusLater(st, firstFocus);
+    }
+
+    private static void renderDone(State st, boolean canReply) {
+        Activity a = st.a;
+        st.cat = null;
+        st.body.removeAllViews();
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(a, 8), dp(a, 24), dp(a, 8), dp(a, 8));
+        TextView heart = new TextView(a);
+        heart.setText("💚");
+        heart.setTextSize(54);
+        heart.setGravity(Gravity.CENTER);
+        box.addView(heart);
+        heart.setScaleX(0.4f);
+        heart.setScaleY(0.4f);
+        heart.setAlpha(0f);
+        heart.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(450).start();
+        TextView t = text(st, st.en ? "Thank you! Your message was sent" : "شكراً لك! وصلت رسالتك", 20, C_TEXT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(a, 10), 0, 0);
+        box.addView(t);
+        TextView s = text(st, canReply
+                ? (st.en ? "The team will read it soon, and you'll get a notification when we reply." : "ستقرأها الإدارة قريباً، وسيصلك إشعار عندما نرد عليك.")
+                : (st.en ? "The team will read it soon. Sign in to your site account to get our reply as a notification."
+                : "ستقرأها الإدارة قريباً. سجّل الدخول بحسابك في الموقع ليصلك ردّنا كإشعار."), 14, 0xFFCBD5E1, false);
+        s.setGravity(Gravity.CENTER);
+        s.setLineSpacing(0, 1.25f);
+        s.setPadding(0, dp(a, 8), 0, 0);
+        box.addView(s);
+        TextView done = bigButton(st, st.en ? "Done" : "تم");
+        done.setOnClickListener(v -> st.d.dismiss());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 20);
+        box.addView(done, lp);
+        st.body.addView(box);
+        focusLater(st, done);
+    }
+
+    // ------------------------------------------------------------------ عناصر النموذج
+
+    private static void addGroup(State st, Group g) {
+        label(st, st.en ? g.en : g.ar);
+        Flow flow = new Flow(st.a, dp(st.a, 8));
+        List<Chip> chips = new ArrayList<>();
+        for (String[] o : g.opts) {
+            String value = o.length == 3 ? o[0] : o[0];
+            String ar = o.length == 3 ? o[1] : o[0];
+            String en = o.length == 3 ? o[2] : o[1];
+            TextView v = pill(st, st.en ? en : ar, false);
+            final Chip ch = new Chip(v, value, ar);
+            v.setOnClickListener(x -> {
+                if (!g.multi) for (Chip other : chips) if (other != ch && other.on) setChip(st, other, false);
+                setChip(st, ch, !ch.on);
+                if (st.error != null) st.error.setVisibility(View.GONE);
+            });
+            chips.add(ch);
+            flow.addView(v);
+        }
+        st.groups.put(g.key, chips);
+        st.body.addView(flow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private static void addName(State st, Cat c) {
+        Activity a = st.a;
+        label(st, (st.en ? "Name" : "الاسم") + (c.nameRequired ? " *" : ""));
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        st.name = input(st, st.en ? c.nameHintEn : c.nameHintAr, 120, false);
+        row.addView(st.name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (c.year) {
+            st.year = input(st, st.en ? "Year" : "السنة", 4, false);
+            st.year.setInputType(InputType.TYPE_CLASS_NUMBER);
+            st.year.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(dp(a, 96), ViewGroup.LayoutParams.WRAP_CONTENT);
+            ylp.setMarginStart(dp(a, 8));
+            row.addView(st.year, ylp);
+        }
+        st.body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private static void setStars(State st, int n) {
+        st.rating = n;
+        for (int i = 0; i < st.stars.size(); i++) st.stars.get(i).setTextColor(i < n ? 0xFFFBBF24 : 0xFF475569);
+        String[][] words = {{"", ""}, {"سيئ 😞", "Bad 😞"}, {"مقبول 😐", "Okay 😐"}, {"جيد 🙂", "Good 🙂"}, {"ممتاز 😃", "Great 😃"}, {"رائع جداً 🤩", "Amazing 🤩"}};
+        if (st.starLabel != null) st.starLabel.setText(st.en ? words[n][1] : words[n][0]);
+        if (st.error != null) st.error.setVisibility(View.GONE);
+    }
+
+    private static void setChip(State st, Chip ch, boolean on) {
+        ch.on = on;
+        Activity a = st.a;
+        String base = ch.view.getTag() instanceof String ? (String) ch.view.getTag() : ch.view.getText().toString();
+        if (!(ch.view.getTag() instanceof String)) ch.view.setTag(base);
+        ch.view.setText(on ? "✓ " + base : base);
+        ch.view.setTextColor(on ? 0xFFFFFFFF : 0xFFE2E8F0);
+        ch.view.setBackground(withFocus(a, on
+                ? gradient(a, 999, C_PINK, C_PINK_DARK, 0xFFF9A8D4)
+                : rounded(a, 999, 0x0DFFFFFF, 0x24FFFFFF, 1.5f)));
+    }
+
+    private static void setToggle(State st, TextView t, boolean on) {
+        String base = (String) t.getTag();
+        t.setText((on ? "☑  " : "☐  ") + base);
+        t.setTextColor(on ? 0xFFF1F5F9 : 0xFFCBD5E1);
+    }
+
+    // ------------------------------------------------------------------ الإرسال
+
+    private static List<String> picked(State st, String group, boolean values) {
+        List<String> out = new ArrayList<>();
+        List<Chip> chips = st.groups.get(group);
+        if (chips != null) for (Chip c : chips) if (c.on) out.add(values ? c.value : c.ar);
+        return out;
+    }
+
+    private static void fail(State st, String msg) {
+        if (st.error == null) return;
+        st.error.setText(msg);
+        st.error.setVisibility(View.VISIBLE);
+        st.scroll.post(() -> st.scroll.smoothScrollTo(0, Math.max(0, st.error.getBottom() - st.scroll.getHeight() / 2)));
+    }
+
+    private static void send(State st) {
+        if (st.sending || st.cat == null) return;
+        final Cat c = st.cat;
+        final JSONObject payload = new JSONObject();
+        try {
+            List<String> ctype = picked(st, "ctype", true);
+            List<String> area = picked(st, "area", false);
+            List<String> when = picked(st, "when", false);
+            String name = st.name != null ? st.name.getText().toString().trim() : "";
+            String year = st.year != null ? st.year.getText().toString().replaceAll("\\D", "") : "";
+            String msg = st.text != null ? st.text.getText().toString().trim() : "";
+            List<String> issues = picked(st, "issues", false);
+            List<String> liked = picked(st, "liked", false);
+            List<String> disliked = picked(st, "disliked", false);
+            payload.put("category", c.key);
+            payload.put("area", area.isEmpty() ? "" : area.get(0));
+            payload.put("issues", new JSONArray(issues));
+            payload.put("when", when.isEmpty() ? "" : when.get(0));
+            payload.put("contentType", ctype.isEmpty() ? "" : ctype.get(0));
+            payload.put("contentName", name);
+            payload.put("contentYear", year.length() > 4 ? year.substring(0, 4) : year);
+            payload.put("rating", st.rating);
+            payload.put("liked", new JSONArray(liked));
+            payload.put("disliked", new JSONArray(disliked));
+            payload.put("text", msg);
+            payload.put("wantsContact", st.contact);
+            payload.put("diag", diag(st.a, c.diag && st.attachDiag));
+
+            if (c.stars && st.rating == 0) { fail(st, st.en ? "Pick a star rating first ⭐" : "اختر عدد النجوم أولاً ⭐"); return; }
+            if (c.nameRequired && name.isEmpty()) {
+                fail(st, st.en ? "Type the name of what you want" : "اكتب اسم ما تريد طلبه");
+                if (st.name != null) st.name.requestFocus();
+                return;
+            }
+            boolean meaningful = msg.length() >= 3 || !issues.isEmpty() || st.rating > 0 || !name.isEmpty() || !liked.isEmpty() || !disliked.isEmpty();
+            if (!meaningful) { fail(st, st.en ? "Pick an option or write your message first" : "اختر خياراً أو اكتب رسالتك أولاً"); return; }
+        } catch (Exception e) {
+            fail(st, st.en ? "Something went wrong" : "حدث خطأ غير متوقع");
+            return;
+        }
+
+        st.sending = true;
+        if (st.sendBtn != null) { st.sendBtn.setEnabled(false); st.sendBtn.setAlpha(0.7f); st.sendBtn.setText(st.en ? "Sending…" : "جاري الإرسال…"); }
+        final Handler ui = new Handler(Looper.getMainLooper());
+        final Context app = st.a.getApplicationContext();
+        new Thread(() -> {
+            String err = null;
+            boolean canReply = false;
+            try {
+                JSONObject r = call(app, payload);
+                canReply = r.optBoolean("canReply", false);
+            } catch (ServerMessage m) {
+                err = m.getMessage();
+            } catch (Throwable t) {
+                err = st.en ? "Couldn't send, check your internet and try again" : "تعذّر الإرسال، تحقق من الإنترنت وحاول مجدداً";
+            }
+            final String fe = err;
+            final boolean fr = canReply;
+            ui.post(() -> {
+                st.sending = false;
+                if (st.a.isFinishing() || !st.d.isShowing()) return;
+                if (fe == null) {
+                    renderDone(st, fr);
+                } else {
+                    if (st.sendBtn != null) { st.sendBtn.setEnabled(true); st.sendBtn.setAlpha(1f); st.sendBtn.setText(st.en ? "Send ➤" : "إرسال"); }
+                    fail(st, fe);
+                }
+            });
+        }, "almezo-feedback").start();
+    }
+
+    /** رسالة من السيرفر تُعرض للعميل كما هي (الحد اليومي، أو خانة ناقصة). */
+    private static final class ServerMessage extends Exception {
+        ServerMessage(String m) { super(m); }
+    }
+
+    private static String functionUrl() {
+        try {
+            Class<?> dbg = Class.forName("com.almezo.servers.nat.DebugServers");
+            Object u = dbg.getMethod("feedbackUrl").invoke(null);
+            if (u instanceof String && !((String) u).isEmpty()) return (String) u;
+        } catch (Throwable ignored) { }
+        return FUNCTION_URL;
+    }
+
+    private static JSONObject call(Context app, JSONObject payload) throws Exception {
+        // باسم حساب العميل إن وُجدت جلسة الموقع (يصله الرد إشعاراً)، وإلا كزائر (حد أقل)
+        String token = new AiClient(app).tokenOrEmpty();
+        JSONObject r;
+        try {
+            r = post(payload, token);
+        } catch (AiClient.AuthRequiredException e) {
+            r = post(payload, "");
+        }
+        return r;
+    }
+
+    private static JSONObject post(JSONObject payload, String token) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("data", payload);
+        HttpURLConnection c = (HttpURLConnection) URI.create(functionUrl()).toURL().openConnection();
+        try {
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(25000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + token);
+            byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(data.length);
+            try (OutputStream os = c.getOutputStream()) { os.write(data); }
+            int code = c.getResponseCode();
+            String resp = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            JSONObject root = resp.isEmpty() ? new JSONObject() : new JSONObject(resp);
+            JSONObject err = root.optJSONObject("error");
+            if (err != null || code != 200) {
+                String status = err != null ? err.optString("status", "") : "";
+                if (code == 401 || "UNAUTHENTICATED".equals(status)) throw new AiClient.AuthRequiredException();
+                if ("RESOURCE_EXHAUSTED".equals(status) || "INVALID_ARGUMENT".equals(status)) {
+                    String m = err.optString("message", "");
+                    if (!m.isEmpty()) throw new ServerMessage(m);
+                }
+                throw new Exception("feedback HTTP " + code);
+            }
+            JSONObject result = root.optJSONObject("result");
+            return result != null ? result : new JSONObject();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String read(InputStream in) throws Exception {
+        if (in == null) return "";
+        try (InputStream is = in) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** معلومات الجهاز: كاملة إن وافق العميل، وإلا نسخة البرنامج والمنصة فقط. */
+    private static JSONObject diag(Activity a, boolean full) {
+        JSONObject d = new JSONObject();
+        try {
+            String ver = "";
+            try { ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Throwable ignored) { }
+            d.put("app", ver == null ? "" : ver);
+            String mode = "";
+            try { mode = Store.deviceMode(a); } catch (Throwable ignored) { }
+            d.put("platform", "android" + (mode != null && !mode.isEmpty() ? " (" + mode + ")" : ""));
+            if (!full) return d;
+            d.put("device", clip((Build.MANUFACTURER == null ? "" : Build.MANUFACTURER) + " " + (Build.MODEL == null ? "" : Build.MODEL), 90));
+            d.put("os", "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
+            DisplayMetrics dm = a.getResources().getDisplayMetrics();
+            d.put("screen", dm.widthPixels + "x" + dm.heightPixels);
+            d.put("lang", Lang.isEnglish(a) ? "en" : "ar");
+            try {
+                Models.Account acc = new Store(a).active();
+                if (acc != null) {
+                    if (acc.username != null) d.put("username", acc.username);
+                    Servers.Server srv = Servers.find(acc.serverCode);
+                    d.put("server", srv != null ? srv.name : (acc.serverCode == null ? "" : acc.serverCode));
+                }
+            } catch (Throwable ignored) { }
+            if (lastContent != null && !lastContent.isEmpty()) d.put("lastContent", clip(lastContent, 100));
+            try {
+                JSONArray hist = new JSONArray(new Store(a).getString("speed_test_history", "[]"));
+                if (hist.length() > 0) {
+                    JSONObject h = hist.getJSONObject(0);
+                    long hoursAgo = Math.round((System.currentTimeMillis() - h.optLong("t")) / 3600000.0);
+                    long ping = h.optLong("p", -1);
+                    d.put("speed", h.optDouble("s") + " Mbps" + (ping >= 0 ? " / ping " + ping + "ms" : "") + " (" + hoursAgo + "h ago)");
+                }
+            } catch (Throwable ignored) { }
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.NetworkCapabilities nc = cm != null ? cm.getNetworkCapabilities(cm.getActiveNetwork()) : null;
+                if (nc != null) {
+                    String net = nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "ethernet"
+                            : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
+                            : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "mobile" : "other";
+                    d.put("net", net);
+                }
+            } catch (Throwable ignored) { }
+        } catch (Throwable ignored) { }
+        return d;
+    }
+
+    // ------------------------------------------------------------------ زر اللوحة: تعريف أول 3 مرات
+
+    /** أول 3 فتحات للوحة: نبضة خفيفة وكلمة "رأيك يهمنا" فوق الزر، ثم يهدأ نهائياً. */
+    public static void introPulse(Activity a, View btn) {
+        if (a == null || btn == null) return;
+        Store store = new Store(a);
+        int n;
+        try { n = Integer.parseInt(store.getString(INTRO_KEY, "0")); } catch (Exception e) { n = 0; }
+        if (n >= 3) return;
+        store.putString(INTRO_KEY, String.valueOf(n + 1));
+        final boolean en = Lang.isEnglish(a);
+        btn.postDelayed(() -> {
+            if (a.isFinishing() || !btn.isAttachedToWindow()) return;
+            android.animation.ObjectAnimator sx = android.animation.ObjectAnimator.ofFloat(btn, "scaleX", 1f, 1.16f, 1f);
+            android.animation.ObjectAnimator sy = android.animation.ObjectAnimator.ofFloat(btn, "scaleY", 1f, 1.16f, 1f);
+            for (android.animation.ObjectAnimator o : new android.animation.ObjectAnimator[]{sx, sy}) {
+                o.setDuration(900);
+                o.setRepeatCount(4);
+                o.start();
+            }
+            // الكلمة فوق الزر: داخل نافذة الشاشة نفسها، تختفي بعد 7 ثوانٍ أو عند فتح النافذة
+            ViewGroup decor = (ViewGroup) a.getWindow().getDecorView();
+            TextView tip = new TextView(a);
+            tip.setText(en ? "Your feedback 💬" : "رأيك يهمنا 💬");
+            tip.setTextColor(0xFFFFFFFF);
+            tip.setTextSize(13);
+            try { tip.setTypeface(ResourcesCompat.getFont(a, R.font.tajawal_extrabold)); } catch (Throwable ignored) { }
+            tip.setPadding(dp(a, 12), dp(a, 6), dp(a, 12), dp(a, 6));
+            tip.setBackground(rounded(a, 10, C_PINK_DARK, 0x66FFFFFF, 1));
+            tip.setElevation(dp(a, 6));
+            tip.setAlpha(0f);
+            tip.setTag("fb_intro_tip");
+            decor.addView(tip, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            tip.post(() -> {
+                int[] loc = new int[2];
+                btn.getLocationInWindow(loc);
+                tip.setX(loc[0] + btn.getWidth() / 2f - tip.getWidth() / 2f);
+                tip.setY(loc[1] - tip.getHeight() - dp(a, 10));
+                tip.animate().alpha(1f).setDuration(300).start();
+            });
+            tip.postDelayed(() -> tip.animate().alpha(0f).setDuration(300).withEndAction(() -> decor.removeView(tip)).start(), 7000);
+        }, 900);
+    }
+
+    private static void markIntroSeen(Activity a) {
+        try {
+            new Store(a).putString(INTRO_KEY, "99");
+            ViewGroup decor = (ViewGroup) a.getWindow().getDecorView();
+            View tip = decor.findViewWithTag("fb_intro_tip");
+            if (tip != null) decor.removeView(tip);
+        } catch (Throwable ignored) { }
+    }
+
+    // ------------------------------------------------------------------ أدوات الرسم
+
+    private static TextView text(State st, String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(st.a);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        Typeface f = bold ? st.fExtra : st.fBold;
+        if (f != null) t.setTypeface(f);
+        else if (bold) t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        return t;
+    }
+
+    private static void label(State st, String s) {
+        TextView t = text(st, s, 13.5f, C_LABEL, true);
+        t.setPadding(0, dp(st.a, 14), 0, dp(st.a, 8));
+        st.body.addView(t);
+    }
+
+    private static TextView pill(State st, String s, boolean on) {
+        Activity a = st.a;
+        TextView t = text(st, s, 13.5f, 0xFFE2E8F0, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(a, 14), dp(a, 8), dp(a, 14), dp(a, 8));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setBackground(withFocus(a, rounded(a, 999, 0x0DFFFFFF, 0x24FFFFFF, 1.5f)));
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(t, 1.06f);
+        return t;
+    }
+
+    private static TextView toggle(State st, String s, boolean on) {
+        Activity a = st.a;
+        TextView t = text(st, "", 13f, 0xFFCBD5E1, false);
+        t.setTag(s);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setBackground(withFocus(a, rounded(a, 10, 0x00000000, 0, 0)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(a, 8);
+        t.setLayoutParams(lp);
+        setToggle(st, t, on);
+        return t;
+    }
+
+    private static EditText input(State st, String hint, int max, boolean multi) {
+        Activity a = st.a;
+        EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setHintTextColor(0xFF64748B);
+        e.setTextColor(0xFFFFFFFF);
+        e.setTextSize(14);
+        if (st.fBold != null) e.setTypeface(st.fBold);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        e.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        e.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        if (multi) {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            e.setMinLines(3);
+            e.setMaxLines(7);
+            e.setGravity(Gravity.TOP | Gravity.START);
+        } else {
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT);
+        }
+        GradientDrawable normal = rounded(a, 12, 0x4D000000, 0x29FFFFFF, 1.5f);
+        GradientDrawable focused = rounded(a, 12, 0x4D000000, C_PINK, 2f);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, focused);
+        s.addState(new int[]{}, normal);
+        e.setBackground(s);
+        // التلفاز: لوحة المفاتيح لا تقفز بمجرد مرور تركيز الريموت، بل عند الضغط
+        Ui.keyboardOnPressOnly(e);
+        return e;
+    }
+
+    private static TextView bigButton(State st, String s) {
+        Activity a = st.a;
+        TextView b = text(st, s, 16, 0xFFFFFFFF, true);
+        b.setGravity(Gravity.CENTER);
+        b.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        b.setPadding(dp(a, 16), dp(a, 13), dp(a, 16), dp(a, 13));
+        b.setFocusable(true);
+        b.setClickable(true);
+        b.setBackground(withFocus(a, gradient(a, 14, C_PINK, C_PINK_DARK, 0)));
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(b, 1.03f);
+        return b;
+    }
+
+    private static void focusLater(State st, View v) {
+        if (v == null) return;
+        v.postDelayed(() -> {
+            if (!st.d.isShowing()) return;
+            // لا نطلب التركيز على خانة كتابة في الهاتف حتى لا تقفز لوحة المفاتيح
+            v.requestFocus();
+        }, 60);
+    }
+
+    private static int dp(Context a, float v) {
+        return Math.round(v * a.getResources().getDisplayMetrics().density);
+    }
+
+    private static String clip(String s, int n) {
+        if (s == null) return "";
+        s = s.trim();
+        return s.length() > n ? s.substring(0, n) : s;
+    }
+
+    private static GradientDrawable rounded(Context a, float radiusDp, int color, int strokeColor, float strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(a, radiusDp));
+        g.setColor(color);
+        if (strokeColor != 0) g.setStroke(dp(a, strokeDp), strokeColor);
+        return g;
+    }
+
+    private static GradientDrawable gradient(Context a, float radiusDp, int from, int to, int strokeColor) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{from, to});
+        g.setCornerRadius(dp(a, radiusDp));
+        if (strokeColor != 0) g.setStroke(dp(a, 1.5f), strokeColor);
+        return g;
+    }
+
+    /** إطار أبيض عند تركيز الريموت (نفس بقية شاشات المشغل). */
+    private static Drawable withFocus(Context a, GradientDrawable normal) {
+        GradientDrawable focused;
+        try {
+            focused = (GradientDrawable) normal.getConstantState().newDrawable().mutate();
+        } catch (Throwable t) {
+            return normal;
+        }
+        focused.setStroke(dp(a, 3), 0xFFFFFFFF);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, focused);
+        s.addState(new int[]{android.R.attr.state_pressed}, focused);
+        s.addState(new int[]{}, normal);
+        return s;
+    }
+
+    /** صف يلتف تلقائياً (خيارات بطول مختلف)، ويحترم اتجاه الكتابة (يبدأ من اليمين في العربية). */
+    private static final class Flow extends ViewGroup {
+        private final int gap;
+
+        Flow(Context c, int gap) {
+            super(c);
+            this.gap = gap;
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int maxW = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+            int x = 0, y = 0, rowH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch.getVisibility() == GONE) continue;
+                ch.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int w = ch.getMeasuredWidth(), h = ch.getMeasuredHeight();
+                if (x > 0 && x + w > maxW) { x = 0; y += rowH + gap; rowH = 0; }
+                x += w + gap;
+                rowH = Math.max(rowH, h);
+            }
+            setMeasuredDimension(MeasureSpec.getSize(widthSpec), y + rowH + getPaddingTop() + getPaddingBottom());
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int maxW = r - l - getPaddingLeft() - getPaddingRight();
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            int x = 0, y = getPaddingTop(), rowH = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View ch = getChildAt(i);
+                if (ch.getVisibility() == GONE) continue;
+                int w = ch.getMeasuredWidth(), h = ch.getMeasuredHeight();
+                if (x > 0 && x + w > maxW) { x = 0; y += rowH + gap; rowH = 0; }
+                int left = rtl ? (r - l - getPaddingRight() - x - w) : (getPaddingLeft() + x);
+                ch.layout(left, y, left + w, y + h);
+                x += w + gap;
+                rowH = Math.max(rowH, h);
+            }
+        }
+    }
+}

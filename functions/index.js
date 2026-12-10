@@ -1778,3 +1778,9 @@ exports.clearMustChangePassword = onCall(async (request) => {
     }
     return { ok: true };
 });
+
+// =============================================
+// ملاحظات العملاء (زر 💬 "رأيك يهمنا" في المشغل) — المنطق في feedback.js
+// =============================================
+const feedback = require("./feedback")({ AI_ADMIN_UID, logger, logClientIp, logQuotaCount, logResolveUser });
+Object.assign(exports, feedback.functions);

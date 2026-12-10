@@ -19,6 +19,38 @@ public class MainActivity extends BridgeActivity {
     private boolean isImmersive = false;
 
     /**
+     * زر الهوم في المشغل الأصلي (IntroActivity.showHome): يفتح الموقع للتصفح في هذه الصفحة.
+     * يصل بـ CLEAR_TOP فتُغلق شاشات المشغل فوقنا، ثم افتتاحية "سيرفرات الميزو" والموقع خلفها.
+     * الرجوع من الصفحة الرئيسية للموقع يعيد العميل للمشغل (app-bridge.js)، لا يغلق البرنامج.
+     */
+    public static final String EXTRA_OPEN_SITE = "almezo_open_site";
+
+    /** BridgeActivity تناديها أيضاً أثناء الإنشاء بنية التشغيل نفسها، فتغطي الحالتين. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openSiteIfAsked(intent);
+    }
+
+    private void openSiteIfAsked(Intent in) {
+        if (in == null || !in.getBooleanExtra(EXTRA_OPEN_SITE, false)) return;
+        in.removeExtra(EXTRA_OPEN_SITE);
+        try {
+            Intent intro = new Intent(this, com.almezo.servers.nat.HomeIntroActivity.class);
+            intro.putExtra(com.almezo.servers.nat.IntroActivity.EXTRA_MODE, com.almezo.servers.nat.IntroActivity.MODE_HOME);
+            startActivity(intro);
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        } catch (Throwable ignored) { }
+        try {
+            if (bridge != null && bridge.getWebView() != null) {
+                bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/index.html?site=1");
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("MainActivity", "open site failed", t);
+        }
+    }
+
+    /**
      * افتتاحية "سيرفرات الميزو" الأصلية تظهر مرة واحدة في الجلسة عند فتح التطبيق، بديلاً عن
      * افتتاحية HTML القديمة. المتغيّر ثابت (static) فيصفّر تلقائياً عند إغلاق التطبيق كلياً.
      */

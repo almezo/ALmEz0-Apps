@@ -47,14 +47,17 @@ public class PushService extends FirebaseMessagingService {
         if (id == null || id.isEmpty()) {
             id = "alert_" + (ts > 0 ? ts : System.currentTimeMillis());
         }
-        if (BroadcastNotifier.isAppForeground()) {
-            // المستخدم داخل التطبيق بالفعل والواجهة تعرض البانر الداخلي: نسجل الإشعار كمرئي فقط دون عرضه في شريط النظام
+        if (BroadcastNotifier.isAppForeground() && !InAppBanner.hasNativeScreen()) {
+            // داخل صفحة الويب في التطبيق: هي تعرض مربعها بنفسها. نسجل الإشعار كمرئي فقط.
+            // (داخل شاشات المشغل الأصلي كان الإشعار يُسجَّل هنا ولا يظهر أي شيء: لا مربع ولا شريط.)
             BroadcastNotifier.markSeen(this, id, ts);
             return;
         }
         // نوع أطفأه العميل من إعدادات الإشعارات داخل المشغل: يبقى في صندوق الإشعارات فقط
         if (BroadcastNotifier.markSeen(this, id, ts) && NotifPrefs.wants(this, type)) {
-            InAppBanner.setNextImage("#doc".equals(image) ? "" : image);
+            // صورة مرفوعة من لوحة المدير (أكبر من حد FCM): تُجلب مرة واحدة هنا (خيط خلفي) لتظهر في المربع والشريط معاً
+            if ("#doc".equals(image)) image = BroadcastNotifier.docImage(id);
+            InAppBanner.setNextImage(image);
             BroadcastNotifier.show(this, id, title, body, actionUrl, type, image, ContentLink.fromMap(d));
         }
     }

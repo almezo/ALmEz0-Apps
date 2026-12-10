@@ -639,6 +639,110 @@ const state = {
 };
 
 // ==========================================
+// هوستات السيرفرات: يغيّرها المدير العام من "مركز العملاء" (وثيقة server_hosts/current)
+// ==========================================
+// المكتوبة هنا احتياط فقط (أول تشغيل بلا إنترنت أو تعذّر الوصول لفايربيز). آخر قائمة وصلت تُحفظ
+// محلياً، والحساب المحفوظ يأخذ هوست كوده من القائمة الحالية فلا يحتاج العميل لإعادة الدخول.
+const MZ_DEFAULT_SERVER_HOSTS = {
+    "001": "http://cafott.com",
+    "002": "http://nv2egy.com:80",
+    "003": "http://mar22.sbs",
+    "004": "http://pk8dkz.mvten.net",
+    "005": "http://mgtv.pro",
+    "006": "http://n1.new2027.xyz:80",
+    "007": "http://24.mhpro1.xyz:80"
+};
+const MZ_HOSTS_CACHE_KEY = 'mz_server_hosts';
+const MZ_HOSTS_DOC_URL = 'https://firestore.googleapis.com/v1/projects/almez0-servers/databases/(default)/documents/server_hosts/current';
+let mzHostsLastFetch = 0;
+let mzHostsInFlight = null;
+
+/** هوست صالح فقط: http(s)://اسم[:منفذ] بلا مسار، وإلا نص فارغ (قيمة تالفة لا تكسر المشغل). */
+function mzCleanHost(h) {
+    h = String(h == null ? '' : h).trim().replace(/\/+$/, '');
+    return /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(h) ? h : '';
+}
+
+function mzRemoteHosts() {
+    try {
+        const o = JSON.parse(localStorage.getItem(MZ_HOSTS_CACHE_KEY) || '{}');
+        return (o && o.hosts && typeof o.hosts === 'object') ? o.hosts : {};
+    } catch (e) { return {}; }
+}
+
+/** هوست سيرفر بكوده: قائمة المدير ثم الاحتياط المكتوب ثم المحفوظ مع الحساب. */
+function mzServerHost(code, fallback) {
+    code = String(code == null ? '' : code);
+    return mzCleanHost(mzRemoteHosts()[code]) || MZ_DEFAULT_SERVER_HOSTS[code] || mzCleanHost(fallback) || String(fallback || '');
+}
+window.mzServerHost = mzServerHost;
+
+/** يطبّق القائمة الحالية على الجلسة المفتوحة والحسابات المحفوظة (يُستدعى بعد كل تحديث). */
+function mzApplyServerHosts() {
+    try {
+        const accounts = getSavedAccounts();
+        let changed = false;
+        accounts.forEach(a => {
+            if (!a || !a.serverCode) return;
+            const h = mzServerHost(a.serverCode, a.host);
+            if (h && h !== a.host) { a.host = h; changed = true; }
+        });
+        if (changed) localStorage.setItem('sp_accounts', JSON.stringify(accounts));
+
+        const code = state.serverCode || sessionStorage.getItem('sp_server_code') || localStorage.getItem('sp_server_code');
+        if (!code) return;
+        const h = mzServerHost(code, '');
+        if (!h) return;
+        if (localStorage.getItem('sp_host') && localStorage.getItem('sp_host') !== h) localStorage.setItem('sp_host', h);
+        if (sessionStorage.getItem('sp_host') && sessionStorage.getItem('sp_host') !== h) sessionStorage.setItem('sp_host', h);
+        if (sessionStorage.getItem('sp_fixed_host') && sessionStorage.getItem('sp_fixed_host') !== h) sessionStorage.setItem('sp_fixed_host', h);
+        if (state.host && state.host !== h) {
+            state.host = h;
+            state.hostUrls = [h];
+            state.currentHostIndex = 0;
+        }
+    } catch (e) { }
+}
+
+/**
+ * يجلب قائمة المدير (وثيقة واحدة، قراءة عامة بلا تسجيل دخول). عند الفتح، وعند العودة للبرنامج بعد
+ * 10 دقائق، وعند فشل طلب للسيرفر (مرة في الدقيقة على الأكثر). لا يمس سيرفرات IPTV نفسها.
+ */
+function mzRefreshServerHosts(minGapMs) {
+    const gap = typeof minGapMs === 'number' ? minGapMs : 0;
+    if (mzHostsInFlight) return mzHostsInFlight;
+    if (gap && Date.now() - mzHostsLastFetch < gap) return Promise.resolve(false);
+    mzHostsLastFetch = Date.now();
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+    mzHostsInFlight = fetch(MZ_HOSTS_DOC_URL, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+        .then(r => r.ok ? r.json() : null)
+        .then(doc => {
+            const f = doc && doc.fields && doc.fields.hosts && doc.fields.hosts.mapValue && doc.fields.hosts.mapValue.fields;
+            if (!f) return false;
+            const hosts = {};
+            Object.keys(f).forEach(code => {
+                const h = mzCleanHost(f[code] && f[code].stringValue);
+                if (/^\d{3}$/.test(code) && h) hosts[code] = h;
+            });
+            if (!Object.keys(hosts).length) return false;
+            localStorage.setItem(MZ_HOSTS_CACHE_KEY, JSON.stringify({ hosts: hosts, at: Date.now() }));
+            mzApplyServerHosts();
+            return true;
+        })
+        .catch(() => false)
+        .then(ok => { if (timer) clearTimeout(timer); mzHostsInFlight = null; return ok; });
+    return mzHostsInFlight;
+}
+window.mzRefreshServerHosts = mzRefreshServerHosts;
+try {
+    mzRefreshServerHosts();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') mzRefreshServerHosts(10 * 60 * 1000);
+    });
+} catch (e) { }
+
+// ==========================================
 // FORCE LANDSCAPE INTERACTION
 // ==========================================
 function initForceLandscapeButton() {
@@ -751,6 +855,13 @@ function initPlayerSession() {
     }
 
     if (storedUser && storedHost && storedPass) {
+        // الهوست الحالي لسيرفر الحساب (قد يكون المدير غيّره بعد حفظ الحساب)
+        const savedCode = localStorage.getItem('sp_server_code') || sessionStorage.getItem('sp_server_code') || '001';
+        const liveHost = mzServerHost(savedCode, storedHost);
+        if (liveHost && liveHost !== storedHost) {
+            storedHost = liveHost;
+            try { localStorage.setItem('sp_host', liveHost); } catch (e) { }
+        }
         try {
             state.userInfo = JSON.parse(storedUser);
         } catch (e) {
@@ -1048,13 +1159,16 @@ function showScreen(screenId, isBackNavigation = false) {
             if (accountsBtn) accountsBtn.style.display = isDashboard ? '' : 'none';
             if (deviceModeBtn) deviceModeBtn.style.display = isDashboard ? '' : 'none';
 
-            // زر الرجوع: مخفي في لوحة المشغل (البرنامج بلا صفحة رئيسية للموقع)، وسهم رجوع في الشاشات الداخلية
+            // زر الهوم في لوحة المشغل: يفتح الموقع للتصفح (site=1) فقط حين يضغطه العميل — الرجوع في المشغل
+            // لا يذهب للموقع بل يغلق البرنامج بضغطتين. وفي الشاشات الداخلية سهم رجوع للوحة المشغل.
             const returnBtn = document.getElementById('navReturnBtn');
             if (returnBtn) {
-                returnBtn.style.display = isDashboard ? 'none' : '';
+                returnBtn.style.display = '';
                 if (isDashboard) {
-                    returnBtn.href = '#';
-                    returnBtn.onclick = (e) => { if (e) e.preventDefault(); };
+                    returnBtn.href = 'index.html?site=1';
+                    returnBtn.onclick = null;
+                    returnBtn.title = 'الرجوع للموقع الرئيسي';
+                    returnBtn.innerHTML = '<i class="fas fa-home"></i>';
                 } else {
                     returnBtn.href = '#';
                     returnBtn.onclick = (e) => {
@@ -1493,10 +1607,11 @@ function activateAccount(accId) {
     localStorage.removeItem('sp_logged_out');
     localStorage.setItem('sp_active_acc_id', target.id);
     localStorage.setItem('sp_last_used_acc_id', target.id);
+    const code = target.serverCode || '001';
+    target.host = mzServerHost(code, target.host); // الهوست الحالي للسيرفر لا المحفوظ يوم الدخول
     localStorage.setItem('sp_user', JSON.stringify(target.userInfo || { username: target.username }));
     localStorage.setItem('sp_host', target.host);
     localStorage.setItem('sp_pass', target.password);
-    const code = target.serverCode || '001';
     localStorage.setItem('sp_server_code', code);
     localStorage.setItem('sp_server_info', JSON.stringify({ name: target.serverName, logo: target.serverLogo }));
 
@@ -1740,19 +1855,9 @@ async function handleServerCode() {
             btn.innerHTML = '<i class="fas fa-spinner spinner"></i> جاري الاتصال...';
         }
 
-        // 1. خريطة السيرفرات التي أضفتها أنت
-        const serverHostsMap = {
-            "001": "http://cafott.com",
-            "002": "http://nv2egy.com:80",
-            "003": "http://mar22.sbs",
-            "004": "http://pk8dkz.mvten.net",
-            "005": "http://mgtv.pro",
-            "006": "http://n1.new2027.xyz:80",
-            "007": "http://24.mhpro1.xyz:80"
-        };
-
-        // 2. التحقق من الكود مباشرة من القريطة
-        const hostUrl = serverHostsMap[code];
+        // 1. هوست السيرفر من قائمة المدير (أو الاحتياط المكتوب). كود غير معروف = نص فارغ
+        const hostUrl = /^\d{3}$/.test(code) ? mzServerHost(code, '') : '';
+        mzRefreshServerHosts(60 * 1000); // تحديث القائمة للمرة القادمة إن مضت دقيقة
 
         if (!hostUrl) {
             if (btn) {
@@ -2073,9 +2178,8 @@ function mizoReleaseVideos() {
 const RECENT_ITEMS_LIMIT = 50;
 
 window.mizoStreamUrl = function (type, id, ext) {
-    const serverHostsMap = { "001": "http://cafott.com" };
     const code = state.serverCode || sessionStorage.getItem('sp_server_code');
-    const host = (serverHostsMap[code] || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
+    const host = ((code && mzServerHost(code, '')) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
     const folder = type === 'series' ? 'series' : 'movie';
     return `${host}/${folder}/${encodeURIComponent(state.username)}/${encodeURIComponent(state.password)}/${id}.${ext || 'mp4'}`;
 };
@@ -2171,14 +2275,9 @@ function playStream(id, type, extension, name, icon) {
     const pass = encodeURIComponent(state.password);
     const ext = extension ? extension.toLowerCase() : (type === 'live' ? 'm3u8' : 'mp4');
 
-    // خريطة السيرفرات لربط كود السيرفر بالهوست المخصص له
-    const serverHostsMap = {
-        "001": "http://cafott.com"
-    };
-
-    // جلب كود السيرفر الحالي
+    // هوست السيرفر الحالي من قائمة المدير (يتبع أي تغيير بلا إعادة دخول)
     const currentServerCode = state.serverCode || sessionStorage.getItem('sp_server_code');
-    let hostUrl = (serverHostsMap[currentServerCode] || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
+    let hostUrl = ((currentServerCode && mzServerHost(currentServerCode, '')) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
 
     // ================================================================
     // نظام فحص المتصفح وإعداد الروابط
@@ -3108,8 +3207,26 @@ function playStream(id, type, extension, name, icon) {
                             <button id="btnFallbackExternalPlay" style="background: linear-gradient(135deg, #f4c242, #d4a017); color: #111; border: none; padding: 14px 32px; font-size: 17px; font-weight: bold; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 20px rgba(244,194,66,0.4);">
                                 <i class="fas fa-play"></i> تشغيل عبر مشغل خارجي (VLC)
                             </button>
+                            <div style="margin-top: 14px;">
+                                <button id="btnReportPlayIssue" class="mzfb-report-btn" type="button">
+                                    ⚠️ أبلغ عن المشكلة
+                                </button>
+                            </div>
                         </div>
                     `;
+                    // زر "أبلغ عن المشكلة": يفتح "رأيك يهمنا" والاسم والنوع جاهزان
+                    const repBtn = document.getElementById('btnReportPlayIssue');
+                    if (repBtn) {
+                        repBtn.onclick = () => {
+                            if (!window.MizoFeedback) return;
+                            window.MizoFeedback.open({
+                                category: 'stream',
+                                contentType: type === 'live' ? 'live' : (type === 'series' ? 'series' : 'movie'),
+                                contentName: name || '',
+                                issue: 'لا تفتح'
+                            });
+                        };
+                    }
                     const fbBtn = document.getElementById('btnFallbackExternalPlay');
                     if (fbBtn) {
                         fbBtn.onclick = () => {
@@ -3863,6 +3980,8 @@ function panelFetch(url, options) {
                 resolve(res);
             }, function (err) {
                 done();
+                // تعذّر الوصول للسيرفر: ربما غيّر المدير هوسته للتو، فنجلب القائمة (مرة في الدقيقة)
+                try { mzRefreshServerHosts(60 * 1000); } catch (e) { }
                 reject(err);
             });
         });
@@ -6359,6 +6478,7 @@ function initLivePlayerGestures() {
  */
 function isBlockingModalOpen() {
     if (document.querySelector('.mz-dlg-overlay')) return true;
+    if (document.getElementById('mzFeedbackModal')) return true;
     const candidates = document.querySelectorAll(
         '#almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)'
     );
@@ -6475,6 +6595,7 @@ function initTvNavigationEngine() {
         '.ai-history-item',
         'button:not([disabled])',
         'input:not([disabled]):not([type="hidden"])',
+        'textarea:not([disabled])',
         '[tabindex="0"]',
         'a[href]'
     ].join(',');
@@ -6482,7 +6603,7 @@ function initTvNavigationEngine() {
     function getVisibleFocusables() {
         // فحص النوافذ المنبثقة النشطة لحصر التركيز داخلها ومنع تسرب الأسهم لخلفية الشاشة
         // نافذة التنبيه/التأكيد أولاً: قد تُفتح فوق نافذة أخرى (تأكيد حذف فوق قوائم التشغيل)
-        const activeModal = document.querySelector('.mz-dlg-overlay') || document.querySelector('#almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
+        const activeModal = document.querySelector('.mz-dlg-overlay') || document.getElementById('mzFeedbackModal') || document.querySelector('#almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
         let container = activeModal;
         let includeNav = false;
 
@@ -6737,14 +6858,15 @@ function initTvNavigationEngine() {
         }
 
         // تنقل سلس ومحسوب بين كروت الشاشة الرئيسية وأزرار المساعد وتغيير اللغة وقياس السرعة
-        if (currentFocusedEl && (currentFocusedEl.classList.contains('dash-card') || currentFocusedEl.id === 'aiFloatingTrigger' || currentFocusedEl.id === 'mizoLangBtn' || currentFocusedEl.id === 'mizoSpeedBtn' || currentFocusedEl.classList.contains('ai-floating-trigger') || currentFocusedEl.classList.contains('lang-floating-trigger') || currentFocusedEl.classList.contains('speed-floating-trigger'))) {
+        if (currentFocusedEl && (currentFocusedEl.classList.contains('dash-card') || currentFocusedEl.id === 'aiFloatingTrigger' || currentFocusedEl.id === 'mizoLangBtn' || currentFocusedEl.id === 'mizoSpeedBtn' || currentFocusedEl.id === 'mizoFeedbackBtn' || currentFocusedEl.classList.contains('ai-floating-trigger') || currentFocusedEl.classList.contains('lang-floating-trigger') || currentFocusedEl.classList.contains('speed-floating-trigger'))) {
             const dashCards = Array.from(document.querySelectorAll('#dashboard-screen .dash-card'));
             const isAiBtn = currentFocusedEl.id === 'aiFloatingTrigger' || currentFocusedEl.classList.contains('ai-floating-trigger');
             const isSpeedBtn = currentFocusedEl.id === 'mizoSpeedBtn' || currentFocusedEl.classList.contains('speed-floating-trigger');
             const isLangBtn = currentFocusedEl.id === 'mizoLangBtn' || currentFocusedEl.classList.contains('lang-floating-trigger');
+            const isFbBtn = currentFocusedEl.id === 'mizoFeedbackBtn';
             const isEn = !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish());
 
-            if (isAiBtn || isSpeedBtn || isLangBtn) {
+            if (isAiBtn || isSpeedBtn || isLangBtn || isFbBtn) {
                 if (e.key === 'ArrowUp' || e.keyCode === 38) {
                     e.preventDefault();
                     setFocus(dashCards[0] || document.getElementById('cardLive'));
@@ -6754,13 +6876,15 @@ function initTvNavigationEngine() {
                     e.preventDefault();
                     let targetBtn = null;
                     if (isEn) {
-                        // في الإنجليزية: المساعد يسار، ثم السرعة، ثم اللغة يمين
-                        if (isLangBtn) targetBtn = document.getElementById('mizoSpeedBtn');
+                        // في الإنجليزية: المساعد يسار، ثم السرعة، ثم رأيك يهمنا، ثم اللغة يمين
+                        if (isLangBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
+                        else if (isFbBtn) targetBtn = document.getElementById('mizoSpeedBtn');
                         else if (isSpeedBtn) targetBtn = document.getElementById('aiFloatingTrigger');
                     } else {
-                        // في العربية: المساعد يمين، ثم السرعة، ثم اللغة أقصى اليسار
+                        // في العربية: المساعد يمين، ثم السرعة، ثم رأيك يهمنا، ثم اللغة أقصى اليسار
                         if (isAiBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoLangBtn');
+                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
+                        else if (isFbBtn) targetBtn = document.getElementById('mizoLangBtn');
                     }
                     if (targetBtn && !targetBtn.classList.contains('hidden') && targetBtn.offsetParent !== null) setFocus(targetBtn);
                     return;
@@ -6769,12 +6893,14 @@ function initTvNavigationEngine() {
                     e.preventDefault();
                     let targetBtn = null;
                     if (isEn) {
-                        // في الإنجليزية: السهم اليمين يتحرك نحو اليمين (المساعد -> السرعة -> اللغة)
+                        // في الإنجليزية: السهم اليمين يتحرك نحو اليمين (المساعد -> السرعة -> رأيك يهمنا -> اللغة)
                         if (isAiBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoLangBtn');
+                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
+                        else if (isFbBtn) targetBtn = document.getElementById('mizoLangBtn');
                     } else {
-                        // في العربية: السهم اليمين يتحرك نحو اليمين (اللغة -> السرعة -> المساعد)
-                        if (isLangBtn) targetBtn = document.getElementById('mizoSpeedBtn');
+                        // في العربية: السهم اليمين يتحرك نحو اليمين (اللغة -> رأيك يهمنا -> السرعة -> المساعد)
+                        if (isLangBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
+                        else if (isFbBtn) targetBtn = document.getElementById('mizoSpeedBtn');
                         else if (isSpeedBtn) targetBtn = document.getElementById('aiFloatingTrigger');
                     }
                     if (targetBtn && !targetBtn.classList.contains('hidden') && targetBtn.offsetParent !== null) setFocus(targetBtn);
@@ -8090,3 +8216,362 @@ function mzSetSleep(m) {
         }
     }, 15000);
 }
+
+
+// =========================================================
+// 💬 رأيك يهمنا — ملاحظات العملاء (زر وردي بجانب زر اللغة، وزر "أبلغ عن مشكلة" في شاشة الخطأ)
+// =========================================================
+// الإرسال عبر دالة submitFeedback (السيرفر يحفظ ويُنبّه المدير)، وتصل لصفحة "ملاحظات العملاء"
+// في الإشعارات الواردة بلوحة المدير. النصوص بالعربية والإنجليزية، والخيار يُرسل للمدير بالعربية.
+window.MizoFeedback = (function () {
+    const MODAL_ID = 'mzFeedbackModal';
+    const OPENS_KEY = 'mz_fb_btn_opens';
+    const WHEN = [['الآن', 'Right now'], ['اليوم', 'Today'], ['منذ أيام', 'For a few days'], ['دائماً', 'Always']];
+    const CATS = [
+        {
+            key: 'bug', icon: '🐞', ar: 'مشكلة واجهتني', en: 'I had a problem',
+            subAr: 'شيء لا يعمل كما يجب', subEn: "Something isn't working right",
+            area: { ar: 'أين حدثت المشكلة؟', en: 'Where did it happen?', opts: [['البث المباشر', 'Live TV'], ['الأفلام', 'Movies'], ['المسلسلات', 'Series'], ['التحميلات', 'Downloads'], ['تسجيل الدخول', 'Login'], ['المشغل عموماً', 'The player in general']] },
+            issues: { ar: 'ماذا حدث؟ (اختر ما ينطبق)', en: 'What happened? (pick all that apply)', opts: [['التشغيل يتقطع', 'Playback stutters'], ['لا يشتغل نهائياً', "Doesn't play at all"], ['صورة بدون صوت', 'Picture, no sound'], ['صوت بدون صورة', 'Sound, no picture'], ['الترجمة لا تظهر', 'Subtitles missing'], ['بطء في فتح الصفحات', 'Pages load slowly'], ['البرنامج يغلق وحده', 'App closes by itself'], ['البحث لا يجد شيئاً', 'Search finds nothing'], ['شيء آخر', 'Something else']] },
+            when: true, diag: true,
+            phAr: 'اشرح لنا ماذا حدث بالضبط… مثال: عند فتح قناة beIN 1 تتوقف الصورة بعد دقيقة',
+            phEn: 'Tell us exactly what happened… e.g. beIN 1 freezes after a minute'
+        },
+        {
+            key: 'stream', icon: '📡', ar: 'مشكلة في السيرفر أو البث', en: 'Server or stream issue',
+            subAr: 'قناة أو فيلم أو حلقة لا تعمل', subEn: "A channel, movie or episode won't work",
+            ctype: { ar: 'ما نوعه؟', en: 'What is it?', opts: [['live', 'قناة مباشرة', 'Live channel'], ['movie', 'فيلم', 'Movie'], ['series', 'مسلسل', 'Series']] },
+            name: { ar: 'الاسم', en: 'Name', phAr: 'اسم القناة أو الفيلم أو المسلسل', phEn: 'Channel, movie or series name' },
+            issues: { ar: 'ما المشكلة؟', en: "What's wrong?", opts: [['لا تفتح', "Won't open"], ['تقطيع مستمر', 'Keeps buffering'], ['جودة ضعيفة', 'Poor quality'], ['الصوت متأخر عن الصورة', 'Audio out of sync'], ['بدون صوت', 'No sound'], ['ترجمة خاطئة', 'Wrong subtitles'], ['حلقة ناقصة أو خطأ', 'Missing or wrong episode']] },
+            when: true, diag: true,
+            phAr: 'أي تفاصيل إضافية… مثال: المشكلة تحدث في المساء فقط',
+            phEn: 'Any extra details… e.g. it only happens in the evening'
+        },
+        {
+            key: 'request', icon: '🎬', ar: 'أطلب فيلماً أو مسلسلاً أو قناة', en: 'Request a movie, series or channel',
+            subAr: 'شيء تريد أن نضيفه', subEn: "Something you'd like us to add",
+            ctype: { ar: 'ماذا تطلب؟', en: 'What are you requesting?', opts: [['movie', 'فيلم', 'Movie'], ['series', 'مسلسل', 'Series'], ['live', 'قناة', 'Channel'], ['league', 'دوري أو بطولة', 'League / tournament']] },
+            name: { ar: 'الاسم', en: 'Name', phAr: 'مثال: Interstellar أو مسلسل الحشاشين', phEn: 'e.g. Interstellar', required: true, year: true },
+            issues: { ar: 'تفضيلات (اختياري)', en: 'Preferences (optional)', opts: [['مترجم عربي', 'Arabic subtitles'], ['مدبلج عربي', 'Arabic dub'], ['جودة 4K', '4K quality'], ['كل المواسم', 'All seasons']] },
+            phAr: 'ملاحظة إضافية (اختياري)…', phEn: 'Anything else? (optional)…'
+        },
+        {
+            key: 'improve', icon: '✨', ar: 'تحسين في المشغل', en: 'Improve the player',
+            subAr: 'شيء يمكن أن يكون أفضل', subEn: 'Something that could be better',
+            issues: { ar: 'ماذا نحسّن؟', en: 'What should we improve?', opts: [['التصميم والألوان', 'Design & colors'], ['سرعة البرنامج', 'App speed'], ['البحث', 'Search'], ['الترجمة', 'Subtitles'], ['التحكم بالريموت', 'Remote control'], ['قائمة القنوات', 'Channel list'], ['صفحات الأفلام والمسلسلات', 'Movie & series pages'], ['التحميلات', 'Downloads'], ['الإشعارات', 'Notifications']] },
+            phAr: 'ما الذي تريد أن نحسّنه؟ مثال: أتمنى إضافة قائمة مفضلة للقنوات',
+            phEn: 'What would you like improved? e.g. a favourites list for channels'
+        },
+        {
+            key: 'idea', icon: '💡', ar: 'فكرة جديدة', en: 'A new idea',
+            subAr: 'كل الأفكار مرحّب بها', subEn: 'All ideas are welcome',
+            issues: { ar: 'أفكار سريعة (اختياري)', en: 'Quick ideas (optional)', opts: [['قائمة المفضلة', 'Favourites list'], ['ملف لكل فرد في العائلة', 'Family profiles'], ['تذكير بالمباريات', 'Match reminders'], ['وضع الأطفال', 'Kids mode'], ['متابعة المشاهدة على أكثر من جهاز', 'Continue watching across devices']] },
+            phAr: 'اكتب فكرتك بحرية… مثال: إضافة ملف خاص لكل فرد في العائلة',
+            phEn: 'Write your idea freely… e.g. a separate profile for each family member'
+        },
+        {
+            key: 'rating', icon: '⭐', ar: 'تقييمي للمشغل', en: 'Rate the player',
+            subAr: 'رأيك بالنجوم', subEn: 'Your opinion in stars',
+            stars: true,
+            liked: { ar: 'ما الذي أعجبك؟', en: 'What did you like?', opts: [['سهولة الاستخدام', 'Easy to use'], ['سرعة التشغيل', 'Fast playback'], ['كثرة المحتوى', 'Lots of content'], ['جودة الصورة', 'Picture quality'], ['التصميم', 'Design'], ['مساعد الميزو', 'ALmEz0 assistant'], ['جدول المباريات', 'Match schedule']] },
+            disliked: { ar: 'ما الذي لم يعجبك؟', en: "What didn't you like?", opts: [['التقطيع', 'Buffering'], ['البطء', 'Slowness'], ['صعوبة البحث', 'Hard to search'], ['نقص المحتوى', 'Missing content'], ['كثرة الإشعارات', 'Too many notifications'], ['التصميم', 'Design']] },
+            phAr: 'كلمة أخيرة لنا؟ (اختياري)', phEn: 'Any last words? (optional)'
+        }
+    ];
+
+    let st = null;
+    let lastTrigger = null;
+
+    function en() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
+    function t(ar, e) { return en() ? e : ar; }
+    function esc(v) { return typeof mzEsc === 'function' ? mzEsc(v) : String(v == null ? '' : v).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
+    function cat(key) { return CATS.find((c) => c.key === key) || null; }
+
+    function diag() {
+        const d = {};
+        try {
+            const isApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+            const isWin = !!(window.electronAPI || /Electron/i.test(navigator.userAgent));
+            d.platform = isWin ? 'windows' : (isApp ? 'android-web' : 'web');
+            d.app = (window.electronAPI && window.electronAPI.appVersion) || window.MZ_APP_VERSION || '';
+            const ua = navigator.userAgent || '';
+            d.os = /Windows NT 10/.test(ua) ? 'Windows 10/11' : /Windows/.test(ua) ? 'Windows' : /Android ([\d.]+)/.test(ua) ? 'Android ' + RegExp.$1 : /Mac OS X/.test(ua) ? 'macOS' : /iPhone|iPad/.test(ua) ? 'iOS' : /Linux/.test(ua) ? 'Linux' : '';
+            d.device = (/Edg\//.test(ua) ? 'Edge' : /Chrome\/(\d+)/.test(ua) ? 'Chrome ' + RegExp.$1 : /Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'Browser') + (isWin ? ' (ALmEz0 PC)' : '');
+            d.screen = window.innerWidth + 'x' + window.innerHeight;
+            d.lang = en() ? 'en' : 'ar';
+            if (navigator.connection && navigator.connection.effectiveType) d.net = navigator.connection.effectiveType;
+            if (typeof state !== 'undefined' && state && state.username) d.username = state.username;
+            try {
+                const srv = JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}');
+                if (srv.name) d.server = srv.name;
+            } catch (e) { }
+            if (typeof currentStreamInfo !== 'undefined' && currentStreamInfo && currentStreamInfo.name) {
+                d.lastContent = (currentStreamInfo.type || '') + ': ' + currentStreamInfo.name;
+            } else if (window.mzLastChannel && window.mzLastChannel.name) {
+                d.lastContent = 'live: ' + window.mzLastChannel.name;
+            }
+            const sp = JSON.parse(localStorage.getItem('mizo_speed_history') || '[]')[0];
+            if (sp && sp.s != null) d.speed = sp.s + ' Mbps' + (sp.p >= 0 ? ' / ping ' + sp.p + 'ms' : '') + ' (' + Math.round((Date.now() - sp.t) / 3600000) + 'h ago)';
+        } catch (e) { }
+        return d;
+    }
+
+    // ------------------------------------------------------------------ البناء
+    function chipsHtml(group, opts, multi) {
+        return '<div class="mzfb-chips" data-group="' + group + '" data-multi="' + (multi ? 1 : 0) + '">' +
+            opts.map((o, i) => {
+                const ar = o.length === 3 ? o[1] : o[0];
+                const e = o.length === 3 ? o[2] : o[1];
+                const val = o.length === 3 ? o[0] : o[0];
+                return '<button type="button" class="mzfb-chip" data-i="' + i + '" data-val="' + esc(val) + '" data-ar="' + esc(ar) + '">' + esc(t(ar, e)) + '</button>';
+            }).join('') + '</div>';
+    }
+
+    function section(label, inner) {
+        return '<div class="mzfb-sec"><div class="mzfb-label">' + esc(label) + '</div>' + inner + '</div>';
+    }
+
+    function shell(body) {
+        return '<div class="mzfb-backdrop"></div>' +
+            '<div class="mzfb-card" role="dialog" aria-modal="true" dir="' + (en() ? 'ltr' : 'rtl') + '">' +
+            '<div class="mzfb-head"><span class="mzfb-head-ico">' + ICON + '</span>' +
+            '<div class="mzfb-head-txt"><div class="mzfb-title">' + esc(t('رأيك يهمنا', 'We value your opinion')) + '</div>' +
+            '<div class="mzfb-sub">' + esc(t('ساعدنا نطوّر مشغل الميزو — كل رسالة تصل للإدارة مباشرة', 'Help us improve the ALmEz0 player — every message reaches the team directly')) + '</div></div>' +
+            '<button type="button" class="mzfb-x" data-act="close" aria-label="' + esc(t('إغلاق', 'Close')) + '">✕</button></div>' +
+            '<div class="mzfb-body">' + body + '</div></div>';
+    }
+
+    function renderPick() {
+        return shell('<div class="mzfb-q">' + esc(t('ماذا تريد أن تخبرنا؟', 'What would you like to tell us?')) + '</div>' +
+            '<div class="mzfb-cats">' + CATS.map((c) =>
+                '<button type="button" class="mzfb-cat mzfb-cat-' + c.key + '" data-cat="' + c.key + '">' +
+                '<span class="mzfb-cat-ico">' + c.icon + '</span>' +
+                '<span class="mzfb-cat-t">' + esc(t(c.ar, c.en)) + '</span>' +
+                '<span class="mzfb-cat-s">' + esc(t(c.subAr, c.subEn)) + '</span></button>').join('') +
+            '</div>');
+    }
+
+    function renderForm(c) {
+        let h = '<div class="mzfb-crumb"><button type="button" class="mzfb-back" data-act="back">' + esc(t('→ رجوع', '← Back')) + '</button>' +
+            '<span class="mzfb-crumb-t">' + c.icon + ' ' + esc(t(c.ar, c.en)) + '</span></div>';
+        if (c.stars) {
+            h += section(t('كم نجمة تعطي مشغل الميزو؟', 'How many stars for the ALmEz0 player?'),
+                '<div class="mzfb-stars">' + [1, 2, 3, 4, 5].map((n) => '<button type="button" class="mzfb-star" data-star="' + n + '" aria-label="' + n + '">★</button>').join('') +
+                '<span class="mzfb-star-txt"></span></div>');
+        }
+        if (c.ctype) h += section(t(c.ctype.ar, c.ctype.en), chipsHtml('ctype', c.ctype.opts, false));
+        if (c.name) {
+            h += section(t(c.name.ar, c.name.en) + (c.name.required ? ' *' : ''),
+                '<div class="mzfb-row"><input type="text" class="mzfb-input" id="mzfbName" maxlength="120" placeholder="' + esc(t(c.name.phAr, c.name.phEn)) + '">' +
+                (c.name.year ? '<input type="text" inputmode="numeric" class="mzfb-input mzfb-year" id="mzfbYear" maxlength="4" placeholder="' + esc(t('السنة', 'Year')) + '">' : '') + '</div>');
+        }
+        if (c.area) h += section(t(c.area.ar, c.area.en), chipsHtml('area', c.area.opts, false));
+        if (c.issues) h += section(t(c.issues.ar, c.issues.en), chipsHtml('issues', c.issues.opts, true));
+        if (c.liked) h += section(t(c.liked.ar, c.liked.en), chipsHtml('liked', c.liked.opts, true));
+        if (c.disliked) h += section(t(c.disliked.ar, c.disliked.en), chipsHtml('disliked', c.disliked.opts, true));
+        if (c.when) h += section(t('متى؟', 'When?'), chipsHtml('when', WHEN, false));
+        h += section(t('رسالتك', 'Your message'), '<textarea class="mzfb-text" id="mzfbText" maxlength="1500" rows="4" placeholder="' + esc(t(c.phAr, c.phEn)) + '"></textarea>');
+        h += '<label class="mzfb-check"><input type="checkbox" id="mzfbContact"> <span>' + esc(t('أريد أن يتواصل معي فريق الدعم', 'I want the support team to contact me')) + '</span></label>';
+        if (c.diag) {
+            h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع', 'Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
+        }
+        h += '<div class="mzfb-err" id="mzfbErr"></div>' +
+            '<button type="button" class="mzfb-send" data-act="send"><span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤') + '</button>';
+        return shell(h);
+    }
+
+    function renderDone(canReply) {
+        return shell('<div class="mzfb-done"><div class="mzfb-done-ico">💚</div>' +
+            '<div class="mzfb-done-t">' + esc(t('شكراً لك! وصلت رسالتك', 'Thank you! Your message was sent')) + '</div>' +
+            '<div class="mzfb-done-s">' + esc(canReply
+                ? t('ستقرأها الإدارة قريباً، وسيصلك إشعار عندما نرد عليك.', "The team will read it soon, and you'll get a notification when we reply.")
+                : t('ستقرأها الإدارة قريباً. سجّل الدخول بحسابك في الموقع ليصلك ردّنا كإشعار.', 'The team will read it soon. Sign in to your site account to get our reply as a notification.')) + '</div>' +
+            '<button type="button" class="mzfb-send" data-act="close">' + esc(t('تم', 'Done')) + '</button></div>');
+    }
+
+    // ------------------------------------------------------------------ التفاعل
+    function paint(html, focusSel) {
+        const m = document.getElementById(MODAL_ID);
+        if (!m) return;
+        m.innerHTML = html;
+        const f = m.querySelector(focusSel || '.mzfb-cat, .mzfb-chip, .mzfb-star, .mzfb-input, .mzfb-send');
+        if (f) setTimeout(() => { try { f.focus(); } catch (e) { } }, 30);
+    }
+
+    function showForm(key, prefill) {
+        const c = cat(key);
+        if (!c) return;
+        st.cat = key;
+        st.rating = 0;
+        paint(renderForm(c));
+        const m = document.getElementById(MODAL_ID);
+        if (prefill && m) {
+            if (prefill.contentType) {
+                const chip = m.querySelector('.mzfb-chips[data-group="ctype"] .mzfb-chip[data-val="' + prefill.contentType + '"]');
+                if (chip) chip.classList.add('on');
+            }
+            const nm = m.querySelector('#mzfbName');
+            if (nm && prefill.contentName) nm.value = String(prefill.contentName).slice(0, 120);
+            if (prefill.issue) {
+                const chip = Array.from(m.querySelectorAll('.mzfb-chips[data-group="issues"] .mzfb-chip')).find((b) => b.getAttribute('data-ar') === prefill.issue);
+                if (chip) chip.classList.add('on');
+            }
+            const now = m.querySelector('.mzfb-chips[data-group="when"] .mzfb-chip');
+            if (now && prefill.contentName) now.classList.add('on');
+            const tx = m.querySelector('#mzfbText');
+            if (tx) setTimeout(() => { try { tx.focus(); } catch (e) { } }, 60);
+        }
+    }
+
+    function setStars(n) {
+        st.rating = n;
+        const m = document.getElementById(MODAL_ID);
+        if (!m) return;
+        m.querySelectorAll('.mzfb-star').forEach((b) => b.classList.toggle('on', Number(b.getAttribute('data-star')) <= n));
+        const lbl = m.querySelector('.mzfb-star-txt');
+        const words = [['', ''], ['سيئ 😞', 'Bad 😞'], ['مقبول 😐', 'Okay 😐'], ['جيد 🙂', 'Good 🙂'], ['ممتاز 😃', 'Great 😃'], ['رائع جداً 🤩', 'Amazing 🤩']];
+        if (lbl) lbl.textContent = t(words[n][0], words[n][1]);
+    }
+
+    function picked(m, group) {
+        return Array.from(m.querySelectorAll('.mzfb-chips[data-group="' + group + '"] .mzfb-chip.on')).map((b) => ({ val: b.getAttribute('data-val'), ar: b.getAttribute('data-ar') }));
+    }
+
+    async function send(btn) {
+        const m = document.getElementById(MODAL_ID);
+        const c = cat(st.cat);
+        if (!m || !c || st.sending) return;
+        const err = m.querySelector('#mzfbErr');
+        const fail = (msg) => { if (err) { err.textContent = msg; err.style.display = 'block'; } };
+        const ctype = picked(m, 'ctype')[0];
+        const area = picked(m, 'area')[0];
+        const when = picked(m, 'when')[0];
+        const nameEl = m.querySelector('#mzfbName');
+        const yearEl = m.querySelector('#mzfbYear');
+        const textEl = m.querySelector('#mzfbText');
+        const diagEl = m.querySelector('#mzfbDiag');
+        const payload = {
+            category: c.key,
+            area: area ? area.ar : '',
+            issues: picked(m, 'issues').map((x) => x.ar),
+            when: when ? when.ar : '',
+            contentType: ctype ? ctype.val : '',
+            contentName: nameEl ? nameEl.value.trim() : '',
+            contentYear: yearEl ? yearEl.value.replace(/\D/g, '').slice(0, 4) : '',
+            rating: st.rating || 0,
+            liked: picked(m, 'liked').map((x) => x.ar),
+            disliked: picked(m, 'disliked').map((x) => x.ar),
+            text: textEl ? textEl.value.trim() : '',
+            wantsContact: !!(m.querySelector('#mzfbContact') || {}).checked,
+            diag: (!diagEl || diagEl.checked) ? diag() : { app: diag().app, platform: diag().platform }
+        };
+        if (c.stars && !payload.rating) return fail(t('اختر عدد النجوم أولاً ⭐', 'Pick a star rating first ⭐'));
+        if (c.name && c.name.required && !payload.contentName) { if (nameEl) nameEl.focus(); return fail(t('اكتب اسم ما تريد طلبه', 'Type the name of what you want')); }
+        const meaningful = payload.text.length >= 3 || payload.issues.length || payload.rating || payload.contentName || payload.liked.length || payload.disliked.length;
+        if (!meaningful) { if (textEl) textEl.focus(); return fail(t('اختر خياراً أو اكتب رسالتك أولاً', 'Pick an option or write your message first')); }
+        if (typeof functions === 'undefined' || !functions) return fail(t('تعذّر الاتصال، تحقق من الإنترنت', 'Connection failed, check your internet'));
+        st.sending = true;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span>' + esc(t('جاري الإرسال…', 'Sending…')) + '</span>'; }
+        try {
+            const res = await functions.httpsCallable('submitFeedback')(payload);
+            const r = (res && res.data) || {};
+            paint(renderDone(!!r.canReply), '.mzfb-send');
+        } catch (e) {
+            const msg = (e && e.code && /resource-exhausted|invalid-argument/.test(e.code) && e.message) ? e.message : t('تعذّر الإرسال، تحقق من الإنترنت وحاول مجدداً', "Couldn't send, check your internet and try again");
+            fail(msg);
+            if (btn) { btn.disabled = false; btn.innerHTML = '<span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤'); }
+        } finally {
+            st.sending = false;
+        }
+    }
+
+    function onClick(e) {
+        const m = document.getElementById(MODAL_ID);
+        if (!m) return;
+        if (e.target.classList && e.target.classList.contains('mzfb-backdrop')) return close();
+        const b = e.target.closest('button');
+        if (!b || !m.contains(b)) return;
+        const act = b.getAttribute('data-act');
+        if (act === 'close') return close();
+        if (act === 'back') { st.cat = null; return paint(renderPick()); }
+        if (act === 'send') return send(b);
+        if (b.hasAttribute('data-cat')) return showForm(b.getAttribute('data-cat'));
+        if (b.hasAttribute('data-star')) return setStars(Number(b.getAttribute('data-star')));
+        if (b.classList.contains('mzfb-chip')) {
+            const box = b.parentNode;
+            const multi = box.getAttribute('data-multi') === '1';
+            if (!multi) box.querySelectorAll('.mzfb-chip.on').forEach((x) => { if (x !== b) x.classList.remove('on'); });
+            b.classList.toggle('on');
+            const err = m.querySelector('#mzfbErr');
+            if (err) err.style.display = 'none';
+        }
+    }
+
+    function onKey(e) {
+        if (!document.getElementById(MODAL_ID)) return;
+        if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (st && st.cat) { st.cat = null; paint(renderPick()); } else close();
+        }
+    }
+
+    function open(prefill) {
+        close(true);
+        lastTrigger = document.activeElement;
+        st = { cat: null, rating: 0, sending: false };
+        const m = document.createElement('div');
+        m.id = MODAL_ID;
+        m.className = 'mzfb-modal';
+        document.body.appendChild(m);
+        m.addEventListener('click', onClick);
+        document.addEventListener('keydown', onKey, true);
+        if (prefill && prefill.category) showForm(prefill.category, prefill);
+        else paint(renderPick());
+        if (typeof syncModalInertState === 'function') syncModalInertState();
+        markButtonSeen();
+    }
+
+    function close(silent) {
+        const m = document.getElementById(MODAL_ID);
+        document.removeEventListener('keydown', onKey, true);
+        if (!m) return;
+        m.remove();
+        // فك العزل قبل إرجاع التركيز (انظر "المشغل المتجمد" في برنامج الكمبيوتر: inert عالق)
+        if (typeof syncModalInertState === 'function') syncModalInertState();
+        if (!silent && lastTrigger && document.contains(lastTrigger)) { try { lastTrigger.focus(); } catch (e) { } }
+    }
+
+    // ------------------------------------------------------------------ الزر نفسه
+    const ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-9l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path fill="#db2777" d="M12 15.2l-.9-.8C8 11.6 6.8 10.4 6.8 8.7c0-1.4 1.1-2.5 2.5-2.5.8 0 1.6.4 2.1 1l.6.7.6-.7c.5-.6 1.3-1 2.1-1 1.4 0 2.5 1.1 2.5 2.5 0 1.7-1.2 2.9-4.3 5.7z"/></svg>';
+
+    /** أول 3 مرات يُفتح فيها المشغل: نبضة خفيفة وكلمة "رأيك يهمنا" فوق الزر، ثم يهدأ. */
+    function markButtonSeen() {
+        try { localStorage.setItem(OPENS_KEY, '99'); } catch (e) { }
+        const b = document.getElementById('mizoFeedbackBtn');
+        if (b) b.classList.remove('mzfb-intro');
+    }
+
+    function initButton() {
+        const b = document.getElementById('mizoFeedbackBtn');
+        if (!b || b.dataset.ready) return;
+        b.dataset.ready = '1';
+        const ico = b.querySelector('.fb-btn-icon');
+        if (ico) ico.innerHTML = ICON;
+        const tip = b.querySelector('.fb-btn-tip');
+        if (tip) tip.textContent = t('رأيك يهمنا', 'Your feedback');
+        b.title = t('رأيك يهمنا — أرسل ملاحظة أو مشكلة أو فكرة', 'Your feedback — send a note, problem or idea');
+        b.onclick = (e) => { if (e) e.preventDefault(); open(); };
+        let n = 0;
+        try { n = parseInt(localStorage.getItem(OPENS_KEY) || '0', 10) || 0; } catch (e) { }
+        if (n < 3) {
+            try { localStorage.setItem(OPENS_KEY, String(n + 1)); } catch (e) { }
+            b.classList.add('mzfb-intro');
+            setTimeout(() => b.classList.remove('mzfb-intro'), 9000);
+        }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initButton);
+    else initButton();
+
+    return { open, close, isOpen: () => !!document.getElementById(MODAL_ID) };
+})();

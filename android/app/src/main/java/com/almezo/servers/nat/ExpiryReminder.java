@@ -101,6 +101,68 @@ public final class ExpiryReminder {
         }
     }
 
+    private static final long DAY_MS = 24L * 60 * 60 * 1000;
+
+    /**
+     * بطاقة الاشتراك في صندوق الإشعارات: لصاحب الحساب على هذا الجهاز فقط، من التاريخ المحفوظ (بلا أي
+     * طلب للسيرفر). تظهر قبل الانتهاء بـ7 أيام (وتتجدد عند 3 ثم يوم واحد) وبعد الانتهاء حتى 30 يوماً.
+     * اشتراك ساري لأكثر من 7 أيام أو غير محدود = لا بطاقة.
+     */
+    static JSONObject inboxItem(Context context) {
+        try {
+            Context app = context.getApplicationContext();
+            Store store = new Store(app);
+            Models.Account acc = store.active();
+            if (acc == null || acc.username == null || acc.username.isEmpty()) return null;
+            long exp = expMs(acc.userInfoJson);
+            if (exp <= 0) return null;
+            long now = System.currentTimeMillis();
+            Servers.Server srv = Servers.find(acc.serverCode);
+            String serverName = srv != null ? srv.name : "IPTV";
+            boolean en = Lang.isEnglish(app);
+            boolean expired = exp <= now;
+            String title, body, stageKey;
+            long ts;
+            if (!expired) {
+                long left = exp - now;
+                if (left > 7 * DAY_MS) return null;
+                int days = (int) Math.ceil(left / (double) DAY_MS);
+                int stage = days <= 1 ? 1 : days <= 3 ? 3 : 7;
+                ts = Math.min(now, exp - stage * DAY_MS);
+                stageKey = "d" + stage;
+                if (en) {
+                    title = "⏳ Your " + serverName + " subscription ends in " + days + (days == 1 ? " day" : " days");
+                } else if (days <= 1) {
+                    title = "⏳ اشتراكك في " + serverName + " ينتهي خلال يوم";
+                } else {
+                    title = "⏳ متبقي " + (days == 2 ? "يومان" : days + " أيام") + " على انتهاء اشتراكك في " + serverName;
+                }
+                body = en ? "Renew now via WhatsApp so the player doesn't stop (username: " + acc.username + ")"
+                        : "جدّد الآن عبر واتساب حتى لا يتوقف المشغل — اسم المستخدم: " + acc.username;
+            } else {
+                if (now - exp > STOP_AFTER_MS) return null;
+                ts = exp;
+                stageKey = "exp";
+                title = en ? "Your " + serverName + " subscription has expired" : "انتهى اشتراكك في " + serverName + " ⏰";
+                body = en ? "Tap to renew via WhatsApp (username: " + acc.username + ")"
+                        : "اضغط هنا لتجديد اشتراكك عبر واتساب — اسم المستخدم: " + acc.username;
+            }
+            String msg = "مرحباً، أريد تجديد اشتراكي" + (expired ? " المنتهي" : "") + " في " + serverName + "\nاسم المستخدم: " + acc.username;
+            JSONObject o = new JSONObject();
+            o.put("id", "local_exp_" + acc.id + "_" + stageKey + "_" + (exp / 1000));
+            o.put("ts", ts);
+            o.put("title", title);
+            o.put("message", body);
+            o.put("url", "https://wa.me/" + WHATSAPP + "?text=" + Uri.encode(msg));
+            o.put("linkText", en ? "Renew via WhatsApp ←" : "جدّد عبر واتساب ←");
+            o.put("type", "expiry");
+            o.put("local", true);
+            return o;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static long expMs(String userInfoJson) {
         try {
             String raw = new JSONObject(userInfoJson == null ? "{}" : userInfoJson).optString("exp_date", "").trim();

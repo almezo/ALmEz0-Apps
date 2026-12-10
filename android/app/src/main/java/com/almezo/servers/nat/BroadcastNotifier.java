@@ -271,10 +271,18 @@ public final class BroadcastNotifier {
                     .setContentIntent(pi);
             // العميل أطفأ صوت الإشعارات: يصل الإشعار بلا صوت ولا اهتزاز (صوت القناة لا يتغير بعد إنشائها)
             if (!NotifPrefs.sound(context)) b.setSilent(true);
-            android.graphics.Bitmap pic = loadImage(id, image);
+            android.graphics.Bitmap pic = scaleDown(loadImage(id, image), 720);
             if (pic != null) {
+                // BigPictureStyle يعرض سطراً واحداً من النص تحت الصورة فيضيع باقي الإشعار. هنا عند فتح الإشعار:
+                // العنوان والنص كاملين ثم الصورة كاملة (fitCenter بلا قص). مغلقاً يبقى الشكل العادي بصورة مصغّرة.
                 b.setLargeIcon(pic);
-                b.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(pic).bigLargeIcon((android.graphics.Bitmap) null).setSummaryText(body));
+                android.widget.RemoteViews big = new android.widget.RemoteViews(context.getPackageName(), R.layout.nat_notif_big);
+                big.setTextViewText(R.id.nb_title, title != null && !title.isEmpty() ? title : "سيرفرات الميزو");
+                big.setTextViewText(R.id.nb_body, body);
+                big.setViewVisibility(R.id.nb_body, body.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+                big.setImageViewBitmap(R.id.nb_image, pic);
+                b.setStyle(new NotificationCompat.DecoratedCustomViewStyle());
+                b.setCustomBigContentView(big);
             }
             manager.notify(code, b.build());
         } catch (Throwable t) {
@@ -308,6 +316,17 @@ public final class BroadcastNotifier {
         return android.net.Uri.parse("android.resource://" + context.getPackageName() + "/" + R.raw.almezo_notify);
     }
 
+    /** صورة بعرض أقصى maxW (صورة 1920 كاملة = 8 ميجابايت تُرسل لواجهة النظام مع كل إشعار). */
+    static android.graphics.Bitmap scaleDown(android.graphics.Bitmap src, int maxW) {
+        if (src == null || src.getWidth() <= maxW) return src;
+        int h = Math.max(1, Math.round(src.getHeight() * (maxW / (float) src.getWidth())));
+        try {
+            return android.graphics.Bitmap.createScaledBitmap(src, maxW, h, true);
+        } catch (Throwable t) {
+            return src;
+        }
+    }
+
     /** صورة الإشعار مصغّرة (حتى 1080 عرضاً)، أو null. */
     private static android.graphics.Bitmap loadImage(String id, String image) {
         try {
@@ -339,6 +358,19 @@ public final class BroadcastNotifier {
         } catch (Throwable t) {
             Log.w(TAG, "notification image failed", t);
             return null;
+        }
+    }
+
+    /** صورة الإشعار المحفوظة داخل وثيقته (data: أو https)، أو "". من خيط خلفي فقط. */
+    public static String docImage(String id) {
+        try {
+            if (id == null || !id.matches("[A-Za-z0-9_-]{4,60}")) return "";
+            JSONObject doc = new JSONObject(new String(get(docUrl(id)), StandardCharsets.UTF_8));
+            JSONObject f = doc.optJSONObject("fields");
+            return f == null ? "" : stringField(f, "image");
+        } catch (Throwable t) {
+            Log.w(TAG, "doc image failed", t);
+            return "";
         }
     }
 

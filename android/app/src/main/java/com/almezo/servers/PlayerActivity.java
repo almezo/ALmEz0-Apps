@@ -1324,6 +1324,24 @@ public class PlayerActivity extends AppCompatActivity {
             return super.onKeyDown(keyCode, event);
         }
 
+        // زر "أبلغنا بالمشكلة" (يظهر أعلى الشاشة بعد فشل التشغيل): سهم أعلى يصل إليه، OK يفتحه، أسفل يعود للأزرار
+        if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) {
+            if (reportChip.isFocused()) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    reportChip.performClick();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    showControls();
+                    if (btnPlayPause != null) btnPlayPause.requestFocus();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP && reportChip.requestFocus()) {
+                return true;
+            }
+        }
+
         /*
          * الطبقة ظاهرة لكن لا زر عليه التركيز: يحدث هذا عند فتح المشغل على صناديق
          * أندرويد التي لا تعرّف نفسها كتلفاز، فلا يُعرف أنها بريموت إلا مع أول ضغطة —
@@ -1631,6 +1649,7 @@ public class PlayerActivity extends AppCompatActivity {
                             btnPlayPause.setImageResource(wantsPlay ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
                             btnPlayPause.setColorFilter(Color.WHITE);
                             if (isPlaying) {
+                                hideReportChip();
                                 resetControlsHideTimer();
                             } else if (!wantsPlay && player.getPlaybackState() != Player.STATE_ENDED) {
                                 // إيقاف فعلي من المستخدم فقط؛ التوقف بسبب بطء الإنترنت لا يُظهر أزرار التحكم
@@ -1722,6 +1741,8 @@ public class PlayerActivity extends AppCompatActivity {
 
                         // زر التشغيل يعيد المحاولة بالرابط الأصلي لا بآخر امتداد مجرَّب (كان يبقى .ts)
                         if (!isLiveStream && originalUrl != null) videoUrl = originalUrl;
+                        // فشل حقيقي (لا "مشغول"): زر "أبلغنا بالمشكلة" والاسم والنوع جاهزان في رأيك يهمنا
+                        if (!busy) showReportChip();
                         com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
                                 ? (isLiveStream ? "السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات"
                                         : "السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات")
@@ -1834,6 +1855,73 @@ public class PlayerActivity extends AppCompatActivity {
             // الطبقة في منتصف تنقل المستخدم بين الأزرار.
             handler.postDelayed(hideControlsRunnable, isTvDevice ? 8000 : 4500);
         } catch (Throwable ignored) { }
+    }
+
+    // ==========================================
+    // "أبلغنا بالمشكلة" بعد فشل التشغيل (رأيك يهمنا)
+    // ==========================================
+    private android.widget.TextView reportChip;
+    private final Runnable hideReportChipRunnable = this::hideReportChip;
+
+    private void showReportChip() {
+        try {
+            if (isFinishing()) return;
+            if (reportChip == null) {
+                float d = getResources().getDisplayMetrics().density;
+                android.widget.TextView chip = new android.widget.TextView(this);
+                chip.setText("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة");
+                chip.setTextColor(Color.WHITE);
+                chip.setTextSize(15);
+                try { chip.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.tajawal_extrabold)); } catch (Throwable ignored) { }
+                chip.setPadding(Math.round(18 * d), Math.round(10 * d), Math.round(18 * d), Math.round(10 * d));
+                chip.setFocusable(true);
+                chip.setClickable(true);
+                chip.setElevation(8 * d);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xF2EC4899, 0xF2BE185D});
+                bg.setCornerRadius(999 * d);
+                bg.setStroke(Math.round(1.5f * d), 0x99FFFFFF);
+                android.graphics.drawable.GradientDrawable focused = (android.graphics.drawable.GradientDrawable) bg.getConstantState().newDrawable().mutate();
+                focused.setStroke(Math.round(3 * d), Color.WHITE);
+                android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+                sl.addState(new int[]{android.R.attr.state_focused}, focused);
+                sl.addState(new int[]{android.R.attr.state_pressed}, focused);
+                sl.addState(new int[]{}, bg);
+                chip.setBackground(sl);
+                chip.setOnClickListener(v -> {
+                    hideReportChip();
+                    com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
+                    p.category = "stream";
+                    p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
+                    String t = getIntent() != null ? getIntent().getStringExtra("title") : null;
+                    p.contentName = t == null ? "" : t;
+                    p.issue = "لا تفتح";
+                    com.almezo.servers.nat.FeedbackDialog.show(this, p);
+                });
+                android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+                lp.topMargin = Math.round(72 * d);
+                ((ViewGroup) findViewById(android.R.id.content)).addView(chip, lp);
+                reportChip = chip;
+            }
+            reportChip.setVisibility(View.VISIBLE);
+            reportChip.setAlpha(0f);
+            reportChip.animate().alpha(1f).setDuration(250).start();
+            handler.removeCallbacks(hideReportChipRunnable);
+            handler.postDelayed(hideReportChipRunnable, 20_000L);
+        } catch (Throwable t) {
+            Log.w(TAG, "report chip error", t);
+        }
+    }
+
+    private void hideReportChip() {
+        handler.removeCallbacks(hideReportChipRunnable);
+        if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) {
+            boolean hadFocus = reportChip.isFocused();
+            reportChip.setVisibility(View.GONE);
+            if (hadFocus && btnPlayPause != null) btnPlayPause.requestFocus();
+        }
     }
 
     private static boolean isArrowKey(int keyCode) {
@@ -2267,6 +2355,7 @@ public class PlayerActivity extends AppCompatActivity {
         try {
             String t = getIntent() != null ? getIntent().getStringExtra("title") : null;
             com.almezo.servers.nat.PlayerPresence.ping(this, true, t == null ? "" : t);
+            com.almezo.servers.nat.FeedbackDialog.noteWatching(isLiveStream, videoUrl != null && videoUrl.contains("/series/"), t);
         } catch (Throwable ignored) { }
         if (player != null && !isUserPaused) {
             try {

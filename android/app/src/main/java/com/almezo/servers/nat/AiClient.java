@@ -60,6 +60,18 @@ public final class AiClient {
                 .remove("fb_refresh").remove("fb_id_token").remove("fb_id_exp").apply();
     }
 
+    /**
+     * رمز دخول صالح لحساب الموقع، أو نص فارغ إن لم توجد جلسة أو تعذّر التجديد (يُستدعى من خيط خلفي).
+     * لملاحظات العملاء: الإرسال باسم الحساب إن أمكن، وإلا كزائر.
+     */
+    public String tokenOrEmpty() {
+        try {
+            return idToken(false);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     public boolean hasSession() {
         return !sp.getString("fb_refresh", "").isEmpty();
     }

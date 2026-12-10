@@ -271,6 +271,12 @@ function checkFABMode() {
                     openBroadcastModal();
                 }
             };
+            // ملاحظات العملاء: شارة بعدد الجديدة على زر الإشعارات، وفتح صفحتها مباشرة من إشعار
+            // "ملاحظة جديدة" (رابطه index.html#feedback)
+            setTimeout(function () {
+                bcFbRefreshCount();
+                bcFbHashCheck();
+            }, 1200);
 
             // 2. زر التعديل (يمين)
             const editFab = document.createElement('button');
@@ -572,7 +578,28 @@ function injectBroadcastModalHtml() {
                 </div>
 
                 <div id="broadcastInboxView">
-                    <div class="mz-notif-list" id="adminInboxList"></div>
+                    <div class="bc-inbox-sub">
+                        <button type="button" class="bc-sub-tab active" id="bcSubNotif" onclick="switchInboxSub('notif')">
+                            <i class="fas fa-bell"></i> الإشعارات
+                        </button>
+                        <button type="button" class="bc-sub-tab bc-sub-fb" id="bcSubFb" onclick="switchInboxSub('fb')">
+                            <i class="fas fa-comment-dots"></i> ملاحظات العملاء
+                            <span class="broadcast-tab-badge hidden" id="bcFbBadge"></span>
+                        </button>
+                    </div>
+                    <div id="bcInboxNotifPane">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+                            <span style="color:#94a3b8; font-size:0.82rem;">أحدث 10 إشعارات فقط، والأقدم يُمسح تلقائياً</span>
+                            <button type="button" id="bcInboxClearAll" onclick="window.mzClearAdminInbox && window.mzClearAdminInbox()"
+                                style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; border-radius:9px; padding:7px 14px; font-family:inherit; font-size:0.85rem; font-weight:700; cursor:pointer;">
+                                <i class="fas fa-broom"></i> مسح الكل
+                            </button>
+                        </div>
+                        <div class="mz-notif-list" id="adminInboxList"></div>
+                    </div>
+                    <div id="bcInboxFbPane" style="display:none;">
+                        <div id="bcFbBody"></div>
+                    </div>
                 </div>
 
                 <div id="broadcastAutoView" style="display:none;">
@@ -731,6 +758,7 @@ window.switchBroadcastTab = function (tab) {
         const badge = document.getElementById('bcInboxBadge');
         if (badge) { badge.classList.add('hidden'); badge.textContent = ''; }
     }
+    if (isInbox) bcFbRefreshCount();
 };
 
 window.openBroadcastModal = function () {
@@ -745,10 +773,13 @@ window.openBroadcastModal = function () {
             window.MizoNotifCenter.unread().then(function (n) {
                 const badge = document.getElementById('bcInboxBadge');
                 if (!badge) return;
+                // + ملاحظات العملاء الجديدة (صفحتها داخل الإشعارات الواردة)
+                n = (n || 0) + (window._bcFbNew || 0);
                 badge.textContent = n > 9 ? '9+' : String(n);
                 badge.classList.toggle('hidden', !n);
             });
         }
+        bcFbRefreshCount();
     }
 };
 
@@ -1136,36 +1167,44 @@ window.loadAutoNotifPanel = async function () {
             <div id="bcAutoUpcoming"><div class="bc-auto-item"><i class="fas fa-spinner fa-spin"></i> جاري جلب القادم...</div></div>
         </div>
 
+        <div class="bc-auto-card bc-sched-card">
+            <div class="bc-auto-head"><i class="fas fa-calendar-days"></i> جدول الإشعارات اليومي</div>
+            <p class="bc-auto-note">حدد كم إشعاراً في اليوم، ووقت كل واحد، ونوعه. الجدول يتكرر كل يوم.
+                «🤖 ذكي» يختار النوع وحده وينوّع: لا يكرر نوع الإشعار السابق، ولا يأخذ نوعاً حجزته لخانة لاحقة، ويترك المباراة للخانة الأقرب لموعدها.
+                والخانة ذات النوع المحدد إن لم يوجد فيها شيء قوي (مثلاً لا مباراة قوية اليوم) تُرسل أقوى نوع آخر بدل أن تضيع.</p>
+            <label class="bc-auto-switch"><input type="checkbox" id="bcAutoEnabled" ${set.enabled !== false ? 'checked' : ''}> تشغيل الإشعارات التلقائية</label>
+            <div class="bc-auto-row">
+                <label class="bc-auto-field">عدد الإشعارات في اليوم
+                    <select id="bcSchedCount" onchange="bcSchedSetCount(this.value)">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n}</option>`).join('')}</select>
+                </label>
+                <button type="button" class="broadcast-img-btn" onclick="bcSchedSpread()"><i class="fas fa-wand-magic-sparkles"></i> وزّع الأوقات تلقائياً</button>
+            </div>
+            <div id="bcSchedRows"></div>
+            <div id="bcSchedHint" class="bc-sched-hint"></div>
+            <div class="bc-auto-today">اليوم: ${Number(state.autoCount || 0)} تلقائي (⚽ ${Number(state.matchCount || 0)} · 🎬📺 ${Number(state.contentCount || 0)})</div>
+        </div>
+
         <div class="bc-auto-card">
             <div class="bc-auto-head"><i class="fas fa-shield-heart"></i> قواعد عدم الإزعاج (ثابتة)</div>
             <ul class="bc-auto-rules">
-                <li>لا إشعار تلقائي قبل 10 صباحاً بتوقيت ليبيا، وحد أقصى 5 تلقائية في اليوم كله.</li>
-                <li>ساعتان ونصف على الأقل بين أي إشعارين، ولا إشعار فيلم قبل مباراة مجدولة بساعتين.</li>
-                <li>لا يتكرر نفس الفيلم أو المسلسل أو المباراة، وإن لم يوجد شيء قوي فعلاً لا يُرسل شيء.</li>
+                <li>الأوقات من 10 صباحاً إلى 11:30 ليلاً بتوقيت ليبيا فقط، وساعة على الأقل بين إشعارين، و6 إشعارات حداً أقصى.</li>
+                <li>إن أرسلت إشعاراً يدوياً قبل خانة بأقل من 45 دقيقة تنتظر الخانة، وتُلغى إن تأخرت ساعة ونصف.</li>
+                <li>لا يتكرر نفس الفيلم أو المسلسل أو الحلقة أو المباراة، وإن لم يوجد شيء قوي فعلاً لا يُرسل شيء.</li>
                 <li>العميل يكتم أي نوع وحده: من إعدادات الإشعارات في التطبيق، أو من زر الإعدادات في جرس الموقع.</li>
             </ul>
-            <div class="bc-auto-today">اليوم: ${Number(state.autoCount || 0)} تلقائي (⚽ ${Number(state.matchCount || 0)} · 🎬 ${Number(state.contentCount || 0)})</div>
         </div>
 
         <div class="bc-auto-card">
             <div class="bc-auto-head"><i class="fas fa-futbol"></i> المباريات القوية</div>
-            <p class="bc-auto-note">كل يوم 10:30 صباحاً يقرأ السيرفر جدول اليوم من ESPN (دوري الأبطال، الدوريات الكبرى، المنتخبات، منتخب ليبيا دائماً...)، والذكاء الاصطناعي يبحث في جوجل عن القناة الناقلة وعن مباريات لا يغطيها ESPN (الدوري المصري، كأس العرب). يُجدول إشعار قبل كل مباراة قوية بساعة ونصف فيه الفريقان والتوقيت الليبي والقناة.</p>
-            <label class="bc-auto-switch"><input type="checkbox" id="bcAutoMatches" ${set.matches !== false ? 'checked' : ''}> تشغيل إشعارات المباريات</label>
-            <label class="bc-auto-field">حد المباريات في اليوم
-                <select id="bcAutoMaxMatches">${[1, 2, 3].map(n => `<option ${Number(set.maxMatchesPerDay || 2) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
-            </label>
-            <button type="button" class="broadcast-img-btn" onclick="previewAutoMatches(this)"><i class="fas fa-eye"></i> معاينة مباريات اليوم (بلا إرسال)</button>
+            <p class="bc-auto-note">يقرأ السيرفر جدول اليوم من ESPN (دوري الأبطال، الدوريات الكبرى، المنتخبات، منتخب ليبيا دائماً...)، وكل صباح 9:30 يبحث الذكاء الاصطناعي في جوجل عن القناة الناقلة وعن مباريات لا يغطيها ESPN (الدوري المصري، كأس العرب). خانة المباراة تعلن أقوى مباريات اليوم القادمة (حتى 3 في إشعار واحد) بالتوقيت الليبي والقناة.</p>
+            <button type="button" class="broadcast-img-btn" onclick="previewAutoMatches(this)"><i class="fas fa-eye"></i> مباريات اليوم القوية (بلا إرسال)</button>
             <div id="bcAutoMatchPreview"></div>
         </div>
 
         <div class="bc-auto-card">
             <div class="bc-auto-head"><i class="fas fa-film"></i> أقوى الأفلام والمسلسلات الجديدة</div>
-            <p class="bc-auto-note">ثلاث خانات يومياً (11 صباحاً، 4 عصراً، 9 ليلاً): قبل كل إشعار يقرأ السيرفر «المضاف حديثاً» من حساب المشغل المصدر من جديد — أفلام جديدة، مسلسلات جديدة، وحلقات جديدة (برقم الحلقة) — ويتجاهل الأفلام القديمة المعاد رفعها، والذكاء الاصطناعي يختار الأقوى والأشهر فقط. نص الإشعار: «تم توفير فيلم ... على سيرفرات الميزو» باسم العمل كاملاً، ولا يُذكر اسم السيرفر المصدر أبداً. محتوى البالغين مستبعد دائماً.</p>
-            <label class="bc-auto-switch"><input type="checkbox" id="bcAutoContent" ${set.content !== false ? 'checked' : ''}> تشغيل إشعارات الأفلام والمسلسلات</label>
+            <p class="bc-auto-note">قبل كل خانة يقرأ السيرفر «المضاف حديثاً» من حساب المشغل المصدر من جديد — أفلام جديدة، مسلسلات جديدة، وحلقات جديدة (برقم الحلقة) — ويتجاهل الأفلام القديمة المعاد رفعها، والذكاء الاصطناعي يختار الأقوى والأشهر فقط، ويفضّل تصنيفاً غير تصنيف آخر عمل أُرسل. نص الإشعار: «تم توفير فيلم ... على سيرفرات الميزو» باسم العمل كاملاً، ولا يُذكر اسم السيرفر المصدر أبداً. محتوى البالغين مستبعد دائماً.</p>
             <div class="bc-auto-row">
-                <label class="bc-auto-field">حد في اليوم
-                    <select id="bcAutoMaxContent">${[1, 2, 3].map(n => `<option ${Number(set.maxContentPerDay || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
-                </label>
                 <label class="bc-auto-field">أقل تقييم ⭐
                     <select id="bcAutoMinRating">${[6, 6.5, 7, 7.5, 8].map(n => `<option value="${n}" ${Number(set.minRating || 7) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
                 </label>
@@ -1187,7 +1226,105 @@ window.loadAutoNotifPanel = async function () {
         <div class="bc-auto-actions">
             <button type="button" class="btn-send-broadcast" onclick="saveAutoSettings(this)"><i class="fas fa-save"></i> حفظ إعدادات الإشعارات التلقائية</button>
         </div>`;
+    bcSched = (Array.isArray(set.schedule) && set.schedule.length ? set.schedule : BC_SCHED_DEFAULT)
+        .map(x => ({ t: String(x.t || '11:00'), type: BC_SCHED_TYPES.some(o => o[0] === x.type) ? x.type : 'smart' }));
+    bcSchedRender();
     loadAutoUpcoming();
+};
+
+// ---------- جدول الإشعارات اليومي (نفس قواعد السيرفر checkSchedule في functions/notifications.js)
+const BC_SCHED_TYPES = [['smart', '🤖 ذكي (ينوّع وحده)'], ['movie', '🎬 فيلم'], ['series', '📺 مسلسل أو حلقة جديدة'], ['match', '⚽ مباراة']];
+const BC_SCHED_DEFAULT = [{ t: '11:00', type: 'smart' }, { t: '15:00', type: 'smart' }, { t: '18:30', type: 'smart' }, { t: '21:30', type: 'smart' }];
+const BC_SCHED_FIRST = 10 * 60, BC_SCHED_LAST = 23 * 60 + 30, BC_SCHED_GAP = 60, BC_SCHED_MAX = 6;
+let bcSched = [];
+
+function bcHm(t) {
+    const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+}
+function bcHmStr(n) {
+    return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+}
+function bcHmAr(t) {
+    const n = bcHm(t);
+    if (n < 0) return t;
+    const h = Math.floor(n / 60), m = n % 60;
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + ':' + String(m).padStart(2, '0') + (h < 12 ? ' صباحاً' : h < 15 ? ' ظهراً' : h < 18 ? ' عصراً' : h < 20 ? ' مساءً' : ' ليلاً');
+}
+/** رسالة الخطأ الأولى في الجدول، أو '' إن كان سليماً */
+function bcSchedError(list) {
+    if (!list.length) return 'أضف إشعاراً واحداً على الأقل.';
+    const ms = list.map(x => bcHm(x.t));
+    for (let i = 0; i < ms.length; i++) {
+        if (ms[i] < 0) return 'اكتب وقت الإشعار رقم ' + (i + 1) + '.';
+        if (ms[i] < BC_SCHED_FIRST || ms[i] > BC_SCHED_LAST) return 'الوقت ' + list[i].t + ' خارج المسموح: من 10:00 صباحاً إلى 11:30 ليلاً.';
+    }
+    const sorted = ms.slice().sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] - sorted[i - 1] < BC_SCHED_GAP) return 'بين ' + bcHmStr(sorted[i - 1]) + ' و ' + bcHmStr(sorted[i]) + ' أقل من ساعة — باعد بينهما.';
+    }
+    return '';
+}
+function bcSchedRender() {
+    const box = document.getElementById('bcSchedRows');
+    if (!box) return;
+    const cnt = document.getElementById('bcSchedCount');
+    if (cnt) cnt.value = String(bcSched.length);
+    box.innerHTML = bcSched.map((x, i) => `<div class="bc-sched-row">
+        <span class="bc-sched-num">${i + 1}</span>
+        <input type="time" step="300" min="10:00" max="23:30" value="${bcEsc(x.t)}" onchange="bcSchedEdit(${i}, 't', this.value)" aria-label="وقت الإشعار ${i + 1}">
+        <select onchange="bcSchedEdit(${i}, 'type', this.value)" aria-label="نوع الإشعار ${i + 1}">${BC_SCHED_TYPES.map(o => `<option value="${o[0]}" ${x.type === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
+        ${bcSched.length > 1 ? `<button type="button" class="bc-sched-del" onclick="bcSchedRemove(${i})" title="حذف هذا الإشعار" aria-label="حذف هذا الإشعار">✕</button>` : ''}
+    </div>`).join('');
+    bcSchedHint();
+}
+function bcSchedHint() {
+    const el = document.getElementById('bcSchedHint');
+    if (!el) return;
+    const err = bcSchedError(bcSched);
+    if (err) { el.className = 'bc-sched-hint bad'; el.textContent = '⚠️ ' + err; return; }
+    const ordered = bcSched.slice().sort((a, b) => bcHm(a.t) - bcHm(b.t));
+    const name = { smart: '🤖', movie: '🎬', series: '📺', match: '⚽' };
+    let note = 'كل يوم: ' + ordered.map(x => name[x.type] + ' ' + bcHmAr(x.t)).join(' ← ');
+    const fixed = ordered.filter(x => x.type !== 'smart').map(x => x.type);
+    if (fixed.length >= 2 && fixed.every(k => k === fixed[0])) note += ' — تنبيه: كل الخانات المحددة من نفس النوع، الأفضل جعل بعضها «ذكي» للتنويع.';
+    el.className = 'bc-sched-hint ok';
+    el.textContent = note;
+}
+window.bcSchedEdit = function (i, field, value) {
+    if (!bcSched[i]) return;
+    bcSched[i][field] = String(value || '');
+    bcSchedHint();
+};
+window.bcSchedRemove = function (i) {
+    if (bcSched.length <= 1) return;
+    bcSched.splice(i, 1);
+    bcSchedRender();
+};
+/** زيادة العدد: الخانة الجديدة في الوقت الأبعد عن كل خاناتك (تبقى أوقاتك كما هي). النقصان: يحذف الأخيرة. */
+window.bcSchedSetCount = function (n) {
+    n = Math.max(1, Math.min(BC_SCHED_MAX, Number(n) || 1));
+    bcSched.sort((a, b) => bcHm(a.t) - bcHm(b.t));
+    while (bcSched.length > n) bcSched.pop();
+    while (bcSched.length < n) {
+        const ms = bcSched.map(x => bcHm(x.t)).filter(m => m >= 0);
+        let at = 20 * 60, far = -1;
+        for (let c = BC_SCHED_FIRST + 60; c <= 22 * 60 + 30; c += 15) {
+            const d = ms.length ? Math.min.apply(null, ms.map(m => Math.abs(m - c))) : 0;
+            if (d > far) { far = d; at = c; }
+        }
+        bcSched.push({ t: bcHmStr(at), type: 'smart' });
+    }
+    bcSched.sort((a, b) => bcHm(a.t) - bcHm(b.t));
+    bcSchedRender();
+};
+/** توزيع متساوٍ بين 11 صباحاً و 10 ليلاً (أنواعك تبقى بالترتيب). */
+window.bcSchedSpread = function () {
+    const n = bcSched.length, from = 11 * 60, to = 22 * 60;
+    const types = bcSched.slice().sort((a, b) => bcHm(a.t) - bcHm(b.t)).map(x => x.type);
+    bcSched = types.map((type, i) => ({ t: bcHmStr(Math.round((n === 1 ? 20 * 60 : from + (to - from) * i / (n - 1)) / 15) * 15), type }));
+    bcSchedRender();
 };
 
 function bcKindIcon(k) {
@@ -1199,19 +1336,37 @@ function bcContentItem(x) {
 }
 
 // ---------- القادم وما أُرسل اليوم + زر "إشعار تلقائي الآن"
-const BC_UP_NOTES = {
-    disabled: 'إشعارات الأفلام والمسلسلات متوقفة من الإعدادات',
-    content_cap: 'اكتمل حد إشعارات الأفلام لهذا اليوم',
-    daily_cap: 'اكتمل حد الإشعارات التلقائية لهذا اليوم (5)',
-    recent_notification: 'قريبة من إشعار سابق (أقل من ساعتين ونصف) — ستُتخطى',
-    match_soon: 'توجد مباراة مجدولة بعدها بأقل من ساعتين — ستُتخطى'
+const BC_SLOT_WHY = {
+    nothing_strong: 'لم يوجد شيء قوي جديد — لم يُرسل شيء (لا حشو)',
+    recent_notification: 'أُلغيت: أُرسل إشعار آخر قبلها بقليل وتأخرت أكثر من ساعة ونصف',
+    added_late: 'أُضيفت بعد وقتها اليوم — تبدأ من الغد',
+    no_source: 'حساب المشغل المصدر غير محدد (في الأسفل)',
+    source_error: 'تعذر قراءة السيرفر المصدر وقتها'
 };
+const BC_SLOT_KIND = { movie: '🎬 فيلم', series: '📺 مسلسل/حلقة', match: '⚽ مباراة' };
+const BC_SLOT_TYPE = { smart: '🤖 ذكي', movie: '🎬 فيلم', series: '📺 مسلسل/حلقة', match: '⚽ مباراة' };
 function bcUpTime(ms) {
     const opts = { timeZone: 'Africa/Tripoli' };
     const day = new Date(ms).toLocaleDateString('en-CA', opts);
     const today = new Date().toLocaleDateString('en-CA', opts);
     const t = new Date(ms).toLocaleTimeString('ar-LY', Object.assign({ hour: '2-digit', minute: '2-digit' }, opts));
     return (day === today ? '' : 'غداً ') + t;
+}
+/** صف خانة من جدول اليوم وحالتها */
+function bcPlanRow(x) {
+    let st;
+    if (x.status === 'sent') {
+        st = `<span class="bc-plan-st sent">✅ أُرسل ${bcEsc(BC_SLOT_KIND[x.kind] || '')}${x.title ? ': «' + bcEsc(x.title) + '»' : ''}</span>` +
+            (x.fallback ? `<div class="bc-up-msg">لم يوجد ${bcEsc(BC_SLOT_TYPE[x.type] || '')} قوي، فأُرسل الأقوى من نوع آخر.</div>` : '');
+    } else if (x.status === 'skipped') st = `<span class="bc-plan-st skip">⏭️ ${bcEsc(BC_SLOT_WHY[x.why] || x.why || 'تُخطيت')}</span>`;
+    else if (x.status === 'missed') st = '<span class="bc-plan-st skip">⏭️ فات وقتها</span>';
+    else if (x.status === 'error') st = `<span class="bc-plan-st skip">⚠️ خطأ: ${bcEsc(x.why || '')}</span>`;
+    else if (x.status === 'running') st = '<span class="bc-plan-st wait"><i class="fas fa-spinner fa-spin"></i> جاري التجهيز والإرسال...</span>';
+    else if (x.status === 'waiting') st = '<span class="bc-plan-st wait">⏳ تنتظر: أُرسل إشعار آخر قبل قليل (45 دقيقة بين الإشعارات)</span>';
+    else if (x.status === 'disabled') st = '<span class="bc-plan-st skip">⛔ الإشعارات التلقائية متوقفة</span>';
+    else st = '<span class="bc-plan-st next">⏰ القادم — يختار أقوى جديد وقتها</span>';
+    return `<div class="bc-up-row bc-up-slot"><div class="bc-up-body">
+        <div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcUpTime(x.at))}</span><span class="bc-up-kind">${bcEsc(BC_SLOT_TYPE[x.type] || '')}</span></div>${st}</div></div>`;
 }
 function bcUpKind(k) {
     return ({ auto_match: '⚽ مباراة', auto_content: '🎬 فيلم/مسلسل', app_update: '🚀 تحديث البرنامج', subscription_expiry: '⏳ انتهاء اشتراك' })[k] || '📢 يدوي';
@@ -1237,19 +1392,21 @@ window.loadAutoUpcoming = async function () {
         return;
     }
     const st = r.state || {};
-    let html = `<div class="bc-auto-today">اليوم: ${Number(st.autoCount || 0)} تلقائي (⚽ ${Number(st.matchCount || 0)} · 🎬 ${Number(st.contentCount || 0)})` +
+    let html = `<div class="bc-auto-today">اليوم: ${Number(st.autoCount || 0)} تلقائي (⚽ ${Number(st.matchCount || 0)} · 🎬📺 ${Number(st.contentCount || 0)})` +
         (st.lastSentAt ? ` · آخر إشعار للعملاء ${bcEsc(bcUpTime(st.lastSentAt))}` : '') + '</div>';
-    // القادم: المجدول فعلاً + خانات الأفلام
-    const next = (r.scheduled || []).map(x => ({ at: x.at, html: bcUpRow(x, bcUpTime(x.at)) }))
-        .concat((r.slots || []).map(sl => {
-            const pref = sl.prefers === 'movie' ? 'تفضّل فيلماً' : sl.prefers === 'series' ? 'تفضّل مسلسلاً أو حلقة' : 'الأقوى أياً كان';
-            const note = sl.note ? `<div class="bc-up-skip">⛔ ${bcEsc(BC_UP_NOTES[sl.note] || sl.note)}</div>`
-                : '<div class="bc-up-msg">سيقرأ المضاف حديثاً وقتها ويرسل أقوى عمل جديد بصورته ووصفه، وإن لم يجد شيئاً قوياً لا يرسل شيئاً.</div>';
-            return { at: sl.at, html: `<div class="bc-up-row bc-up-slot"><div class="bc-up-thumb bc-up-thumb-ph"><i class="fas fa-film"></i></div><div class="bc-up-body">
-                <div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcUpTime(sl.at))}</span><span class="bc-up-kind">🎬 خانة الأفلام والمسلسلات</span><small>${pref}</small></div>${note}</div></div>` };
-        }))
-        .sort((a, b) => a.at - b.at);
-    html += '<div class="bc-auto-sub">⏰ القادم</div>' + (next.length ? next.map(x => x.html).join('') : '<div class="bc-auto-item">لا شيء مجدول خلال 24 ساعة.</div>');
+    const plan = r.plan || { today: [], tomorrow: [] };
+    html += '<div class="bc-auto-sub">📅 جدول اليوم</div>' + (plan.today.length ? plan.today.map(bcPlanRow).join('') : '<div class="bc-auto-item">لا خانات في الجدول.</div>');
+    const manual = (r.scheduled || []);
+    if (manual.length) html += '<div class="bc-auto-sub">⏰ مجدول يدوياً</div>' + manual.map(x => bcUpRow(x, bcUpTime(x.at))).join('');
+    if ((plan.tomorrow || []).length) {
+        html += '<div class="bc-auto-sub">غداً</div><div class="bc-plan-tomorrow">' +
+            plan.tomorrow.map(x => `<span>${bcEsc(bcHmAr(x.t))} · ${bcEsc(BC_SLOT_TYPE[x.type] || '')}</span>`).join('') + '</div>';
+    }
+    const ms = r.matches || [];
+    if (ms.length) {
+        html += '<div class="bc-auto-sub">⚽ مباريات اليوم القوية القادمة</div>' + ms.map(m =>
+            `<div class="bc-auto-item">${bcEsc(m.home)} × ${bcEsc(m.away)} <small>${bcEsc(m.time)}${m.channel ? ' · ' + bcEsc(m.channel) : ''} · أهمية ${Number(m.importance || 0)}/10</small>${m.announced ? ' <span class="bc-ok">✔ أُعلنت</span>' : ''}</div>`).join('');
+    }
     const sent = r.sent || [];
     html += '<div class="bc-auto-sub">✅ أُرسل اليوم</div>' + (sent.length ? sent.map(x => bcUpRow(x, bcUpTime(x.at),
         `<small>👁 ${Number(x.views || 0)} · 👆 ${Number(x.clicks || 0)}</small>`)).join('') : '<div class="bc-auto-item">لم يُرسل شيء اليوم بعد.</div>');
@@ -1320,19 +1477,21 @@ window.sendAutoNow = async function (btn) {
 
 window.saveAutoSettings = async function (btn) {
     const v = (id) => document.getElementById(id);
+    const err = bcSchedError(bcSched);
+    if (err) { showToast(err, 'warning', 6000); bcSchedHint(); return; }
     const settings = {
-        matches: v('bcAutoMatches').checked,
-        content: v('bcAutoContent').checked,
-        maxMatchesPerDay: Number(v('bcAutoMaxMatches').value),
-        maxContentPerDay: Number(v('bcAutoMaxContent').value),
+        enabled: v('bcAutoEnabled').checked,
+        schedule: bcSched.slice().sort((a, b) => bcHm(a.t) - bcHm(b.t)).map(x => ({ t: x.t, type: x.type })),
         minRating: Number(v('bcAutoMinRating').value)
     };
     if (btn) btn.disabled = true;
     try {
-        await bcAutoCall('saveSettings', { settings });
-        showToast('تم حفظ الإعدادات', 'success');
+        const r = await bcAutoCall('saveSettings', { settings });
+        if (r && r.settings && Array.isArray(r.settings.schedule)) { bcSched = r.settings.schedule.map(x => ({ t: x.t, type: x.type })); bcSchedRender(); }
+        showToast(settings.enabled ? 'تم حفظ الجدول: ' + settings.schedule.length + ' إشعارات يومياً' : 'تم الحفظ — الإشعارات التلقائية متوقفة', 'success');
+        loadAutoUpcoming();
     } catch (e) {
-        showToast('تعذر الحفظ: ' + (e.message || ''), 'error');
+        showToast('تعذر الحفظ: ' + (e.message || ''), 'error', 6000);
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -1361,14 +1520,15 @@ window.saveAutoSource = async function (btn) {
 window.previewAutoMatches = async function (btn) {
     const out = document.getElementById('bcAutoMatchPreview');
     const old = btn ? btn.innerHTML : '';
-    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> الذكاء الاصطناعي يبحث...'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري قراءة جدول اليوم...'; }
     try {
         const r = await bcAutoCall('previewMatches');
         if (r.error) { out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(r.error) + '</div>'; return; }
-        const list = r.scheduled || [];
-        out.innerHTML = `<div class="bc-auto-sub">وُجدت ${Number(r.found || 0)} مباراة، منها ${Number(r.strong || 0)} قوية. سيُرسل:</div>` +
-            (list.length ? list.map(x => `<div class="bc-auto-item">⏰ ${bcEsc(new Date(x.sendAt).toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' }))}<b> ${bcEsc(x.title)}</b><div>${bcEsc(x.message)}</div></div>`).join('')
-                : '<div class="bc-auto-item">لا توجد مباراة قوية قادمة اليوم — لن يُرسل شيء.</div>');
+        const list = r.matches || [];
+        out.innerHTML = list.length
+            ? '<div class="bc-auto-sub">مباريات قوية لم تبدأ بعد (تُعلن في أقرب خانة «مباراة» أو خانة ذكية قريبة من موعدها):</div>' +
+              list.map(m => `<div class="bc-auto-item">⚽ <b>${bcEsc(m.home)} × ${bcEsc(m.away)}</b> <small>${bcEsc(m.time)} بتوقيت ليبيا${m.channel ? ' · ' + bcEsc(m.channel) : ''} · أهمية ${Number(m.importance || 0)}/10</small>${m.competition ? '<div>' + bcEsc(m.competition) + '</div>' : ''}${m.announced ? '<div class="bc-ok">✔ أُعلنت اليوم</div>' : ''}</div>`).join('')
+            : '<div class="bc-auto-item">لا توجد مباراة قوية قادمة اليوم — خانة «مباراة» سترسل أقوى فيلم أو مسلسل بدلها.</div>';
     } catch (e) {
         out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(e.message || 'تعذر') + '</div>';
     } finally {
@@ -1506,6 +1666,9 @@ window.openUsersIntelModal = function () {
                     <button type="button" class="intel-tab-btn" id="tabBtnNotifs" onclick="openNotificationsReport()">
                         <i class="fas fa-bell"></i> من رأى الإشعارات
                     </button>
+                    <button type="button" class="intel-tab-btn" id="tabBtnHosts" onclick="openServerHostsTab()">
+                        <i class="fas fa-server"></i> هوستات السيرفرات
+                    </button>
                 </div>
 
                 <div class="users-intel-toolbar">
@@ -1556,7 +1719,7 @@ window.openUsersIntelModal = function () {
             clearTimeout(usersIntelSearchTimer);
             usersIntelSearchTimer = setTimeout(() => {
                 usersIntelShowLimit = USERS_INTEL_PAGE;
-                if (usersIntelActiveTab === 'notifs') switchUsersIntelTab('customers');
+                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts') switchUsersIntelTab('customers');
                 else renderUsersIntelContent();
             }, 200);
         });
@@ -1596,6 +1759,7 @@ window.openUsersIntelModal = function () {
     // البيانات المحفوظة من الفتح السابق تظهر فوراً، ثم تتحدث من السحابة
     if (usersIntelCustomersCache.length || usersIntelPlayerDocsCache.length) {
         if (usersIntelActiveTab === 'notifs') openNotificationsReport();
+        else if (usersIntelActiveTab === 'hosts') openServerHostsTab();
         else renderUsersIntelContent();
     }
 
@@ -1761,6 +1925,226 @@ function escNotifH(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 
+// ==========================================
+// هوستات السيرفرات (المدير العام فقط): وثيقة server_hosts/current
+// ==========================================
+// تقرأها كل البرامج (أندرويد والكمبيوتر) ودالة الإشعارات، فيصل التغيير للعملاء بلا تحديث للبرنامج
+// ولا إعادة تسجيل دخول. الوثيقة قراءتها عامة: لا نضع فيها اسم المدير أو أي بيانات شخصية،
+// ومن غيّر ماذا يُسجَّل في سجل الحركات (activity_logs) الخاص بالمدير.
+const MZ_ADMIN_SERVERS = [
+    { code: '001', name: 'سيرفر اكس', logo: 'photo/x.jpeg', host: 'http://cafott.com' },
+    { code: '002', name: 'سيرفر نوفا', logo: 'photo/nova.jpeg', host: 'http://nv2egy.com:80' },
+    { code: '003', name: 'سيرفر مارفل', logo: 'photo/marvel.jpeg', host: 'http://mar22.sbs' },
+    { code: '004', name: 'سيرفر مافين', logo: 'photo/maven.jpeg', host: 'http://pk8dkz.mvten.net' },
+    { code: '005', name: 'سيرفر ميجا', logo: 'photo/mega.jpeg', host: 'http://mgtv.pro' },
+    { code: '006', name: 'سيرفر نينجا', logo: 'photo/ninja.jpeg', host: 'http://n1.new2027.xyz:80' },
+    { code: '007', name: 'سيرفر MH', logo: 'photo/mh.png', host: 'http://24.mhpro1.xyz:80' }
+];
+const MZ_HOSTS_LOG_MAX = 30;
+let mzHostsDoc = null;
+
+/** نفس شرط البرامج: http(s)://اسم[:منفذ] بلا مسار. يقبل الكتابة بلا http:// ويضيفها. */
+function mzNormalizeAdminHost(v) {
+    // مسافة داخل الهوست خطأ كتابة: يُرفض وينبَّه المدير، لا نحذفها بصمت فنحفظ هوستاً لم يقصده
+    let h = String(v == null ? '' : v).trim().replace(/\/+$/, '');
+    if (h && !/^https?:\/\//i.test(h)) h = 'http://' + h;
+    return /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(h) ? h.replace(/^HTTP/i, m => m.toLowerCase()) : '';
+}
+
+function mzServerHostsDb() {
+    return window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
+}
+
+function mzCurrentHostOf(code) {
+    const hosts = (mzHostsDoc && mzHostsDoc.hosts) || {};
+    const s = MZ_ADMIN_SERVERS.find(x => x.code === code);
+    return mzNormalizeAdminHost(hosts[code]) || (s ? s.host : '');
+}
+
+window.openServerHostsTab = async function () {
+    const box = document.getElementById('usersIntelBody');
+    const firestore = mzServerHostsDb();
+    if (!box || !firestore) return;
+    usersIntelActiveTab = 'hosts';
+    document.querySelectorAll('.intel-tab-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('tabBtnHosts');
+    if (btn) btn.classList.add('active');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
+    box.scrollTop = 0;
+    box.innerHTML = '<div class="intel-loading">جاري جلب هوستات السيرفرات...</div>';
+    try {
+        const snap = await firestore.collection('server_hosts').doc('current').get();
+        mzHostsDoc = snap.exists ? (snap.data() || {}) : {};
+    } catch (e) {
+        console.error('server hosts load failed', e);
+        if (usersIntelActiveTab === 'hosts') box.innerHTML = '<div class="intel-empty">تعذر جلب هوستات السيرفرات، تأكد من الاتصال وأعد المحاولة</div>';
+        return;
+    }
+    if (usersIntelActiveTab !== 'hosts') return; // انتقل المدير لتبويب آخر أثناء الجلب
+    renderServerHostsTab();
+};
+
+function renderServerHostsTab() {
+    const box = document.getElementById('usersIntelBody');
+    if (!box) return;
+    const hosts = (mzHostsDoc && mzHostsDoc.hosts) || {};
+    let rows = '';
+    MZ_ADMIN_SERVERS.forEach(s => {
+        const cur = mzCurrentHostOf(s.code);
+        const isDefault = !mzNormalizeAdminHost(hosts[s.code]) || cur === s.host;
+        rows += `<tr>
+            <td style="white-space:nowrap;"><img src="${escNotifH(s.logo)}" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-inline-end:8px;">${escNotifH(s.name)}</td>
+            <td style="font-weight:800;">${s.code}</td>
+            <td style="min-width:260px;">
+                <input type="text" dir="ltr" spellcheck="false" autocomplete="off" class="mz-host-input" data-code="${s.code}" value="${escNotifH(cur)}"
+                    style="width:100%; box-sizing:border-box; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.14); color:#fff; border-radius:9px; padding:9px 12px; font-family:monospace; font-size:0.9rem; outline:none;">
+                ${isDefault ? '' : `<div style="font-size:0.72rem; color:#64748b; margin-top:4px;">الأصلي: <span dir="ltr">${escNotifH(s.host)}</span></div>`}
+            </td>
+            <td><button type="button" class="intel-mini-btn" onclick="testServerHost(${intelJsArg(s.code)})" title="يفتح الهوست في نافذة جديدة بطلب واحد فقط">فحص</button></td>
+        </tr>`;
+    });
+
+    const log = Array.isArray(mzHostsDoc && mzHostsDoc.log) ? mzHostsDoc.log : [];
+    let logRows = '';
+    log.forEach((e, i) => {
+        const s = MZ_ADMIN_SERVERS.find(x => x.code === e.code);
+        const when = e.at ? new Date(e.at).toLocaleString('ar-LY', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+        const canRevert = mzNormalizeAdminHost(e.from) && mzNormalizeAdminHost(e.from) !== mzCurrentHostOf(e.code);
+        logRows += `<tr>
+            <td>${escNotifH(when)}</td>
+            <td>${escNotifH(s ? s.name : e.code)}</td>
+            <td dir="ltr" style="font-family:monospace; font-size:0.82rem;">${escNotifH(e.from || '')}</td>
+            <td dir="ltr" style="font-family:monospace; font-size:0.82rem;">${escNotifH(e.to || '')}</td>
+            <td>${canRevert ? `<button type="button" class="intel-mini-btn" onclick="revertServerHost(${i})">استرجاع السابق</button>` : '—'}</td>
+        </tr>`;
+    });
+
+    box.innerHTML = `
+        <div class="intel-hosts">
+            <p class="intel-note" style="margin:0 0 12px; font-size:0.85rem; color:#94a3b8;">
+                عند تغيير صاحب السيرفر لهوسته: اكتب الهوست الجديد أمام السيرفر واضغط حفظ. يصل لبرامج العملاء (أندرويد والكمبيوتر)
+                خلال دقائق، بلا تحديث للبرنامج ولا إعادة تسجيل دخول. اكتبه بهذا الشكل: <span dir="ltr">http://example.com:80</span>
+            </p>
+            <table class="intel-table">
+                <thead><tr><th>السيرفر</th><th>الكود</th><th>الهوست</th><th></th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+            <div style="display:flex; gap:10px; justify-content:center; margin:16px 0 6px; flex-wrap:wrap;">
+                <button type="button" class="intel-btn-export" id="mzHostsSaveBtn" onclick="saveServerHosts()" style="border-color:rgba(34,197,94,0.55); color:#86efac; font-weight:800;">
+                    <i class="fas fa-save"></i> حفظ التغييرات
+                </button>
+                <button type="button" class="intel-btn-export" onclick="renderServerHostsTab()" title="إلغاء ما كتبته والرجوع للهوستات الحالية">
+                    <i class="fas fa-rotate-left"></i> تراجع عن الكتابة
+                </button>
+            </div>
+            <h4 class="intel-sub-title">سجل التغييرات${log.length ? ` (${log.length})` : ''}</h4>
+            ${log.length ? `<table class="intel-table">
+                <thead><tr><th>التاريخ</th><th>السيرفر</th><th>من</th><th>إلى</th><th></th></tr></thead>
+                <tbody>${logRows}</tbody>
+            </table>` : '<div class="intel-empty">لم يُغيَّر أي هوست بعد</div>'}
+            <p class="intel-note">زر "فحص" يفتح الهوست في نافذة جديدة: إن ظهرت صفحة فيها <span dir="ltr">user_info</span> فالهوست يعمل.</p>
+        </div>`;
+}
+window.renderServerHostsTab = renderServerHostsTab;
+
+window.testServerHost = function (code) {
+    const input = document.querySelector(`.mz-host-input[data-code="${code}"]`);
+    const h = mzNormalizeAdminHost(input ? input.value : mzCurrentHostOf(code));
+    if (!h) return showToast('الهوست المكتوب غير صحيح. مثال: http://example.com:80', 'error', 5000);
+    window.open(h + '/player_api.php', '_blank', 'noopener');
+};
+
+/** يكتب القائمة كاملة مع سطر في السجل لكل تغيير. changes: [{code, from, to}] */
+async function mzWriteServerHosts(changes, title) {
+    const firestore = mzServerHostsDb();
+    if (!firestore) throw new Error('قاعدة البيانات غير متاحة في هذه الصفحة');
+    const ref = firestore.collection('server_hosts').doc('current');
+    // آخر نسخة من السحابة قبل الكتابة: لا نمسح تغييراً حفظه مدير آخر قبل لحظات
+    const snap = await ref.get();
+    const latest = snap.exists ? (snap.data() || {}) : {};
+    const hosts = {};
+    MZ_ADMIN_SERVERS.forEach(s => { hosts[s.code] = mzNormalizeAdminHost((latest.hosts || {})[s.code]) || s.host; });
+    const now = Date.now();
+    const entries = [];
+    changes.forEach(c => {
+        if (hosts[c.code] === c.to) return;
+        entries.push({ at: now, code: c.code, from: hosts[c.code], to: c.to });
+        hosts[c.code] = c.to;
+    });
+    if (!entries.length) return 0;
+    const oldLog = Array.isArray(latest.log) ? latest.log : [];
+    await ref.set({ hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) });
+    mzHostsDoc = { hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) };
+    if (typeof logActivity === 'function') {
+        try {
+            logActivity({
+                action: 'server_host_changed',
+                category: 'iptv',
+                severity: 'warning',
+                title: title,
+                details: { changes: entries.map(e => ({ code: e.code, from: e.from, to: e.to })) }
+            });
+        } catch (e) { }
+    }
+    return entries.length;
+}
+
+window.saveServerHosts = async function () {
+    const inputs = Array.from(document.querySelectorAll('.mz-host-input'));
+    const changes = [];
+    for (const inp of inputs) {
+        const code = inp.getAttribute('data-code');
+        const s = MZ_ADMIN_SERVERS.find(x => x.code === code);
+        const h = mzNormalizeAdminHost(inp.value);
+        if (!h) {
+            inp.style.borderColor = '#ef4444';
+            inp.focus();
+            return showToast(`هوست ${s ? s.name : code} غير صحيح. مثال: http://example.com:80`, 'error', 6000);
+        }
+        inp.style.borderColor = '';
+        if (h !== mzCurrentHostOf(code)) changes.push({ code: code, from: mzCurrentHostOf(code), to: h, name: s ? s.name : code });
+    }
+    if (!changes.length) return showToast('لا توجد تغييرات للحفظ', 'info', 3000);
+
+    const lines = changes.map(c => `${c.name}\nمن: ${c.from}\nإلى: ${c.to}`).join('\n\n');
+    const ok = await showConfirm(`سيتغيّر هوست ${changes.length === 1 ? 'سيرفر واحد' : changes.length + ' سيرفرات'} عند كل العملاء:\n\n${lines}\n\nهل أنت متأكد؟`,
+        { title: 'تغيير هوستات السيرفرات', okText: 'نعم، احفظ', danger: true });
+    if (!ok) return;
+
+    const btn = document.getElementById('mzHostsSaveBtn');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الحفظ...'; }
+    try {
+        const n = await mzWriteServerHosts(changes, 'تغيير هوست: ' + changes.map(c => c.name).join('، '));
+        showToast(n ? 'تم حفظ الهوستات ✅ تصل لبرامج العملاء خلال دقائق' : 'لا توجد تغييرات للحفظ', n ? 'success' : 'info', 5000);
+    } catch (e) {
+        console.error('save server hosts failed', e);
+        showToast('تعذر الحفظ: ' + ((e && e.message) || 'خطأ في الاتصال'), 'error', 6000);
+    }
+    if (usersIntelActiveTab === 'hosts') renderServerHostsTab();
+};
+
+window.revertServerHost = async function (index) {
+    const log = Array.isArray(mzHostsDoc && mzHostsDoc.log) ? mzHostsDoc.log : [];
+    const e = log[index];
+    const back = e && mzNormalizeAdminHost(e.from);
+    if (!back) return;
+    const s = MZ_ADMIN_SERVERS.find(x => x.code === e.code);
+    const name = s ? s.name : e.code;
+    const cur = mzCurrentHostOf(e.code);
+    const ok = await showConfirm(`إرجاع هوست ${name} عند كل العملاء:\n\nمن: ${cur}\nإلى: ${back}\n\nهل أنت متأكد؟`,
+        { title: 'استرجاع الهوست السابق', okText: 'نعم، استرجع', danger: true });
+    if (!ok) return;
+    try {
+        await mzWriteServerHosts([{ code: e.code, to: back }], 'استرجاع هوست: ' + name);
+        showToast('تم استرجاع هوست ' + name + ' ✅', 'success', 4000);
+    } catch (err) {
+        console.error('revert server host failed', err);
+        showToast('تعذر الاسترجاع: ' + ((err && err.message) || 'خطأ في الاتصال'), 'error', 6000);
+    }
+    if (usersIntelActiveTab === 'hosts') renderServerHostsTab();
+};
+
 window.switchUsersIntelTab = function (tab) {
     usersIntelActiveTab = tab;
     usersIntelShowLimit = USERS_INTEL_PAGE;
@@ -1773,6 +2157,8 @@ window.switchUsersIntelTab = function (tab) {
     const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
     if (toolbar) toolbar.style.display = '';
     if (btnNotifs) btnNotifs.classList.remove('active');
+    const btnHosts = document.getElementById('tabBtnHosts');
+    if (btnHosts) btnHosts.classList.remove('active');
     if (filterPlayer) filterPlayer.style.display = tab === 'player' ? 'inline-block' : 'none';
     const bodyEl = document.getElementById('usersIntelBody');
     if (bodyEl) bodyEl.scrollTop = 0;
@@ -2050,7 +2436,7 @@ function intelMoreFooter(shown, total) {
 }
 
 function renderUsersIntelContent(opts) {
-    if (usersIntelActiveTab === 'notifs') return; // تقرير الإشعارات يرسم نفسه
+    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts') return; // التقرير وجدول الهوستات يرسمان نفسيهما
     const keepScroll = !!(opts && opts.keepScroll);
     const statsGrid = document.getElementById('usersIntelStatsGrid');
     const searchInputEl = document.getElementById('intelSearchInput');
@@ -2691,7 +3077,7 @@ window.showGlobalBroadcastBanner = function (notif) {
             </div>
             ${notif.actionUrl ? `
             <div class="push-banner-actions">
-                <a href="${safeEsc(notif.actionUrl)}" class="push-action-btn" id="btnPushAction" onclick="if(window.mzMarkBroadcastClicked)window.mzMarkBroadcastClicked('${safeEsc(notif.id || '')}')">
+                <a href="${safeEsc(notif.actionUrl)}" class="push-action-btn" id="btnPushAction" data-notif-id="${safeEsc(notif.id || '')}">
                     <i class="fas fa-external-link-alt"></i> فتح الرابط / التفاصيل
                 </a>
             </div>
@@ -2721,12 +3107,14 @@ window.showGlobalBroadcastBanner = function (notif) {
                 margin: 0 0 10px;
                 border-radius: 12px;
                 overflow: hidden;
+                background: rgba(0,0,0,0.35);
             }
             .push-banner-image img {
                 display: block;
                 width: 100%;
-                max-height: 190px;
-                object-fit: cover;
+                height: auto;
+                max-height: min(240px, 38vh);
+                object-fit: contain;
             }
             .push-banner-inner {
                 background: linear-gradient(135deg, rgba(15, 23, 42, 0.98), rgba(9, 13, 20, 0.98));
@@ -2740,6 +3128,8 @@ window.showGlobalBroadcastBanner = function (notif) {
                 gap: 8px;
                 box-sizing: border-box;
                 text-align: right;
+                max-height: calc(100vh - 36px);
+                overflow-y: auto;
             }
             .push-banner-header {
                 display: flex;
@@ -2798,6 +3188,8 @@ window.showGlobalBroadcastBanner = function (notif) {
                 font-size: 13px;
                 margin: 0;
                 line-height: 1.5;
+                white-space: pre-line;
+                word-break: break-word;
             }
             .push-banner-actions {
                 margin-top: 4px;
@@ -2826,6 +3218,11 @@ window.showGlobalBroadcastBanner = function (notif) {
     }
 
     document.body.appendChild(banner);
+    // الضغط على زر الرابط يُحسب (المعرّف بيانات في سمة، لا نص داخل onclick)
+    const actBtn = banner.querySelector('#btnPushAction');
+    if (actBtn) actBtn.addEventListener('click', () => {
+        if (window.mzMarkBroadcastClicked) window.mzMarkBroadcastClicked(actBtn.getAttribute('data-notif-id') || '');
+    });
     requestAnimationFrame(() => {
         banner.classList.add('visible');
     });
@@ -7023,3 +7420,316 @@ window.mzAdminTempPin = async function (uid, name, phone) {
         Swal.fire({ icon: 'error', title: 'تعذر التعيين', text: (e && e.message) || 'تأكد من نشر الدالة adminSetTempPassword', background: '#151521', color: '#fff' });
     }
 };
+
+
+// =========================================================
+// 💬 ملاحظات العملاء (زر "رأيك يهمنا" في المشغل) — صفحة داخل "الإشعارات الواردة"
+// =========================================================
+// القراءة والتعديل عبر دالة adminFeedback وحدها (customer_feedback مغلقة في قواعد الحماية).
+// لا تُمسح مع "مسح الكل" ولا يشملها حد العشرة: تبقى حتى يؤرشفها المدير أو يحذفها.
+const BC_FB_CATS = {
+    bug: ['🐞', 'مشكلة', '#ef4444'],
+    stream: ['📡', 'سيرفر / بث', '#06b6d4'],
+    request: ['🎬', 'طلب محتوى', '#f59e0b'],
+    improve: ['✨', 'تحسين', '#8b5cf6'],
+    idea: ['💡', 'فكرة', '#facc15'],
+    rating: ['⭐', 'تقييم', '#ec4899']
+};
+const BC_FB_STATUS = {
+    new: ['جديدة', '#ec4899'],
+    progress: ['قيد المعالجة', '#f59e0b'],
+    done: ['تم الحل', '#22c55e'],
+    archived: ['مؤرشفة', '#64748b']
+};
+const BC_FB_CTYPE = { live: 'قناة', movie: 'فيلم', series: 'مسلسل', league: 'دوري / بطولة' };
+const BC_FB_QUICK = [
+    'شكراً لك على ملاحظتك 🙏 تم حل المشكلة، جرّب الآن وأخبرنا إن بقيت ✅',
+    'شكراً على اقتراحك الجميل 💡 أضفناه لخطة التطوير القادمة.',
+    'تمت إضافة طلبك 🎬 تجده الآن في المشغل، مشاهدة ممتعة!',
+    'نعتذر عن الإزعاج 🔧 نعمل على إصلاح المشكلة الآن وسنخبرك فور الانتهاء.',
+    'شكراً على تقييمك 💚 رأيك يساعدنا نطوّر مشغل الميزو.'
+];
+const bcFb = { items: [], stats: null, status: 'open', cat: 'all', q: '', loading: false, replyFor: '' };
+
+async function bcFbCall(action, extra) {
+    const fns = bcFns();
+    if (!fns) throw new Error('خدمة السيرفر غير متاحة في هذه الصفحة');
+    const res = await fns.httpsCallable('adminFeedback', { timeout: 60000 })(Object.assign({ action: action }, extra || {}));
+    return (res && res.data) || {};
+}
+
+function bcFbSetBadges(n) {
+    window._bcFbNew = n || 0;
+    const txt = n > 99 ? '99+' : String(n || '');
+    const sub = document.getElementById('bcFbBadge');
+    if (sub) { sub.textContent = txt; sub.classList.toggle('hidden', !n); }
+    const fab = document.getElementById('adminBroadcastFab');
+    if (fab) {
+        let b = fab.querySelector('.bc-fab-badge');
+        if (!b && n) { b = document.createElement('span'); b.className = 'bc-fab-badge'; fab.appendChild(b); }
+        if (b) { b.textContent = txt; b.style.display = n ? '' : 'none'; b.title = n + ' ملاحظة جديدة من العملاء'; }
+    }
+}
+
+/** عدد الملاحظات الجديدة (للشارات). صامت عند الفشل: الدالة قد لا تكون منشورة بعد. */
+async function bcFbRefreshCount() {
+    try {
+        const r = await bcFbCall('count');
+        bcFbSetBadges(r.new || 0);
+    } catch (e) { }
+}
+
+window.switchInboxSub = function (sub) {
+    const isFb = sub === 'fb';
+    const np = document.getElementById('bcInboxNotifPane');
+    const fp = document.getElementById('bcInboxFbPane');
+    if (np) np.style.display = isFb ? 'none' : 'block';
+    if (fp) fp.style.display = isFb ? 'block' : 'none';
+    const a = document.getElementById('bcSubNotif');
+    const b = document.getElementById('bcSubFb');
+    if (a) a.classList.toggle('active', !isFb);
+    if (b) b.classList.toggle('active', isFb);
+    if (isFb) loadFeedbackPanel();
+};
+
+/** يفتح صفحة الملاحظات مباشرة (من إشعار "ملاحظة جديدة" أو رابط index.html#feedback). */
+window.openFeedbackInbox = function () {
+    if (typeof openBroadcastModal !== 'function') return;
+    openBroadcastModal();
+    switchBroadcastTab('inbox');
+    switchInboxSub('fb');
+};
+
+window.loadFeedbackPanel = async function () {
+    const box = document.getElementById('bcFbBody');
+    if (!box) return;
+    if (!bcFb.items.length) box.innerHTML = '<div class="empty-state-sm" style="color:#64748b; text-align:center; padding:18px;"><i class="fas fa-spinner fa-spin"></i> جاري جلب الملاحظات...</div>';
+    bcFb.loading = true;
+    try {
+        const r = await bcFbCall('list');
+        bcFb.items = r.items || [];
+        bcFb.stats = r.stats || null;
+        bcFbSetBadges(bcFb.stats && bcFb.stats.counts ? bcFb.stats.counts.new || 0 : 0);
+        bcFbRender();
+    } catch (e) {
+        box.innerHTML = '<div class="bc-auto-card bc-auto-warn"><b>تعذر جلب ملاحظات العملاء.</b><br>' +
+            'إن كانت هذه أول مرة: يجب نشر دالتي السيرفر الجديدتين أولاً (submitFeedback و adminFeedback).<br><small>' + bcEsc(e.message || '') + '</small></div>';
+    } finally {
+        bcFb.loading = false;
+    }
+};
+
+function bcFbTime(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const diff = Date.now() - ms;
+    let rel;
+    if (diff < 60000) rel = 'الآن';
+    else if (diff < 3600000) rel = 'منذ ' + Math.round(diff / 60000) + ' دقيقة';
+    else if (diff < 86400000) rel = 'منذ ' + Math.round(diff / 3600000) + ' ساعة';
+    else rel = 'منذ ' + Math.round(diff / 86400000) + ' يوم';
+    const abs = d.toLocaleDateString('ar-LY', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('ar-LY', { hour: 'numeric', minute: '2-digit' });
+    return rel + ' · ' + abs;
+}
+
+function bcFbWa(phone) {
+    let p = String(phone || '').replace(/\D/g, '');
+    if (!p) return '';
+    if (p.startsWith('00')) p = p.slice(2);
+    else if (p.startsWith('0')) p = '218' + p.slice(1);
+    else if (p.length === 9) p = '218' + p;
+    return 'https://wa.me/' + p;
+}
+
+function bcFbVisible() {
+    const q = bcFb.q.trim().toLowerCase();
+    return bcFb.items.filter((it) => {
+        if (bcFb.status === 'open' && !(it.status === 'new' || it.status === 'progress')) return false;
+        if (bcFb.status !== 'open' && bcFb.status !== 'all' && it.status !== bcFb.status) return false;
+        if (bcFb.cat !== 'all' && it.category !== bcFb.cat) return false;
+        if (q) {
+            const hay = [it.name, it.phone, it.text, it.contentName, it.area, (it.issues || []).join(' '), (it.diag || {}).username].join(' ').toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+    });
+}
+
+function bcFbStatsHtml() {
+    const st = bcFb.stats;
+    if (!st) return '';
+    const c = st.counts || {};
+    const card = (label, val, color, extra) => '<div class="bc-fb-stat" style="--c:' + color + '"><b>' + val + '</b><span>' + label + '</span>' + (extra || '') + '</div>';
+    let h = '<div class="bc-fb-stats">' +
+        card('جديدة', c.new || 0, '#ec4899') +
+        card('قيد المعالجة', c.progress || 0, '#f59e0b') +
+        card('تم الحل', c.done || 0, '#22c55e') +
+        card('تقييم المشغل', st.ratingCount ? '★ ' + st.avgRating : '—', '#fbbf24', st.ratingCount ? '<small>' + st.ratingCount + ' تقييم</small>' : '') +
+        '</div>';
+    const tops = [];
+    if (st.topIssues && st.topIssues.length) tops.push('<span>🔁 أكثر مشكلة تكررت: <b>' + bcEsc(st.topIssues[0].name) + '</b> (' + st.topIssues[0].count + ')</span>');
+    if (st.topRequests && st.topRequests.length) tops.push('<span>🎬 أكثر طلب: <b>' + bcEsc(st.topRequests[0].name) + '</b> (' + st.topRequests[0].count + ')</span>');
+    if (tops.length) h += '<div class="bc-fb-tops">' + tops.join('') + '</div>';
+    return h;
+}
+
+function bcFbFiltersHtml() {
+    const st = [['open', 'الجديدة والمفتوحة'], ['done', 'تم الحل'], ['archived', 'الأرشيف'], ['all', 'الكل']];
+    const cats = [['all', 'كل الأنواع']].concat(Object.keys(BC_FB_CATS).map((k) => [k, BC_FB_CATS[k][0] + ' ' + BC_FB_CATS[k][1]]));
+    return '<div class="bc-fb-filters">' +
+        '<div class="bc-fb-seg">' + st.map(([k, l]) => '<button type="button" class="' + (bcFb.status === k ? 'on' : '') + '" onclick="bcFbFilter(\'status\',\'' + k + '\')">' + l + '</button>').join('') + '</div>' +
+        '<div class="bc-fb-row2">' +
+        '<select class="bc-fb-select" onchange="bcFbFilter(\'cat\', this.value)">' + cats.map(([k, l]) => '<option value="' + k + '"' + (bcFb.cat === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+        '<input type="search" class="bc-fb-search" placeholder="بحث بالاسم أو الرقم أو النص..." value="' + bcEsc(bcFb.q) + '" oninput="bcFbFilter(\'q\', this.value)">' +
+        '<button type="button" class="bc-fb-refresh" title="تحديث" onclick="loadFeedbackPanel()"><i class="fas fa-sync-alt"></i></button>' +
+        '</div></div>';
+}
+
+function bcFbChips(arr, cls) {
+    return (arr || []).map((x) => '<span class="bc-fb-chip ' + (cls || '') + '">' + bcEsc(x) + '</span>').join('');
+}
+
+function bcFbCardHtml(it) {
+    const cat = BC_FB_CATS[it.category] || ['💬', it.category, '#94a3b8'];
+    const sts = BC_FB_STATUS[it.status] || BC_FB_STATUS.new;
+    const idArg = bcEsc(JSON.stringify(it.id));
+    let body = '';
+    if (it.rating) body += '<div class="bc-fb-stars">' + '★'.repeat(it.rating) + '<span>' + '★'.repeat(5 - it.rating) + '</span></div>';
+    if (it.contentName) body += '<div class="bc-fb-line">🎞️ <b>' + bcEsc(BC_FB_CTYPE[it.contentType] || 'المحتوى') + ':</b> ' + bcEsc(it.contentName) + (it.contentYear ? ' (' + bcEsc(it.contentYear) + ')' : '') + '</div>';
+    if (it.area) body += '<div class="bc-fb-line">📍 <b>المكان:</b> ' + bcEsc(it.area) + '</div>';
+    if (it.when) body += '<div class="bc-fb-line">🕒 <b>متى:</b> ' + bcEsc(it.when) + '</div>';
+    if (it.issues && it.issues.length) body += '<div class="bc-fb-chips">' + bcFbChips(it.issues) + '</div>';
+    if (it.liked && it.liked.length) body += '<div class="bc-fb-line">👍 <b>أعجبه:</b></div><div class="bc-fb-chips">' + bcFbChips(it.liked, 'good') + '</div>';
+    if (it.disliked && it.disliked.length) body += '<div class="bc-fb-line">👎 <b>لم يعجبه:</b></div><div class="bc-fb-chips">' + bcFbChips(it.disliked, 'bad') + '</div>';
+    if (it.text) body += '<div class="bc-fb-text">' + bcEsc(it.text) + '</div>';
+    const dg = it.diag || {};
+    const dgRows = [['app', 'نسخة البرنامج'], ['platform', 'المنصة'], ['os', 'النظام'], ['device', 'الجهاز'], ['server', 'السيرفر'], ['username', 'يوزر المشغل'], ['lastContent', 'آخر ما شاهده'], ['speed', 'آخر قياس سرعة'], ['net', 'نوع الشبكة'], ['screen', 'الشاشة']]
+        .filter(([k]) => dg[k]).map(([k, l]) => '<div><span>' + l + '</span><b>' + bcEsc(dg[k]) + '</b></div>').join('');
+    if (dgRows) body += '<details class="bc-fb-diag"><summary>📱 معلومات الجهاز المرفقة</summary><div class="bc-fb-diag-grid">' + dgRows + '</div></details>';
+    if (it.replies && it.replies.length) {
+        body += '<div class="bc-fb-replies">' + it.replies.map((r) => '<div class="bc-fb-reply"><div class="bc-fb-reply-h">↩️ ردّك · ' + bcEsc(bcFbTime(r.at)) + '</div>' + bcEsc(r.text) + '</div>').join('') + '</div>';
+    }
+    const wa = bcFbWa(it.phone);
+    const who = '<div class="bc-fb-who"><i class="fas fa-user"></i> <b>' + bcEsc(it.name || 'عميل') + '</b>' +
+        (it.phone ? ' <span dir="ltr">' + bcEsc(it.phone) + '</span>' : '') +
+        (it.wantsContact ? ' <span class="bc-fb-flag">📞 يريد التواصل</span>' : '') +
+        (wa ? ' <a class="bc-fb-wa" href="' + bcEsc(wa) + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> واتساب</a>' : '') + '</div>';
+    let actions = '';
+    if (it.uid) actions += '<button type="button" class="bc-fb-btn reply" onclick="bcFbOpenReply(' + idArg + ')"><i class="fas fa-reply"></i> رد على العميل</button>';
+    else actions += '<span class="bc-fb-note">زائر بلا حساب: لا يمكن إرسال الرد كإشعار' + (wa ? '، تواصل معه بالواتساب' : '') + '</span>';
+    if (it.status !== 'progress' && it.status !== 'archived') actions += '<button type="button" class="bc-fb-btn" onclick="bcFbSetStatus(' + idArg + ',\'progress\')">⏳ قيد المعالجة</button>';
+    if (it.status !== 'done') actions += '<button type="button" class="bc-fb-btn ok" onclick="bcFbSetStatus(' + idArg + ',\'done\')">✅ تم الحل</button>';
+    if (it.status !== 'archived') actions += '<button type="button" class="bc-fb-btn" onclick="bcFbSetStatus(' + idArg + ',\'archived\')">🗄️ أرشفة</button>';
+    else actions += '<button type="button" class="bc-fb-btn" onclick="bcFbSetStatus(' + idArg + ',\'new\')">↩️ إرجاع</button>';
+    actions += '<button type="button" class="bc-fb-btn del" onclick="bcFbRemove(' + idArg + ')" title="حذف نهائي"><i class="fas fa-trash"></i></button>';
+    let replyBox = '';
+    if (bcFb.replyFor === it.id) {
+        replyBox = '<div class="bc-fb-replybox">' +
+            '<div class="bc-fb-quick">' + BC_FB_QUICK.map((q, i) => '<button type="button" onclick="bcFbQuick(' + i + ')">' + bcEsc(q.length > 42 ? q.slice(0, 42) + '…' : q) + '</button>').join('') + '</div>' +
+            '<textarea id="bcFbReplyText" rows="3" maxlength="600" placeholder="اكتب ردك هنا... سيصل للعميل كإشعار على جهازه"></textarea>' +
+            '<div class="bc-fb-replyrow"><label>بعد الرد اجعل الحالة: <select id="bcFbReplyStatus"><option value="done">✅ تم الحل</option><option value="progress">⏳ قيد المعالجة</option></select></label>' +
+            '<button type="button" class="bc-fb-btn reply" id="bcFbReplySend" onclick="bcFbSendReply(' + idArg + ')"><i class="fas fa-paper-plane"></i> إرسال الرد</button>' +
+            '<button type="button" class="bc-fb-btn" onclick="bcFbOpenReply(\'\')">إلغاء</button></div></div>';
+    }
+    return '<div class="bc-fb-card' + (it.status === 'new' ? ' is-new' : '') + '" style="--cat:' + cat[2] + '">' +
+        '<div class="bc-fb-head"><span class="bc-fb-cat">' + cat[0] + ' ' + bcEsc(cat[1]) + '</span>' +
+        '<span class="bc-fb-status" style="--s:' + sts[1] + '">' + sts[0] + '</span>' +
+        '<span class="bc-fb-time">' + bcEsc(bcFbTime(it.createdAt)) + '</span></div>' +
+        who + body + '<div class="bc-fb-actions">' + actions + '</div>' + replyBox + '</div>';
+}
+
+function bcFbRender() {
+    const box = document.getElementById('bcFbBody');
+    if (!box) return;
+    const list = bcFbVisible();
+    const empty = bcFb.items.length
+        ? '<div class="bc-fb-empty">لا توجد ملاحظات بهذا التصفية.</div>'
+        : '<div class="bc-fb-empty">💬 لا توجد ملاحظات من العملاء بعد.<br><small>تصل هنا من زر "رأيك يهمنا" الوردي في المشغل.</small></div>';
+    box.innerHTML = bcFbStatsHtml() + bcFbFiltersHtml() +
+        '<div class="bc-fb-list">' + (list.length ? list.map(bcFbCardHtml).join('') : empty) + '</div>';
+}
+
+window.bcFbFilter = function (k, v) {
+    bcFb[k] = v;
+    if (k === 'q') {
+        const box = document.getElementById('bcFbBody');
+        const listEl = box && box.querySelector('.bc-fb-list');
+        if (listEl) {
+            const list = bcFbVisible();
+            listEl.innerHTML = list.length ? list.map(bcFbCardHtml).join('') : '<div class="bc-fb-empty">لا نتائج.</div>';
+            return;
+        }
+    }
+    bcFbRender();
+};
+
+window.bcFbOpenReply = function (id) {
+    bcFb.replyFor = id || '';
+    bcFbRender();
+    const t = document.getElementById('bcFbReplyText');
+    if (t) t.focus();
+};
+
+window.bcFbQuick = function (i) {
+    const t = document.getElementById('bcFbReplyText');
+    if (t && BC_FB_QUICK[i]) { t.value = BC_FB_QUICK[i]; t.focus(); }
+};
+
+window.bcFbSendReply = async function (id) {
+    const t = document.getElementById('bcFbReplyText');
+    const s = document.getElementById('bcFbReplyStatus');
+    const btn = document.getElementById('bcFbReplySend');
+    const text = t ? t.value.trim() : '';
+    if (text.length < 2) { if (t) t.focus(); return; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الإرسال...'; }
+    try {
+        const r = await bcFbCall('reply', { id: id, text: text, status: s ? s.value : 'done' });
+        bcFb.replyFor = '';
+        if (typeof showToast === 'function') showToast(r.delivered ? 'تم إرسال ردك للعميل ✅' : 'تم حفظ الرد (العميل بلا حساب فلن يصله إشعار)', 'success');
+        await loadFeedbackPanel();
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('تعذر إرسال الرد: ' + (e.message || 'خطأ في الاتصال'), 'error');
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i> إرسال الرد'; }
+    }
+};
+
+window.bcFbSetStatus = async function (id, status) {
+    const it = bcFb.items.find((x) => x.id === id);
+    const prev = it ? it.status : '';
+    if (it) { it.status = status; bcFbRender(); }
+    try {
+        await bcFbCall('setStatus', { id: id, status: status });
+        await loadFeedbackPanel();
+    } catch (e) {
+        if (it) { it.status = prev; bcFbRender(); }
+        if (typeof showToast === 'function') showToast('تعذر تغيير الحالة: ' + (e.message || ''), 'error');
+    }
+};
+
+window.bcFbRemove = async function (id) {
+    let ok = false;
+    if (window.Swal && Swal.fire) {
+        const r = await Swal.fire({ title: 'حذف الملاحظة نهائياً؟', text: 'لا يمكن استرجاعها بعد الحذف. (الأرشفة تخفيها بدون حذف)', icon: 'warning', showCancelButton: true, confirmButtonText: 'نعم، احذف', cancelButtonText: 'إلغاء', confirmButtonColor: '#ef4444' });
+        ok = r.isConfirmed;
+    } else {
+        ok = window.confirm('حذف الملاحظة نهائياً؟');
+    }
+    if (!ok) return;
+    try {
+        await bcFbCall('remove', { id: id });
+        bcFb.items = bcFb.items.filter((x) => x.id !== id);
+        bcFbRender();
+        loadFeedbackPanel();
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('تعذر الحذف: ' + (e.message || ''), 'error');
+    }
+};
+
+function bcFbHashCheck() {
+    if (location.hash !== '#feedback') return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    if (typeof openFeedbackInbox === 'function') openFeedbackInbox();
+}
+window.addEventListener('hashchange', function () {
+    if (location.hash === '#feedback' && document.getElementById('adminBroadcastFab')) bcFbHashCheck();
+});

@@ -71,7 +71,146 @@ public final class Servers {
         return sb.toString();
     }
 
+    /** السيرفر بكوده، بهوسته الحالي (من قائمة المدير إن وُجدت فيها). */
     public static Server find(String code) {
-        return MAP.get(normalizeCode(code));
+        Server s = MAP.get(normalizeCode(code));
+        if (s == null) return null;
+        String live = LIVE.get(s.code);
+        return live == null || live.equals(s.host) ? s : new Server(s.code, live, s.name, s.logoRes);
+    }
+
+    // ---------------------------------------------------------------- هوستات المدير
+    //
+    // المدير العام يغيّر هوست أي سيرفر من "مركز العملاء" في الموقع (وثيقة server_hosts/current،
+    // قراءتها عامة). آخر قائمة وصلت تُحفظ في الجهاز، والحساب المحفوظ يأخذ هوست كوده منها عند كل
+    // قراءة (Store.accounts) فلا يعيد العميل تسجيل الدخول. الهوستات المكتوبة أعلاه احتياط فقط.
+
+    private static final String DOC_URL =
+            "https://firestore.googleapis.com/v1/projects/almez0-servers/databases/(default)/documents/server_hosts/current";
+    private static final String PREFS = "almezo_server_hosts";
+    private static final java.util.regex.Pattern HOST_RE =
+            java.util.regex.Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?$");
+
+    private static volatile Map<String, String> LIVE = new java.util.HashMap<>();
+    private static volatile boolean loaded = false;
+    private static volatile long lastFetch = 0;
+    private static final java.util.concurrent.atomic.AtomicBoolean fetching =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** هوست صالح فقط (http(s)://اسم[:منفذ] بلا مسار)، وإلا null: قيمة تالفة لا تكسر المشغل. */
+    static String cleanHost(String h) {
+        if (h == null) return null;
+        h = h.trim();
+        while (h.endsWith("/")) h = h.substring(0, h.length() - 1);
+        return HOST_RE.matcher(h).matches() ? h : null;
+    }
+
+    private static volatile android.content.Context appCtx;
+
+    /** فشل طلب للوحة IPTV: جلب قائمة المدير إن مضت دقيقة على آخر جلب. */
+    static void onPanelFailure() {
+        android.content.Context c = appCtx;
+        if (c != null) refresh(c, 60L * 1000, null);
+    }
+
+    /** تحميل آخر قائمة محفوظة في الجهاز (مرة واحدة في عمر العملية). */
+    public static void load(android.content.Context ctx) {
+        if (ctx != null && appCtx == null) appCtx = ctx.getApplicationContext();
+        if (loaded || ctx == null) return;
+        synchronized (Servers.class) {
+            if (loaded) return;
+            try {
+                String raw = ctx.getApplicationContext()
+                        .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                        .getString("hosts", null);
+                if (raw != null) LIVE = parse(new org.json.JSONObject(raw));
+            } catch (Throwable ignored) { }
+            loaded = true;
+        }
+    }
+
+    private static Map<String, String> parse(org.json.JSONObject o) {
+        Map<String, String> out = new java.util.HashMap<>();
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) {
+            String code = it.next();
+            String h = cleanHost(o.optString(code, null));
+            if (code.matches("\\d{3}") && h != null) out.put(code, h);
+        }
+        return out;
+    }
+
+    /** هوست الحساب الآن: قائمة المدير، ثم المحفوظ مع الحساب، ثم المكتوب هنا. */
+    public static String hostFor(String code, String stored) {
+        String c = normalizeCode(code);
+        String live = LIVE.get(c);
+        if (live != null) return live;
+        if (stored != null && !stored.isEmpty()) return stored;
+        Server s = MAP.get(c);
+        return s != null ? s.host : "";
+    }
+
+    /**
+     * جلب قائمة المدير في الخلفية (وثيقة واحدة، لا يمس سيرفرات IPTV). لا يتكرر قبل minGapMs.
+     * onChanged يُنادى على الخيط الرئيسي فقط إن تغيّر هوست أي سيرفر.
+     */
+    public static void refresh(android.content.Context ctx, long minGapMs, Runnable onChanged) {
+        if (ctx == null) return;
+        final android.content.Context app = ctx.getApplicationContext();
+        load(app);
+        if (System.currentTimeMillis() - lastFetch < minGapMs) return;
+        if (!fetching.compareAndSet(false, true)) return;
+        lastFetch = System.currentTimeMillis();
+        new Thread(() -> {
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) java.net.URI.create(docUrl()).toURL().openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(12000);
+                c.setUseCaches(false);
+                if (c.getResponseCode() != 200) return; // لا وثيقة بعد (لم يحفظ المدير شيئاً) = لا تغيير
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                }
+                org.json.JSONObject doc = new org.json.JSONObject(
+                        new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                org.json.JSONObject f = doc.getJSONObject("fields").getJSONObject("hosts")
+                        .getJSONObject("mapValue").optJSONObject("fields");
+                if (f == null) return;
+                org.json.JSONObject flat = new org.json.JSONObject();
+                java.util.Iterator<String> it = f.keys();
+                while (it.hasNext()) {
+                    String code = it.next();
+                    org.json.JSONObject v = f.optJSONObject(code);
+                    if (v != null) flat.put(code, v.optString("stringValue", ""));
+                }
+                Map<String, String> next = parse(flat);
+                if (next.isEmpty()) return;
+                boolean changed = !next.equals(LIVE);
+                LIVE = next;
+                app.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                        .edit().putString("hosts", new org.json.JSONObject(next).toString()).apply();
+                if (changed && onChanged != null) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(onChanged);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) c.disconnect();
+                fetching.set(false);
+            }
+        }, "server-hosts").start();
+    }
+
+    /** نسخة التطوير وحدها تقرأ القائمة من سيرفر الاختبار المحلي (المحاكي بلا إنترنت). */
+    private static String docUrl() {
+        try {
+            Class<?> dbg = Class.forName("com.almezo.servers.nat.DebugServers");
+            Object u = dbg.getMethod("serverHostsUrl").invoke(null);
+            if (u instanceof String && !((String) u).isEmpty()) return (String) u;
+        } catch (Throwable ignored) { }
+        return DOC_URL;
     }
 }

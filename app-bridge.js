@@ -912,11 +912,20 @@
          * سلوك تطبيق أندرويد (DashboardActivity.exitToHome).
          */
         function goHomeWithIntro() {
+            // site=1: داخل البرنامج يفتح الموقع للتصفح، لا بوابة البرنامج التي تعيد العميل للمشغل
             if (window.MizoIntro && window.MizoIntro.isDesktopApp()) {
-                window.MizoIntro.navigate('home', 'index.html');
+                window.MizoIntro.navigate('home', 'index.html?site=1');
             } else {
-                window.location.href = 'index.html';
+                window.location.href = 'index.html?site=1';
             }
+        }
+
+        /** داخل البرنامج والعميل يتصفح الموقع بزر الهوم (انظر index.html). */
+        function isAppSiteBrowsing() {
+            var inApp = !!(window.electronAPI && window.electronAPI.isElectron) || isCapacitor ||
+                !!window.AndroidNativeBridge || window.location.protocol === 'file:';
+            if (!inApp) return false;
+            try { return sessionStorage.getItem('mz_site_mode') === '1'; } catch (err) { return false; }
         }
 
         /**
@@ -976,8 +985,15 @@
                     else if (typeof showScreen === 'function') showScreen('dashboard-screen');
                     return;
                 }
-                // الشاشة الأولى: لا صفحة رئيسية للموقع داخل البرنامج، فلا ننتقل لأي مكان
-                e.stopPropagation();
+                // الشاشة الأولى: زر الهوم يفتح الموقع للتصفح مع افتتاحية "سيرفرات الميزو". لا نوقف الحدث
+                // فيُنفَّذ onclick المكتوب داخل الرابط (إلغاء ملء الشاشة) أثناء الافتتاحية.
+                var target = /^index\.html/i.test(href) ? href : 'index.html?site=1';
+                if (!/[?&]site=1\b/.test(target)) target = 'index.html?site=1';
+                if (window.MizoIntro && window.MizoIntro.isDesktopApp()) {
+                    window.MizoIntro.navigate('home', target);
+                } else {
+                    window.location.href = target;
+                }
             }, true);
         })();
 
@@ -1178,6 +1194,14 @@
                 return true;
             }
 
+            // الصفحة الرئيسية للموقع وقد فتحها العميل بزر الهوم من داخل البرنامج: الرجوع يعيده للمشغل
+            // (لا يغلق البرنامج وهو في الموقع). handlePlayerCardClick في index.html يُنهي وضع التصفح.
+            if (isAppSiteBrowsing() && typeof window.handlePlayerCardClick === 'function') {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                window.handlePlayerCardClick(null);
+                return true;
+            }
+
             if (fromNative) return 'exit';
 
             var now = Date.now();
@@ -1280,8 +1304,10 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.0.3';
+    const CURRENT_APP_VERSION = '2.0.4';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
+    // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
+    try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
 
     function compareVersions(v1, v2) {
         if (!v1 || !v2) return 0;
@@ -2450,6 +2476,8 @@
                     flex-direction: column;
                     gap: 8px;
                     box-sizing: border-box;
+                    max-height: calc(100vh - 36px);
+                    overflow-y: auto;
                 }
                 .push-banner-header {
                     display: flex;
@@ -2496,8 +2524,9 @@
                 .push-close-btn:hover {
                     color: #fff;
                 }
-                .push-banner-image { margin: 0 0 10px; border-radius: 12px; overflow: hidden; }
-                .push-banner-image img { display: block; width: 100%; max-height: 190px; object-fit: cover; }
+                /* الصورة كاملة بلا قص (كانت cover تقص أطرافها)، والنص كاملاً بأسطره */
+                .push-banner-image { margin: 0 0 10px; border-radius: 12px; overflow: hidden; background: rgba(0,0,0,0.35); }
+                .push-banner-image img { display: block; width: 100%; height: auto; max-height: min(240px, 38vh); object-fit: contain; }
                 .push-notif-title {
                     color: #fff;
                     font-size: 14.5px;
@@ -2510,6 +2539,8 @@
                     font-size: 13px;
                     margin: 0;
                     line-height: 1.45;
+                    white-space: pre-line;
+                    word-break: break-word;
                 }
                 .push-banner-actions {
                     margin-top: 4px;

@@ -290,7 +290,8 @@
         var btn = document.getElementById('mizoLangBtn');
         var en = isEnglish();
         if (btn) {
-            btn.querySelector('.lang-btn-label').textContent = en ? 'العربية' : 'English';
+            // زر دائري صغير (مثل الجرس والكرة): حرفان فقط بدل الكلمة الكاملة
+            btn.querySelector('.lang-btn-label').textContent = en ? 'ع' : 'EN';
             btn.title = en ? 'التبديل إلى العربية' : 'Switch to English';
         }
         var speedBtn = document.getElementById('mizoSpeedBtn');
@@ -312,7 +313,7 @@
             btn.className = 'lang-floating-trigger';
             btn.setAttribute('tabindex', '0');
             btn.innerHTML = '<span class="lang-btn-icon"><i class="fas fa-language"></i></span>' +
-                '<span class="lang-btn-label">English</span>';
+                '<span class="lang-btn-label">EN</span>';
             ai.parentNode.insertBefore(btn, ai.nextSibling);
         }
         btn.onclick = function (e) {

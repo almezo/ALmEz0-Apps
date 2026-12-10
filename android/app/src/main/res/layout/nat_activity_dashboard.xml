@@ -416,35 +416,44 @@
                 android:textSize="17sp" />
         </LinearLayout>
 
-        <!-- زر تغيير اللغة (عربي / إنجليزي) -->
-        <LinearLayout
+        <!-- زر "رأيك يهمنا" (ملاحظات العملاء): دائري وردي بين قياس السرعة وزر اللغة -->
+        <FrameLayout
+            android:id="@+id/dash_btn_feedback"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/nat_btn_feedback"
+            android:clickable="true"
+            android:contentDescription="رأيك يهمنا"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/fa_comment_heart" />
+        </FrameLayout>
+
+        <!-- زر تغيير اللغة: دائري بحجم الجرس والكرة، حرفان فقط (EN / ع) -->
+        <FrameLayout
             android:id="@+id/dash_btn_lang"
-            android:layout_width="wrap_content"
+            android:layout_width="58dp"
             android:layout_height="58dp"
             android:background="@drawable/nat_btn_lang"
             android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="20dp"
-            android:paddingEnd="22dp">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_marginEnd="10dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/fa_language"
-                app:tint="#FFFFFFFF" />
+            android:contentDescription="تغيير اللغة"
+            android:focusable="true">
 
             <TextView
                 android:id="@+id/dash_lang_label"
                 style="@style/NatText.ExtraBold"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="English"
+                android:layout_gravity="center"
+                android:text="EN"
                 android:textColor="#FFFFFFFF"
-                android:textSize="17sp" />
-        </LinearLayout>
+                android:textSize="18sp" />
+        </FrameLayout>
     </LinearLayout>
 </FrameLayout>

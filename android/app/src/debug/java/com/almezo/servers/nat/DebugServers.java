@@ -27,9 +27,19 @@ public final class DebugServers {
         return "http://10.0.2.2:8765/playerPing";
     }
 
+    /** ملاحظات العملاء (رأيك يهمنا) إلى سيرفر الاختبار بدل submitFeedback الحقيقي (فلا يصل شيء للمدير). */
+    public static String feedbackUrl() {
+        return "http://10.0.2.2:8765/submitFeedback";
+    }
+
     /** ملف الإصدار من سيرفر الاختبار (المحاكي بلا إنترنت) لتجربة صندوق التحديث. */
     public static String versionUrl() {
         return "http://127.0.0.1:8765/version.json";
+    }
+
+    /** قائمة هوستات المدير من سيرفر الاختبار بدل وثيقة server_hosts/current الحقيقية. */
+    public static String serverHostsUrl() {
+        return "http://127.0.0.1:8765/server_hosts";
     }
 
     public static String[] testServer() {

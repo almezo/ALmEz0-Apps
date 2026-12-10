@@ -140,6 +140,10 @@ public final class Xtream {
         }
         try {
             request(url, sink);
+        } catch (IOException e) {
+            // تعذّر الوصول للسيرفر: ربما غيّر المدير هوسته للتو، فنجلب قائمته (مرة في الدقيقة)
+            if (!"interrupted".equals(e.getMessage())) Servers.onPanelFailure();
+            throw e;
         } finally {
             PANEL_GATE.release();
         }

@@ -24,7 +24,24 @@
                     || !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
                     || !!window.AndroidNativeBridge
                     || window.location.protocol === 'file:';
+                // زر الهوم في المشغل (site=1): العميل طلب تصفح الموقع بنفسه، فتظهر الصفحة الرئيسية كاملة بلا
+                // بوابة ولا تحويل للمشغل، وتبقى كذلك أثناء تنقله بين صفحات الموقع (العلامة تُمسح عند فتح المشغل).
+                // المعامل يُزال من شريط العنوان دائماً (في المتصفح لا معنى له).
+                var siteReq = /[?&]site=1\b/.test(location.search);
+                if (siteReq) {
+                    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { }
+                }
                 if (!inApp) return;
+                if (siteReq) {
+                    try {
+                        sessionStorage.setItem('mz_site_mode', '1');
+                        // طلب "افتح المشغل بعد الدخول" متبقٍّ من البوابة لا يعيده للمشغل وهو يريد الموقع
+                        sessionStorage.removeItem('almezo_redirect_to_player');
+                    } catch (e) { }
+                }
+                var siteMode = siteReq;
+                try { siteMode = siteMode || sessionStorage.getItem('mz_site_mode') === '1'; } catch (e) { }
+                if (siteMode) return;
                 document.documentElement.classList.add('mz-app-gate');
                 if (/[?&]native=1\b/.test(location.search)) return;
                 var cached = localStorage.getItem('almezo_cached_user');
@@ -94,7 +111,7 @@
         })();
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4097.0">
+    <link rel="stylesheet" href="style.css?v=4100.0">
     <!-- تنسيق غطاء الإقلاع هنا لا في سمة style على العنصر: يُقرأ قبل جسم الصفحة فيُرسم
          الغطاء مع أول بكسل كما كان، دون تنسيق مضمّن (تحذير no-inline-styles). -->
     <style>
@@ -343,11 +360,11 @@
     <!-- سكربتات الموقع -->
     <script src="screen-adapter.js?v=4070.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4082.0"></script>
-    <script src="firebase-config.js?v=4102.0"></script>
+    <script src="app-bridge.js?v=4084.0"></script>
+    <script src="firebase-config.js?v=4103.0"></script>
     <script src="validation.js?v=4078.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="ui.js?v=4099.2"></script>
+    <script src="ui.js?v=4103.0"></script>
     <script src="whatsapp.js?v=4070.0"></script>
     <script>
         function openPlayerExclusiveModal(autoDownload) {
@@ -497,6 +514,8 @@
                 window.location.protocol === 'file:';
 
             if (isNative) {
+                // العودة للمشغل تُنهي تصفح الموقع: البوابة تعود كما هي (الرجوع مرتين يغلق البرنامج)
+                try { sessionStorage.removeItem('mz_site_mode'); } catch (e) { }
                 if (window.AlMeZ0App && typeof window.AlMeZ0App.lockLandscape === 'function') {
                     window.AlMeZ0App.lockLandscape();
                 }

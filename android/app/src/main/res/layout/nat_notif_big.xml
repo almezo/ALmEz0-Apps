@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- إشعار شريط الحالة بعد فتحه: العنوان والنص كاملين + الصورة كاملة بلا قص (BigPictureStyle يعرض سطراً واحداً من النص فقط).
+     حد أندرويد لهذا الجزء نحو 252dp. الصورة آخر عنصر وبلا ارتفاع ثابت: LinearLayout يقيس كل عنصر بما بقي من
+     المساحة، فتأخذ الصورة ما تبقى بعد النص وتصغر بنسبتها (adjustViewBounds) بدل أن تدفع النص خارج الإشعار. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/nb_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+        android:textDirection="firstStrong"
+        android:textAlignment="textStart"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/nb_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textAppearance="@style/TextAppearance.Compat.Notification"
+        android:textSize="13sp"
+        android:textDirection="firstStrong"
+        android:textAlignment="textStart"
+        android:maxLines="8"
+        android:ellipsize="end" />
+
+    <ImageView
+        android:id="@+id/nb_image"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:adjustViewBounds="true"
+        android:maxHeight="170dp"
+        android:scaleType="fitCenter"
+        android:contentDescription="@null" />
+</LinearLayout>

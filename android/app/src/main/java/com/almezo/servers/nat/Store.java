@@ -31,6 +31,7 @@ public final class Store {
         sp = ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         pos = ctx.getApplicationContext().getSharedPreferences(POS_PREFS, Context.MODE_PRIVATE);
         migratePositions();
+        Servers.load(ctx); // آخر قائمة هوستات من المدير، قبل أول قراءة للحسابات
     }
 
     /** نقل نقاط الاستئناف القديمة من الملف الرئيسي مرة واحدة (بلا فقدان لما شاهده العميل). */
@@ -84,7 +85,8 @@ public final class Store {
                 Models.Account a = new Models.Account();
                 a.id = o.optString("id");
                 a.serverCode = o.optString("serverCode");
-                a.host = o.optString("host");
+                // الهوست الحالي لسيرفر الحساب (قد يكون المدير غيّره بعد حفظ الحساب)
+                a.host = Servers.hostFor(a.serverCode, o.optString("host"));
                 a.username = o.optString("username");
                 a.password = o.optString("password");
                 a.userInfoJson = o.optString("userInfo", "{}");

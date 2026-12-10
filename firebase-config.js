@@ -3212,15 +3212,18 @@ window.MizoLedger = (function () {
                         .limit(8)
                         .onSnapshot(function (secSnap) {
                             if (!secSnap || secSnap.empty) return;
+                            // تنبيه الأخطاء يصل للمدير إشعاراً فقط (هاتفه عبر FCM من السيرفر، وهنا نافذة
+                            // منبثقة إن كانت الصفحة مفتوحة لحظتها)، ثم يُحذف نهائياً: لا يُعرض في صندوق
+                            // الإشعارات ولا يبقى في القاعدة. سجل الحركات الكامل باقٍ في غرفة المراقبة.
+                            // الحذف يجلب الدفعة التالية في نفس المستمع، فيُفرغ المتراكم القديم تدريجياً.
                             var secFresh = [];
                             secSnap.forEach(function (doc) {
                                 var data = doc.data() || {};
                                 data.id = doc.id;
                                 var ts = parseInt(data.timestamp || '0', 10);
-                                if (data.active === false) return;
-                                if (!ts || Date.now() - ts > WINDOW_MS) return;
-                                if (alreadySeen(doc.id, ts)) return;
-                                secFresh.push(data);
+                                var fresh = data.active !== false && ts && Date.now() - ts <= 10 * 60 * 1000 && !alreadySeen(doc.id, ts);
+                                if (fresh) secFresh.push(data);
+                                try { doc.ref.delete().catch(function () { }); } catch (e) { }
                             });
                             if (secFresh.length > 0) {
                                 secFresh.sort(function (a, b) { return (parseInt(b.timestamp, 10) || 0) - (parseInt(a.timestamp, 10) || 0); });
@@ -3230,9 +3233,6 @@ window.MizoLedger = (function () {
                                 }
                                 queue = [latestSec];
                                 pump(show);
-                                if (typeof window.mzRefreshBellNotifs === 'function') {
-                                    window.mzRefreshBellNotifs();
-                                }
                             }
                         }, function (err) {
                             console.warn('[SecAlerts] Listener notice:', err && err.message);
@@ -3260,6 +3260,9 @@ window.MizoLedger = (function () {
 (function () {
     var SEEN_KEY = 'almezo_notifcenter_seen';
     var WINDOW_DAYS = 30;
+    var MAX_ITEMS = 10;
+    var CLEARED_KEY = 'mz_notif_cleared_at';
+    var clearedRemote = 0, clearedRemoteLoaded = false;
     var cache = [];
 
     function store() {
@@ -3323,24 +3326,97 @@ window.MizoLedger = (function () {
                 mine.forEach(push);
             } catch (e) { }
 
-            // إذا كان المستخدم هو المدير العام، نجلب تنبيهاته الأمنية الخاصة من admin_security_alerts
-            try {
-                var usr = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-                var isAdm = (uid === '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1' || (usr && usr.role === 'admin'));
-                if (isAdm) {
-                    var secAlerts = await db.collection('admin_security_alerts')
-                        .orderBy('timestamp', 'desc').limit(40).get();
-                    secAlerts.forEach(push);
+            // تنبيهات الأخطاء الأمنية للمدير لا تُعرض في الصندوق: تصله إشعاراً على الهاتف لحظتها
+            // ثم تُحذف (انظر مستمع admin_security_alerts أعلاه). سجلها الكامل في غرفة المراقبة.
+
+            // المدير: ما قبل آخر "مسح الكل" لا يظهر في صندوقه (على كل أجهزته)
+            if (isAdminUser()) {
+                if (!clearedRemoteLoaded) {
+                    try {
+                        var aSnap = await db.collection('admins').doc(uid).get();
+                        clearedRemote = (aSnap.exists && Number((aSnap.data() || {}).notifClearedAt)) || 0;
+                    } catch (e) { }
+                    clearedRemoteLoaded = true;
                 }
-            } catch (e) {
-                console.warn('[mzNotifs] Error loading admin security alerts:', e);
+                var cut = Math.max(clearedRemote, localClearedAt());
+                if (cut) out = out.filter(function (n) { return (n.timestamp || 0) > cut; });
             }
         }
 
         out.sort(function (a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
-        cache = out.slice(0, 60);
+        // الصندوق: أحدث 10 فقط، والأقدم يختفي تلقائياً مع وصول الجديد. تنبيه انتهاء الاشتراك الخاص
+        // بالعميل (أحدثه، خلال 10 أيام من إرساله) لا تزيحه الإشعارات التلقائية: يبقى من ضمن العشرة.
+        var expNote = null;
+        for (var i = 0; i < out.length; i++) {
+            if (out[i].kind === 'subscription_expiry') { expNote = out[i]; break; }
+        }
+        if (expNote && Date.now() - (expNote.timestamp || 0) > 10 * 24 * 60 * 60 * 1000) expNote = null;
+        var top = out.filter(function (n) { return n !== expNote && n.kind !== 'subscription_expiry'; })
+            .slice(0, expNote ? MAX_ITEMS - 1 : MAX_ITEMS);
+        if (expNote) {
+            top.push(expNote);
+            top.sort(function (a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
+        }
+        cache = top;
         return cache;
     }
+
+    function isAdminUser() {
+        try {
+            var u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+            var usr = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+            return !!((u && u.uid === '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1') || (usr && usr.role === 'admin'));
+        } catch (e) { return false; }
+    }
+
+    /** حذف كل تنبيهات الأخطاء المتبقية نهائياً (دفعات، والمدير وحده يملك الحذف). */
+    async function purgeSecurityAlerts(db) {
+        for (var round = 0; round < 10; round++) {
+            var snap = await db.collection('admin_security_alerts').limit(200).get();
+            if (!snap || snap.empty) return;
+            var batch = db.batch();
+            snap.forEach(function (d) { batch.delete(d.ref); });
+            await batch.commit();
+            if (snap.size < 200) return;
+        }
+    }
+
+    function localClearedAt() {
+        try { return parseInt(localStorage.getItem(CLEARED_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+    }
+
+    /**
+     * "مسح الكل" في صندوق المدير: يُفرغ صندوقه هو فقط على كل أجهزته (الإشعارات العامة تبقى عند
+     * العملاء كما هي)، ويحذف ما بقي من تنبيهات الأخطاء نهائياً.
+     */
+    window.mzClearAdminInbox = async function () {
+        if (!isAdminUser()) return;
+        var ok = true;
+        try {
+            if (typeof showConfirm === 'function') {
+                ok = await showConfirm('سيُفرغ صندوق إشعاراتك أنت فقط.\nالإشعارات المرسلة للعملاء تبقى عندهم كما هي.\n\nهل تريد المتابعة؟',
+                    { title: 'مسح كل الإشعارات', okText: 'نعم، امسح الكل' });
+            } else ok = confirm('مسح كل إشعارات صندوقك؟');
+        } catch (e) { }
+        if (!ok) return;
+        var now = Date.now();
+        try { localStorage.setItem(CLEARED_KEY, String(now)); } catch (e) { }
+        clearedRemote = now;
+        clearedRemoteLoaded = true;
+        var db = store();
+        var uid = myUid();
+        if (db && uid) {
+            try { await db.collection('admins').doc(uid).set({ notifClearedAt: now }, { merge: true }); } catch (e) { }
+            try { await purgeSecurityAlerts(db); } catch (e) { }
+        }
+        var list = await fetchNotifications();
+        paintBadge(list);
+        var adminBox = document.getElementById('adminInboxList');
+        if (adminBox) render(list, adminBox);
+        var bellBox = document.getElementById('mzNotifList');
+        if (bellBox) render(list, bellBox);
+        if (typeof showToast === 'function') showToast('تم مسح كل الإشعارات من صندوقك', 'success');
+    };
 
     window.mzRefreshBellNotifs = async function () {
         try {

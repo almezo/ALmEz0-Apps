@@ -62,6 +62,12 @@ public final class InAppBanner {
         }
     }
 
+    /** هل إحدى شاشات المشغل الأصلي ظاهرة الآن (لا صفحة الويب)؟ */
+    public static boolean hasNativeScreen() {
+        Activity a = current.get();
+        return a != null && !a.isFinishing();
+    }
+
     /** تُنادى من onPause. */
     public static void detach(Activity a) { if (current.get() == a) current = new WeakReference<>(null); }
 
@@ -138,7 +144,8 @@ public final class InAppBanner {
         t.setTextColor(0xFFFFFFFF);
         t.setTextSize(16);
         t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        t.setMaxLines(1);
+        // العنوان والنص كاملين (كانا سطراً وسطرين فقط فيضيع آخر الإشعار). حد احتياطي للنصوص اليدوية الطويلة جداً.
+        t.setMaxLines(3);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(t);
         if (message != null && !message.trim().isEmpty()) {
@@ -146,18 +153,24 @@ public final class InAppBanner {
             m.setText(message);
             m.setTextColor(0xFFCBD5E1);
             m.setTextSize(13.5f);
-            m.setMaxLines(2);
+            m.setMaxLines(9);
             m.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            m.setLineSpacing(2 * dp, 1f);
             texts.addView(m);
         }
         if (image != null && !image.trim().isEmpty()) {
+            // الصورة كاملة بلا قص (كانت تُقص لتملأ 120dp): بعرض المربع وبنسبتها الأصلية، بحد أقصى
+            // 40% من ارتفاع الشاشة حتى يبقى النص ظاهراً على الهاتف بالعرض وأثناء الفيديو
             ImageView pic = new ImageView(a);
-            pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            pic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            pic.setAdjustViewBounds(true);
+            int screenH = root.getHeight() > 0 ? root.getHeight() : a.getResources().getDisplayMetrics().heightPixels;
+            pic.setMaxHeight(Math.max(Math.round(90 * dp), Math.min(Math.round(220 * dp), Math.round(screenH * 0.4f))));
             pic.setClipToOutline(true);
             GradientDrawable rb = new GradientDrawable();
             rb.setCornerRadius(10 * dp);
             pic.setBackground(rb);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(120 * dp));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             plp.topMargin = Math.round(8 * dp);
             texts.addView(pic, plp);
             try { com.bumptech.glide.Glide.with(a).load(image.trim()).into(pic); } catch (Throwable ignored) { }

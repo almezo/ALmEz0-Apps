@@ -28,6 +28,29 @@ import java.util.List;
 public final class NotificationsDialog {
 
     static final String SEEN_KEY = "notif_inbox_seen_ts";
+    /** الصندوق: أحدث 10 فقط، والأقدم يختفي تلقائياً مع وصول الجديد. */
+    static final int MAX_ITEMS = 10;
+
+    /**
+     * محتوى الصندوق: الإشعارات العامة + بطاقة اشتراك هذا الجهاز (ExpiryReminder.inboxItem) مرتبة
+     * بالأحدث، أحدث 10 فقط. pub = null (تعذّر الاتصال) يبقى null إن لم توجد بطاقة اشتراك.
+     */
+    static List<JSONObject> inbox(android.content.Context c, List<JSONObject> pub) {
+        JSONObject exp = ExpiryReminder.inboxItem(c);
+        if (pub == null && exp == null) return null;
+        // بطاقة الاشتراك تبقى في الصندوق ما دامت قائمة (لا تزيحها الإشعارات الأحدث، فالعميل المنتهي
+        // اشتراكه يجدها دائماً)، وتُحسب من العشرة: معها 9 إشعارات عامة فقط.
+        List<JSONObject> all = new java.util.ArrayList<>();
+        if (pub != null) all.addAll(pub);
+        java.util.Collections.sort(all, (x, y) -> Long.compare(y.optLong("ts"), x.optLong("ts")));
+        int room = exp != null ? MAX_ITEMS - 1 : MAX_ITEMS;
+        if (all.size() > room) all = new java.util.ArrayList<>(all.subList(0, room));
+        if (exp != null) {
+            all.add(exp);
+            java.util.Collections.sort(all, (x, y) -> Long.compare(y.optLong("ts"), x.optLong("ts")));
+        }
+        return all;
+    }
 
     public interface CountCallback { void onCount(int unread); }
 
@@ -41,7 +64,10 @@ public final class NotificationsDialog {
             int n = 0;
             try {
                 long seen = parseLong(store.getString(SEEN_KEY, "0"));
-                for (JSONObject o : BroadcastNotifier.fetchRecent(20)) if (o.optLong("ts") > seen) n++;
+                List<JSONObject> pub = null;
+                try { pub = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
+                List<JSONObject> box = inbox(a, pub);
+                if (box != null) for (JSONObject o : box) if (o.optLong("ts") > seen) n++;
             } catch (Throwable ignored) { }
             final int fn = n;
             ui.post(() -> { if (!a.isFinishing()) cb.onCount(fn); });
@@ -107,7 +133,7 @@ public final class NotificationsDialog {
         Xtream.IO.execute(() -> {
             List<JSONObject> items = null;
             try { items = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
-            final List<JSONObject> fi = items;
+            final List<JSONObject> fi = inbox(a, items);
             ui.post(() -> {
                 if (!d.isShowing()) return;
                 progress.setVisibility(View.GONE);
@@ -163,13 +189,16 @@ public final class NotificationsDialog {
         }
         String img = o.optString("image", "").trim();
         if (!img.isEmpty()) {
+            // الصورة كاملة بلا قص (كانت تُقص لتملأ 150dp): بعرض البطاقة وبنسبتها الأصلية، بحد أقصى 260dp
             android.widget.ImageView pic = new android.widget.ImageView(a);
-            pic.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            pic.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            pic.setAdjustViewBounds(true);
+            pic.setMaxHeight(Math.round(260 * dp));
             pic.setClipToOutline(true);
             GradientDrawable rb = new GradientDrawable();
             rb.setCornerRadius(10 * dp);
             pic.setBackground(rb);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(150 * dp));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             plp.topMargin = Math.round(8 * dp);
             box.addView(pic, plp);
             try { com.bumptech.glide.Glide.with(a).load(img).into(pic); } catch (Throwable ignored) { }
@@ -186,7 +215,7 @@ public final class NotificationsDialog {
         final boolean hasLink = url.matches("(?i)^https?://\\S+$");
         if (hasLink) {
             TextView open = new TextView(a);
-            open.setText(Lang.t(a, "فتح الرابط ←"));
+            open.setText(o.has("linkText") ? o.optString("linkText") : Lang.t(a, "فتح الرابط ←"));
             open.setTextColor(0xFF4ADE80);
             open.setTextSize(13);
             open.setTypeface(open.getTypeface(), Typeface.BOLD);
@@ -196,7 +225,7 @@ public final class NotificationsDialog {
         // إشعار فيلم/مسلسل: صفحته في المشغل (غير موجود في سيرفر العميل = لا شيء)
         final ContentLink content = hasLink ? null : ContentLink.fromJson(o);
         box.setOnClickListener(v -> {
-            NotifTracker.click(a, nid);
+            if (!o.optBoolean("local")) NotifTracker.click(a, nid); // بطاقة الاشتراك محلية: لا تُحسب
             if (content != null) {
                 ContentLink.open(a, content, null, d::dismiss);
                 return;
