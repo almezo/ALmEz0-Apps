@@ -1304,7 +1304,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.0.4';
+    const CURRENT_APP_VERSION = '2.0.5';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -2057,6 +2057,28 @@
                 direction: rtl;
                 position: relative;
                 box-sizing: border-box;
+                /* لا يتجاوز طول الشاشة: الوصف الطويل كان يدفع زر التحديث خارجها. "ما الجديد" يُمرَّر والأزرار تبقى ظاهرة */
+                max-height: calc(100vh - 32px);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .inapp-center-card > * { flex-shrink: 0; }
+            .inapp-center-card > .inapp-center-notes {
+                flex: 0 1 auto;
+                min-height: 64px;
+                overflow-y: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior: contain;
+            }
+            .inapp-center-card > .inapp-center-notes::-webkit-scrollbar { width: 6px; }
+            .inapp-center-card > .inapp-center-notes::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 6px; }
+            @media (max-height: 620px) {
+                .inapp-update-overlay { padding: 10px; }
+                .inapp-center-card { padding: 18px 20px; max-height: calc(100vh - 20px); }
+                .inapp-center-card .inapp-center-icon-glow { display: none; }
+                .inapp-center-card .inapp-center-desc { margin-bottom: 10px; font-size: 13.5px; }
+                .inapp-center-card .inapp-center-notes { margin-bottom: 12px; }
             }
             @keyframes inappCardScaleIn {
                 from { opacity: 0; transform: scale(0.88); }

@@ -114,13 +114,24 @@ public final class UpdateDialog {
         d.setCancelable(!mandatory);
         d.setCanceledOnTouchOutside(false);
 
-        FrameLayout frame = new FrameLayout(a);
+        // الصندوق لا يتجاوز طول الشاشة أبداً: الوصف الطويل كان يدفع زر التحديث خارجها فلا يمكن
+        // الوصول إليه. الوسط (الشرح + ما الجديد) يُمرَّر، والأزرار ثابتة في الأسفل ظاهرة دائماً.
+        FrameLayout frame = new FrameLayout(a) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int cap = a.getResources().getDisplayMetrics().heightPixels - Math.round(28 * dp);
+                int size = View.MeasureSpec.getSize(heightSpec);
+                int lim = View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap);
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(Math.max(lim, Math.round(200 * dp)), View.MeasureSpec.AT_MOST));
+            }
+        };
+        final boolean shortScreen = a.getResources().getDisplayMetrics().heightPixels / dp < 600;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        int p = Math.round(26 * dp);
-        box.setPadding(p, Math.round(24 * dp), p, p);
+        int p = Math.round((shortScreen ? 20 : 26) * dp);
+        box.setPadding(p, Math.round((shortScreen ? 16 : 24) * dp), p, Math.round((shortScreen ? 16 : 26) * dp));
         box.setBackground(round(0xFF111723, 24 * dp, Math.round(1.5f * dp), 0x33FFFFFF));
         frame.addView(box);
 
@@ -131,7 +142,8 @@ public final class UpdateDialog {
         icon.setTextSize(30);
         icon.setGravity(Gravity.CENTER);
         icon.setBackground(round(0x2622C55E, 40 * dp, Math.round(2 * dp), 0x6622C55E));
-        box.addView(icon, new LinearLayout.LayoutParams(Math.round(72 * dp), Math.round(72 * dp)));
+        // الشاشات القصيرة (هاتف بالعرض / تلفاز): الأيقونة الكبيرة تأخذ مساحة الوصف والأزرار
+        if (!shortScreen) box.addView(icon, new LinearLayout.LayoutParams(Math.round(72 * dp), Math.round(72 * dp)));
 
         // شارة النسخة
         TextView badge = new TextView(a);
@@ -143,18 +155,32 @@ public final class UpdateDialog {
         badge.setPadding(bp, Math.round(5 * dp), bp, Math.round(5 * dp));
         badge.setBackground(round(mandatory ? 0x26EF4444 : 0x2622C55E, 20 * dp, Math.round(1 * dp), mandatory ? 0x66EF4444 : 0x6622C55E));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = Math.round(14 * dp);
+        blp.topMargin = Math.round((shortScreen ? 0 : 14) * dp);
         box.addView(badge, blp);
 
         TextView title = text(a, mandatory ? "يتوفر إصدار جديد ومطلوب للبرنامج" : "يتوفر إصدار جديد للبرنامج", 21, 0xFFFFFFFF, true);
         title.setPadding(0, Math.round(10 * dp), 0, Math.round(6 * dp));
         box.addView(title);
 
+        // الوسط القابل للتمرير: ارتفاعه 0 بوزن 1، فيأخذ ما يلزمه إن اتسعت الشاشة، ويتقلص (ويُمرَّر)
+        // إن لم تتسع، فتبقى الأزرار تحته داخل الشاشة
+        final android.widget.ScrollView mid = new android.widget.ScrollView(a);
+        mid.setFillViewport(false);
+        mid.setVerticalFadingEdgeEnabled(true);
+        mid.setFadingEdgeLength(Math.round(22 * dp));
+        mid.setScrollbarFadingEnabled(false);
+        mid.setFocusable(false);
+        LinearLayout midBox = new LinearLayout(a);
+        midBox.setOrientation(LinearLayout.VERTICAL);
+        midBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        mid.addView(midBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(mid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         TextView desc = text(a, "", 14.5f, 0xFFCBD5E1, false);
         desc.setText(Html.fromHtml(mandatory
                 ? "يجب تثبيت الإصدار الجديد <b>v" + version + "</b> للمتابعة، لضمان استقرار المشغل وتحديث السيرفرات وجودة البث."
                 : "يتوفر الإصدار الجديد <b>v" + version + "</b> متضمناً تحسينات وميزات جديدة. يمكنك التحديث الآن أو الاستمرار في الاستخدام والتحديث لاحقاً."));
-        box.addView(desc);
+        midBox.addView(desc);
 
         if (notes != null && !notes.trim().isEmpty()) {
             LinearLayout nb = new LinearLayout(a);
@@ -171,11 +197,11 @@ public final class UpdateDialog {
             nb.addView(nv);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nlp.topMargin = Math.round(14 * dp);
-            box.addView(nb, nlp);
+            midBox.addView(nb, nlp);
         }
 
         final TextView start = button(a, "⬇  تنزيل وتثبيت التحديث الآن", 0xFF16A34A, dp);
-        box.addView(start, btnLp(dp, 52, 18));
+        box.addView(start, btnLp(dp, 52, shortScreen ? 12 : 18));
 
         final TextView later = button(a, "🕒  المتابعة والتحديث لاحقاً", 0x0FFFFFFF, dp);
         if (!mandatory) box.addView(later, btnLp(dp, 46, 10));
@@ -310,8 +336,22 @@ public final class UpdateDialog {
         later.setOnClickListener(v -> { dismissedVersion = version; d.dismiss(); });
         installNow.setOnClickListener(v -> install(a, apkFile(a)));
 
+        // الريموت: الأسهم فوق/تحت على زر التحديث تمرّر "ما الجديد" أولاً، وعند نهايته تنتقل للزر التالي كالعادة
+        ((NatDialog) d).setKeyInterceptor(ev -> {
+            int k = ev.getKeyCode();
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_UP && k != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            if (d.getCurrentFocus() != start || start.getVisibility() != View.VISIBLE) return false;
+            int dir = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1;
+            if (!mid.canScrollVertically(dir)) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN) mid.smoothScrollBy(0, dir * Math.round(mid.getHeight() * 0.6f));
+            return true;
+        });
+
         d.setContentView(frame);
-        if (d.getWindow() != null) d.getWindow().setLayout(Math.round(520 * dp), ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (d.getWindow() != null) {
+            int maxW = a.getResources().getDisplayMetrics().widthPixels - Math.round(24 * dp);
+            d.getWindow().setLayout(Math.min(Math.round(520 * dp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         d.setOnDismissListener(x -> { if (showing == d) showing = null; });
         showing = d;
         d.show();
