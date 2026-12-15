@@ -1,9 +1,10 @@
 {
     "name": "almezo-servers",
-    "version": "2.1.0",
+    "version": "2.1.5",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
+        "studio": "node scripts/studio-templates.js && node scripts/studio-local.js",
         "prepare:app": "node scripts/prepare-app.js",
         "export:hosting": "node scripts/export-hosting.js",
         "electron:dev": "electron .",
@@ -35,6 +36,7 @@
         },
         "files": [
             "electron/**/*",
+            "studio*.js", "studio*.css", "studio.html",
             "screen-adapter.js",
             "app-bridge.js",
             "ai-config.js",
@@ -42,6 +44,7 @@
             "index.html",
             "admin-dashboard.html",
             "admin-dashboard.js",
+            "company-codes.js",
             "app-details.html",
             "data.js",
             "devices.html",

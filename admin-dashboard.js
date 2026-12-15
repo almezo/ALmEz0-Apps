@@ -164,7 +164,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 1. حماية الصفحة والتحقق من الصلاحيات (المدير فقط)
     auth.onAuthStateChanged(async (firebaseUser) => {
         if (!firebaseUser) {
-            window.location.replace('index.html');
+            // لا نطرد فوراً: الجلسة قد تكون في طريقها للاستعادة (انظر mzWhenNoUser في firebase-config.js)
+            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
+            else window.location.replace('index.html');
             return;
         }
 
@@ -375,13 +377,20 @@ document.addEventListener('DOMContentLoaded', () => {
             const companyIncs = COMPANY_CONFIG.map(c => {
                 const cd = companyBalancesDocs[c.id] || {};
                 const resetMs = cd.resetAt && typeof cd.resetAt.toMillis === 'function' ? cd.resetAt.toMillis() : null;
-                let fold = 0;
+                let fold = 0, foldFixedSales = 0, foldFixedDue = 0;
                 docs.forEach(t => {
                     const x = t.data();
                     if (x.type !== 'sale' || x.method !== c.method) return;
-                    if (resetMs === null || window.MizoLedger.timeOf(x) > resetMs) fold += parseFloat(x.price) || 0;
+                    if (resetMs === null || window.MizoLedger.timeOf(x) > resetMs) {
+                        fold += parseFloat(x.price) || 0;
+                        // مبيعات بحصة ثابتة (VIP بعد تشغيل الأكواد): يُحفظ مستحقها كما هو
+                        if (isFixedShareSale(x)) {
+                            foldFixedSales += parseFloat(x.price) || 0;
+                            foldFixedDue += parseFloat(x.almezoShare) || 0;
+                        }
+                    }
                 });
-                return { id: c.id, fold };
+                return { id: c.id, fold, foldFixedSales, foldFixedDue };
             });
 
             // 5) كل شيء في معاملة واحدة، ويُرفض إن أُقفل الحساب من جهاز آخر في نفس الوقت
@@ -396,7 +405,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     tx.update(u.ref, upd);
                 });
                 companyIncs.forEach(c => {
-                    if (c.fold) tx.set(db.collection('companyBalances').doc(c.id), { salesAdjustment: FV.increment(c.fold) }, { merge: true });
+                    if (c.fold) {
+                        const upd = { salesAdjustment: FV.increment(c.fold) };
+                        if (c.foldFixedSales) upd.fixedSalesAdjustment = FV.increment(c.foldFixedSales);
+                        if (c.foldFixedDue) upd.fixedDueAdjustment = FV.increment(c.foldFixedDue);
+                        tx.set(db.collection('companyBalances').doc(c.id), upd, { merge: true });
+                    }
                 });
                 tx.set(ledgerRef, {
                     cutoff: cutoffTs,
@@ -487,6 +501,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // إجمالي المبيعات = مجموع كل عمليات البيع بهذه الطريقة منذ آخر تصفية (resetAt)
     // مطلوب كاش = إجمالي المبيعات × نسبة الشركة (يُحسب تلقائياً، حي)
     // =============================================
+    /** مبيعة شركة حصتها ثابتة محفوظة معها (VIP بعد تشغيل أكواد الشركات). */
+    function isFixedShareSale(t) {
+        return !!(t && t.shareFixed === true && t.almezoShare !== undefined && t.almezoShare !== null && !isNaN(parseFloat(t.almezoShare)));
+    }
+
     function renderCompanyBalances() {
         const grid = document.getElementById('companyBalancesGrid');
         if (!grid) return;
@@ -501,6 +520,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const receivedTotal = parseFloat(companyDoc.receivedTotal) || 0;
 
             let liveSales = 0;
+            let liveFixedSales = 0;
+            let liveFixedDue = 0;
             transactionsDocs.forEach(tDoc => {
                 const tData = tDoc.data();
                 if (tData.type === 'sale' && tData.method === company.method) {
@@ -509,13 +530,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     // وبعد آخر إقفال للحساب: ما قبله أُضيف إلى salesAdjustment لحظة الإقفال
                     if ((!resetAt || (ts && ts > resetAt)) && (!window.MizoLedger || window.MizoLedger.counts(tData))) {
                         liveSales += parseFloat(tData.price) || 0;
+                        if (isFixedShareSale(tData)) {
+                            liveFixedSales += parseFloat(tData.price) || 0;
+                            liveFixedDue += parseFloat(tData.almezoShare) || 0;
+                        }
                     }
                 }
             });
 
             // إجمالي المبيعات = المبيعات الحية من العمليات + أي تعديل يدوي (يشمل حسابات قديمة قبل الموقع)
             const totalSales = liveSales + salesAdjustment;
-            const cashDue = (totalSales * customPercent) - receivedTotal;
+            // المبيعات بحصة ثابتة (VIP بنسبة الشركة 6% من تاريخ تشغيل الأكواد) يُحسب مستحقها كما حُفظ
+            // معها، والباقي بنسبة الشركة المعتادة
+            const fixedSales = liveFixedSales + (parseFloat(companyDoc.fixedSalesAdjustment) || 0);
+            const fixedDue = liveFixedDue + (parseFloat(companyDoc.fixedDueAdjustment) || 0);
+            const cashDue = ((totalSales - fixedSales) * customPercent) + fixedDue - receivedTotal;
             const percentLabel = Math.round(customPercent * 100);
 
             html += `
@@ -528,7 +557,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <button type="button" class="settle-company-btn" onclick="editCompanyBalance('${company.id}', '${company.label}', ${totalSales}, ${percentLabel}, ${receivedTotal})"><i class="fas fa-edit"></i> تعديل</button>
                         </div>
                     </div>
-                    <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 15px;">نسبة المستحق من إجمالي المبيعات: ${percentLabel}%</p>
+                    <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 15px;">نسبة المستحق من إجمالي المبيعات: ${percentLabel}%${fixedSales > 0 ? ` — منها VIP ${fixedSales.toFixed(2)} د.ل (مستحقك ${fixedDue.toFixed(2)})` : ''}</p>
                 </div>
 
                 <div class="staff-balances-container company-balances-subcontainer">
@@ -740,6 +769,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     window.initCompanySalesSection = function () {
+        // الافتراضي (كل الشركات + الشهر الحالي) يُضبط مرة واحدة عند فتح اللوحة فقط. كانت هذه الدالة
+        // تُنادى مع كل تحديث حي للعمليات (أي بيع من أي مندوب، أو تعديل سعر من المدير نفسه)، فتمحو
+        // الفترة والشركة اللتين اختارهما المدير وترجعهما للافتراضي بعد كل تعديل.
+        if (window._companySalesInitDone) {
+            window.searchCompanySales();
+            return;
+        }
         const select = document.getElementById('companyFilterSelect');
         if (select) {
             select.value = 'all';
@@ -748,6 +784,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const startEl = document.getElementById('companyStartDate');
         const endEl = document.getElementById('companyEndDate');
         if (!startEl || !endEl) return;
+        window._companySalesInitDone = true;
 
         // إعادة التواريخ إلى الشهر الحالي الافتراضي
         const def = window.getDefaultCompanyMonthRange();
@@ -912,7 +949,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (loadedFrom && (!startDate || startDate < loadedFrom)) {
             const key = (startDate ? startDate.getTime() : 0) + '_' + (endDate ? endDate.getTime() : 0);
             if (window._companyArchive && window._companyArchive.key === key) {
-                sourceDocs = window._companyArchive.docs;
+                // ما قبل بداية التحميل الحي من النسخة المجلوبة، وما بعده من البيانات الحية نفسها:
+                // بيع جديد أو تعديل يظهر فوراً حتى لو كانت الفترة المختارة تبدأ قبل آخر إقفال
+                const cut = loadedFrom.getTime();
+                const older = window._companyArchive.docs.filter(d => {
+                    const t = d.data().timestamp;
+                    return t && t.toDate().getTime() < cut;
+                });
+                sourceDocs = older.concat(transactionsDocs);
             } else {
                 container.innerHTML = '<div class="table-empty-message mt-20"><i class="fas fa-spinner fa-spin"></i> جاري جلب مبيعات الفترة...</div>';
                 let q = db.collection('transactions');
@@ -994,6 +1038,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     isCustom = false;
                 }
 
+                // حصة VIP الثابتة (6% للشركة من تاريخ تشغيل الأكواد) ليست تعديلاً يدوياً
+                item.isFixedVip = isFixedShareSale(tData) && !tData.isCustomShare;
+                if (item.isFixedVip) isCustom = false;
+
                 item.price = price;
                 item.almezoShare = almezoShare;
                 item.companyShare = companyShare;
@@ -1047,6 +1095,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     const almezoShare = item.almezoShare;
                     const companyShare = item.companyShare;
                     const isCustom = item.isCustom;
+                    const fixedPct = item.isFixedVip ? (parseFloat(item.data.fixedCompanyPct) || Math.round(companyShare * 100 / (price || 1))) : null;
+                    const rowAlmezoPct = fixedPct !== null ? 100 - fixedPct : almezoPercentLabel;
+                    const rowCompanyPct = fixedPct !== null ? fixedPct : companyPercentLabel;
 
                     const dateShort = item.date.toLocaleDateString('en-GB');
                     const timeShort = item.date.toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' });
@@ -1054,7 +1105,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const staffName = (window.staffNamesCache && window.staffNamesCache[tData.staffId])
                         ? escH(window.staffNamesCache[tData.staffId].split(' ')[0])
                         : (tData.staffName ? tData.staffName.split(' ')[0] : (tData.performedBy || 'مندوب'));
-                    const productDisplay = (tData.product || 'منتج') + (tData.duration ? ` - ${tData.duration}` : '');
+                    const productDisplay = (tData.product || 'منتج') + (tData.duration ? ` - ${tData.duration}` : '')
+                        + (tData.companyCode ? `<br><span style="direction:ltr;unicode-bidi:isolate;font-family:Consolas,monospace;font-size:0.75rem;color:#38bdf8;" title="كود الشركة${tData.companyCodeCustomer ? ' — الزبون: ' + tData.companyCodeCustomer : ''}">🔑 ${tData.companyCode}</span>` : '');
 
                     rowsHtml += `
                         <tr>
@@ -1069,12 +1121,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             <td class="col-share-almezo" style="font-weight:700; color:#4ade80;">
                                 ${almezoShare.toFixed(2)} <span class="curr-lbl">د.ل</span>
                                 ${isCustom ? '<span class="custom-share-badge" title="تم تعديل الحصة يدوياً"><i class="fas fa-pen"></i> مخصص</span>' : ''}
+                                ${fixedPct !== null ? `<span class="custom-share-badge" style="background:rgba(56,189,248,0.15);color:#38bdf8;" title="نسبة الشركة الثابتة لاشتراكات VIP">VIP ${fixedPct}%</span>` : ''}
                             </td>
                             <td class="col-share-company" style="font-weight:700; color:#fbbf24;">
                                 ${companyShare.toFixed(2)} <span class="curr-lbl">د.ل</span>
                             </td>
                             <td class="col-actions">
-                                <button type="button" class="btn-edit-share" onclick="openEditCompanySaleShareModal('${item.id}', '${encodeURIComponent((item.data.product || 'منتج') + (item.data.duration ? ' - ' + item.data.duration : '')).replace(/'/g, '%27')}', ${price}, ${almezoShare}, ${companyShare}, '${cConfig.id}', '${encodeURIComponent(cConfig.label)}', ${almezoPercentLabel}, ${companyPercentLabel})" title="تعديل الحصص يدوياً لهذه المبيعة">
+                                <button type="button" class="btn-edit-share" onclick="openEditCompanySaleShareModal('${item.id}', '${encodeURIComponent((item.data.product || 'منتج') + (item.data.duration ? ' - ' + item.data.duration : '')).replace(/'/g, '%27')}', ${price}, ${almezoShare}, ${companyShare}, '${cConfig.id}', '${encodeURIComponent(cConfig.label)}', ${rowAlmezoPct}, ${rowCompanyPct})" title="تعديل الحصص يدوياً لهذه المبيعة">
                                     <i class="fas fa-edit"></i> <span class="edit-share-btn-text">تعديل</span>
                                 </button>
                             </td>
@@ -1432,7 +1485,18 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             if (btn) { btn.innerHTML = 'جاري الحفظ...'; btn.disabled = true; }
 
+            let fixedVip = false;
             if (isRestored) {
+                try { const cur = await db.collection('transactions').doc(txId).get(); fixedVip = !!(cur.exists && cur.data().shareFixed === true); } catch (e) { }
+            }
+            if (isRestored && fixedVip) {
+                await db.collection('transactions').doc(txId).update({
+                    price: salePrice,
+                    almezoShare: almezoShare,
+                    companyShare: companyShare,
+                    isCustomShare: firebase.firestore.FieldValue.delete()
+                });
+            } else if (isRestored) {
                 await db.collection('transactions').doc(txId).update({
                     price: salePrice,
                     almezoShare: firebase.firestore.FieldValue.delete(),
@@ -1458,10 +1522,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
+            // مبيعات الفترات القديمة (قبل آخر إقفال) محفوظة نسخةً في الذاكرة: نحدّث هذه العملية فيها،
+            // وإلا عاد الجدول يعرض السعر القديم فيبدو أن التعديل لم يُحفظ ويُعاد مرة أخرى
+            try {
+                const arch = window._companyArchive;
+                if (arch && Array.isArray(arch.docs)) {
+                    const fresh = await db.collection('transactions').doc(txId).get();
+                    const i = arch.docs.findIndex(d => d.id === txId);
+                    if (i !== -1 && fresh.exists) arch.docs[i] = fresh;
+                }
+            } catch (e) { console.warn('archive refresh failed', e); window._companyArchive = null; }
+
             window.closeEditCompanySaleShareModal();
             if (typeof showToast === 'function') showToast('تم حفظ وتحديث سعر وحصص العملية بنجاح', 'success');
 
-            // تحديث العرض فوراً
+            // تحديث العرض فوراً بنفس الشركة والفترة المختارتين
             if (window.searchCompanySales) window.searchCompanySales();
         } catch (err) {
             console.error('Error saving company sale share:', err);

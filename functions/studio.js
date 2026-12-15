@@ -1,0 +1,153 @@
+'use strict'
+const {onCall,HttpsError}=require('firebase-functions/v2/https')
+const {onSchedule}=require('firebase-functions/v2/scheduler')
+const {getFirestore}=require('firebase-admin/firestore')
+const {defineSecret}=require('firebase-functions/params')
+const {isDeepStrictEqual:equal}=require('node:util')
+const gemini=defineSecret('GEMINI_API_KEY')
+const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
+const record=value=>value&&typeof value==='object'&&!Array.isArray(value)
+function requireOwner(req){
+ if(req.auth?.uid!==owner)throw new HttpsError('permission-denied','المدير العام فقط')
+}
+function check(condition,msg='بيانات غير صالحة'){
+ if(!condition)throw new HttpsError('failed-precondition',msg)
+}
+function validateProduct(p){
+ check(record(p)&&Object.keys(p).every(k=>['name','description','logo','plans','created','category'].includes(k)))
+ if(p.created||p.category!==undefined)check(p.created===true&&['iptv','smartApps','vip'].includes(p.category)&&p.name&&p.plans)
+ if(p.name!==undefined)check(typeof p.name==='string'&&p.name.trim()&&p.name.length<160)
+ if(p.description!==undefined)check(typeof p.description==='string'&&p.description.length<16000)
+ if(p.logo!==undefined)check(typeof p.logo==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|photo\/[\w .-]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(p.logo))
+ if(p.plans!==undefined){
+  check(Array.isArray(p.plans)&&p.plans.length>0&&p.plans.length<=100)
+  for(const plan of p.plans){
+   check(record(plan)&&typeof plan.duration==='string'&&plan.duration.trim()&&!/[<>"'\\]/.test(plan.duration))
+   const price=String(plan.price).match(/^(\d+(?:\.\d{1,2})?)\s*(?:د\.ل|LYD)?$/i)
+   check(price&&Number(price[1])>0,'سعر غير صالح')
+   if(plan.originalPrice)check(/^[0-9]+(?:\.[0-9]{1,2})?\s*(?:د\.ل|LYD)?$/i.test(plan.originalPrice)&&parseFloat(plan.originalPrice)>Number(price[1]))
+   if(plan.badge)check(typeof plan.badge==='string'&&plan.badge.length<=50)
+  }
+ }
+}
+function validate(content){
+ check(record(content)&&Buffer.byteLength(JSON.stringify(content))<780000)
+ check(Object.keys(content).every(k=>['elements','blocks','theme','pages','order','products'].includes(k)))
+ for(const k of ['elements','blocks','theme','pages','order','products'])check(record(content[k]))
+ for(const [id,patch] of Object.entries(content.products)){
+  check(/^[\w-]{1,150}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id))
+  validateProduct(patch)
+ }
+ for(const obj of [...Object.values(content.elements),...Object.values(content.blocks)]){
+  check(record(obj))
+  if(obj.href)check(typeof obj.href==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|tel:\+?\d+|#[\w-]+|[\w-]+\.html(?:\?(?:id|studioPage)=[\w%-]+)?)$/.test(obj.href))
+ }
+}
+async function commit(tx,db,draft,job){
+ const pub=db.doc('studioPublished/current')
+ const old=(await tx.get(pub)).data()||{version:0,content:{elements:{},blocks:{},pages:{},order:{},theme:{},products:{}}}
+ check(old.version===draft.base,'تغير الإصدار المنشور')
+ const content={...draft.content};delete content.trash
+ validate(content)
+ const previous=structuredClone(old.content)
+ const changes=[]
+ for(const [id,patch] of Object.entries(content.products)){
+  if(equal(patch,old.content.products[id]))continue
+  const ref=db.collection('products').doc(id)
+  const snap=await tx.get(ref)
+  if(patch.created&&!old.content.products[id]?.created){
+   check(!snap.exists&&/^studio_[a-f0-9]{32}$/.test(id)&&!/[<>"'\\]/.test(patch.name),'اسم أو معرّف مكرر')
+   const {created,...fields}=patch
+   changes.push({ref,delta:{...fields,sortOrder:Date.now()},create:true})
+   continue
+  }
+  check(snap.exists,'لم يعد المنتج موجودًا')
+  const data=snap.data(),delta={}
+  for(const [key,value] of Object.entries(patch)){
+   if(['name','created','category'].includes(key)||equal(value,old.content.products[id]?.[key]))continue
+   check(equal(data[key]??'',draft.original?.[id]?.[key]??''),'تغير المنتج أثناء التحرير. أعد المراجعة')
+   if(equal(data[key],value))continue
+   ;(previous.products[id]??={})[key]=data[key]??''
+   delta[key]=value
+  }
+  if(Object.keys(delta).length)changes.push({ref,delta})
+ }
+ check(changes.length<=150,'قسّم التعديلات إلى دفعات أصغر')
+ const at=Date.now(),version=old.version+1
+ if(draft.expiry){
+  const reverted=structuredClone(content),original={}
+  for(const [id,p] of Object.entries(reverted.products)){
+   for(const plan of p.plans||[])if(plan.originalPrice){
+    original[id]={plans:content.products[id].plans}
+    plan.price=plan.originalPrice;delete plan.originalPrice
+   }
+  }
+  if(Object.keys(original).length){
+   const end=db.collection('studioJobs').doc()
+   tx.create(end,{rev:draft.rev+1,base:version,due:draft.expiry,content:reverted,original,status:'pending'})
+  }
+ }
+ tx.create(db.doc('studioVersions/'+old.version),{version:old.version,content:previous,at,actor:owner})
+ for(const {ref,delta,create} of changes)create?tx.create(ref,delta):tx.update(ref,delta)
+ tx.set(pub,{version,content,at})
+ const dr=db.doc('studioDrafts/current')
+ if(!job||job.sameDraft)tx.set(dr,{rev:draft.rev+1,base:version,content})
+ if(job)tx.update(job.ref,{status:'published',version,at})
+ return {version}
+}
+exports.studioPublish=onCall(async req=>{
+ requireOwner(req)
+ const db=getFirestore(),{cancel,base,rev,due,expiry}=req.data||{}
+ return db.runTransaction(async tx=>{
+  if(cancel){
+   check(/^[A-Za-z0-9]{20}$/.test(cancel))
+   const ref=db.doc('studioJobs/'+cancel)
+   check((await tx.get(ref)).data()?.status==='pending')
+   tx.update(ref,{status:'cancelled'})
+   return {cancelled:true}
+  }
+  const draft=(await tx.get(db.doc('studioDrafts/current'))).data()
+  check(draft&&draft.rev===rev&&draft.base===base,'أعد فتح المسودة')
+  if(expiry)check(Number.isSafeInteger(expiry)&&expiry>(due||Date.now()))
+  draft.expiry=expiry||0
+  if(due){
+   check(Number.isSafeInteger(due)&&due>Date.now())
+   const ref=db.collection('studioJobs').doc()
+   tx.create(ref,{...draft,status:'pending',due})
+   return {id:ref.id}
+  }
+  return commit(tx,db,draft)
+ })
+})
+exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/Tripoli'},async()=>{
+ const db=getFirestore()
+ const jobs=await db.collection('studioJobs').where('status','==','pending').get()
+ for(const j of jobs.docs){
+  if(j.data().due>Date.now())continue
+  try{
+   await db.runTransaction(async tx=>{
+    const draft=(await tx.get(j.ref)).data()
+    if(draft?.status!=='pending')return
+    const active=(await tx.get(db.doc('studioDrafts/current'))).data()
+    await commit(tx,db,draft,{ref:j.ref,sameDraft:active?.rev===draft.rev})
+   })
+  }catch(e){
+   if(e.code!=='failed-precondition')throw e
+   await db.runTransaction(async tx=>{
+    if((await tx.get(j.ref)).data()?.status==='pending')tx.update(j.ref,{status:'conflict'})
+   })
+  }
+ }
+})
+exports.studioSuggest=onCall({secrets:[gemini]},async req=>{
+ requireOwner(req)
+ const prompt=String(req.data?.prompt||'').trim().slice(0,1200)
+ check(prompt)
+ const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',{
+  method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gemini.value().split(/[,\s]+/)[0]},
+  body:JSON.stringify({contents:[{parts:[{text:'اكتب نصًا عربيًا قصيرًا للموقع حسب الطلب دون أكواد أو أسعار مختلقة. '+prompt}]}]}),
+  signal:AbortSignal.timeout(20000)
+ })
+ if(!res.ok)throw new HttpsError('unavailable','تعذر إعداد الاقتراح')
+ return (await res.json()).candidates?.[0]?.content?.parts?.[0]?.text?.slice(0,2000)||''
+})

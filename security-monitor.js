@@ -41,7 +41,9 @@
     // =============================================
     auth.onAuthStateChanged(async function (user) {
         if (!user) {
-            kickOut(user);
+            // لا نطرد فوراً: الجلسة قد تكون في طريقها للاستعادة (انظر mzWhenNoUser في firebase-config.js)
+            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => kickOut(null));
+            else kickOut(user);
             return;
         }
 

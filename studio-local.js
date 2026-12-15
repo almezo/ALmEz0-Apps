@@ -1,0 +1,1 @@
+if(location.origin==='http://127.0.0.1:4178'||location.protocol==='file:')window.offlineCatalog=Object.entries(siteData).flatMap(([category,items])=>items.map(item=>({...item,category,logo:item.logo==='photo/iboplayer.jpeg'?'photo/iboplayer.jpg':item.logo})))

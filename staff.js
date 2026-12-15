@@ -23,8 +23,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 1. حماية الصفحة والتحقق من الصلاحيات
     auth.onAuthStateChanged(async (firebaseUser) => {
         if (!firebaseUser) {
-            // لم يسجل الدخول، إعادة توجيه
-            window.location.replace('index.html');
+            // لم يسجل الدخول: لا نطرد فوراً، فالجلسة قد تكون في طريقها للاستعادة (mzWhenNoUser في firebase-config.js)
+            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
+            else window.location.replace('index.html');
             return;
         }
 
@@ -1364,7 +1365,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     saleData.splitDetails = splitDetails;
                 }
 
-                await db.collection('transactions').add(saleData);
+                // بيع بكود شركة: المبيعة تُسجَّل ويُحرق الكود معاً من السيرفر (company-codes.js)
+                const codeSale = window.MizoCodes ? window.MizoCodes.pending : null;
+                if (codeSale) {
+                    if (method !== codeSale.info.method) throw new Error('طريقة الدفع لازم تكون ' + codeSale.info.method + ' لمبيعة الكود');
+                    await window.MizoCodes.redeem({
+                        price: saleData.price,
+                        commission: saleData.commission,
+                        points: saleData.inventoryPointsDeducted
+                    });
+                    saleData.companyCode = codeSale.info.code;
+                } else {
+                    // نسبة الشركة الثابتة في مبيعات VIP بطرق دفع الشركات (من تاريخ تشغيل الأكواد)
+                    const vipShare = window.MizoCodes ? window.MizoCodes.vipShare(saleData.method, saleData.category, saleData.price) : null;
+                    if (vipShare) Object.assign(saleData, vipShare);
+                    await db.collection('transactions').add(saleData);
+                }
 
                 // توجيه الخصم تلقائياً للمخزن الصحيح فقط في حال تحديد منتج ووجود نقاط للخصم
                 if (isProductSpecified && pointsToDeduct > 0) {
@@ -1399,11 +1415,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         category: 'sales',
                         severity: 'success',
                         title: 'تسجيل مبيعة مندوب: ' + (saleData.product || ''),
-                        details: { product: saleData.product, duration: saleData.duration, price: saleData.price, method: saleData.method, inventoryPointsDeducted: saleData.inventoryPointsDeducted }
+                        details: { product: saleData.product, duration: saleData.duration, price: saleData.price, method: saleData.method, inventoryPointsDeducted: saleData.inventoryPointsDeducted, companyCode: saleData.companyCode || '' }
                     });
                 }
 
-                if (typeof showToast === 'function') showToast('تم تسجيل المبيعة بنجاح', 'success');
+                if (typeof showToast === 'function') showToast(saleData.companyCode ? 'تم تسجيل المبيعة وحرق الكود بنجاح' : 'تم تسجيل المبيعة بنجاح', 'success');
+                if (window.MizoCodes) window.MizoCodes.clear();
                 resetSaleForm();
 
                 const pointsInputAfter = document.getElementById('salePoints');

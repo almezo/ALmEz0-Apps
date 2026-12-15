@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..');
+require('./studio-templates.js');
 const outDir = path.resolve(rootDir, 'www');
 
 // Clean or create www
@@ -48,6 +49,7 @@ for (const file of rootFiles) {
         // Ignore python scripts, php scripts, dotfiles, lockfiles, etc.
         if (
             allowedExtensions.includes(ext) &&
+            !file.name.startsWith('.') &&
             !excludedFileNames.includes(file.name) &&
             !file.name.endsWith('.py') &&
             !file.name.endsWith('.php') &&

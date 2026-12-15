@@ -67,6 +67,9 @@
             <div class="main-category-card staff-card right-text form-card">
                 <h3 class="staff-form-title"><i class="fas fa-cart-plus"></i> تسجيل مبيعة جديدة</h3>
 
+                <!-- التحقق من أكواد الشركات وبيعها (company-codes.js) -->
+                <div id="ccStaff"></div>
+
                 <div class="staff-form-group">
                     <label for="saleProductCategory"><i class="fas fa-tags"></i> نوع المنتج</label>
                     <select id="saleProductCategory" class="staff-input staff-product-select" title="نوع المنتج">
@@ -354,15 +357,17 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
 
     <!-- html2canvas for image export -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
-    <script src="firebase-config.js?v=4103.0"></script>
+    <script src="firebase-config.js?v=4104.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4104.0"></script>
-    <script src="staff.js?v=4077.0"></script>
+    <script src="ui.js?v=4105.0"></script>
+    <script src="staff.js?v=4079.0"></script>
+    <script src="company-codes.js?v=1.1"></script>
 </body>
 
 </html>

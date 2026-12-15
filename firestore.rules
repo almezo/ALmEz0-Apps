@@ -2,6 +2,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isStudioOwner() {
+      return request.auth != null && request.auth.uid == '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1';
+    }
+    match /studioPublished/current { allow read: if true; }
+    match /studioDrafts/current { allow read, write: if isStudioOwner(); }
+    match /studioVersions/{id} { allow read: if isStudioOwner(); }
+    match /studioJobs/{id} { allow read: if isStudioOwner(); }
     function isAdmin() {
       return request.auth != null && (
         request.auth.uid == '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1' || 
@@ -123,6 +130,24 @@ service cloud.firestore {
       allow delete: if request.auth != null && (isAdmin() || request.auth.uid == resource.data.staffId);
       // السماح للمدير فقط بتعديل عملية موجودة (تصحيح سعر/منتج/طريقة دفع بالخطأ)
       allow update: if isAdmin();
+    }
+
+    // أكواد شركات التوزيع: الأكواد وعدّاد محاولات التحقق مغلقة تماماً (من دوال السيرفر فقط، حتى لا
+    // تُقرأ أو تُخمَّن). الدفعات يقرؤها المدير لقائمته، والإعدادات (الرموز والأسعار ونسبة VIP)
+    // يقرؤها المندوب أيضاً لتعبئة نموذج المبيعة، ولا يعدّلها إلا المدير.
+    match /company_codes/{codeId} {
+      allow read, write: if false;
+    }
+    match /company_code_rate/{uid} {
+      allow read, write: if false;
+    }
+    match /company_code_batches/{batchId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /company_code_settings/{docId} {
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
 
     match /activity_logs/{logId} {

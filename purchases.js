@@ -20,7 +20,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     auth.onAuthStateChanged(async (user) => {
         if (!user) {
-            window.location.replace('index.html');
+            // لا نطرد فوراً: الجلسة قد تكون في طريقها للاستعادة (انظر mzWhenNoUser في firebase-config.js)
+            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
+            else window.location.replace('index.html');
             return;
         }
         let isAdmin = (user.uid === ADMIN_UID);

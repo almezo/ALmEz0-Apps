@@ -226,6 +226,7 @@ window.renderCurrentPage = function () {
     if (document.getElementById('iptv-container')) renderIptvList('iptv-container');
     if (window.location.pathname.includes('server-details')) renderDetails('iptv');
     if (window.location.pathname.includes('app-details')) renderDetails('smartApps');
+    if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
 };
 
 function checkFABMode() {
@@ -328,7 +329,25 @@ function checkFABMode() {
 
             // إضافة الأزرار للحاويات المخصصة لها
             fabContainerRight.appendChild(broadcastFab);
+            // التعديل المباشر للأسعار والمحتوى يبقى لكل المدراء كما كان
             fabContainerRight.appendChild(editFab);
+            // زر منفصل لاستوديو الميزو — للمالك فقط
+            if (user.uid === ADMIN_UID && window.MZContent) {
+                const studioFab = document.createElement('button');
+                studioFab.id = 'adminStudioFab';
+                studioFab.className = 'floating-btn studio-fab';
+                studioFab.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i>';
+                studioFab.title = 'فتح استوديو الميزو';
+                studioFab.style.background = 'linear-gradient(135deg, #ffb300, #ff6f00, #e65100)';
+                studioFab.style.border = '1.5px solid rgba(255, 224, 130, 0.55)';
+                studioFab.style.boxShadow = '0 4px 15px rgba(255, 143, 0, 0.45)';
+                studioFab.onclick = function () {
+                    var cu = firebase.auth().currentUser; if (!cu || cu.uid !== ADMIN_UID) return;
+                    if (isEditMode) { if (typeof showToast === 'function') showToast('اقفل وضع التعديل أولاً', 'info'); return; }
+                    location.href = 'studio.html?from=' + encodeURIComponent(location.pathname.split('/').pop() + location.search);
+                };
+                fabContainerRight.appendChild(studioFab);
+            }
             fabContainerRight.appendChild(securityFab);
 
             fabContainerLeft.appendChild(reportsFab);
@@ -3457,6 +3476,7 @@ function renderHomeCards() {
     lastHomeCardsHtml = html;
     renderKeepingEdits(container, html);
     if (isRepeatRender) container.classList.add('cards-no-entrance');
+    if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
 }
 
 // تشغيل فوري لكروت الصفحة الرئيسية لضمان ظهورها حتى لو تأخر فايربيز أو في بيئات TV Box الضعيفة

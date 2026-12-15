@@ -392,6 +392,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getMessaging } = require("firebase-admin/messaging");
 if (!getApps().length) initializeApp();
+Object.assign(exports, require("./studio"));
 
 // الإرسال الفعلي والعدّادات والإشعارات التلقائية في notifications.js
 const sports = require("./sports")({ aiCallGemini, GEMINI_API_KEY, logger });
@@ -1784,3 +1785,9 @@ exports.clearMustChangePassword = onCall(async (request) => {
 // =============================================
 const feedback = require("./feedback")({ AI_ADMIN_UID, logger, logClientIp, logQuotaCount, logResolveUser });
 Object.assign(exports, feedback.functions);
+
+// =============================================
+// أكواد شركات التوزيع: إنتاج واستيراد (المدير)، تحقق وحرق مع تسجيل المبيعة (المناديب) — codes.js
+// =============================================
+const companyCodes = require("./codes")({ AI_ADMIN_UID, logger });
+Object.assign(exports, companyCodes.functions);

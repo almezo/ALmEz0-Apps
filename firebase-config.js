@@ -876,6 +876,22 @@ const __isSlowDeviceOrTv = (function () {
 const __mzGracePeriodMs = __isSlowDeviceOrTv ? 15000 : 8000;
 let __mzEvictionTimer = null;        // مؤقت التحقق من الطرد عند التحميل الأولي
 
+/**
+ * لصفحات المدير والمندوبين: Firebase قد يُبلغ "لا مستخدم" في أول ثوانٍ من فتح الصفحة قبل أن يستعيد
+ * الجلسة من ذاكرة المتصفح. كانت الصفحات تعيد المدير للرئيسية فوراً عند أول "لا مستخدم"، فيبدو أن
+ * زر المبيعات/المشتريات "لا يفتح" (خصوصاً على localhost). هنا ننتظر نفس مهلة بقية الموقع: إن عادت
+ * الجلسة تُكمل الصفحة طبيعياً (onAuthStateChanged يُستدعى مرة ثانية بالمستخدم)، وإلا نُنفّذ onExpire.
+ */
+window.mzWhenNoUser = function (onExpire) {
+    if (window.__mzNoUserTimer) clearTimeout(window.__mzNoUserTimer);
+    var wait = Math.max(1500, __mzGracePeriodMs - (Date.now() - __mzAuthInitTime));
+    window.__mzNoUserTimer = setTimeout(function () {
+        window.__mzNoUserTimer = null;
+        if (auth && auth.currentUser) return;
+        try { onExpire(); } catch (e) { console.error(e); }
+    }, wait);
+};
+
 auth.onAuthStateChanged(async function (firebaseUser) {
     if (firebaseUser) {
         __mzAuthInitialized = true;

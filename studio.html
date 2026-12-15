@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استوديو الميزو</title><link rel="stylesheet" href="studio.css?v=216"><link rel="icon" href="photo/logo.ico"></head>
+<body id="studio">
+<header class="bar">
+ <b class="brand"><img src="photo/logo.ico" alt=""> ALmEz0 <em>Studio</em></b>
+ <span id="mode">جارٍ التحقق من الصلاحية</span>
+ <select id="page" aria-label="الصفحة"></select><select id="product" aria-label="المنتج" hidden></select>
+ <span class="flex"></span><button id="undo" title="تراجع Ctrl+Z">↶</button><button id="redo" title="إعادة Ctrl+Y">↷</button>
+ <button id="save">حفظ</button><button id="preview">معاينة</button><button class="primary" id="publish">مراجعة ونشر</button>
+ <button id="exit" title="خروج">×</button>
+</header>
+<main class="desk">
+ <nav id="tools"></nav>
+ <aside id="panel"><header><b id="heading"></b><button id="close" aria-label="طي اللوحة">×</button></header><div id="fields"></div></aside>
+ <section class="workspace">
+ <div class="strip"><span id="status" role="status"></span><select id="device" aria-label="حجم الشاشة"><option value="">تلقائي</option><option value="phone">هاتف · 390</option><option value="tablet">لوحي · 768</option><option value="laptop">محمول · 1152</option><option value="desktop">مكتب · 1440</option><option value="tv">تلفاز · 1920</option></select><button id="compare">مقارنة</button></div>
+ <div class="stage"><div id="viewport"><iframe sandbox="allow-same-origin" title="معاينة الموقع" id="canvas"></iframe></div></div>
+ <div id="hint">اختر عنصرًا لتحريره أو انقر مرتين على النص للكتابة مباشرة</div>
+ </section>
+</main>
+<dialog id="dialog"></dialog><div role="alert" id="toast" hidden></div>
+<!-- remote -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
+<script src="studio-firebase.js?v=216"></script>
+<!-- end -->
+<script src="studio-render.js?v=216"></script><script src="studio-templates.js?v=216"></script>
+<script src="studio-media.js?v=216"></script><script src="studio-store.js?v=216"></script><script src="studio.js?v=216"></script>
+</body></html>
