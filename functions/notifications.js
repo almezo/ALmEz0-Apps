@@ -222,6 +222,15 @@ module.exports = function (deps) {
         }
         if (/^https:\/\//i.test(img) && img.length < 1500) data.image = img;
         else if (img) data.hasImage = "1";
+        // ردّ الإدارة على ملاحظة عميل: نص الرد وملاحظته قد يحملان تفاصيل شخصية، ورسالة Push لموضوع
+        // u_<uid> ليست مكاناً آمناً لها. يصل تنبيه عام فقط، والضغط يفتح صندوق الإشعارات الذي يقرأ
+        // الرد من قاعدة البيانات باسم الحساب نفسه.
+        if (data.kind === "feedback_reply") {
+            data.title = "💬 لديك رد جديد من إدارة الميزو";
+            data.message = "اضغط للاطلاع على الرد في صندوق الإشعارات.";
+            delete data.image;
+            delete data.hasImage;
+        }
         return data;
     }
 

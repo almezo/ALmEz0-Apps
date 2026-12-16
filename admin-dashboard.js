@@ -3169,6 +3169,15 @@ window.openEditSaleModal = function (transactionId) {
     document.getElementById('editSaleProduct').value = data.product || '';
     document.getElementById('editSaleDuration').value = data.duration || '';
     document.getElementById('editSalePrice').value = data.price || 0;
+    const ptsInput = document.getElementById('editSalePoints');
+    if (ptsInput) ptsInput.value = Number(data.inventoryPointsDeducted) || 0;
+    const invNote = document.getElementById('editSaleInvNote');
+    if (invNote) {
+        const item = saleInventoryItemOf(data);
+        invNote.textContent = item
+            ? '* النقاط مخصومة من صنف «' + item + '». لو غيّرت المنتج أو النقاط، المخزن يتعدّل وحده (يرجع للصنف القديم وينخصم من الجديد).'
+            : (data.inventoryMissing ? '* وقت البيع ما كانش الصنف موجود في المخزن، فما انخصمش شي.' : '');
+    }
 
     const methodSelect = document.getElementById('editSaleMethod');
     if (methodSelect) {
@@ -3226,12 +3235,17 @@ window.saveEditedSale = async function () {
             btn.disabled = true;
         }
 
-        await db.collection('transactions').doc(transactionId).update({
-            product: newProduct,
-            duration: newDuration,
-            method: newMethod,
-            price: newPrice
-        });
+        // التعديل وتحريك النقاط بين أصناف المخزن في معاملة وحدة: تغيير المنتج من A إلى B يرجع النقاط
+        // لـA ويخصمها من B، وتغيير عدد النقاط يعدّل الفرق. (كان التعديل يغيّر الاسم فقط، فيبقى الخصم
+        // على الصنف القديم ويرجع الإلغاء لاحقاً النقاط للصنف الجديد.)
+        const ptsEl = document.getElementById('editSalePoints');
+        const newPtsRaw = ptsEl ? String(ptsEl.value).trim() : '';
+        const newPts = newPtsRaw === '' ? null : parseFloat(newPtsRaw);
+        if (newPts !== null && (isNaN(newPts) || newPts < 0)) throw new Error('عدد النقاط غير صحيح');
+        const moved = await adminEditSaleAtomically(transactionId, {
+            product: newProduct, duration: newDuration, method: newMethod, price: newPrice
+        }, newPts);
+        if (moved && moved.note && typeof showToast === 'function') showToast(moved.note, 'warning', 7000);
 
         if (typeof logActivity === 'function') {
             logActivity({
@@ -3650,6 +3664,94 @@ window.addEventListener("pageshow", () => {
 // =============================================
 // دالة إلغاء العملية
 // =============================================
+/** صنف المخزن لمنتج المبيعة (نفس منطق صفحة المناديب staff.js). */
+function saleInventoryItemFor(product, cat) {
+    let name = String(product);
+    if (cat === 'smartApps' || cat === 'smart') {
+        const appName = String(product).trim().toLowerCase();
+        const iboOneApps = ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'];
+        name = iboOneApps.some(app => appName.includes(app)) ? 'ibo-one' : 'ibo-bob';
+    } else if (cat === 'vip') {
+        name = 'باقات VIP';
+    }
+    return name;
+}
+
+/** صنف المخزن الذي خُصمت منه نقاط مبيعة محفوظة ('' = لم يُخصم شيء). */
+function saleInventoryItemOf(t) {
+    if (!t || t.type !== 'sale' || !(Number(t.inventoryPointsDeducted) > 0) || t.inventoryMissing) return '';
+    if ('inventoryItem' in t) return String(t.inventoryItem || '');
+    if (t.isDirectSale || typeof t.product !== 'string') return '';
+    return saleInventoryItemFor(t.product, t.category || '');
+}
+
+/**
+ * تعديل مبيعة مع المخزن في معاملة وحدة. newPts = null يبقي النقاط كما هي.
+ * يعيد {note} برسالة للمدير إن لم يكن الصنف الجديد موجوداً في المخزن.
+ */
+async function adminEditSaleAtomically(transactionId, fields, newPts) {
+    const ref = db.collection('transactions').doc(transactionId);
+    const FV = firebase.firestore.FieldValue;
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new Error('العملية لم تعد موجودة');
+        const old = snap.data() || {};
+        const oldItem = saleInventoryItemOf(old);
+        const oldPts = oldItem ? (Number(old.inventoryPointsDeducted) || 0) : 0;
+        const pts = newPts === null ? (Number(old.inventoryPointsDeducted) || 0) : newPts;
+        // الصنف الجديد: نفس منطق البيع على المنتج الجديد (المبيعة المباشرة بلا منتج لا تُخصم)
+        const newItem = (old.type === 'sale' && pts > 0 && !old.isDirectSale) ? saleInventoryItemFor(fields.product, old.category || '') : '';
+
+        const refs = {};
+        [oldItem, newItem].forEach(n => { if (n && !refs[n]) refs[n] = db.collection('inventory').doc(n); });
+        const snaps = {};
+        for (const n of Object.keys(refs)) snaps[n] = await tx.get(refs[n]);
+
+        const delta = {};
+        if (oldItem && snaps[oldItem].exists) delta[oldItem] = (delta[oldItem] || 0) + oldPts;
+        let note = '';
+        const update = Object.assign({}, fields, { inventoryPointsDeducted: pts });
+        if (newItem && snaps[newItem].exists) {
+            delta[newItem] = (delta[newItem] || 0) - pts;
+            update.inventoryItem = newItem;
+            update.inventoryMissing = FV.delete();
+        } else if (newItem) {
+            update.inventoryItem = '';
+            update.inventoryMissing = true;
+            note = 'الصنف «' + newItem + '» مش موجود في المخزن، فالنقاط ما انخصمتش من حتى صنف.';
+        } else {
+            update.inventoryItem = '';
+        }
+        tx.update(ref, update);
+        Object.keys(delta).forEach(n => {
+            if (delta[n]) tx.update(refs[n], { count: FV.increment(delta[n]), lastUpdated: FV.serverTimestamp() });
+        });
+        return { note: note };
+    });
+}
+
+/** يحذف العملية ويرجع نقاطها في معاملة وحدة. null = كانت محذوفة من قبل. */
+async function adminDeleteSaleAtomically(transactionId) {
+    const ref = db.collection('transactions').doc(transactionId);
+    const FV = firebase.firestore.FieldValue;
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return null;
+        const t = snap.data() || {};
+        const invName = saleInventoryItemOf(t);
+        const pts = Number(t.inventoryPointsDeducted) || 0;
+        const invRef = invName ? db.collection('inventory').doc(invName) : null;
+        const inv = invRef ? await tx.get(invRef) : null;
+        tx.delete(ref);
+        let returned = 0;
+        if (inv && inv.exists) {
+            tx.update(invRef, { count: FV.increment(pts), lastUpdated: FV.serverTimestamp() });
+            returned = pts;
+        }
+        return { data: t, returned: returned };
+    });
+}
+
 window.deleteTransaction = async function (transactionId) {
     const cached = window.masterHistoryDocsCache && window.masterHistoryDocsCache[transactionId];
     const beforeClose = cached && window.MizoLedger && !window.MizoLedger.counts(cached);
@@ -3658,38 +3760,11 @@ window.deleteTransaction = async function (transactionId) {
         : 'هل أنت متأكد من إلغاء هذه العملية وإرجاع نقاطها إلى المخزون؟');
     if (isConfirmed) {
         try {
-            // 1. احصل على بيانات العملية قبل حذفها لمعرفة الصنف والنقاط المخصومة
-            let transData = cached || null;
-            if (!transData) {
-                const transDoc = await db.collection('transactions').doc(transactionId).get();
-                transData = transDoc.exists ? transDoc.data() : null;
-            }
-
-            // 2. حذف المعاملة
-            await db.collection('transactions').doc(transactionId).delete();
-
-            // 3. إرجاع المخزون بناءً على عدد النقاط المخصومة في العملية
-            let pointsReturned = 0;
-            if (transData && typeof transData.product === 'string') {
-                let inventoryItemName = String(transData.product);
-                const cat = transData.category || '';
-                if (cat === 'smartApps' || cat === 'smart') {
-                    const appName = String(transData.product).trim().toLowerCase();
-                    const iboOneApps = ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'];
-                    inventoryItemName = iboOneApps.some(app => appName.includes(app)) ? 'ibo-one' : 'ibo-bob';
-                } else if (cat === 'vip') {
-                    inventoryItemName = 'باقات VIP';
-                }
-                const pointsToReturn = Number(transData.inventoryPointsDeducted) || 0;
-                if (pointsToReturn > 0) {
-                    await db.collection('inventory').doc(inventoryItemName).set({
-                        count: firebase.firestore.FieldValue.increment(pointsToReturn),
-                        category: cat,
-                        lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
-                    pointsReturned = pointsToReturn;
-                }
-            }
+            // الحذف وإرجاع النقاط للمخزن في معاملة وحدة (كانا خطوتين: لو فشلت الثانية تنحذف المبيعة
+            // ولا ترجع نقاطها). الإلغاء مرتين يرجع النقاط مرة واحدة: الثانية تلقى العملية محذوفة.
+            const done = await adminDeleteSaleAtomically(transactionId);
+            const transData = done ? done.data : (cached || null);
+            const pointsReturned = done ? done.returned : 0;
 
             if (typeof logActivity === 'function') {
                 logActivity({

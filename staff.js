@@ -1365,51 +1365,44 @@ document.addEventListener('DOMContentLoaded', () => {
                     saleData.splitDetails = splitDetails;
                 }
 
-                // بيع بكود شركة: المبيعة تُسجَّل ويُحرق الكود معاً من السيرفر (company-codes.js)
+                // صنف المخزن الذي تُخصم منه النقاط (يُحفظ مع المبيعة: الإلغاء والتعديل يرجعان لنفس الصنف)
+                const inventoryItemName = (isProductSpecified && pointsToDeduct > 0) ? inventoryItemFor(product, cat) : '';
+
+                // بيع بكود شركة: المبيعة وحرق الكود وخصم المخزن معاً من السيرفر (company-codes.js)
                 const codeSale = window.MizoCodes ? window.MizoCodes.pending : null;
+                let repeated = false;
                 if (codeSale) {
                     if (method !== codeSale.info.method) throw new Error('طريقة الدفع لازم تكون ' + codeSale.info.method + ' لمبيعة الكود');
-                    await window.MizoCodes.redeem({
+                    const r = await window.MizoCodes.redeem({
                         price: saleData.price,
                         commission: saleData.commission,
-                        points: saleData.inventoryPointsDeducted
+                        points: saleData.inventoryPointsDeducted,
+                        inventoryItem: inventoryItemName
                     });
                     saleData.companyCode = codeSale.info.code;
+                    repeated = !!(r && r.repeated);
+                    // سيرفر قديم لم يتولَّ المخزن: الخصم من هنا كما كان (مرة واحدة فقط، لا عند تكرار الطلب)
+                    if (inventoryItemName && !(r && r.inventoryHandled) && !repeated) {
+                        try {
+                            await db.collection('inventory').doc(inventoryItemName).update({
+                                count: firebase.firestore.FieldValue.increment(-pointsToDeduct),
+                                lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+                            });
+                        } catch (invErr) {
+                            console.warn('تعذر تحديث المخزن:', invErr);
+                        }
+                    }
                 } else {
                     // نسبة الشركة الثابتة في مبيعات VIP بطرق دفع الشركات (من تاريخ تشغيل الأكواد)
                     const vipShare = window.MizoCodes ? window.MizoCodes.vipShare(saleData.method, saleData.category, saleData.price) : null;
                     if (vipShare) Object.assign(saleData, vipShare);
-                    await db.collection('transactions').add(saleData);
+                    // المبيعة وخصم المخزن في معاملة وحدة: يا يتسجلوا الاثنين يا ولا واحد. كانا خطوتين
+                    // منفصلتين، فإن فشل الخصم بقيت المبيعة مسجلة والمخزن ما نقصش ولا أحد يدري.
+                    // رقم الطلب ثابت لنفس المبيعة: لو انقطع النت بعد التسجيل وعاد المندوب الضغط، لا تتكرر.
+                    repeated = await recordSaleAtomically(saleData, inventoryItemName, pointsToDeduct);
                 }
 
-                // توجيه الخصم تلقائياً للمخزن الصحيح فقط في حال تحديد منتج ووجود نقاط للخصم
-                if (isProductSpecified && pointsToDeduct > 0) {
-                    let inventoryItemName = String(product);
-                    if (cat === 'smartApps' || cat === 'smart') {
-                        const appName = String(product).trim().toLowerCase();
-                        const iboOneApps = ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'];
-
-                        if (iboOneApps.some(app => appName.includes(app))) {
-                            inventoryItemName = 'ibo-one';
-                        } else {
-                            inventoryItemName = 'ibo-bob';
-                        }
-                    } else if (cat === 'vip') {
-                        inventoryItemName = 'باقات VIP';
-                    }
-
-                    try {
-                        await db.collection('inventory').doc(inventoryItemName).set({
-                            count: firebase.firestore.FieldValue.increment(-pointsToDeduct),
-                            category: cat,
-                            lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-                        }, { merge: true });
-                    } catch (invErr) {
-                        console.warn('تعذر تحديث المخزن:', invErr);
-                    }
-                }
-
-                if (typeof logActivity === 'function') {
+                if (!repeated && typeof logActivity === 'function') {
                     logActivity({
                         action: 'staff_sale',
                         category: 'sales',
@@ -1419,7 +1412,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 }
 
-                if (typeof showToast === 'function') showToast(saleData.companyCode ? 'تم تسجيل المبيعة وحرق الكود بنجاح' : 'تم تسجيل المبيعة بنجاح', 'success');
+                if (typeof showToast === 'function') {
+                    showToast(repeated ? 'المبيعة هذي متسجلة من قبل (ما تكررتش)' :
+                        (saleData.companyCode ? 'تم تسجيل المبيعة وحرق الكود بنجاح' : 'تم تسجيل المبيعة بنجاح'), 'success');
+                }
+                pendingSale = null;
                 if (window.MizoCodes) window.MizoCodes.clear();
                 resetSaleForm();
 
@@ -1992,37 +1989,111 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 }
 
 // =============================================
+// المبيعة والمخزن معاً (معاملات Firestore)
+// =============================================
+
+/** صنف المخزن لمنتج المبيعة (نفس منطق البيع القديم بالضبط). */
+function inventoryItemFor(product, cat) {
+    let name = String(product);
+    if (cat === 'smartApps' || cat === 'smart') {
+        const appName = String(product).trim().toLowerCase();
+        const iboOneApps = ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'];
+        name = iboOneApps.some(app => appName.includes(app)) ? 'ibo-one' : 'ibo-bob';
+    } else if (cat === 'vip') {
+        name = 'باقات VIP';
+    }
+    return name;
+}
+
+/** المبيعة الجارية: {key, id}. نفس البيانات = نفس رقم الطلب حتى تنجح، فإعادة الضغط لا تكرر المبيعة. */
+let pendingSale = null;
+
+function newSaleId() {
+    const a = new Uint8Array(10);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return 's' + Date.now().toString(36) + Array.prototype.map.call(a, b => ('0' + b.toString(16)).slice(-2)).join('');
+}
+
+/**
+ * يسجّل المبيعة ويخصم نقاطها من المخزن في معاملة وحدة. يعيد true إن كانت المبيعة نفسها متسجلة من
+ * قبل (انقطع النت بعد نجاحها وأعاد المندوب الضغط)، فلا تُسجَّل ولا يُخصم شيء مرة ثانية.
+ * صنف غير موجود في المخزن (لا يملك المندوب إنشاءه): المبيعة تُسجَّل بلا خصم، كما كانت دائماً.
+ */
+async function recordSaleAtomically(saleData, invName, points) {
+    const key = JSON.stringify([saleData.staffId, saleData.product, saleData.duration, saleData.category, saleData.price,
+        saleData.method, points, saleData.creditRecipientId || '', saleData.splitDetails || null]);
+    if (!pendingSale || pendingSale.key !== key) pendingSale = { key: key, id: newSaleId() };
+    const saleRef = db.collection('transactions').doc(pendingSale.id);
+    const invRef = invName ? db.collection('inventory').doc(invName) : null;
+    const FV = firebase.firestore.FieldValue;
+    return db.runTransaction(async (tx) => {
+        const prev = await tx.get(saleRef);
+        if (prev.exists) return true;
+        const inv = invRef ? await tx.get(invRef) : null;
+        const data = Object.assign({}, saleData);
+        if (invRef) {
+            if (inv.exists) {
+                data.inventoryItem = invName;
+                tx.update(invRef, { count: FV.increment(-points), lastUpdated: FV.serverTimestamp() });
+            } else {
+                data.inventoryMissing = true;
+            }
+        }
+        tx.set(saleRef, data);
+        return false;
+    });
+}
+
+/**
+ * يحذف العملية ويرجع نقاطها للمخزن في معاملة وحدة، ويعيد بياناتها (null إن كانت محذوفة من قبل).
+ * المبيعات الجديدة تحفظ صنفها (inventoryItem)؛ القديمة يُحسب صنفها بنفس منطق البيع.
+ */
+async function deleteSaleAtomically(transactionId) {
+    const ref = db.collection('transactions').doc(transactionId);
+    const FV = firebase.firestore.FieldValue;
+    try {
+        return await deleteSaleTx(ref, FV);
+    } catch (e) {
+        // إلغاءان في نفس اللحظة: الثاني تُرفض كتابته كاملة (قاعدة الحذف لا تجد صاحب العملية بعد
+        // حذفها)، فلا يرجع شيء مرتين. نعامله كـ"محذوفة من قبل" بدل رسالة خطأ.
+        if (e && e.code === 'permission-denied') {
+            const s = await ref.get();
+            if (!s.exists) return null;
+        }
+        throw e;
+    }
+}
+
+function deleteSaleTx(ref, FV) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return null;
+        const t = snap.data() || {};
+        const pts = Number(t.inventoryPointsDeducted) || 0;
+        let invName = '';
+        if (t.type === 'sale' && pts > 0 && !t.inventoryMissing) {
+            if ('inventoryItem' in t) invName = String(t.inventoryItem || '');
+            // مبيعة قديمة: كانت تُخصم فقط إن حُدد منتج (لا "مبيعة مباشرة")
+            else if (!t.isDirectSale && typeof t.product === 'string') invName = inventoryItemFor(t.product, t.category || '');
+        }
+        const invRef = invName ? db.collection('inventory').doc(invName) : null;
+        const inv = invRef ? await tx.get(invRef) : null;
+        tx.delete(ref);
+        if (inv && inv.exists) tx.update(invRef, { count: FV.increment(pts), lastUpdated: FV.serverTimestamp() });
+        return t;
+    });
+}
+
+// =============================================
 // دالة إلغاء العملية المتاحة عالمياً
 // =============================================
 window.deleteTransaction = async function (transactionId) {
     const isConfirmed = await showConfirm('هل أنت متأكد من إلغاء هذه العملية؟');
     if (isConfirmed) {
         try {
-            // احصل على بيانات العملية قبل حذفها لتحديث المخزون
-            const transDoc = await db.collection('transactions').doc(transactionId).get();
-            const transData = transDoc.exists ? transDoc.data() : null;
-            await db.collection('transactions').doc(transactionId).delete();
-            if (transData && typeof transData.product === 'string') {
-                // حساب اسم الصنف في المخزن وفقًا للمنطق المستخدم أثناء البيع
-                let inventoryItemName = String(transData.product);
-                const cat = transData.category || '';
-                if (cat === 'smartApps' || cat === 'smart') {
-                    const appName = String(transData.product).trim().toLowerCase();
-                    const iboOneApps = ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'];
-                    inventoryItemName = iboOneApps.some(app => appName.includes(app)) ? 'ibo-one' : 'ibo-bob';
-                } else if (cat === 'vip') {
-                    inventoryItemName = 'باقات VIP';
-                }
-                // إرجاع المخزون بناءً على عدد النقاط المخصومة في العملية
-                const pointsToReturn = Number(transData.inventoryPointsDeducted) || 0;
-                if (pointsToReturn > 0) {
-                    await db.collection('inventory').doc(inventoryItemName).set({
-                        count: firebase.firestore.FieldValue.increment(pointsToReturn),
-                        category: cat,
-                        lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-                    }, { merge: true });
-                }
-            }
+            // الحذف وإرجاع النقاط للمخزن في معاملة وحدة. الإلغاء مرتين (ضغطتين، أو من جهازين) يرجع
+            // النقاط مرة واحدة فقط: المعاملة الثانية تلقى المبيعة محذوفة فلا تفعل شيئاً.
+            const transData = await deleteSaleAtomically(transactionId);
 
             if (typeof logActivity === 'function') {
                 logActivity({

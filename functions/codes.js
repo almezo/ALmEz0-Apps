@@ -451,6 +451,10 @@ module.exports = function (deps) {
         // رقم الطلب من الجهاز: لو انقطع الاتصال بعد التسجيل وأعاد المندوب الضغط، نرجع نفس المبيعة
         // بدل "الكود مستعمل" (فلا تضيع عليه خصم النقاط ولا يظن أن البيع فشل)
         const reqId = /^[A-Za-z0-9]{8,40}$/.test(String(d.reqId || "")) ? String(d.reqId) : "";
+        // خصم المخزن داخل نفس المعاملة: فقط إن طلبه الجهاز (النسخ الجديدة). النسخ القديمة تخصم من
+        // الجهاز بعد التسجيل، فلو خصم السيرفر لها أيضاً لانخصمت النقاط مرتين.
+        const invItem = d.deductInventory === true ? line(d.inventoryItem, 80) : "";
+        if (invItem && /[\/]|^\.\.?$|^__.*__$/.test(invItem)) throw new HttpsError("invalid-argument", "اسم صنف المخزن غير صحيح.");
         await rateGate(who);
 
         const settings = await loadSettings();
@@ -466,6 +470,7 @@ module.exports = function (deps) {
             const info = describe(id, c, b && b.exists ? b.data() : null, settings);
             if (info.status === "used" && reqId && c.redeemReq === reqId && c.usedBy === who.uid && c.saleId) {
                 const prev = await tx.get(db().collection("transactions").doc(c.saleId));
+                // نفس الطلب بعد انقطاع: المبيعة وخصمها تمّا في المرة الأولى، فلا خصم ثانٍ
                 if (prev.exists) return { info, sale: prev.data(), saleId: c.saleId, repeated: true };
             }
             if (info.status === "used") {
@@ -473,6 +478,9 @@ module.exports = function (deps) {
             }
             if (info.status === "disabled") throw new HttpsError("failed-precondition", "الكود موقوف من المدير.");
             if (!info.method) throw new HttpsError("failed-precondition", "شركة هذا الكود غير مربوطة في إعدادات الأكواد.");
+            // القراءة قبل أي كتابة (شرط المعاملات). صنف غير موجود في المخزن: المبيعة تُسجَّل بلا خصم كما كانت
+            const invRef = invItem && points > 0 ? db().collection("inventory").doc(invItem) : null;
+            const invSnap = invRef ? await tx.get(invRef) : null;
 
             const sale = {
                 type: "sale",
@@ -500,6 +508,14 @@ module.exports = function (deps) {
                 sale.shareFixed = true;
                 sale.fixedCompanyPct = pct;
             }
+            if (invRef) {
+                if (invSnap && invSnap.exists) {
+                    sale.inventoryItem = invItem;
+                    tx.update(invRef, { count: FieldValue.increment(-points), lastUpdated: FieldValue.serverTimestamp() });
+                } else {
+                    sale.inventoryMissing = true;
+                }
+            }
             tx.set(saleRef, sale);
             tx.update(codeRef, {
                 status: "used", usedAt: FieldValue.serverTimestamp(), usedBy: who.uid, usedByName: who.name,
@@ -511,6 +527,8 @@ module.exports = function (deps) {
         logger.info("company code redeemed", { code: id, by: who.name, sale: out.saleId, repeated: !!out.repeated });
         return {
             ok: true, saleId: out.saleId, repeated: !!out.repeated,
+            // الجهاز لا يخصم بنفسه إن كان السيرفر قد تولّى المخزن (أو تولّاه في المحاولة الأولى)
+            inventoryHandled: !!invItem,
             sale: { product: out.sale.product, duration: out.sale.duration, price: out.sale.price, method: out.sale.method, category: out.sale.category },
             info: out.info
         };

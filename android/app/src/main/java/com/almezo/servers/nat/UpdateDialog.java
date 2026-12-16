@@ -253,6 +253,19 @@ public final class UpdateDialog {
         final TextView installNow = button(a, "📦  تثبيت الآن", 0xFF16A34A, dp);
         installNow.setVisibility(View.GONE);
         box.addView(installNow, btnLp(dp, 52, 12));
+        // يظهر عند الحاجة فقط (لم تظهر شاشة التثبيت، أو فشل التثبيت): لا تثبيتان في نفس الوقت
+        final TextView manual = button(a, "🛠  ثبّت يدوياً", 0x14FFFFFF, dp);
+        manual.setVisibility(View.GONE);
+        box.addView(manual, btnLp(dp, 46, 8));
+        final ApkInstaller.Listener installState = (state, text) -> {
+            status.setText(text);
+            boolean again = ApkInstaller.STATE_CANCELLED.equals(state) || ApkInstaller.STATE_FAILED.equals(state);
+            boolean man = ApkInstaller.STATE_SLOW.equals(state) || ApkInstaller.STATE_FAILED.equals(state);
+            installNow.setVisibility(again ? View.VISIBLE : View.GONE);
+            manual.setVisibility(man ? View.VISIBLE : View.GONE);
+            if (again) installNow.requestFocus();
+            else if (man) manual.requestFocus();
+        };
 
         // صندوق الخطأ
         final LinearLayout err = new LinearLayout(a);
@@ -295,8 +308,10 @@ public final class UpdateDialog {
                     status.setText("✅ اكتمل التنزيل");
                     pause.setVisibility(View.GONE);
                     cancel.setVisibility(View.GONE);
-                    installNow.setVisibility(View.VISIBLE);
-                    install(a, apkFile);
+                    installNow.setVisibility(View.GONE);
+                    manual.setVisibility(View.GONE);
+                    status.setText("✅ اكتمل التنزيل — جاري تثبيت التحديث…");
+                    ApkInstaller.install(a, apkFile, installState);
                 });
             }
             @Override public void failed() {
@@ -334,7 +349,17 @@ public final class UpdateDialog {
         });
         cancel.setOnClickListener(v -> { dlCancelled = true; d.dismiss(); });
         later.setOnClickListener(v -> { dismissedVersion = version; d.dismiss(); });
-        installNow.setOnClickListener(v -> install(a, apkFile(a)));
+        installNow.setOnClickListener(v -> {
+            installNow.setVisibility(View.GONE);
+            status.setText("جاري تثبيت التحديث…");
+            ApkInstaller.install(a, apkFile(a), installState);
+        });
+        manual.setOnClickListener(v -> {
+            if (!ApkInstaller.installManually(a, apkFile(a))) {
+                prog.setVisibility(View.GONE);
+                err.setVisibility(View.VISIBLE);
+            }
+        });
 
         // الريموت: الأسهم فوق/تحت على زر التحديث تمرّر "ما الجديد" أولاً، وعند نهايته تنتقل للزر التالي كالعادة
         ((NatDialog) d).setKeyInterceptor(ev -> {
@@ -457,11 +482,6 @@ public final class UpdateDialog {
                 dlRunning = false;
             }
         }, "update-download").start();
-    }
-
-    /** التثبيت بجلسة PackageInstaller (الاسم والشعار يظهران صحيحين، انظر ApkInstaller). */
-    private static void install(Activity a, File apk) {
-        ApkInstaller.install(a, apk);
     }
 
     // ------------------------------------------------------------------ المجرّبون (نفس حساب app-bridge.js)

@@ -2339,13 +2339,53 @@ function formatPlayerExpMs(expMs) {
 }
 
 /**
- * تجميع مستخدمي المشغل بشكل فريد (كل يوزرنيم يظهر مرة واحدة فقط)
+ * تجميع مستخدمي المشغل: كل (يوزرنيم + سيرفر) يظهر مرة واحدة، فنفس اليوزرنيم على سيرفرين
+ * مختلفين عميلان مختلفان. سجل بلا سيرفر معروف يلتحق بآخر حساب لنفس اليوزرنيم.
  * مع آخر استخدام، اسم السيرفر، تاريخ انتهاء الاشتراك، وحالة النشاط اللحظية.
  */
+const INTEL_EXP_UNKNOWN = 'غير معروف';
+function intelServerKey(name) {
+    const k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    // أسماء احتياطية لا تدل على سيرفر بعينه
+    if (!k || k === 'سيرفر iptv' || k === 'الميزو') return '';
+    return k;
+}
+function intelHasExp(txt) {
+    return !!(txt && txt !== 'غير متوفر' && txt !== 'غير محدد' && txt !== INTEL_EXP_UNKNOWN);
+}
+
 function buildUniquePlayerUsersList(logs) {
     const ACTIVE_WINDOW_MS = 5 * 60 * 1000; // نشط إذا تفاعل خلال آخر 5 دقائق ولم يسجل خروج
+    const UNKNOWN_EXP_KEEP_MS = 60 * 24 * 60 * 60 * 1000; // سجل قديم بلا انتهاء: يُعرض لو استُعمل خلال 60 يوماً
     const now = Date.now();
-    const map = new Map();
+    const byUser = new Map(); // يوزرنيم صغير ← Map(مفتاح السيرفر ← بطاقة)
+
+    // يرجع البطاقة الموجودة لهذا اليوزرنيم والسيرفر (أو null)، وينقل بطاقة "سيرفر غير معروف" لسيرفرها لما يبان
+    const findEntry = (userKey, srvName) => {
+        const bucket = byUser.get(userKey);
+        if (!bucket) return null;
+        const sk = intelServerKey(srvName);
+        if (sk) {
+            if (bucket.has(sk)) return bucket.get(sk);
+            if (bucket.has('')) {
+                const e = bucket.get('');
+                bucket.delete('');
+                bucket.set(sk, e);
+                e.server = String(srvName).trim();
+                return e;
+            }
+            return null;
+        }
+        if (bucket.has('')) return bucket.get('');
+        let best = null;
+        bucket.forEach(e => { if (!best || (e.lastUsedMs || 0) > (best.lastUsedMs || 0)) best = e; });
+        return best;
+    };
+    const addEntry = (userKey, entry) => {
+        if (!byUser.has(userKey)) byUser.set(userKey, new Map());
+        byUser.get(userKey).set(intelServerKey(entry.server), entry);
+        return entry;
+    };
 
     // اشتراكات محفوظة (user_subscriptions): يوزرنيم + سيرفر + تاريخ انتهاء مؤكد. تُدمج أولاً، ثم يغلبها
     // player_users في آخر استخدام وحالة النشاط
@@ -2353,40 +2393,53 @@ function buildUniquePlayerUsersList(logs) {
         const u = sub.username ? String(sub.username).trim() : '';
         if (!u) return;
         const key = u.toLowerCase();
-        const prev = map.get(key);
+        const srv = sub.serverName ? String(sub.serverName).trim() : '';
         const updated = Number(sub.updatedAt) || 0;
+        const expTxt = formatPlayerExpMs(Number(sub.expiresAt));
+        const prev = intelServerKey(srv) ? (byUser.get(key) && byUser.get(key).get(intelServerKey(srv))) : findEntry(key, srv);
         if (prev && prev.lastUsedMs >= updated) return;
-        map.set(key, {
+        const fresh = {
             username: u,
-            server: sub.serverName || 'سيرفر IPTV',
+            server: srv || 'سيرفر IPTV',
             platform: '',
-            expDate: formatPlayerExpMs(Number(sub.expiresAt)) || 'غير متوفر',
-            expMs: Number(sub.expiresAt) || 0,
+            expDate: expTxt || INTEL_EXP_UNKNOWN,
+            expMs: expTxt ? Number(sub.expiresAt) : 0,
             lastUsedMs: updated,
             lastAction: 'subscription_saved',
             isActiveNow: false
-        });
+        };
+        if (prev) Object.assign(prev, fresh);
+        else addEntry(key, fresh);
     });
 
-    // المصدر الموثوق: player_users (وثيقة لكل يوزرنيم، حالة الخروج صريحة)
+    // المصدر الموثوق: player_users (وثيقة لكل يوزرنيم وسيرفر، حالة الخروج صريحة)
     const PRESENCE_WINDOW_MS = 7 * 60 * 1000; // النبضة كل 3 دقائق؛ مهلة لنبضتين فائتتين
-    (usersIntelPlayerDocsCache || []).forEach(p => {
+    // الأقدم أولاً: الوثيقة القديمة (يوزرنيم فقط) والجديدة (يوزرنيم+سيرفر) لنفس الحساب، الأحدث يغلب
+    const presence = (usersIntelPlayerDocsCache || []).slice().sort((a, b) => (Number(a.lastSeenMs) || 0) - (Number(b.lastSeenMs) || 0));
+    presence.forEach(p => {
         const rawUser = p.username ? String(p.username).trim() : '';
         if (!rawUser) return;
+        const key = rawUser.toLowerCase();
         const ms = Number(p.lastSeenMs) || 0;
+        const srv = String(p.server || p.serverCode || '').trim();
         const platformLabel = p.platform === 'android' ? 'أندرويد' : (p.platform === 'windows' ? 'ويندوز' : 'ويب');
-        const prevSub = map.get(rawUser.toLowerCase());
-        map.set(rawUser.toLowerCase(), {
+        const prev = findEntry(key, srv);
+        const expTxt = formatPlayerExpMs(p.expMs);
+        const fresh = {
             username: rawUser,
-            server: (p.server || (prevSub && prevSub.server) || 'سيرفر IPTV'),
+            server: srv || (prev && prev.server) || 'سيرفر IPTV',
             platform: platformLabel,
-            expDate: formatPlayerExpMs(p.expMs) || (prevSub && prevSub.expDate) || 'غير متوفر',
-            expMs: formatPlayerExpMs(p.expMs) ? Number(p.expMs) : ((prevSub && prevSub.expMs) || 0),
+            expDate: expTxt || (prev && prev.expDate) || INTEL_EXP_UNKNOWN,
+            expMs: expTxt ? Number(p.expMs) : ((prev && prev.expMs) || 0),
             lastUsedMs: ms,
             lastAction: p.active === false ? 'player_server_logout' : 'player_ping',
             isActiveNow: p.active !== false && ms > 0 && (now - ms) <= PRESENCE_WINDOW_MS,
             fromPresence: true
-        });
+        };
+        if (prev) {
+            if (prev.fromPresence && (prev.lastUsedMs || 0) > ms) return; // وثيقة أحدث سبقتها
+            Object.assign(prev, fresh);
+        } else addEntry(key, fresh);
     });
 
     const getMs = (log) => {
@@ -2407,43 +2460,45 @@ function buildUniquePlayerUsersList(logs) {
 
         const key = rawUser.toLowerCase();
         const ms = getMs(log);
-        const srv = (d.server || d.serverName || '').trim();
-        const exp = (d.expDate && d.expDate !== 'غير متوفر' && d.expDate !== 'غير محدد') ? String(d.expDate).trim() : '';
+        const srv = String(d.server || d.serverName || '').trim();
+        const exp = intelHasExp(d.expDate) ? String(d.expDate).trim() : '';
         const act = log.action || '';
+        const isLogout = (act === 'iptv_logout' || act === 'player_server_logout');
+        const entry = findEntry(key, srv);
 
-        if (!map.has(key)) {
-            const isLogout = (act === 'iptv_logout' || act === 'player_server_logout');
-            map.set(key, {
+        if (!entry) {
+            addEntry(key, {
                 username: rawUser,
                 server: srv || 'سيرفر IPTV',
-                expDate: exp || 'غير متوفر',
+                expDate: exp || INTEL_EXP_UNKNOWN,
                 expMs: intelParseExpText(exp),
                 lastUsedMs: ms,
                 lastAction: act,
                 isActiveNow: !isLogout && ms > 0 && (now - ms) <= ACTIVE_WINDOW_MS
             });
         } else {
-            const entry = map.get(key);
             if (!entry.fromPresence && ms > entry.lastUsedMs) {
                 entry.lastUsedMs = ms;
                 entry.lastAction = act;
                 entry.username = rawUser;
-                if (srv) entry.server = srv;
-                const isLogout = (act === 'iptv_logout' || act === 'player_server_logout');
                 entry.isActiveNow = !isLogout && ms > 0 && (now - ms) <= ACTIVE_WINDOW_MS;
             }
-            if ((!entry.server || entry.server === 'سيرفر IPTV') && srv) {
-                entry.server = srv;
-            }
-            if ((!entry.expDate || entry.expDate === 'غير متوفر') && exp) {
+            if (!intelHasExp(entry.expDate) && exp) {
                 entry.expDate = exp;
                 entry.expMs = intelParseExpText(exp);
             }
         }
     });
 
-    // يوزرنيم بلا تاريخ انتهاء معروف لا يُعرض (سجلات قديمة ناقصة لا يُعرف عنها شيء موثوق)
-    const result = Array.from(map.values()).filter(u => u.expDate && u.expDate !== 'غير متوفر' && u.expDate !== 'غير محدد');
+    // حساب بلا تاريخ انتهاء معروف يُعرض بـ"غير معروف" بدل أن يختفي، إلا السجلات القديمة جداً
+    // (قبل player_users) التي لا يُعرف عنها شيء موثوق
+    const result = [];
+    byUser.forEach(bucket => bucket.forEach(u => {
+        if (intelHasExp(u.expDate) || u.fromPresence || (u.lastUsedMs && now - u.lastUsedMs <= UNKNOWN_EXP_KEEP_MS)) {
+            if (!intelHasExp(u.expDate)) { u.expDate = INTEL_EXP_UNKNOWN; u.expMs = 0; }
+            result.push(u);
+        }
+    }));
     // النشطون الآن في الأعلى، ثم الأحدث استخداماً
     result.sort((a, b) => {
         if (a.isActiveNow !== b.isActiveNow) return a.isActiveNow ? -1 : 1;
@@ -2781,7 +2836,7 @@ function renderUsersIntelContent(opts) {
                         <span style="color:#cbd5e1; font-size:0.74rem; white-space:nowrap;">${safeIntelEsc(lastUsedText)}</span>
                         ${relTime ? `<span style="color:#64748b; font-size:0.68rem; margin-right:4px;">(${safeIntelEsc(relTime)})</span>` : ''}
                     </td>
-                    <td style="padding:6px 6px;"><span style="color:${(u.expMs > 0 && u.expMs < nowMs) ? '#f87171' : ((u.expMs > 0 && u.expMs - nowMs <= soonMs) ? '#fb923c' : '#fbbf24')}; font-size:0.75rem; font-weight:600; white-space:nowrap;">${safeIntelEsc(u.expDate)}</span></td>
+                    <td style="padding:6px 6px;"><span style="color:${u.expDate === INTEL_EXP_UNKNOWN ? '#94a3b8' : ((u.expMs > 0 && u.expMs < nowMs) ? '#f87171' : ((u.expMs > 0 && u.expMs - nowMs <= soonMs) ? '#fb923c' : '#fbbf24'))}; font-size:0.75rem; font-weight:600; white-space:nowrap;">${safeIntelEsc(u.expDate)}</span></td>
                 </tr>
             `;
         });

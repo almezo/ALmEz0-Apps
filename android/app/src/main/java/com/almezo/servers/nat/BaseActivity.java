@@ -129,6 +129,17 @@ public abstract class BaseActivity extends AppCompatActivity {
         // حضور المستخدم في صفحة "مستخدمو المشغل" لدى المدير
         PlayerPresence.ping(this, true, "");
         enterImmersive();
+        // ضغطة على إشعار ردّ الإدارة: صندوق الإشعارات فوق هذه الشاشة (فيه نص الرد كاملاً)
+        if (opensContentLinks() && NotificationsDialog.takePendingOpen(this)) {
+            ui.postDelayed(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (this instanceof DashboardActivity) {
+                    NotificationsDialog.show(this, ((DashboardActivity) this)::refreshNotifBadge);
+                } else {
+                    NotificationsDialog.show(this, null);
+                }
+            }, 400);
+        }
         // ضغطة على إشعار فيلم/مسلسل: صفحته فوق هذه الشاشة
         if (opensContentLinks() && ContentLink.hasPending(this)) {
             final ContentLink link = ContentLink.takePending(this);

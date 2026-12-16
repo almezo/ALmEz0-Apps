@@ -79,6 +79,10 @@ public class PlayerActivity extends AppCompatActivity {
     private ImageButton btnBack;
     private ImageButton btnCast;
     private ImageButton btnLock;
+    private ImageButton btnMoment, btnMatchCenter;
+    private String matchCenterId;
+    private int matchLookupGen;
+    private boolean momentApplied;
     private ImageButton btnUnlockScreen;
     private ImageButton btnSettings;
     private ImageButton btnCloseSettings;
@@ -486,6 +490,8 @@ public class PlayerActivity extends AppCompatActivity {
         btnBack = findViewById(R.id.btn_back);
         btnCast = findViewById(R.id.btn_cast);
         btnLock = findViewById(R.id.btn_lock);
+        btnMoment = findViewById(R.id.btn_moment);
+        btnMatchCenter = findViewById(R.id.btn_match_center);
         btnUnlockScreen = findViewById(R.id.btn_unlock_screen);
         btnSettings = findViewById(R.id.btn_settings);
         btnCloseSettings = findViewById(R.id.btn_close_settings);
@@ -606,6 +612,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (btnLock != null) {
             btnLock.setOnClickListener(v -> lockControls());
         }
+        if (btnMoment != null) btnMoment.setOnClickListener(v -> saveMoment());
+        if (btnMatchCenter != null) btnMatchCenter.setOnClickListener(v -> {
+            if (matchCenterId != null) com.almezo.servers.nat.MatchesDialog.showCenter(this, matchCenterId);
+        });
 
         if (btnUnlockScreen != null) {
             btnUnlockScreen.setOnClickListener(v -> unlockControls());
@@ -760,7 +770,7 @@ public class PlayerActivity extends AppCompatActivity {
     // مع الاعتماد على توهج bg_circle_button/bg_pill_button الدائري الموجود أصلاً لحالة التركيز.
     private void setupFocusEffects() {
         View[] buttons = new View[] {
-            btnBack, btnLock, btnUnlockScreen, btnSettings, btnCloseSettings,
+            btnBack, btnLock, btnMoment, btnMatchCenter, btnUnlockScreen, btnSettings, btnCloseSettings,
             btnPlayPause, btnRewind10, btnForward10, btnAspect, btnSpeed, btnNextItem,
             btnRestart, btnNextNow, btnNextCancel
         };
@@ -1616,6 +1626,8 @@ public class PlayerActivity extends AppCompatActivity {
                        videoUrl.contains("/live/") ||
                        (videoUrl.contains(".m3u8") && !videoUrl.contains("/movie/") && !videoUrl.contains("/series/"));
 
+        if (btnMoment != null) btnMoment.setVisibility(isLiveStream || contentKey == null ? View.GONE : View.VISIBLE);
+        if (isLiveStream) refreshMatchCenter(getIntent().getStringExtra("title"));
         if (isLiveStream) {
             if (badgeLiveIndicator != null) badgeLiveIndicator.setVisibility(View.VISIBLE);
             if (btnRewind10 != null) btnRewind10.setVisibility(View.GONE);
@@ -2166,6 +2178,8 @@ public class PlayerActivity extends AppCompatActivity {
         isRetried = false;
         vodExtTried = 0; // كان يتراكم عبر الحلقات فتقل محاولات كل حلقة تالية حتى تنعدم
         if (tvTitle != null) tvTitle.setText(e.title);
+        if (btnMoment != null) btnMoment.setVisibility(isLiveStream || contentKey == null ? View.GONE : View.VISIBLE);
+        if (isLiveStream) refreshMatchCenter(e.title);
         if (!isLiveStream && !e.url.startsWith("file:")) {
             /*
              * الحلقة من السيرفر: نغلق اتصال الحالية أولاً ثم نفتح التالية بعد مهلة. كان setMediaItem
@@ -2394,7 +2408,20 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** يستأنف الفيلم/الحلقة من آخر نقطة توقف، مع زر "من البداية" لبضع ثوانٍ. */
     private void maybeResume() {
-        if (resumeChecked || isLiveStream || contentKey == null || store == null || player == null) return;
+        if (resumeChecked || isLiveStream || player == null) return;
+        // من «لحظاتي»: نبدأ من ثانية اللحظة (مرة وحدة، مش للحلقات اللي بعدها)
+        long moment = getIntent() != null ? getIntent().getLongExtra("momentMs", -1) : -1;
+        if (moment >= 0 && !momentApplied) {
+            momentApplied = true;
+            resumeChecked = true;
+            player.seekTo(moment);
+            if (resumeText != null) resumeText.setText("⭐ رجعناك للحظتك " + formatTime(moment));
+            fade(resumeChip, true);
+            handler.removeCallbacks(hideResumeRunnable);
+            handler.postDelayed(hideResumeRunnable, 8000);
+            return;
+        }
+        if (contentKey == null || store == null) return;
         resumeChecked = true;
         long[] saved = store.position(contentKey);
         if (saved == null) return;
@@ -2406,6 +2433,65 @@ public class PlayerActivity extends AppCompatActivity {
         fade(resumeChip, true);
         handler.removeCallbacks(hideResumeRunnable);
         handler.postDelayed(hideResumeRunnable, 8000);
+    }
+
+    // ---------------------------------------------------------------- «لحظاتي» ومركز المباراة
+
+    /** زر ⭐: يوقف الفيديو، ياخذ ملاحظة اختيارية، ويحفظ اللحظة في «لحظاتي». */
+    private void saveMoment() {
+        if (player == null || isLiveStream || contentKey == null) return;
+        final long pos = player.getCurrentPosition();
+        if (pos < 1000) {
+            com.almezo.servers.nat.Ui.toast(this, "شغّل الفيديو أولاً باش تحفظ اللحظة");
+            return;
+        }
+        final boolean wasPlaying = player.isPlaying();
+        player.pause();
+        String type = contentKey.startsWith("ep:") ? com.almezo.servers.nat.Models.SERIES : com.almezo.servers.nat.Models.VOD;
+        String sid = contentKey.substring(contentKey.indexOf(':') + 1);
+        String title = tvTitle != null ? String.valueOf(tvTitle.getText()) : "";
+        String poster = getIntent().getStringExtra("posterUrl");
+        PlayQueue.Entry cur = queue != null ? PlayQueue.current() : null;
+        if (cur != null && contentKey.equals(cur.key)) {
+            if (cur.streamId != null && !cur.streamId.isEmpty()) sid = cur.streamId;
+            if (cur.icon != null && !cur.icon.isEmpty()) poster = cur.icon;
+        }
+        String ext = "mp4";
+        try {
+            String path = Uri.parse(videoUrl).getLastPathSegment();
+            int dot = path == null ? -1 : path.lastIndexOf('.');
+            if (dot > 0 && dot < path.length() - 1) ext = path.substring(dot + 1);
+        } catch (Throwable ignored) { }
+        final String fType = type, fSid = sid, fTitle = title, fPoster = poster, fExt = ext;
+        handler.removeCallbacks(hideControlsRunnable);
+        com.almezo.servers.nat.Moments.askNote(this, pos, note -> {
+            if (note != null) {
+                com.almezo.servers.nat.Moments.Item m = com.almezo.servers.nat.Moments.add(this, fType, fSid, contentKey, fExt, fTitle, fPoster, pos, note);
+                if (m != null) com.almezo.servers.nat.Ui.toast(this, "⭐ انحفظت في لحظاتي — الدقيقة " + com.almezo.servers.nat.Moments.clock(pos), true);
+            }
+            if (wasPlaying && player != null) player.play();
+            resetControlsHideTimer();
+            if (btnMoment != null) btnMoment.requestFocus();
+        });
+    }
+
+    /** زر ⚽ يظهر بس لما القناة تنقل مباراة معروفة (جارية، أو تبدأ خلال ساعة، أو انتهت من قريب). */
+    private void refreshMatchCenter(String channelTitle) {
+        final int gen = ++matchLookupGen;
+        matchCenterId = null;
+        if (btnMatchCenter != null) btnMatchCenter.setVisibility(View.GONE);
+        if (channelTitle == null || channelTitle.trim().isEmpty()) return;
+        final String ch = channelTitle;
+        com.almezo.servers.nat.Xtream.IO.execute(() -> {
+            String id = null;
+            try { id = com.almezo.servers.nat.MatchesDialog.matchIdForChannel(ch); } catch (Throwable ignored) { }
+            final String fid = id;
+            handler.post(() -> {
+                if (gen != matchLookupGen || isFinishing() || !isLiveStream) return;
+                matchCenterId = fid;
+                if (btnMatchCenter != null) btnMatchCenter.setVisibility(fid != null ? View.VISIBLE : View.GONE);
+            });
+        });
     }
 
     private void savePosition() {

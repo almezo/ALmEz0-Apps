@@ -119,10 +119,20 @@ public final class MatchReminder {
         boolean en = x.optBoolean("en");
         String time = MatchesDialog.hhmm(x.optLong("ko"));
         String ch = x.optString("ch");
-        String title = en ? "⚽ Kick-off in 15 minutes" : "⚽ المباراة تبدأ بعد 15 دقيقة";
+        String title = reminderTitle(en, x.optLong("ko") - System.currentTimeMillis());
         String msg = x.optString("h") + " × " + x.optString("a") + (en ? " — at " : " — الساعة ") + time +
                 (ch.isEmpty() ? "" : (en ? " on " : " على ") + ch);
         BroadcastNotifier.show(c, null, title, msg, "", "match", "");
+    }
+
+    /** العنوان يُحسب لحظة الإرسال: المنبّه قد يتأخر (وضع السكون)، فما نقولوش "بعد 15 دقيقة" والماتش بدا. */
+    static String reminderTitle(boolean en, long leftMs) {
+        long min = (leftMs + 59_999L) / 60_000L;
+        if (leftMs <= 0) return en ? "⚽ The match has kicked off" : "⚽ المباراة بدأت";
+        if (min <= 1) return en ? "⚽ Kick-off in a minute" : "⚽ المباراة تبدأ بعد دقيقة";
+        if (min == 2) return en ? "⚽ Kick-off in 2 minutes" : "⚽ المباراة تبدأ بعد دقيقتين";
+        if (en) return "⚽ Kick-off in " + min + " minutes";
+        return "⚽ المباراة تبدأ بعد " + min + (min <= 10 ? " دقائق" : " دقيقة");
     }
 
     public static final class Receiver extends BroadcastReceiver {

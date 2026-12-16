@@ -75,6 +75,25 @@ final class ChannelMatch {
         return best;
     }
 
+    /** هل اسم القناة المفتوحة هو القناة الناقلة نفسها؟ (نفس قواعد find: علامة ورقم وبلا كلمة تميّز قناة أخرى) */
+    static boolean same(String channelName, String broadcastName) {
+        List<String> want = new ArrayList<>();
+        for (String t : tokens(broadcastName)) if (!QUALITY.contains(t)) want.add(t);
+        int nums = 0;
+        for (String t : want) if (isNum(t)) nums++;
+        if (want.isEmpty() || nums == 0) return false;
+        List<String> tk = tokens(channelName);
+        if (!tk.containsAll(want)) return false;
+        int cn = 0;
+        for (String t : tk) if (isNum(t) && t.length() < 3) cn++;
+        if (cn != nums) return false;
+        for (String t : tk) {
+            if (want.contains(t) || QUALITY.contains(t)) continue;
+            if (DISTINCT.contains(t)) return false;
+        }
+        return true;
+    }
+
     /** كلمة البحث حين لا يوجد تطابق مؤكد ("beIN SPORTS" → "bein"). */
     static String brand(String chName) {
         for (String t : tokens(chName)) if (!QUALITY.contains(t) && !isNum(t)) return t;

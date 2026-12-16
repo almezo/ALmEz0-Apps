@@ -223,14 +223,23 @@ public final class AiAssistantDialog {
             String raw = sp.getString(KEY_SESSIONS, "[]");
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
-                Session s = Session.fromJson(arr.optJSONObject(i), activeAccId);
+                JSONObject o = arr.optJSONObject(i);
+                // كل حساب يشوف محادثاته بس (والقديمة اللي بلا حساب تبان للكل)
+                if (o == null || !belongsTo(o, activeAccId)) continue;
+                Session s = Session.fromJson(o, activeAccId);
                 if (s != null) list.add(s);
             }
         } catch (Exception ignored) { }
         return list;
     }
 
-    private static void saveSessions(Context ctx, List<Session> sessions) {
+    private static boolean belongsTo(JSONObject o, String activeAccId) {
+        String id = o.optString("accId", "");
+        return id.isEmpty() || id.equals(activeAccId == null ? "" : activeAccId);
+    }
+
+    /** يحفظ محادثات الحساب الحالي ويُبقي محادثات الحسابات الأخرى كما هي. */
+    private static void saveSessions(Context ctx, List<Session> sessions, String activeAccId) {
         try {
             // الأحدث أولاً (add(0) عند الإنشاء): يُحذف الأقدم عند تجاوز السقف
             while (sessions.size() > MAX_SESSIONS) sessions.remove(sessions.size() - 1);
@@ -240,6 +249,16 @@ public final class AiAssistantDialog {
                 if (o != null) arr.put(o);
             }
             SharedPreferences sp = ctx.getSharedPreferences(PREF_HISTORY, Context.MODE_PRIVATE);
+            try {
+                JSONArray old = new JSONArray(sp.getString(KEY_SESSIONS, "[]"));
+                int others = 0;
+                for (int i = 0; i < old.length() && others < MAX_SESSIONS; i++) {
+                    JSONObject o = old.optJSONObject(i);
+                    if (o == null || belongsTo(o, activeAccId)) continue;
+                    arr.put(o);
+                    others++;
+                }
+            } catch (Exception ignored) { }
             sp.edit().putString(KEY_SESSIONS, arr.toString()).apply();
         } catch (Exception ignored) { }
     }
@@ -415,7 +434,7 @@ public final class AiAssistantDialog {
             @Override
             public void onDelete(Session session, int pos) {
                 allSessions.remove(session);
-                saveSessions(a, allSessions);
+                saveSessions(a, allSessions, acc.id);
                 if (historyEmpty != null) {
                     historyEmpty.setVisibility(allSessions.isEmpty() ? View.VISIBLE : View.GONE);
                 }
@@ -462,7 +481,7 @@ public final class AiAssistantDialog {
              */
             final Session target = currentSession[0];
             target.messages.add(Message.user(trimmed));
-            saveSessions(a, allSessions);
+            saveSessions(a, allSessions, acc.id);
 
             ask(a, brain, trimmed, messages, adapter, chatList, () -> currentSession[0] == target, replyMsg -> {
                 busy[0] = false;
@@ -478,7 +497,7 @@ public final class AiAssistantDialog {
                 } else {
                     target.messages.add(replyMsg);
                 }
-                saveSessions(a, allSessions);
+                saveSessions(a, allSessions, acc.id);
             });
         };
 

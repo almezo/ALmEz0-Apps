@@ -266,6 +266,8 @@
                 pwaBox.remove();
             }
 
+            // بعد تحديث تم من داخل البرنامج: "تم التحديث بنجاح" (أو أن المحاولة لم تكتمل)
+            setTimeout(showUpdateResultNotice, 2500);
             // فحص وجود تحديثات جديدة للتطبيق وعرض نافذة التحديث للعميل القديم
             setTimeout(checkInAppUpdate, 3500);
         }
@@ -1304,7 +1306,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.1.8';
+    const CURRENT_APP_VERSION = '2.1.9';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -1540,6 +1542,110 @@
         }
     }
 
+    // ------------------------------------------------------------------ بعد التحديث
+    // البرنامج يُغلق أثناء التثبيت (أندرويد 12+ بصمت بلا أي شاشة، والكمبيوتر يفتح ملف التثبيت)، فلا
+    // يعرف العميل هل تم التحديث. نحفظ النسخة المطلوبة عند بدء التنزيل، وعند الفتح التالي نقارن.
+    const UPDATE_TRY_KEY = 'mz_update_try';
+
+    function installedAppVersion() {
+        if (isElectron) return (window.electronAPI && window.electronAPI.appVersion) || CURRENT_WINDOWS_VERSION;
+        return CURRENT_APP_VERSION;
+    }
+
+    function readUpdateTry() {
+        try { return JSON.parse(localStorage.getItem(UPDATE_TRY_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    function writeUpdateTry(rec) {
+        try {
+            if (rec) localStorage.setItem(UPDATE_TRY_KEY, JSON.stringify(rec));
+            else localStorage.removeItem(UPDATE_TRY_KEY);
+        } catch (e) { }
+    }
+
+    function showUpdateResultNotice() {
+        if (!isNative || document.getElementById('almezo-update-result')) return;
+        const rec = readUpdateTry();
+        let nativeRes = null;
+        try {
+            // أندرويد: المثبّت نفسه يسجّل النسخة (يشمل التحديث من شاشة المشغل الأصلي، لا من هذه الصفحة فقط)
+            if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.takeUpdateResult === 'function') {
+                const raw = window.AndroidNativeBridge.takeUpdateResult();
+                if (raw) nativeRes = JSON.parse(raw);
+            }
+        } catch (e) { }
+        const cur = installedAppVersion();
+        let version = '';
+        let notes = '';
+        if (nativeRes && nativeRes.updated) version = String(nativeRes.version || cur);
+        if (rec && rec.to && compareVersions(cur, rec.to) >= 0) {
+            if (!version) version = rec.to;
+            if (compareVersions(rec.to, version) === 0) notes = rec.notes || '';
+        }
+        if (version) {
+            writeUpdateTry(null);
+            renderUpdateResult(true, version, notes);
+            return;
+        }
+        if (!rec) return;
+        const age = Date.now() - (rec.at || 0);
+        // بدأ التثبيت ثم فُتح البرنامج بالنسخة القديمة نفسها: التحديث لم يكتمل
+        if (rec.installing && age > 2 * 60 * 1000) {
+            writeUpdateTry(null);
+            if (age < 24 * 60 * 60 * 1000) renderUpdateResult(false, rec.to, '');
+            return;
+        }
+        if (age > 24 * 60 * 60 * 1000) writeUpdateTry(null);
+    }
+
+    function renderUpdateResult(ok, version, notes) {
+        injectInAppUpdateStyles();
+        const esc = (t) => String(t).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        if (!ok) {
+            // شريط صغير لا نافذة: صندوق التحديث نفسه سيظهر بعده ليعيد المحاولة
+            const bar = document.createElement('div');
+            bar.id = 'almezo-update-result';
+            bar.setAttribute('dir', 'rtl');
+            bar.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:999999998;' +
+                'background:#1f2937;border:1px solid rgba(251,191,36,0.5);color:#fde68a;padding:12px 18px;border-radius:14px;' +
+                'font-weight:700;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,0.4);text-align:center;line-height:1.7;';
+            bar.textContent = '⚠️ تحديث v' + version + ' ما كملش. جرّب مرة ثانية من صندوق التحديث، أو نزّله عبر المتصفح.';
+            document.body.appendChild(bar);
+            setTimeout(() => { if (bar.parentNode) bar.remove(); }, 10000);
+            return;
+        }
+        const overlay = document.createElement('div');
+        overlay.id = 'almezo-update-result';
+        overlay.className = 'inapp-update-overlay';
+        overlay.setAttribute('dir', 'rtl');
+        overlay.innerHTML = `
+            <div class="inapp-center-card" style="position: relative;">
+                <div class="inapp-center-header">
+                    <span class="inapp-center-badge" style="background: rgba(34, 197, 94, 0.15); border-color: rgba(34, 197, 94, 0.4); color: #4ade80;">✅ v${esc(version)}</span>
+                    <h2 class="inapp-center-title">🎉 تم تحديث الميزو بنجاح</h2>
+                    <p class="inapp-center-desc">أنت تستخدم الآن النسخة <strong>v${esc(version)}</strong></p>
+                </div>
+                ${notes ? `
+                <div class="inapp-center-notes">
+                    <div class="inapp-notes-title">✨ ما الجديد</div>
+                    <p class="inapp-notes-text">${esc(notes).replace(/\n/g, '<br>')}</p>
+                </div>` : ''}
+                <div class="inapp-center-action-area">
+                    <button type="button" class="inapp-btn-start-update" id="almezoUpdateResultOk">متابعة</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        const btn = overlay.querySelector('#almezoUpdateResultOk');
+        const onKey = (e) => { if (e.key === 'Escape' || e.keyCode === 27) close(); };
+        const close = () => {
+            window.removeEventListener('keydown', onKey, true);
+            if (overlay.parentNode) overlay.remove();
+        };
+        btn.addEventListener('click', close);
+        window.addEventListener('keydown', onKey, true);
+        setTimeout(() => { try { btn.focus(); } catch (e) { } }, 100);
+    }
+
     // فحص دوري للتحديثات كل 30 دقيقة وأثناء العودة للتطبيق
     setInterval(checkInAppUpdate, 30 * 60 * 1000);
     if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
@@ -1651,6 +1757,9 @@
                     <button type="button" class="inapp-btn-start-update hidden" id="inappBtnInstallNow" style="margin-top: 12px;">
                         <i class="fas fa-box-open"></i> تثبيت الآن
                     </button>
+                    <button type="button" class="inapp-btn-later hidden" id="inappBtnInstallManual" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; border-radius: 12px; padding: 12px 20px; font-weight: 700; font-family: inherit; font-size: 0.92rem; cursor: pointer; margin-top: 10px; width: 100%;">
+                        <i class="fas fa-screwdriver-wrench"></i> ثبّت يدوياً
+                    </button>
 
                     <div class="inapp-error-box hidden" id="inappErrorBox">
                         <p class="inapp-error-msg" id="inappErrorMsg"><i class="fas fa-exclamation-triangle"></i> تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.</p>
@@ -1720,6 +1829,7 @@
         const btnPauseResume = overlay.querySelector('#inappBtnPauseResume');
         const btnCancelDl = overlay.querySelector('#inappBtnCancelDl');
         const btnInstallNow = overlay.querySelector('#inappBtnInstallNow');
+        const btnInstallManual = overlay.querySelector('#inappBtnInstallManual');
         const errorMsg = overlay.querySelector('#inappErrorMsg');
         const errorBox = overlay.querySelector('#inappErrorBox');
         const btnRetry = overlay.querySelector('#inappBtnRetry');
@@ -1914,7 +2024,10 @@
                     const pct = data.percent !== undefined && data.percent >= 0 ? data.percent : 0;
                     setProgress(pct, data.downloadedBytes, data.totalBytes);
                 });
-                window.electronAPI.onUpdateComplete(() => onDownloadDone('تم اكتمال التنزيل! جاري التثبيت التلقائي...'));
+                window.electronAPI.onUpdateComplete(() => {
+                    markUpdateInstalling();
+                    onDownloadDone('اكتمل التنزيل ✅ حيفتح برنامج التثبيت والبرنامج يتسكّر. كمّل خطوات التثبيت، وبعدها البرنامج يفتح وحده بالنسخة الجديدة.');
+                });
                 window.electronAPI.onUpdateError((data) => {
                     showError(data && data.install
                         ? 'تعذر تشغيل ملف التثبيت. نزّل التحديث عبر المتصفح وثبّته يدوياً.'
@@ -1928,11 +2041,21 @@
                     setProgress(pct, data.downloadedBytes, data.totalBytes);
                 };
                 window.onAndroidUpdateComplete = () => {
-                    onDownloadDone('تم التنزيل! جاري فتح شاشة التثبيت...');
-                    // إن أُلغيت شاشة التثبيت أو احتاج العميل للسماح بالتثبيت من الإعدادات، يعود ويضغط هنا
-                    if (btnInstallNow && typeof window.AndroidNativeBridge.installDownloadedUpdate === 'function') {
-                        btnInstallNow.classList.remove('hidden');
-                    }
+                    markUpdateInstalling();
+                    // لا زر تثبيت هنا: التثبيت بدأ فعلاً، والأزرار تظهر حسب حالته (onAndroidInstallState)
+                    onDownloadDone('اكتمل التنزيل ✅ جاري تثبيت التحديث…');
+                };
+                // حالة التثبيت من أندرويد: صامت (البرنامج يتسكّر وحده)، شاشة تأكيد، تأخر، إلغاء، أو فشل
+                window.onAndroidInstallState = (state, text) => {
+                    if (progressStatus) progressStatus.textContent = text;
+                    const again = state === 'cancelled' || state === 'failed';
+                    const manual = (state === 'slow' || state === 'failed') &&
+                        typeof window.AndroidNativeBridge.installUpdateManually === 'function';
+                    if (btnInstallNow) btnInstallNow.classList.toggle('hidden', !again);
+                    if (btnInstallManual) btnInstallManual.classList.toggle('hidden', !manual);
+                    if (btnLater && (again || manual)) btnLater.classList.remove('hidden');
+                    const target = again ? btnInstallNow : (manual ? btnInstallManual : null);
+                    if (target) { try { target.focus(); } catch (e) { } }
                 };
                 window.onAndroidUpdateError = () => {
                     showError('انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
@@ -1956,6 +2079,8 @@
             setDownloadingUi(true);
             if (!resume) setProgress(0, 0, 0);
             progressStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري تنزيل التحديث داخلياً...';
+
+            if (!resume) writeUpdateTry({ to: String(info.version || ''), from: installedAppVersion(), notes: String(info.notes || '').slice(0, 1500), at: Date.now() });
 
             if (!resume && typeof logActivity === 'function') {
                 logActivity({
@@ -2006,8 +2131,21 @@
         if (btnInstallNow) btnInstallNow.addEventListener('click', () => {
             const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installDownloadedUpdate === 'function'
                 && window.AndroidNativeBridge.installDownloadedUpdate();
+            if (!ok) { showError('ملف التحديث غير موجود، اضغط "إعادة المحاولة" لتنزيله.'); return; }
+            btnInstallNow.classList.add('hidden');
+            if (btnInstallManual) btnInstallManual.classList.add('hidden');
+            progressStatus.textContent = 'جاري تثبيت التحديث…';
+        });
+        if (btnInstallManual) btnInstallManual.addEventListener('click', () => {
+            const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installUpdateManually === 'function'
+                && window.AndroidNativeBridge.installUpdateManually();
             if (!ok) showError('ملف التحديث غير موجود، اضغط "إعادة المحاولة" لتنزيله.');
         });
+
+        function markUpdateInstalling() {
+            const rec = readUpdateTry();
+            if (rec) { rec.installing = true; rec.at = Date.now(); writeUpdateTry(rec); }
+        }
         btnExternalDl.addEventListener('click', () => {
             if (window.AlMeZ0App && typeof window.AlMeZ0App.openExternal === 'function') {
                 window.AlMeZ0App.openExternal(downloadUrl);

@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -43,17 +44,145 @@ public final class ApkInstaller {
 
     private ApkInstaller() { }
 
+    /**
+     * حالة التثبيت لصندوق التحديث (على الخيط الرئيسي). كان الصندوق يكتب "جاري فتح شاشة التثبيت" ثم لا
+     * يتغير شيء: في أندرويد 12+ التحديث يتم بصمت بلا أي شاشة، فيُغلق البرنامج فجأة والعميل يحتار.
+     */
+    public interface Listener { void onState(String state, String text); }
+
+    public static final String STATE_INSTALLING = "installing";
+    public static final String STATE_CONFIRM = "confirm";
+    public static final String STATE_MANUAL = "manual";
+    public static final String STATE_SLOW = "slow";
+    public static final String STATE_CANCELLED = "cancelled";
+    public static final String STATE_FAILED = "failed";
+
+    private static final String PREFS = "almezo_update_install";
+    private static final long SLOW_MS = 30_000L;
+    private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static volatile Listener listener;
+    /** رقم المحاولة الحالية: نتيجة أو مهلة من محاولة سابقة لا تغيّر رسالة المحاولة الجديدة. */
+    private static volatile int attempt = 0;
+    private static volatile int answered = -1;
+
     public static void install(final Activity a, final File apk) {
+        install(a, apk, null);
+    }
+
+    public static void install(final Activity a, final File apk, final Listener l) {
         if (a == null || apk == null || !apk.exists()) return;
         final Context app = a.getApplicationContext();
+        listener = l;
+        final int gen = ++attempt;
+        recordTarget(app, apk);
         new Thread(() -> {
             try {
                 commitSession(app, apk);
+                final String text = expectSilent(app)
+                        ? "جاري تثبيت التحديث… البرنامج حيتسكّر وحده بعد ثواني ويتحدّث، وبعدها افتحه من جديد."
+                        : "جاري تثبيت التحديث… لو طلعتلك شاشة التثبيت اضغط فيها «تحديث».";
+                // نتيجة الجلسة قد تصل قبل هذا السطر (شاشة التأكيد ظهرت فعلاً): لا نكتب فوقها
+                UI.post(() -> { if (gen == attempt && answered != gen) report(STATE_INSTALLING, text); });
+                // لا نتيجة بعد 30 ثانية (لا شاشة ولا إغلاق): زر «ثبّت يدوياً» يفتح المثبّت العادي
+                UI.postDelayed(() -> {
+                    if (gen == attempt && answered != gen) {
+                        report(STATE_SLOW, "التثبيت طوّل شوية. لو ما طلعتلكش شاشة التثبيت، اضغط «ثبّت يدوياً».");
+                    }
+                }, SLOW_MS);
             } catch (Throwable t) {
                 Log.w(TAG, "session install failed, falling back", t);
-                new Handler(Looper.getMainLooper()).post(() -> legacyInstall(a, apk));
+                answered = gen;
+                UI.post(() -> {
+                    legacyInstall(a, apk);
+                    report(STATE_MANUAL, "طلعتلك شاشة التثبيت العادية، اضغط فيها «تثبيت».");
+                });
             }
         }, "apk-install").start();
+    }
+
+    /** «ثبّت يدوياً»: المثبّت العادي للملف المنزّل نفسه (بلا تنزيل جديد). */
+    public static boolean installManually(Context c, File apk) {
+        if (c == null || apk == null || !apk.exists() || apk.length() == 0) return false;
+        answered = attempt;
+        legacyInstall(c, apk);
+        return true;
+    }
+
+    private static void report(final String state, final String text) {
+        UI.post(() -> {
+            Listener l = listener;
+            if (l != null) {
+                try { l.onState(state, text); } catch (Throwable ignored) { }
+            } else if (!STATE_INSTALLING.equals(state) && !STATE_CONFIRM.equals(state)) {
+                // لا صندوق مفتوح يعرض الحالة (أُغلق البرنامج أو الشاشة): رسالة قصيرة على الأقل
+                Context c = appCtx;
+                if (c != null) try { Toast.makeText(c, text, Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private static volatile Context appCtx;
+
+    /**
+     * هل سيتم التثبيت بصمت؟ أندرويد 12+ يسمح بذلك لبرنامج يحدّث نفسه إن كان هو من ثبّت نسخته الحالية
+     * (أي بعد أول تحديث من داخله). تقدير للرسالة فقط: النظام وحده يقرر، والصندوق يتبع النتيجة الفعلية.
+     */
+    static boolean expectSilent(Context c) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
+        try {
+            String installer = c.getPackageManager().getInstallSourceInfo(c.getPackageName()).getInstallingPackageName();
+            return c.getPackageName().equals(installer);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** النسخة التي نثبّتها الآن: عند فتح البرنامج بعدها نعرف هل تم التحديث فعلاً (takeResult). */
+    private static void recordTarget(Context c, File apk) {
+        appCtx = c;
+        try {
+            android.content.pm.PackageInfo info = c.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+            if (info == null) return;
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("target_name", info.versionName == null ? "" : info.versionName)
+                    .putLong("target_code", versionCode(info))
+                    .putLong("at", System.currentTimeMillis())
+                    .apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "record target failed", t);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long versionCode(android.content.pm.PackageInfo info) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    /**
+     * بعد فتح البرنامج: {"updated":true,"version":"2.1.9"} إن ثُبّت التحديث الذي بدأناه (مرة واحدة فقط)،
+     * وإلا null. السجل الأقدم من يوم يُنسى.
+     */
+    public static org.json.JSONObject takeResult(Context c) {
+        try {
+            SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long target = p.getLong("target_code", 0);
+            if (target <= 0) return null;
+            long at = p.getLong("at", 0);
+            long now = System.currentTimeMillis();
+            long cur = versionCode(c.getPackageManager().getPackageInfo(c.getPackageName(), 0));
+            if (cur >= target) {
+                String name = p.getString("target_name", "");
+                p.edit().clear().apply();
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("updated", true);
+                o.put("version", name);
+                return o;
+            }
+            if (now - at > 24L * 60 * 60 * 1000) p.edit().clear().apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "take result failed", t);
+        }
+        return null;
     }
 
     private static void commitSession(Context ctx, File apk) throws Exception {
@@ -105,25 +234,38 @@ public final class ApkInstaller {
         @Override
         public void onReceive(Context ctx, Intent intent) {
             int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (appCtx == null) appCtx = ctx.getApplicationContext();
+            answered = attempt;
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                boolean shown = false;
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try { ctx.startActivity(confirm); } catch (Throwable t) { Log.w(TAG, "confirm failed", t); }
+                    try { ctx.startActivity(confirm); shown = true; } catch (Throwable t) { Log.w(TAG, "confirm failed", t); }
+                }
+                if (shown) {
+                    report(STATE_CONFIRM, "اضغط «تحديث» في شاشة التثبيت اللي طلعتلك.");
+                } else {
+                    // شاشة التأكيد لم تُفتح (بعض الأجهزة تمنعها والبرنامج في الخلفية): المثبّت العادي بدلها
+                    report(STATE_SLOW, "ما قدرناش نفتحوا شاشة التثبيت. اضغط «ثبّت يدوياً».");
                 }
                 return;
             }
             if (status == PackageInstaller.STATUS_SUCCESS) return;   // البرنامج يُغلق ويُستبدل؛ الإشعار من Updated
             String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             Log.w(TAG, "install status " + status + " " + msg);
-            if (status == PackageInstaller.STATUS_FAILURE_ABORTED) return;   // العميل ضغط إلغاء
+            if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                // العميل ضغط إلغاء: الملف المنزّل باقٍ، فزر «تثبيت الآن» يكمل بلا تنزيل جديد
+                report(STATE_CANCELLED, "لغيت التثبيت. اضغط «تثبيت الآن» باش تكمل التحديث.");
+                return;
+            }
             String text;
-            if (status == PackageInstaller.STATUS_FAILURE_STORAGE) text = "تعذّر تثبيت التحديث: لا توجد مساحة كافية في الجهاز.";
+            if (status == PackageInstaller.STATUS_FAILURE_STORAGE) text = "تعذّر تثبيت التحديث: ما فيش مساحة كافية في الجهاز. فضّي شوية مساحة وجرّب مرة ثانية.";
             else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
-                text = "تعذّر تثبيت التحديث على هذا الجهاز. نزّله من موقع almezo.store وثبّته يدوياً.";
-            else if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) text = "منع الجهاز تثبيت التحديث. اسمح بتثبيت التطبيقات من مشغل الميزو ثم أعد المحاولة.";
-            else text = "تعذّر تثبيت التحديث، حاول مرة أخرى.";
-            try { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
+                text = "تعذّر تثبيت التحديث على هذا الجهاز. اضغط «ثبّت يدوياً»، أو نزّله من موقع almezo.store.";
+            else if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) text = "الجهاز منع تثبيت التحديث. اسمح بتثبيت التطبيقات من مشغل الميزو، ثم اضغط «ثبّت يدوياً».";
+            else text = "تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو جرّب مرة ثانية.";
+            report(STATE_FAILED, text);
         }
     }
 

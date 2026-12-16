@@ -34,6 +34,8 @@
     let lockoutsUnsubscribe = null;
     // سجلات يوم محدد من التقويم: تُجلب باستعلام مستقل عند الطلب مع كاش محلي
     const dayLogsCache = {};
+    const DAY_LOGS_LIMIT = 5000;
+    const dayLogsTruncated = {}; // أيام وصلت حد الجلب: المعروض أحدث 5000 حركة فقط
     let dayLogsLoading = null;
 
     // =============================================
@@ -511,11 +513,12 @@
                 .where('timestamp', '>=', start)
                 .where('timestamp', '<', end)
                 .orderBy('timestamp', 'desc')
-                .limit(5000)
+                .limit(DAY_LOGS_LIMIT)
                 .get();
             const list = [];
             snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
             dayLogsCache[key] = list;
+            dayLogsTruncated[key] = list.length >= DAY_LOGS_LIMIT;
         } catch (e) {
             console.warn('تعذر جلب سجلات اليوم المحدد:', e);
             if (typeof showToast === 'function') showToast('تعذر جلب سجلات هذا اليوم: ' + e.message, 'error');
@@ -670,6 +673,24 @@
         });
     }
 
+    /** تنبيه فوق الجدول لما يوم فيه أكثر من حد الجلب: باش ما يحسبش المدير إن هذي كل الحركات. */
+    function renderTruncationNotice(tbody, show) {
+        const table = tbody.closest('table');
+        const holder = table && table.parentNode;
+        if (!holder) return;
+        let el = document.getElementById('socTruncNotice');
+        if (!show) { if (el) el.style.display = 'none'; return; }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'socTruncNotice';
+            el.style.cssText = 'margin:0 0 10px; padding:10px 14px; border-radius:10px; background:rgba(251,146,60,0.12); border:1px solid rgba(251,146,60,0.45); color:#fdba74; font-size:0.85rem; line-height:1.7;';
+            holder.insertBefore(el, table);
+        }
+        el.innerHTML = '<i class="fas fa-exclamation-triangle"></i> هذا اليوم فيه حركات أكثر من ' + DAY_LOGS_LIMIT.toLocaleString('ar-LY') +
+            '، والمعروض هو آخر ' + DAY_LOGS_LIMIT.toLocaleString('ar-LY') + ' حركة بس. الأرقام والبحث يشملوا المعروض فقط.';
+        el.style.display = '';
+    }
+
     function renderLogsTable() {
         const tbody = document.getElementById('socTableBody');
         if (!tbody) return;
@@ -687,10 +708,12 @@
 
         const filtered = getFilteredLogs();
         const totalLogs = filtered.length;
+        const truncated = !!(currentSelectedDate && dayLogsCache[currentSelectedDate] && dayLogsTruncated[currentSelectedDate]);
+        renderTruncationNotice(tbody, truncated);
 
         // تحديث شارة العدد
         const badgeEl = document.getElementById('visibleLogsBadge');
-        if (badgeEl) badgeEl.innerText = `${totalLogs} حركة`;
+        if (badgeEl) badgeEl.innerText = truncated ? `${totalLogs}+ حركة` : `${totalLogs} حركة`;
 
         const pagBar = document.getElementById('socPaginationBar');
 

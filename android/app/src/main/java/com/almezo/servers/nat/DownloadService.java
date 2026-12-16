@@ -111,7 +111,9 @@ public class DownloadService extends Service implements Downloads.Listener {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, DownloadsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.fa_download)
+                // شعار الميزو في شريط الحالة مثل باقي إشعارات التطبيق، و"التنزيلات" بجانب اسم التطبيق
+                .setSmallIcon(R.drawable.ic_stat_almezo)
+                .setSubText("التنزيلات")
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)

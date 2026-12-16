@@ -2743,7 +2743,9 @@ function playStream(id, type, extension, name, icon) {
                                     player.currentTime(savedTime);
                                     hasResumed = true;
                                     if (typeof showToast === 'function') {
-                                        showToast('تم استكمال المشاهدة من حيث توقفت', 'info');
+                                        const fromMoment = window._mzMomentStart && Date.now() - window._mzMomentStart < 60000;
+                                        window._mzMomentStart = 0;
+                                        showToast(fromMoment ? '⭐ رجعناك للحظتك المحفوظة' : 'تم استكمال المشاهدة من حيث توقفت', 'info');
                                     }
                                 }
                             } catch (e) { }
@@ -2804,10 +2806,13 @@ function playStream(id, type, extension, name, icon) {
                             <div class="vjs-custom-title">${mzEsc(name || 'تشغيل')}</div>
                             <div class="mizo-conn" id="mizoConnHealth" hidden></div>
                         </div>
+                        ${type !== 'live' ? '<button class="vjs-top-btn mzmo-top-btn" id="innerPlayerMoment" title="احفظ اللحظة ⭐" aria-label="احفظ اللحظة"><i class="fas fa-star"></i></button>' : ''}
                         <button class="vjs-top-btn" id="innerPlayerInfo" title="معلومات البث"><i class="fas fa-info"></i></button>
                     </div>
                 `;
                 playerEl.insertAdjacentHTML('beforeend', topBarHtml);
+                if (window.MizoMoments && type !== 'live') window.MizoMoments.attach(player, playerEl, currentStreamInfo || { id, type, extension, name, icon });
+                if (window.MizoMatches && window.MizoMatches.attachPlayer && type === 'live') window.MizoMatches.attachPlayer(playerEl, name);
                 if (window.MizoConnHealth) window.MizoConnHealth.attach(player, playUrl);
                 if (window.MizoWatchMode) window.MizoWatchMode.attach(player, playUrl, type === 'live');
 
@@ -4113,11 +4118,12 @@ async function loadCategories(action, type) {
         { id: 'all', name: 'الكل', count: (cachedCounts['all'] !== undefined && cachedCounts['all'] !== '') ? cachedCounts['all'] : '' },
         { id: 'favs', name: 'المفضلة', count: favsCount > 0 ? favsCount : (cachedCounts['favs'] !== undefined ? cachedCounts['favs'] : 0) },
         { id: 'continue', name: 'متابعة المشاهدة', count: contCount > 0 ? contCount : (cachedCounts['continue'] !== undefined ? cachedCounts['continue'] : 0) },
-        { id: 'recent', name: 'المضافة حديثاً', count: cachedCounts['recent'] || 20 }
+        { id: 'recent', name: 'المضافة حديثاً', count: cachedCounts['recent'] || 20 },
+        { id: 'moments', name: '⭐ لحظاتي', count: window.MizoMoments ? window.MizoMoments.count() : 0 }
     ];
 
     if (effectiveType === 'live') {
-        specialCats = specialCats.filter(c => c.id !== 'continue' && c.id !== 'recent');
+        specialCats = specialCats.filter(c => c.id !== 'continue' && c.id !== 'recent' && c.id !== 'moments');
     }
 
     specialCats.forEach(cat => {
@@ -4129,6 +4135,11 @@ async function loadCategories(action, type) {
             <span class="cat-count" data-cat-id="${mzEsc(cat.id)}">${displayVal}</span>
         `;
         el.onclick = () => {
+            // «لحظاتي» نافذة مستقلة: ما تغيّرش القسم المعروض
+            if (cat.id === 'moments') {
+                if (window.MizoMoments) window.MizoMoments.open();
+                return;
+            }
             sessionStorage.setItem('sp_active_cat_' + type, cat.id);
             document.querySelectorAll(`#${container.id} .list-item`).forEach(i => i.classList.remove('active'));
             el.classList.add('active');
@@ -8459,6 +8470,203 @@ function mzSetSleep(m) {
 // =========================================================
 // الإرسال عبر دالة submitFeedback (السيرفر يحفظ ويُنبّه المدير)، وتصل لصفحة "ملاحظات العملاء"
 // في الإشعارات الواردة بلوحة المدير. النصوص بالعربية والإنجليزية، والخيار يُرسل للمدير بالعربية.
+// =========================================================================
+// «لحظاتي»: زر ⭐ في المشغل يحفظ دقيقة من فيلم أو حلقة (مع ملاحظة اختيارية)، والقائمة ترجّع
+// العميل لنفس الثانية. محفوظة على الجهاز لكل حساب (mizoAccKey)، بلا أي طلب إضافي للسيرفر.
+// =========================================================================
+window.MizoMoments = (function () {
+    const MAX = 60;
+    const MODAL_ID = 'mzMomentsModal';
+    let lastTrigger = null;
+
+    function en() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
+    function t(ar, e) { return en() ? e : ar; }
+    function esc(v) { return typeof mzEsc === 'function' ? mzEsc(v) : String(v == null ? '' : v).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
+    function key() { return mizoAccKey('mz_moments'); }
+    function list() {
+        try {
+            const l = JSON.parse(localStorage.getItem(key()) || '[]');
+            return Array.isArray(l) ? l : [];
+        } catch (e) { return []; }
+    }
+    function store(l) { try { localStorage.setItem(key(), JSON.stringify(l.slice(0, MAX))); } catch (e) { } }
+    function clock(sec) {
+        sec = Math.max(0, Math.floor(sec || 0));
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+        const p = (n) => (n < 10 ? '0' : '') + n;
+        return p(h) + ':' + p(m) + ':' + p(x);
+    }
+    function toast(msg) { try { if (typeof showToast === 'function') showToast(msg, 'success'); } catch (e) { } }
+
+    /** يحفظ اللحظة الحالية. يرجع اللحظة المحفوظة أو null. */
+    function add(info, posSec, note) {
+        if (!info || !info.id || (info.type !== 'vod' && info.type !== 'series')) return null;
+        const det = info.mediaDetails || window.currentMediaDetails || null;
+        const detInfo = (det && det.info) || {};
+        const m = {
+            id: 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+            type: info.type,
+            sid: String(info.id),
+            ext: info.extension || 'mp4',
+            title: String(info.name || '').slice(0, 140),
+            cover: String(info.icon || detInfo.movie_image || detInfo.cover || '').slice(0, 400),
+            pos: Math.floor(posSec || 0),
+            note: String(note || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+            at: Date.now()
+        };
+        const l = list();
+        // نفس الحلقة ونفس الثانية تقريباً: نحدّث الموجودة بدل التكرار
+        const dup = l.findIndex((x) => x.type === m.type && x.sid === m.sid && Math.abs((x.pos || 0) - m.pos) < 5);
+        if (dup >= 0) l.splice(dup, 1);
+        l.unshift(m);
+        store(l);
+        return m;
+    }
+
+    function remove(id) { store(list().filter((x) => x.id !== id)); }
+
+    /** يشغّل اللحظة: موضع الاستكمال = ثانية اللحظة، والمشغل يكمل منها وحده. */
+    function play(m) {
+        if (!m || typeof playStream !== 'function') return;
+        try { localStorage.setItem(mizoAccKey('sp_progress_' + m.type + '_' + m.sid), String(Math.max(0, (m.pos || 0) - 2))); } catch (e) { }
+        window._mzMomentStart = Date.now();
+        close(true);
+        playStream(m.sid, m.type, m.ext || 'mp4', m.title, m.cover || '');
+    }
+
+    // ------------------------------------------------------------------ زر ⭐ داخل المشغل
+    function attach(player, playerEl, info) {
+        const btn = playerEl && playerEl.querySelector('#innerPlayerMoment');
+        if (!btn) return;
+        btn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            let pos = 0;
+            try { pos = player.currentTime() || 0; } catch (err) { }
+            if (pos < 1) { toast(t('شغّل الفيديو أولاً باش تحفظ اللحظة', 'Start the video first to save a moment')); return; }
+            let wasPlaying = false;
+            try { wasPlaying = !player.paused(); player.pause(); } catch (err) { }
+            askNote(playerEl, pos, (note) => {
+                if (note !== null) {
+                    const saved = add(info, pos, note);
+                    if (saved) toast(t('⭐ انحفظت في لحظاتي — الدقيقة ', '⭐ Saved to My moments — ') + clock(pos));
+                }
+                if (wasPlaying) { try { player.play(); } catch (err) { } }
+                try { btn.focus(); } catch (err) { }
+            });
+        };
+    }
+
+    /** نافذة صغيرة فوق الفيديو: ملاحظة اختيارية ثم حفظ (يرجع null عند الإلغاء). */
+    function askNote(playerEl, pos, done) {
+        const old = playerEl.querySelector('.mzmo-ask');
+        if (old) old.remove();
+        const box = document.createElement('div');
+        box.className = 'mzmo-ask';
+        box.setAttribute('dir', en() ? 'ltr' : 'rtl');
+        box.innerHTML = '<div class="mzmo-ask-card" role="dialog" aria-modal="true">' +
+            '<div class="mzmo-ask-t">⭐ ' + esc(t('احفظ هذي اللحظة', 'Save this moment')) + '</div>' +
+            '<div class="mzmo-ask-s">' + esc(t('الدقيقة', 'At')) + ' <b dir="ltr">' + clock(pos) + '</b></div>' +
+            '<input type="text" class="mzmo-ask-in" maxlength="80" placeholder="' + esc(t('ملاحظة (اختياري) — مثلاً: المشهد اللي عجبني', 'Note (optional) — e.g. my favourite scene')) + '">' +
+            '<div class="mzmo-ask-row"><button type="button" class="mzmo-btn mzmo-save">' + esc(t('حفظ', 'Save')) + '</button>' +
+            '<button type="button" class="mzmo-btn mzmo-cancel">' + esc(t('إلغاء', 'Cancel')) + '</button></div></div>';
+        playerEl.appendChild(box);
+        const input = box.querySelector('.mzmo-ask-in');
+        let finished = false;
+        const finish = (val) => {
+            if (finished) return;
+            finished = true;
+            box.remove();
+            done(val);
+        };
+        box.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (e.target.closest('.mzmo-save')) finish(input.value);
+            else if (e.target.closest('.mzmo-cancel') || e.target === box) finish(null);
+        });
+        box.addEventListener('keydown', (e) => {
+            e.stopPropagation(); // أسهم ومسافة المشغل لا تشتغل وهو يكتب
+            if (e.key === 'Enter' && e.target === input) { e.preventDefault(); finish(input.value); }
+            else if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack') { e.preventDefault(); finish(null); }
+        });
+        setTimeout(() => { try { input.focus(); } catch (e) { } }, 30);
+    }
+
+    // ------------------------------------------------------------------ القائمة
+    function render() {
+        const l = list();
+        const typeLbl = (m) => m.type === 'series' ? t('📺 حلقة', '📺 Episode') : t('🎬 فيلم', '🎬 Movie');
+        const items = l.length ? l.map((m) =>
+            '<div class="mzmo-item">' +
+            '<button type="button" class="mzmo-play" data-id="' + esc(m.id) + '">' +
+            (m.cover ? '<img class="mzmo-cover" src="' + esc(m.cover) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' : '<span class="mzmo-cover mzmo-cover-ph">⭐</span>') +
+            '<span class="mzmo-info"><span class="mzmo-title">' + esc(m.title || t('بدون اسم', 'Untitled')) + '</span>' +
+            '<span class="mzmo-meta">' + typeLbl(m) + ' · ' + esc(t('الدقيقة', 'at')) + ' <b dir="ltr">' + clock(m.pos) + '</b></span>' +
+            (m.note ? '<span class="mzmo-note">«' + esc(m.note) + '»</span>' : '') + '</span>' +
+            '<span class="mzmo-go">▶</span></button>' +
+            '<button type="button" class="mzmo-del" data-del="' + esc(m.id) + '" title="' + esc(t('حذف', 'Delete')) + '" aria-label="' + esc(t('حذف', 'Delete')) + '">🗑</button>' +
+            '</div>').join('') :
+            '<div class="mzmo-empty">' + esc(t('ما عندكش لحظات محفوظة. وأنت تتفرج على فيلم أو حلقة اضغط ⭐ فوق في المشغل، وترجعلها من هنا بضغطة.', 'No saved moments yet. While watching a movie or episode, press ⭐ at the top of the player and come back to it here with one tap.')) + '</div>';
+        return '<div class="mzfb-backdrop"></div>' +
+            '<div class="mzfb-card mzmo-card" role="dialog" aria-modal="true" dir="' + (en() ? 'ltr' : 'rtl') + '">' +
+            '<div class="mzfb-head"><span class="mzfb-head-ico mzmo-head-ico">⭐</span>' +
+            '<div class="mzfb-head-txt"><div class="mzfb-title">' + esc(t('لحظاتي', 'My moments')) + '</div>' +
+            '<div class="mzfb-sub">' + esc(t('المشاهد اللي حفظتها — اضغط على أي وحدة وترجع لنفس الثانية', 'Scenes you saved — tap one to jump back to the exact second')) + '</div></div>' +
+            '<button type="button" class="mzfb-x" data-act="close" aria-label="' + esc(t('إغلاق', 'Close')) + '">✕</button></div>' +
+            '<div class="mzfb-body"><div class="mzmo-list">' + items + '</div></div></div>';
+    }
+
+    function paint(focusSel) {
+        const m = document.getElementById(MODAL_ID);
+        if (!m) return;
+        m.innerHTML = render();
+        const f = m.querySelector(focusSel || '.mzmo-play, .mzfb-x');
+        if (f) setTimeout(() => { try { f.focus(); } catch (e) { } }, 30);
+    }
+
+    function onKey(e) {
+        if (!document.getElementById(MODAL_ID)) return;
+        if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack') {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+        }
+    }
+
+    function open() {
+        close(true);
+        lastTrigger = document.activeElement;
+        const m = document.createElement('div');
+        m.id = MODAL_ID;
+        m.className = 'mzfb-modal';
+        document.body.appendChild(m);
+        m.addEventListener('click', (e) => {
+            if (e.target.classList && e.target.classList.contains('mzfb-backdrop')) return close();
+            const b = e.target.closest('button');
+            if (!b || !m.contains(b)) return;
+            if (b.getAttribute('data-act') === 'close') return close();
+            const del = b.getAttribute('data-del');
+            if (del) { remove(del); return paint(); }
+            const id = b.getAttribute('data-id');
+            if (id) play(list().find((x) => x.id === id));
+        });
+        document.addEventListener('keydown', onKey, true);
+        paint();
+        if (typeof syncModalInertState === 'function') syncModalInertState();
+    }
+
+    function close(silent) {
+        const m = document.getElementById(MODAL_ID);
+        document.removeEventListener('keydown', onKey, true);
+        if (!m) return;
+        m.remove();
+        if (typeof syncModalInertState === 'function') syncModalInertState();
+        if (!silent && lastTrigger && document.contains(lastTrigger)) { try { lastTrigger.focus(); } catch (e) { } }
+    }
+
+    return { open, close, attach, add, list, remove, play, count: () => list().length, isOpen: () => !!document.getElementById(MODAL_ID) };
+})();
+
 window.MizoFeedback = (function () {
     const MODAL_ID = 'mzFeedbackModal';
     const OPENS_KEY = 'mz_fb_btn_opens';
@@ -8588,7 +8796,83 @@ window.MizoFeedback = (function () {
                 '<span class="mzfb-cat-ico">' + c.icon + '</span>' +
                 '<span class="mzfb-cat-t">' + esc(t(c.ar, c.en)) + '</span>' +
                 '<span class="mzfb-cat-s">' + esc(t(c.subAr, c.subEn)) + '</span></button>').join('') +
-            '</div>');
+            '</div>' +
+            '<button type="button" class="mzfb-mine-btn" data-act="mine">📋 ' + esc(t('طلباتي وردود الإدارة', 'My requests & replies')) + '</button>');
+    }
+
+    // ------------------------------------------------------------------ «طلباتي»
+    const MINE_STATUS = {
+        new: ['📨', 'وصلت للإدارة', 'Received'],
+        progress: ['🔧', 'قيد المتابعة', 'In progress'],
+        done: ['✅', 'تمت', 'Done'],
+        archived: ['📁', 'مغلقة', 'Closed']
+    };
+    const MINE_ICON = { bug: '🐞', stream: '📡', request: '🎬', improve: '✨', idea: '💡', rating: '⭐' };
+
+    function mineDate(ms) {
+        if (!ms) return '';
+        try {
+            return new Date(ms).toLocaleDateString(en() ? 'en-GB' : 'ar-LY', { day: 'numeric', month: 'numeric', year: 'numeric' }) + ' ' +
+                new Date(ms).toLocaleTimeString(en() ? 'en-GB' : 'ar-LY', { hour: '2-digit', minute: '2-digit' });
+        } catch (e) { return ''; }
+    }
+
+    function renderMine(view) {
+        let h = '<div class="mzfb-crumb"><button type="button" class="mzfb-back" data-act="back">' + esc(t('→ رجوع', '← Back')) + '</button>' +
+            '<span class="mzfb-crumb-t">📋 ' + esc(t('طلباتي', 'My requests')) + '</span></div>';
+        if (view.loading) {
+            h += '<div class="mzfb-mine-empty">' + esc(t('جاري جلب طلباتك…', 'Loading your requests…')) + '</div>';
+        } else if (view.error) {
+            h += '<div class="mzfb-err" style="display:block">' + esc(view.error) + '</div>' +
+                '<button type="button" class="mzfb-send" data-act="mine">' + esc(t('حاول مرة ثانية', 'Try again')) + '</button>';
+        } else if (!view.items.length) {
+            h += '<div class="mzfb-mine-empty">' + esc(t('ما عندكش طلبات لحد الآن. أي رسالة تبعتها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.', "You have no requests yet. Anything you send from \"Your feedback\" shows up here with the team's reply.")) + '</div>';
+        } else {
+            h += '<div class="mzfb-mine-list">' + view.items.map((it) => {
+                const stx = MINE_STATUS[it.status] || MINE_STATUS.new;
+                const cc = cat(it.category);
+                const label = cc ? t(cc.ar, cc.en) : String(it.categoryLabel || '').replace(/^\S+\s/, '');
+                const replies = (it.replies || []).map((r) =>
+                    '<div class="mzfb-mine-reply"><div class="mzfb-mine-reply-h">💬 ' + esc(t('رد الإدارة', 'Team reply')) +
+                    (r.at ? ' · ' + esc(mineDate(r.at)) : '') + '</div><div class="mzfb-mine-reply-t">' + esc(r.text) + '</div></div>').join('');
+                return '<div class="mzfb-mine-item" tabindex="0">' +
+                    '<div class="mzfb-mine-top"><span class="mzfb-mine-cat">' + (MINE_ICON[it.category] || '💬') + ' ' + esc(label) + '</span>' +
+                    '<span class="mzfb-mine-st mzfb-mine-st-' + esc(it.status) + '">' + stx[0] + ' ' + esc(t(stx[1], stx[2])) + '</span></div>' +
+                    (it.summary ? '<div class="mzfb-mine-sum">' + esc(it.summary) + '</div>' : '') +
+                    '<div class="mzfb-mine-date">' + esc(mineDate(it.createdAt)) + '</div>' +
+                    (replies || (it.status === 'new' || it.status === 'progress'
+                        ? '<div class="mzfb-mine-wait">' + esc(t('لما ترد الإدارة يوصلك إشعار ويظهر الرد هنا.', "When the team replies you'll get a notification and see it here.")) + '</div>' : '')) +
+                    '</div>';
+            }).join('') + '</div>';
+        }
+        return shell(h);
+    }
+
+    async function showMine() {
+        if (!st) return;
+        saveDraft();
+        st.cat = null;
+        st.mine = true;
+        const user = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+        if (!user) {
+            return paint(renderMine({ items: [], error: t('سجّل الدخول بحسابك في الموقع باش تشوف طلباتك وردود الإدارة.', 'Sign in to your site account to see your requests and replies.') }), '.mzfb-back');
+        }
+        if (typeof functions === 'undefined' || !functions) {
+            return paint(renderMine({ items: [], error: t('تعذّر الاتصال، تحقق من الإنترنت', 'Connection failed, check your internet') }), '.mzfb-send');
+        }
+        const token = st.mineToken = Date.now();
+        paint(renderMine({ loading: true, items: [] }), '.mzfb-back');
+        let view;
+        try {
+            const res = await functions.httpsCallable('myFeedback')({});
+            view = { items: ((res && res.data && res.data.items) || []) };
+        } catch (e) {
+            const msg = (e && e.code && /resource-exhausted|unauthenticated/.test(e.code) && e.message) ? e.message : t('تعذّر جلب طلباتك، تحقق من الإنترنت وحاول مجدداً', "Couldn't load your requests, check your internet and try again");
+            view = { items: [], error: msg };
+        }
+        // العميل رجع أو قفل أثناء الانتظار: ما نرسموش فوق شاشة ثانية
+        if (!st || !st.mine || st.mineToken !== token || !document.getElementById(MODAL_ID)) return;
+        paint(renderMine(view), view.error ? '.mzfb-send' : '.mzfb-mine-item, .mzfb-back');
     }
 
     function renderForm(c) {
@@ -8778,7 +9062,8 @@ window.MizoFeedback = (function () {
         if (!b || !m.contains(b)) return;
         const act = b.getAttribute('data-act');
         if (act === 'close') return close();
-        if (act === 'back') { saveDraft(); st.cat = null; return paint(renderPick()); }
+        if (act === 'back') { saveDraft(); st.cat = null; st.mine = false; return paint(renderPick()); }
+        if (act === 'mine') return showMine();
         if (act === 'send') return send(b);
         if (b.hasAttribute('data-cat')) return showForm(b.getAttribute('data-cat'));
         if (b.hasAttribute('data-star')) return setStars(Number(b.getAttribute('data-star')));
@@ -8797,7 +9082,7 @@ window.MizoFeedback = (function () {
         if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack') {
             e.preventDefault();
             e.stopPropagation();
-            if (st && st.cat) { saveDraft(); st.cat = null; paint(renderPick()); } else close();
+            if (st && (st.cat || st.mine)) { saveDraft(); st.cat = null; st.mine = false; paint(renderPick()); } else close();
         }
     }
 
@@ -8860,5 +9145,8 @@ window.MizoFeedback = (function () {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initButton);
     else initButton();
 
-    return { open, close, isOpen: () => !!document.getElementById(MODAL_ID) };
+    /** يفتح «طلباتي» مباشرة (مثلاً من إشعار رد الإدارة). */
+    function openMine() { open(); showMine(); }
+
+    return { open, openMine, close, isOpen: () => !!document.getElementById(MODAL_ID) };
 })();

@@ -501,6 +501,19 @@ public class MainActivity extends BridgeActivity {
             return true;
         }
 
+        /** «ثبّت يدوياً»: المثبّت العادي للملف المنزّل (إن لم تظهر شاشة التثبيت أو فشل التثبيت). */
+        @JavascriptInterface
+        public boolean installUpdateManually() {
+            return com.almezo.servers.nat.ApkInstaller.installManually(MainActivity.this, apkFile());
+        }
+
+        /** بعد فتح البرنامج: {"updated":true,"version":"x"} إن ثُبّت التحديث الذي بدأه (مرة واحدة)، وإلا "". */
+        @JavascriptInterface
+        public String takeUpdateResult() {
+            org.json.JSONObject o = com.almezo.servers.nat.ApkInstaller.takeResult(MainActivity.this);
+            return o == null ? "" : o.toString();
+        }
+
         @JavascriptInterface
         public void downloadAndInstallApk(String apkUrl) {
             if (apkUrl == null || apkUrl.trim().isEmpty()) return;
@@ -670,8 +683,11 @@ public class MainActivity extends BridgeActivity {
         private void installDownloadedApk(java.io.File apkFile) {
             try {
                 if (apkFile == null || !apkFile.exists()) return;
-                // التثبيت بجلسة PackageInstaller: الاسم والشعار صحيحان بدل com.almezo.servers وأيقونة أندرويد
-                com.almezo.servers.nat.ApkInstaller.install(MainActivity.this, apkFile);
+                // التثبيت بجلسة PackageInstaller: الاسم والشعار صحيحان بدل com.almezo.servers وأيقونة أندرويد.
+                // كل تغيّر في حالة التثبيت يصل لصندوق التحديث في الصفحة (onAndroidInstallState).
+                com.almezo.servers.nat.ApkInstaller.install(MainActivity.this, apkFile, (state, text) ->
+                        jsUpdate("if (typeof window.onAndroidInstallState === 'function') window.onAndroidInstallState("
+                                + org.json.JSONObject.quote(state) + "," + org.json.JSONObject.quote(text) + ");"));
             } catch (Throwable t) {
                 android.util.Log.e("MainActivity", "Install APK failed", t);
             }

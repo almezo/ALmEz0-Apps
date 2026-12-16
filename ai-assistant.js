@@ -17,12 +17,22 @@
     // =========================================================================
     let currentSessionId = null;
 
-    function getSavedSessions() {
+    function getAllStoredSessions() {
         try {
-            return JSON.parse(localStorage.getItem('almezo_ai_chat_sessions') || '[]');
+            const list = JSON.parse(localStorage.getItem('almezo_ai_chat_sessions') || '[]');
+            return Array.isArray(list) ? list : [];
         } catch (e) {
             return [];
         }
+    }
+
+    // كل حساب يشوف محادثاته بس؛ القديمة اللي بلا حساب تبان للكل
+    function belongsToActive(s) {
+        return !!s && (!s.accId || s.accId === activeAccId());
+    }
+
+    function getSavedSessions() {
+        return getAllStoredSessions().filter(belongsToActive);
     }
 
     // سقف السجل: أحدث 30 محادثة وآخر 80 رسالة في كل منها. البطاقات تُحفظ HTML مع كل رد، والسجل
@@ -35,11 +45,13 @@
         try { return localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { return ''; }
     }
 
+    /** يحفظ محادثات الحساب الحالي ويُبقي محادثات الحسابات الأخرى كما هي. */
     function saveSessions(sessions) {
         try {
             const capped = sessions.slice(0, MAX_SESSIONS).map(s => (s.messages && s.messages.length > MAX_MESSAGES)
                 ? Object.assign({}, s, { messages: s.messages.slice(-MAX_MESSAGES) }) : s);
-            localStorage.setItem('almezo_ai_chat_sessions', JSON.stringify(capped));
+            const others = getAllStoredSessions().filter(s => s && !belongsToActive(s)).slice(0, MAX_SESSIONS);
+            localStorage.setItem('almezo_ai_chat_sessions', JSON.stringify(capped.concat(others)));
         } catch (e) { }
     }
 
@@ -61,10 +73,13 @@
         }
         let session = sessions.find(s => s.id === currentSessionId);
         if (!session) {
+            // المحادثة المفتوحة تخص حساباً آخر (تبدّل الحساب) أو حُذفت: نبدأ محادثة جديدة برقم جديد
+            currentSessionId = 'session_' + Date.now();
             session = {
                 id: currentSessionId,
                 title: initialTitle ? (initialTitle.length > 30 ? initialTitle.slice(0, 30) + '...' : initialTitle) : 'محادثة جديدة',
                 createdAt: Date.now(),
+                accId: activeAccId(),
                 messages: []
             };
             sessions.unshift(session);

@@ -9531,6 +9531,119 @@ body.in-live-fullscreen #mizoFeedbackBtn,
 @keyframes mzfbPop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .mzfb-done-t { font-size: 20px; font-weight: 800; margin-top: 10px; }
 .mzfb-done-s { font-size: 14px; color: #cbd5e1; margin-top: 8px; line-height: 1.7; }
+.mzfb-mine-btn {
+    margin-top: 14px; width: 100%; padding: 12px; border-radius: 14px; cursor: pointer;
+    font-family: inherit; font-size: 15px; font-weight: 800; color: #fbcfe8;
+    background: rgba(236, 72, 153, 0.1); border: 1.5px dashed rgba(236, 72, 153, 0.55);
+}
+.mzfb-mine-btn:hover, .mzfb-mine-btn:focus-visible { border-color: #fff; border-style: solid; outline: none; background: rgba(236, 72, 153, 0.2); }
+.mzfb-mine-empty { padding: 26px 10px; text-align: center; color: #cbd5e1; font-size: 14px; line-height: 1.8; }
+.mzfb-mine-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.mzfb-mine-item {
+    padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.04);
+    border: 1.5px solid rgba(255, 255, 255, 0.1);
+}
+.mzfb-mine-item:focus-visible { outline: none; border-color: #fff; }
+.mzfb-mine-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mzfb-mine-cat { font-size: 14px; font-weight: 800; }
+.mzfb-mine-st { font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+.mzfb-mine-st-new { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+.mzfb-mine-st-progress { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.mzfb-mine-st-done { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+.mzfb-mine-sum { margin-top: 6px; font-size: 13.5px; color: #e2e8f0; line-height: 1.6; word-break: break-word; }
+.mzfb-mine-date { margin-top: 4px; font-size: 11.5px; color: #64748b; }
+.mzfb-mine-wait { margin-top: 8px; font-size: 12px; color: #94a3b8; }
+.mzfb-mine-reply { margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(34, 197, 94, 0.08); border: 1px solid rgba(34, 197, 94, 0.35); }
+.mzfb-mine-reply-h { font-size: 12px; font-weight: 800; color: #86efac; }
+.mzfb-mine-reply-t { margin-top: 4px; font-size: 14px; color: #f1f5f9; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+/* مركز المباراة داخل المشغل */
+.mzmc-top-btn .mzmc-top-ico { font-size: 17px; line-height: 1; }
+.mzmc-top-btn.live { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.75); }
+.mzmc {
+    position: absolute; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center;
+    padding: 64px 16px 16px; background: rgba(3, 7, 18, 0.35);
+}
+.mzmc-card {
+    width: 100%; max-width: 440px; padding: 14px 16px 16px; border-radius: 18px; color: #fff; text-align: center;
+    background: linear-gradient(150deg, rgba(10, 30, 22, 0.96), rgba(15, 23, 42, 0.96));
+    border: 1.5px solid rgba(34, 197, 94, 0.45); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+}
+.mzmc-head { display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 800; }
+.mzmc-x {
+    width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-family: inherit; font-size: 14px; color: #e2e8f0;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.mzmc-x:hover, .mzmc-x:focus { outline: none; border-color: #fff; background: rgba(239, 68, 68, 0.25); }
+.mzmc-lg { margin-top: 6px; font-size: 13px; color: #86efac; font-weight: 700; }
+.mzmc-teams { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.mzmc-team { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 800; }
+.mzmc-team span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mzmc-logo { width: 46px; height: 46px; object-fit: contain; }
+.mzmc-logo-ph { display: flex; align-items: center; justify-content: center; font-size: 28px; }
+.mzmc-vs { font-size: 20px; }
+.mzmc-st { margin-top: 10px; font-size: 13.5px; font-weight: 700; color: #cbd5e1; }
+.mzmc-st.live { color: #fca5a5; }
+.mzmc-scorebox { margin-top: 12px; padding: 10px; border-radius: 14px; background: rgba(0, 0, 0, 0.25); }
+.mzmc-score { font-size: 34px; font-weight: 900; word-spacing: 6px; }
+.mzmc-clk { font-size: 13px; color: #fcd34d; font-weight: 700; }
+.mzmc-upd { margin-top: 6px; font-size: 12px; color: #94a3b8; line-height: 1.6; }
+.mzmc-hint { margin-top: 6px; font-size: 12px; color: #94a3b8; }
+.mzmc-ch { margin-top: 10px; font-size: 13px; color: #e2e8f0; }
+.mzmc-btn {
+    margin-top: 10px; width: 100%; padding: 10px; border-radius: 12px; cursor: pointer; font-family: inherit;
+    font-size: 14.5px; font-weight: 800; color: #fff; background: rgba(34, 197, 94, 0.16); border: 1.5px solid rgba(34, 197, 94, 0.5);
+}
+.mzmc-btn.on { background: rgba(34, 197, 94, 0.32); }
+.mzmc-btn:hover, .mzmc-btn:focus { outline: none; box-shadow: 0 0 0 3px #fff; }
+/* «لحظاتي» */
+.mzmo-top-btn i { color: #fbbf24; }
+.mzmo-ask {
+    position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+    background: rgba(3, 7, 18, 0.55); padding: 16px;
+}
+.mzmo-ask-card {
+    width: 100%; max-width: 420px; padding: 18px; border-radius: 18px; color: #fff; text-align: center;
+    background: linear-gradient(150deg, rgba(30, 24, 12, 0.97), rgba(15, 23, 42, 0.97));
+    border: 1.5px solid rgba(251, 191, 36, 0.5); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+}
+.mzmo-ask-t { font-size: 18px; font-weight: 800; }
+.mzmo-ask-s { margin-top: 6px; font-size: 14px; color: #fde68a; }
+.mzmo-ask-in {
+    margin-top: 12px; width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; color: #fff;
+    background: rgba(0, 0, 0, 0.35); border: 1.5px solid rgba(255, 255, 255, 0.18); border-radius: 12px; padding: 10px 12px;
+}
+.mzmo-ask-in:focus { outline: none; border-color: #fbbf24; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25); }
+.mzmo-ask-row { display: flex; gap: 10px; margin-top: 14px; }
+.mzmo-btn {
+    flex: 1; padding: 11px; border-radius: 12px; cursor: pointer; font-family: inherit; font-size: 15px; font-weight: 800;
+    color: #fff; background: rgba(255, 255, 255, 0.08); border: 1.5px solid rgba(255, 255, 255, 0.18);
+}
+.mzmo-save { background: linear-gradient(135deg, #f59e0b, #b45309); border-color: #fcd34d; color: #111; }
+.mzmo-btn:hover, .mzmo-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px #fff; }
+.mzmo-head-ico { background: linear-gradient(135deg, #fcd34d, #f59e0b 55%, #b45309); font-size: 22px; }
+.mzmo-card { border-color: rgba(251, 191, 36, 0.4); box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 50px rgba(251, 191, 36, 0.15); }
+.mzmo-list { display: flex; flex-direction: column; gap: 10px; }
+.mzmo-item { display: flex; align-items: stretch; gap: 8px; }
+.mzmo-play {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 14px; cursor: pointer;
+    font-family: inherit; color: #fff; text-align: start;
+    background: rgba(255, 255, 255, 0.04); border: 1.5px solid rgba(255, 255, 255, 0.1);
+}
+.mzmo-play:hover, .mzmo-play:focus-visible { outline: none; border-color: #fbbf24; background: rgba(251, 191, 36, 0.08); }
+.mzmo-cover { width: 54px; height: 78px; flex: 0 0 54px; border-radius: 8px; object-fit: cover; background: rgba(255, 255, 255, 0.06); }
+.mzmo-cover-ph { display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.mzmo-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mzmo-title { font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mzmo-meta { font-size: 12.5px; color: #cbd5e1; }
+.mzmo-meta b { color: #fde68a; }
+.mzmo-note { font-size: 13px; color: #fcd34d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mzmo-go { font-size: 18px; color: #fbbf24; padding: 0 6px; }
+.mzmo-del {
+    flex: 0 0 48px; border-radius: 14px; cursor: pointer; font-size: 18px;
+    background: rgba(239, 68, 68, 0.08); border: 1.5px solid rgba(239, 68, 68, 0.3);
+}
+.mzmo-del:hover, .mzmo-del:focus-visible { outline: none; border-color: #fff; background: rgba(239, 68, 68, 0.25); }
+.mzmo-empty { padding: 26px 10px; text-align: center; color: #cbd5e1; font-size: 14px; line-height: 1.8; }
 .mzfb-report-btn {
     background: rgba(236, 72, 153, 0.12); color: #fbcfe8; border: 1.5px solid rgba(236, 72, 153, 0.6);
     padding: 10px 22px; font-size: 15px; font-weight: 700; border-radius: 12px; cursor: pointer; font-family: inherit;

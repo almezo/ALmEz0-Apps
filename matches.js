@@ -119,8 +119,17 @@
         } catch (e) { }
     }
 
+    // العنوان يُحسب لحظة الإرسال: الجهاز أو المتصفح قد يتأخر، فما نقولوش "بعد 15 دقيقة" والماتش بدا
+    function reminderTitle(leftMs) {
+        var min = Math.ceil(leftMs / 60000);
+        if (leftMs <= 0) return L('⚽ المباراة بدأت', '⚽ The match has kicked off');
+        if (min <= 1) return L('⚽ المباراة تبدأ بعد دقيقة', '⚽ Kick-off in a minute');
+        if (min === 2) return L('⚽ المباراة تبدأ بعد دقيقتين', '⚽ Kick-off in 2 minutes');
+        return L('⚽ المباراة تبدأ بعد ' + min + (min <= 10 ? ' دقائق' : ' دقيقة'), '⚽ Kick-off in ' + min + ' minutes');
+    }
+
     function fireReminder(x) {
-        var title = L('⚽ المباراة تبدأ بعد 15 دقيقة', '⚽ Kick-off in 15 minutes');
+        var title = reminderTitle(x.ko - Date.now());
         var msg = x.h + ' × ' + x.a + ' — ' + L('الساعة ', 'at ') + hhmm(x.ko) + (x.ch ? L(' على ', ' on ') + x.ch : '');
         playChime();
         try {
@@ -543,6 +552,167 @@
 
     // ------------------------------------------------------------------ الزر
 
+    // ------------------------------------------------------------------ مركز المباراة داخل المشغل
+    // زر ⚽ في شريط المشغل العلوي لما القناة المفتوحة تنقل مباراة معروفة (جارية، أو تبدأ خلال
+    // ساعة، أو انتهت من قريب). النتيجة مخفية حتى يضغط العميل «إظهار النتيجة»: تتحدث كل 5 دقائق
+    // والبث (خصوصاً وضع النت الضعيف) ممكن يكون متأخر، فما نحرقوش عليه هدف. بلا تغيير قناة تلقائي.
+    var mcToken = 0;
+
+    function matchForChannel(chName) {
+        if (!schedule || !chName) return null;
+        var now = Date.now(), today = libyaDay(now);
+        var pool = allOfDay(today).concat(allOfDay(addDays(today, -1)));
+        var best = null, bestRank = 99;
+        pool.forEach(function (m) {
+            if (!m || !m.ch || !m.h || !m.a) return;
+            var rank = m.st === 'in' ? 0 :
+                (m.st === 'pre' && m.ko - now < 60 * 60 * 1000 && m.ko - now > -3 * 3600 * 1000) ? 1 :
+                (m.st === 'post' && now - m.ko < 3.5 * 3600 * 1000) ? 2 : 99;
+            if (rank >= bestRank) return;
+            if (!findChannel([{ name: chName }], m.ch)) return;
+            best = m;
+            bestRank = rank;
+        });
+        return best;
+    }
+
+    function findById(id) {
+        if (!schedule || !schedule.days) return null;
+        var days = Object.keys(schedule.days);
+        for (var i = 0; i < days.length; i++) {
+            var list = schedule.days[days[i]] || [];
+            for (var j = 0; j < list.length; j++) if (list[j] && list[j].id === id) return list[j];
+        }
+        return null;
+    }
+
+    function agoText(ms) {
+        var min = Math.max(0, Math.round((Date.now() - ms) / 60000));
+        if (min < 1) return L('الآن', 'just now');
+        return isEn() ? min + ' min ago' : (min === 1 ? 'قبل دقيقة' : min === 2 ? 'قبل دقيقتين' : 'قبل ' + min + (min <= 10 ? ' دقائق' : ' دقيقة'));
+    }
+
+    function centerHtml(m, showScore) {
+        var now = Date.now();
+        var stn = String(m.stn || '');
+        var st;
+        if (/POSTPONED/.test(stn)) st = L('⏸ المباراة مؤجلة', '⏸ Postponed');
+        else if (/CANCEL|ABANDON/.test(stn)) st = L('✖ المباراة ألغيت', '✖ Cancelled');
+        else if (m.st === 'in') st = '<span class="mzm-dot"></span> ' + (/HALF|HT/.test(stn) || m.det === 'HT' ? L('استراحة بين الشوطين', 'Half time') : L('المباراة جارية', 'Match in progress'));
+        else if (m.st === 'post') st = L('✅ المباراة انتهت', '✅ Full time');
+        else {
+            var left = m.ko - now;
+            st = '⏰ ' + L('تبدأ الساعة ', 'Kick-off at ') + hhmm(m.ko) +
+                (left > 0 ? ' (' + L('بعد ', 'in ') + Math.ceil(left / 60000) + L(' د', ' min') + ')' : '');
+        }
+        var hasScore = m.st === 'in' || m.st === 'post';
+        var scoreBox = '';
+        if (hasScore) {
+            var hs = esc(m.h.s || '0'), as = esc(m.a.s || '0');
+            var upd = Number(schedule && schedule.updatedAt) || loadedAt;
+            scoreBox = showScore
+                ? '<div class="mzmc-score" dir="ltr">' + (isEn() ? hs + ' - ' + as : as + ' - ' + hs) + '</div>' +
+                  (m.st === 'in' && m.clk ? '<div class="mzmc-clk">⏱ ' + esc(m.clk) + '</div>' : '') +
+                  '<div class="mzmc-upd">' + L('آخر تحديث للنتيجة: ', 'Score updated: ') + hhmm(upd) + ' (' + agoText(upd) + ')' +
+                  (m.st === 'in' ? '<br>' + L('البث ممكن يكون متأخر شوية عن النتيجة.', 'The stream may be slightly behind the score.') : '') + '</div>' +
+                  '<button type="button" class="mzmc-btn" data-mc="hide">🙈 ' + L('إخفاء النتيجة', 'Hide score') + '</button>'
+                : '<button type="button" class="mzmc-btn mzmc-reveal" data-mc="show">👁 ' + L('إظهار النتيجة', 'Show score') + '</button>' +
+                  '<div class="mzmc-hint">' + L('مخفية باش ما تحرقش عليك هدف لو البث متأخر.', "Hidden so a late stream doesn't spoil a goal.") + '</div>';
+        }
+        var rem = reminders()[m.id];
+        var canRemind = m.st === 'pre' && m.ko - now > REMIND_BEFORE;
+        var logo = function (t) {
+            return t.logo ? '<img class="mzmc-logo" src="' + esc(t.logo) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '<span class="mzmc-logo mzmc-logo-ph">🛡</span>';
+        };
+        return '<div class="mzmc-card" role="dialog" aria-modal="true">' +
+            '<div class="mzmc-head"><span>⚽ ' + L('مركز المباراة', 'Match Center') + '</span>' +
+            '<button type="button" class="mzmc-x" data-mc="close" aria-label="' + L('إغلاق', 'Close') + '">✕</button></div>' +
+            (m.lgAr ? '<div class="mzmc-lg">' + esc(m.lgAr) + '</div>' : '') +
+            '<div class="mzmc-teams"><div class="mzmc-team">' + logo(m.h) + '<span>' + esc(teamName(m.h)) + '</span></div>' +
+            '<div class="mzmc-vs">🆚</div>' +
+            '<div class="mzmc-team">' + logo(m.a) + '<span>' + esc(teamName(m.a)) + '</span></div></div>' +
+            '<div class="mzmc-st' + (m.st === 'in' ? ' live' : '') + '">' + st + '</div>' +
+            (scoreBox ? '<div class="mzmc-scorebox">' + scoreBox + '</div>' : '') +
+            (m.ch ? '<div class="mzmc-ch">📺 ' + L('القناة الناقلة: ', 'Channel: ') + esc(m.ch) + '</div>' : '') +
+            (canRemind ? '<button type="button" class="mzmc-btn' + (rem ? ' on' : '') + '" data-mc="remind">🔔 ' +
+                (rem ? L('سيتم تذكيرك ✓', 'Reminder set ✓') : L('ذكّرني قبل البداية', 'Remind me before kick-off')) + '</button>' : '') +
+            '</div>';
+    }
+
+    function openCenter(playerEl, id) {
+        var old = playerEl.querySelector('.mzmc');
+        if (old) old.remove();
+        var box = document.createElement('div');
+        box.className = 'mzmc';
+        box.setAttribute('dir', isEn() ? 'ltr' : 'rtl');
+        playerEl.appendChild(box);
+        var showScore = false;
+        var opener = playerEl.querySelector('#innerPlayerMatch');
+        var paint = function (focusSel) {
+            var m = findById(id);
+            if (!m) { box.remove(); return; }
+            box.innerHTML = centerHtml(m, showScore);
+            var f = box.querySelector(focusSel || '.mzmc-reveal, .mzmc-btn, .mzmc-x');
+            if (f) setTimeout(function () { try { f.focus(); } catch (e) { } }, 30);
+        };
+        var close = function () {
+            box.remove();
+            if (opener && document.contains(opener)) { try { opener.focus(); } catch (e) { } }
+        };
+        box.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (e.target === box) return close();
+            var b = e.target.closest ? e.target.closest('button') : null;
+            if (!b) return;
+            var act = b.getAttribute('data-mc');
+            if (act === 'close') return close();
+            if (act === 'hide') { showScore = false; return paint('.mzmc-reveal'); }
+            if (act === 'remind') { var mm = findById(id); if (mm) toggleReminder(mm); return paint('[data-mc="remind"]'); }
+            if (act === 'show') {
+                showScore = true;
+                // نجيب أحدث نتيجة قبل ما نعرضها (وثيقة عامة صغيرة، مرة في الدقيقة كحد أقصى)
+                var fresh = Date.now() - loadedAt > 60 * 1000;
+                (fresh ? load(true) : Promise.resolve(schedule)).catch(function () { }).then(function () {
+                    if (document.contains(box)) paint('[data-mc="hide"]');
+                });
+            }
+        });
+        box.addEventListener('keydown', function (e) {
+            e.stopPropagation(); // أزرار المشغل (مسافة، أسهم) ما تشتغلش والبطاقة مفتوحة
+            var k = e.key || '';
+            if (k === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || k === 'GoBack' || k === 'BrowserBack') { e.preventDefault(); close(); return; }
+            if (/^Arrow/.test(k)) {
+                var btns = Array.prototype.slice.call(box.querySelectorAll('button'));
+                var i = btns.indexOf(document.activeElement);
+                var next = btns[(i + ((k === 'ArrowUp' || k === 'ArrowLeft') ? btns.length - 1 : 1)) % btns.length];
+                if (next) { e.preventDefault(); next.focus(); }
+            }
+        });
+        paint();
+    }
+
+    function attachPlayer(playerEl, chName) {
+        if (!playerEl) return;
+        var token = ++mcToken;
+        load(false).then(function () {
+            if (token !== mcToken || !document.contains(playerEl)) return;
+            var old = playerEl.querySelector('#innerPlayerMatch');
+            if (old) old.remove();
+            var m = matchForChannel(chName);
+            var bar = playerEl.querySelector('.vjs-custom-top-bar');
+            if (!m || !bar) return;
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.id = 'innerPlayerMatch';
+            b.className = 'vjs-top-btn mzmc-top-btn' + (m.st === 'in' ? ' live' : '');
+            b.title = L('مركز المباراة', 'Match Center') + ' — ' + teamName(m.h) + ' × ' + teamName(m.a);
+            b.setAttribute('aria-label', b.title);
+            b.innerHTML = '<span class="mzmc-top-ico">⚽</span>';
+            b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); openCenter(playerEl, m.id); };
+            bar.insertBefore(b, playerEl.querySelector('#innerPlayerInfo'));
+        }).catch(function () { });
+    }
+
     function paintBadge() {
         var badge = document.getElementById('mzMatchesBadge');
         var btn = document.getElementById('mzMatchesBtn');
@@ -586,7 +756,7 @@
         setInterval(checkReminders, 30000);
     }
 
-    window.MizoMatches = { open: openModal, close: closeModal, _findChannel: findChannel, _tokens: tokens };
+    window.MizoMatches = { open: openModal, close: closeModal, attachPlayer: attachPlayer, _findChannel: findChannel, _tokens: tokens, _matchForChannel: matchForChannel, _setSchedule: function (s) { schedule = s; loadedAt = Date.now(); } };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
 })();

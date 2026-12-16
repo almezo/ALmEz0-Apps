@@ -69,6 +69,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // الفاتورة الجارية: {key, id} (انظر حفظ الفاتورة)
+    let pendingPurchase = null;
+
     // تسجيل الفاتورة وحساب متوسط التكلفة (رأس المال) — تُخزَّن الآن داخل مستند شهرها
     document.getElementById('btnSavePurchase').addEventListener('click', async () => {
         const cat = purCategory.value;
@@ -81,61 +84,71 @@ document.addEventListener('DOMContentLoaded', () => {
             showAlert('الرجاء تعبئة جميع الحقول بشكل صحيح');
             return;
         }
+        // سعر سالب كان يُقبل فيُنقص رأس المال ومتوسط التكلفة بقيمة وهمية
+        if (price < 0) {
+            showAlert('سعر الفاتورة ما يكونش بالسالب');
+            return;
+        }
 
         const btn = document.getElementById('btnSavePurchase');
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الحفظ...';
         btn.disabled = true;
 
+        let repeated = false;
         try {
             const now = new Date();
             const monthId = getMonthId(now);
             const monthRef = db.collection('purchases').doc(monthId);
 
-            // 1. التأكد من وجود مستند الشهر الحالي (أو تحديث تاريخه) ليظهر في قائمة الأشهر
-            await monthRef.set({
-                monthLabel: getMonthLabel(now),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true });
-
-            // 2. تسجيل الفاتورة داخل مجموعة فواتير هذا الشهر
-            await monthRef.collection('invoices').add({
-                category: cat,
-                item: item,
-                quantity: qty,
-                totalPrice: price,
-                supplier: supplier,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            // 3. تحديث المخزون وحساب متوسط التكلفة (بدون تغيير عن السابق)
+            // نفس الفاتورة = نفس رقمها حتى تنجح: لو انقطع النت بعد الحفظ وأعدت الضغط ما تتكررش
+            const key = JSON.stringify([monthId, cat, item, qty, price, supplier]);
+            if (!pendingPurchase || pendingPurchase.key !== key) {
+                pendingPurchase = { key: key, id: monthRef.collection('invoices').doc().id };
+            }
+            const invoiceRef = monthRef.collection('invoices').doc(pendingPurchase.id);
             const inventoryRef = db.collection('inventory').doc(item);
-            await db.runTransaction(async (transaction) => {
+            const FV = firebase.firestore.FieldValue;
+
+            // الشهر والفاتورة وكمية المخزن ورأس المال في معاملة وحدة. كانت الفاتورة تُحفظ ثم يُحدَّث
+            // المخزن في خطوة ثانية، فإن فشلت بقيت فاتورة بلا كمية في المخزن.
+            repeated = await db.runTransaction(async (transaction) => {
+                const prev = await transaction.get(invoiceRef);
+                if (prev.exists) return true;
                 const doc = await transaction.get(inventoryRef);
 
                 let currentCount = 0;
                 let currentAverageCost = 0;
-
                 if (doc.exists) {
                     currentCount = doc.data().count || 0;
                     currentAverageCost = doc.data().averageCost || 0;
                 }
-
                 const currentTotalCapital = currentCount * currentAverageCost;
                 const newCount = currentCount + qty;
                 const newTotalCapital = currentTotalCapital + price;
                 const newAverageCost = newCount > 0 ? (newTotalCapital / newCount) : 0;
 
+                transaction.set(monthRef, { monthLabel: getMonthLabel(now), updatedAt: FV.serverTimestamp() }, { merge: true });
+                transaction.set(invoiceRef, {
+                    category: cat,
+                    item: item,
+                    quantity: qty,
+                    totalPrice: price,
+                    supplier: supplier,
+                    timestamp: FV.serverTimestamp()
+                });
                 transaction.set(inventoryRef, {
                     count: newCount,
                     averageCost: newAverageCost,
                     category: cat,
-                    lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+                    lastUpdated: FV.serverTimestamp()
                 }, { merge: true });
+                return false;
             });
+            pendingPurchase = null;
 
-            showAlert('تم تسجيل الفاتورة وإضافة الكمية للمخزن بنجاح ✅');
+            showAlert(repeated ? 'الفاتورة هذي متسجلة من قبل (ما تكررتش) ✅' : 'تم تسجيل الفاتورة وإضافة الكمية للمخزن بنجاح ✅');
 
-            if (typeof logActivity === 'function') {
+            if (!repeated && typeof logActivity === 'function') {
                 logActivity({
                     action: 'admin_add_purchase',
                     category: 'admin',
@@ -685,35 +698,148 @@ document.addEventListener('DOMContentLoaded', () => {
         flatpickr("#purchasesEndDate", flatpickrConfig);
     }
 
+    // =============================================
+    // تقرير مطابقة المخزن (قراءة فقط): لكل صنف، المشتريات − نقاط المبيعات = المتوقع، مقابل الموجود.
+    // لا يغيّر أي رصيد. الفرق سببه غالباً تعديل يدوي للمخزن، أو مبيعات قديمة فشل خصمها.
+    // =============================================
+    function reconItemOfSale(t) {
+        if (!t || t.type !== 'sale' || !(Number(t.inventoryPointsDeducted) > 0) || t.inventoryMissing) return '';
+        if ('inventoryItem' in t) return String(t.inventoryItem || '');
+        if (t.isDirectSale || typeof t.product !== 'string') return '';
+        const cat = t.category || '';
+        if (cat === 'smartApps' || cat === 'smart') {
+            const appName = String(t.product).trim().toLowerCase();
+            return ['ibo one', 'iboplayer3', 'duplex pro', 'kemet tv'].some(a => appName.includes(a)) ? 'ibo-one' : 'ibo-bob';
+        }
+        if (cat === 'vip') return 'باقات VIP';
+        return String(t.product);
+    }
+
+    window.showInventoryReconciliation = async function () {
+        const old = document.getElementById('invReconOverlay');
+        if (old) old.remove();
+        const overlay = document.createElement('div');
+        overlay.id = 'invReconOverlay';
+        overlay.setAttribute('dir', 'rtl');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(3,7,10,0.85);display:flex;align-items:center;justify-content:center;padding:16px;';
+        overlay.innerHTML = '<div style="background:#111723;border:1px solid rgba(255,255,255,0.12);border-radius:18px;max-width:980px;width:100%;max-height:90vh;overflow:auto;padding:22px;color:#e2e8f0;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">' +
+            '<h3 style="margin:0;">⚖️ تقرير مطابقة المخزن</h3>' +
+            '<button type="button" id="invReconClose" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#fff;border-radius:10px;padding:6px 14px;cursor:pointer;">إغلاق</button></div>' +
+            '<p style="color:#94a3b8;margin:0 0 14px;">قراءة فقط، ما يغيّر حتى رقم. المتوقع = كل المشتريات − نقاط كل المبيعات الموجودة. الفرق غالباً تعديل يدوي للمخزن، أو مبيعات قديمة ما انخصمتش.</p>' +
+            '<div id="invReconBody"><i class="fas fa-spinner fa-spin"></i> جاري الحساب…</div></div>';
+        document.body.appendChild(overlay);
+        overlay.querySelector('#invReconClose').addEventListener('click', () => overlay.remove());
+
+        const body = overlay.querySelector('#invReconBody');
+        try {
+            const rows = {};
+            const row = (name) => rows[name] || (rows[name] = { bought: 0, sold: 0, sales: 0 });
+            const months = await db.collection('purchases').get();
+            for (const m of months.docs) {
+                const inv = await m.ref.collection('invoices').get();
+                inv.forEach(d => {
+                    const x = d.data() || {};
+                    if (x.item) row(String(x.item)).bought += Number(x.quantity) || 0;
+                });
+            }
+            const sales = await db.collection('transactions').where('type', '==', 'sale').get();
+            sales.forEach(d => {
+                const t = d.data() || {};
+                const item = reconItemOfSale(t);
+                if (!item) return;
+                const r = row(item);
+                r.sold += Number(t.inventoryPointsDeducted) || 0;
+                r.sales++;
+            });
+            (inventoryItemsList || []).forEach(i => { row(i.id).count = Number(i.data && i.data.count) || 0; });
+
+            const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US');
+            const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const names = Object.keys(rows).sort((a, b) => a.localeCompare(b, 'ar'));
+            let html = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.95rem;">' +
+                '<thead><tr style="color:#94a3b8;text-align:right;">' +
+                '<th style="padding:8px;">الصنف</th><th style="padding:8px;">المشتريات</th><th style="padding:8px;">نقاط المبيعات</th>' +
+                '<th style="padding:8px;">المتوقع</th><th style="padding:8px;">الموجود</th><th style="padding:8px;">الفرق</th></tr></thead><tbody>';
+            names.forEach(n => {
+                const r = rows[n];
+                const expected = r.bought - r.sold;
+                const has = typeof r.count === 'number';
+                const diff = has ? r.count - expected : null;
+                const ok = diff !== null && Math.abs(diff) < 0.005;
+                html += '<tr style="border-top:1px solid rgba(255,255,255,0.08);">' +
+                    '<td style="padding:8px;font-weight:700;">' + esc(n) + '</td>' +
+                    '<td style="padding:8px;" dir="ltr">' + fmt(r.bought) + '</td>' +
+                    '<td style="padding:8px;" dir="ltr">' + fmt(r.sold) + ' <span style="color:#64748b;">(' + r.sales + ')</span></td>' +
+                    '<td style="padding:8px;" dir="ltr">' + fmt(expected) + '</td>' +
+                    '<td style="padding:8px;" dir="ltr">' + (has ? fmt(r.count) : '<span style="color:#64748b;">مش موجود</span>') + '</td>' +
+                    '<td style="padding:8px;font-weight:800;color:' + (diff === null ? '#64748b' : ok ? '#4ade80' : '#fbbf24') + ';" dir="ltr">' +
+                    (diff === null ? '—' : ok ? '✓ 0' : (diff > 0 ? '+' : '') + fmt(diff)) + '</td></tr>';
+            });
+            html += '</tbody></table></div>';
+            body.innerHTML = names.length ? html : 'ما فيش بيانات.';
+        } catch (e) {
+            console.error(e);
+            body.textContent = 'تعذّر حساب التقرير: ' + (e && e.message ? e.message : e);
+        }
+    };
+
     // حذف الفاتورة (من مستند شهرها) وخصم كميتها من المخزن وتعديل رأس المال
     window.deletePurchase = async function (monthId, purchaseId, itemName, qty, totalPrice) {
-        let confirmed = await showConfirm(`هل أنت متأكد من حذف هذه الفاتورة؟\nسيتم خصم (${qty}) قطعة من مخزن (${itemName}) وتعديل رأس المال.`);
+        // أرقام الفاتورة المحفوظة نفسها (لا المكتوبة في الزر)، وتنبيه واضح لو جزء من كميتها انباع
+        const invoiceSnap = await db.collection('purchases').doc(monthId).collection('invoices').doc(purchaseId).get();
+        if (!invoiceSnap.exists) {
+            showAlert('الفاتورة هذي محذوفة من قبل.');
+            return;
+        }
+        const saved = invoiceSnap.data() || {};
+        qty = Number(saved.quantity) || 0;
+        totalPrice = Number(saved.totalPrice) || 0;
+        itemName = saved.item ? String(saved.item) : itemName;
+        const stock = (inventoryItemsList || []).find(i => i.id === itemName);
+        const have = stock ? (Number(stock.data && stock.data.count) || 0) : null;
+        let msg = `هل أنت متأكد من حذف هذه الفاتورة؟\nسيتم خصم (${qty}) قطعة من مخزن (${itemName}) وتعديل رأس المال.`;
+        if (have !== null && have < qty) {
+            msg += `\n\n⚠️ المخزن فيه توا (${have}) بس، يعني (${Math.round((qty - have) * 100) / 100}) من كمية الفاتورة انباعت.` +
+                `\nلو حذفتها المخزن يصير 0، والمبيعات اللي صارت منها تقعد مسجلة كما هي.`;
+        }
+        let confirmed = await showConfirm(msg);
         if (!confirmed) return;
 
         try {
-            // 1. حذف وثيقة الفاتورة من مجموعة فواتير شهرها
-            await db.collection('purchases').doc(monthId).collection('invoices').doc(purchaseId).delete();
-
-            // 2. تحديث المخزون (خصم الكمية وإرجاع رأس المال) — بدون تغيير عن السابق
+            // حذف الفاتورة وخصم كميتها في معاملة وحدة، بأرقام الفاتورة المحفوظة نفسها (لا الأرقام المكتوبة
+            // في الزر). الحذف مرتين لا يخصم مرتين: الثانية تلقى الفاتورة محذوفة.
+            const invoiceRef = db.collection('purchases').doc(monthId).collection('invoices').doc(purchaseId);
             const inventoryRef = db.collection('inventory').doc(itemName);
-            await db.runTransaction(async (transaction) => {
-                const doc = await transaction.get(inventoryRef);
-                if (!doc.exists) return;
-
-                const currentCount = doc.data().count || 0;
-                const currentAvgCost = doc.data().averageCost || 0;
-                const currentTotalCapital = currentCount * currentAvgCost;
-
-                const newCount = Math.max(0, currentCount - qty);
-                const newTotalCapital = Math.max(0, currentTotalCapital - totalPrice);
-                const newAverageCost = newCount > 0 ? (newTotalCapital / newCount) : 0;
-
-                transaction.set(inventoryRef, {
-                    count: newCount,
-                    averageCost: newAverageCost,
-                    lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
+            const done = await db.runTransaction(async (transaction) => {
+                const inv = await transaction.get(invoiceRef);
+                if (!inv.exists) return null;
+                const d = inv.data() || {};
+                const realQty = Number(d.quantity) || 0;
+                const realPrice = Number(d.totalPrice) || 0;
+                const ref = d.item ? db.collection('inventory').doc(String(d.item)) : inventoryRef;
+                const doc = await transaction.get(ref);
+                transaction.delete(invoiceRef);
+                if (doc.exists) {
+                    const currentCount = doc.data().count || 0;
+                    const currentAvgCost = doc.data().averageCost || 0;
+                    const currentTotalCapital = currentCount * currentAvgCost;
+                    const newCount = Math.max(0, currentCount - realQty);
+                    const newTotalCapital = Math.max(0, currentTotalCapital - realPrice);
+                    const newAverageCost = newCount > 0 ? (newTotalCapital / newCount) : 0;
+                    transaction.set(ref, {
+                        count: newCount,
+                        averageCost: newAverageCost,
+                        lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+                return { qty: realQty, price: realPrice, item: d.item || itemName };
             });
+            if (!done) {
+                showAlert('الفاتورة هذي محذوفة من قبل.');
+                return;
+            }
+            qty = done.qty; totalPrice = done.price; itemName = done.item;
 
             showAlert('تم حذف الفاتورة وتحديث المخزن بنجاح ✅');
 

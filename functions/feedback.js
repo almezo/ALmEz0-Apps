@@ -338,41 +338,81 @@ module.exports = function (deps) {
             const text = para(d.text, REPLY_MAX);
             if (text.length < 2) throw new HttpsError("invalid-argument", "اكتب الرد أولاً.");
             const status = STATUSES.indexOf(String(d.status || "")) !== -1 ? String(d.status) : "done";
-            // داخل معاملة: ردّان في نفس اللحظة (من جهازين) لا يمحو أحدهما الآخر
+            // داخل معاملة واحدة: ردّان في نفس اللحظة (من جهازين) لا يمحو أحدهما الآخر، والرد وإشعار
+            // صاحب الملاحظة يُحفظان معاً أو لا يُحفظ أي منهما (كان الإشعار خطوة منفصلة بعد حفظ الرد،
+            // فإن فشلت بقي الرد محفوظاً ولم يصل العميل أي شيء).
             const reply = { text, at: now };
+            const notifRef = db().collection("broadcast_notifications").doc();
+            let delivered = false;
             await db().runTransaction(async (tx) => {
                 const fresh = await tx.get(ref);
                 if (!fresh.exists) throw new HttpsError("not-found", "الملاحظة لم تعد موجودة.");
-                const prev = Array.isArray((fresh.data() || {}).replies) ? fresh.data().replies : [];
+                const data = fresh.data() || {};
+                const prev = Array.isArray(data.replies) ? data.replies : [];
                 tx.update(ref, { replies: prev.concat([reply]).slice(-10), status, updatedAt: now });
+                if (!data.uid) return;
+                // إشعار شخصي لصاحب الملاحظة وحده (targetUid)؛ pushBroadcastNotification يرسل له Push فوراً
+                const about = summary(data);
+                tx.set(notifRef, {
+                    type: "general",
+                    kind: "feedback_reply",
+                    title: "✅ ردّ الإدارة على ملاحظتك",
+                    message: text + (about ? "\n\nملاحظتك: «" + about.slice(0, 160) + "»" : "") + "\n\nشكراً لأنك تساعدنا نطوّر مشغل الميزو 💚",
+                    actionUrl: "",
+                    image: "",
+                    timestamp: now,
+                    createdAt: FieldValue.serverTimestamp(),
+                    senderUid: uid,
+                    active: true,
+                    pending: false,
+                    scheduledFor: 0,
+                    targetUid: data.uid,
+                    feedbackId: id
+                });
+                delivered = true;
             });
-            if (!cur.uid) return { ok: true, delivered: false, reply, status };
-            // إشعار شخصي لصاحب الملاحظة وحده (targetUid)؛ pushBroadcastNotification يرسل له Push فوراً
-            const about = summary(cur);
-            await db().collection("broadcast_notifications").add({
-                type: "general",
-                kind: "feedback_reply",
-                title: "✅ ردّ الإدارة على ملاحظتك",
-                message: text + (about ? "\n\nملاحظتك: «" + about.slice(0, 160) + "»" : "") + "\n\nشكراً لأنك تساعدنا نطوّر مشغل الميزو 💚",
-                actionUrl: "",
-                image: "",
-                timestamp: now,
-                createdAt: FieldValue.serverTimestamp(),
-                senderUid: uid,
-                active: true,
-                pending: false,
-                scheduledFor: 0,
-                targetUid: cur.uid,
-                feedbackId: id
-            });
-            return { ok: true, delivered: true, reply, status };
+            return { ok: true, delivered, reply, status };
         }
 
         throw new HttpsError("invalid-argument", "طلب غير معروف.");
     });
 
+    // ------------------------------------------------------------------ «طلباتي» للعميل
+
+    const MINE_MAX = 30;
+    const LIMIT_MINE_PER_USER = 120;
+
+    /** ما يشوفه العميل من رسالته: بلا IP ولا رقم ولا معلومات الجهاز. */
+    function mineItem(doc) {
+        const x = doc.data() || {};
+        const replies = Array.isArray(x.replies) ? x.replies.slice(-10) : [];
+        return {
+            id: doc.id,
+            category: x.category || "",
+            categoryLabel: CATEGORIES[x.category] || "",
+            summary: summary(x),
+            status: STATUSES.indexOf(x.status) !== -1 ? x.status : "new",
+            replies: replies.map((r) => ({ text: String((r && r.text) || ""), at: Number(r && r.at) || 0 })),
+            createdAt: Number(x.createdAt) || 0,
+            updatedAt: Number(x.updatedAt) || 0
+        };
+    }
+
+    /** «طلباتي»: رسائل العميل نفسه وحالتها وردود الإدارة (آخر 30). */
+    const myFeedback = onCall(async (request) => {
+        const uid = request.auth ? request.auth.uid : "";
+        if (!uid) throw new HttpsError("unauthenticated", "سجّل الدخول بحسابك باش تشوف طلباتك.");
+        if ((await logQuotaCount("fbl_u_" + uid, LIMIT_MINE_PER_USER)) < 0) {
+            throw new HttpsError("resource-exhausted", "فتحت طلباتك هلبة اليوم، حاول بعد شوية.");
+        }
+        // بلا فهرس مركّب: نجيب رسائل الحساب (قليلة) ونرتبها هنا
+        const snap = await db().collection("customer_feedback").where("uid", "==", uid).limit(200).get();
+        const items = snap.docs.map(mineItem).sort((a, b) => b.createdAt - a.createdAt).slice(0, MINE_MAX);
+        return { items };
+    });
+
     return {
-        functions: { submitFeedback, adminFeedback },
-        _test: { clean, summary, stats, CATEGORIES }
+        functions: { submitFeedback, adminFeedback, myFeedback },
+        _test: { clean, summary, stats, CATEGORIES, mineItem }
     };
 };

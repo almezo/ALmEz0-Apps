@@ -1719,6 +1719,14 @@
                         placeholder="أدخل السعر الجديد..." class="edit-balances-modal-input input-profit">
                 </div>
 
+                <div class="staff-form-group mt-20">
+                    <label for="editSalePoints" class="edit-balances-modal-label"><i
+                            class="fas fa-boxes-stacked accent-white"></i> النقاط المخصومة من المخزن:</label>
+                    <input type="number" id="editSalePoints" step="0.01" min="0" title="النقاط المخصومة من المخزن"
+                        placeholder="0" class="edit-balances-modal-input">
+                    <p class="history-search-note note-mt-8" id="editSaleInvNote"></p>
+                </div>
+
                 <button class="edit-balances-modal-save" onmouseover="this.classList.add('hover')"
                     onmouseout="this.classList.remove('hover')" onclick="saveEditedSale()"><i
                         class="fas fa-save icon-spacing-left"></i> حفظ التعديل</button>

@@ -26,6 +26,10 @@ public class NotifOpenActivity extends Activity {
         NotifTracker.click(this, id);
 
         boolean opened = false;
+        if (BroadcastNotifier.OPEN_INBOX_URL.equals(url)) {
+            NotificationsDialog.setPendingOpen(this);
+            url = null;
+        }
         if (url != null && url.matches("(?i)^https?://\\S+$")) {
             try {
                 Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));

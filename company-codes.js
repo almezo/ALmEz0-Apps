@@ -1227,7 +1227,9 @@
         try {
             const r = await call('redeemCompanyCode', {
                 code: p.info.code, customer: p.customer, reqId: p.reqId,
-                price: fields.price, commission: fields.commission, points: fields.points
+                price: fields.price, commission: fields.commission, points: fields.points,
+                // السيرفر يخصم المخزن مع المبيعة في عملية وحدة (الجهاز لا يخصم بعدها)
+                deductInventory: !!fields.inventoryItem, inventoryItem: fields.inventoryItem || ''
             });
             return r;
         } catch (e) {

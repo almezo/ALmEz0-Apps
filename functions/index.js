@@ -883,7 +883,7 @@ exports.logEvent = onCall(async (request) => {
 
 /**
  * حضور مستخدمي المشغل (مركز العملاء ← مستخدمو المشغل):
- * وثيقة واحدة لكل يوزرنيم في player_users تُحدَّث عند الفتح والتشغيل وكل بضع دقائق،
+ * وثيقة واحدة لكل يوزرنيم وسيرفر في player_users تُحدَّث عند الفتح والتشغيل وكل بضع دقائق،
  * بدل استنتاج الحالة من آلاف السجلات. يناديها مشغل الويب وويندوز وتطبيق أندرويد الأصلي.
  */
 const PLAYER_PING_IP_DAILY_LIMIT = 2000;
@@ -901,7 +901,11 @@ exports.playerPing = onCall(async (request) => {
     }
 
     const { getFirestore: fs, FieldValue } = require("firebase-admin/firestore");
-    const key = username.toLowerCase().replace(/[\/\s]+/g, "_").replace(/^\.+/, "_").slice(0, 120);
+    // وثيقة لكل (يوزرنيم + سيرفر): نفس اليوزرنيم على سيرفرين عميلان مختلفان، فما يمسحش واحد بيانات الثاني.
+    // بدون رمز سيرفر (نسخ قديمة جداً) تبقى الوثيقة على اليوزرنيم فقط كما كانت.
+    const norm = (v) => v.toLowerCase().replace(/[\/\s]+/g, "_").replace(/^\.+/, "_");
+    const srvCode = pick(d.serverCode, 20);
+    const key = (norm(username).slice(0, 100) + (srvCode ? "__" + norm(srvCode) : "")).slice(0, 130);
     const ref = fs().collection("player_users").doc(key);
     const now = Date.now();
     const active = d.active !== false;

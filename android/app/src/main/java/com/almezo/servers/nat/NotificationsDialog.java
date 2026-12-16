@@ -52,6 +52,37 @@ public final class NotificationsDialog {
         return all;
     }
 
+    /**
+     * الإشعارات العامة + الشخصية لهذا الحساب (ردود الإدارة). null = تعذّر جلب العامة ولا شخصية.
+     * من خيط خلفي فقط.
+     */
+    static List<JSONObject> fetchAll(android.content.Context c) {
+        List<JSONObject> pub = null;
+        try { pub = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
+        List<JSONObject> mine = BroadcastNotifier.fetchPersonal(c, 20);
+        if (mine.isEmpty()) return pub;
+        List<JSONObject> all = new java.util.ArrayList<>(mine);
+        if (pub != null) all.addAll(pub);
+        return all;
+    }
+
+    private static final String PENDING_PREFS = "almezo_inbox_open";
+
+    /** ضغطة على إشعار ردّ الإدارة في شريط الهاتف: أول شاشة للمشغل تظهر تفتح الصندوق (خلال 10 دقائق). */
+    static void setPendingOpen(android.content.Context c) {
+        c.getApplicationContext().getSharedPreferences(PENDING_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putLong("at", System.currentTimeMillis()).apply();
+    }
+
+    static boolean takePendingOpen(android.content.Context c) {
+        android.content.SharedPreferences p = c.getApplicationContext()
+                .getSharedPreferences(PENDING_PREFS, android.content.Context.MODE_PRIVATE);
+        long at = p.getLong("at", 0);
+        if (at == 0) return false;
+        p.edit().remove("at").apply();
+        return System.currentTimeMillis() - at < 10 * 60 * 1000L;
+    }
+
     public interface CountCallback { void onCount(int unread); }
 
     private NotificationsDialog() { }
@@ -64,9 +95,7 @@ public final class NotificationsDialog {
             int n = 0;
             try {
                 long seen = parseLong(store.getString(SEEN_KEY, "0"));
-                List<JSONObject> pub = null;
-                try { pub = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
-                List<JSONObject> box = inbox(a, pub);
+                List<JSONObject> box = inbox(a, fetchAll(a));
                 if (box != null) for (JSONObject o : box) if (o.optLong("ts") > seen) n++;
             } catch (Throwable ignored) { }
             final int fn = n;
@@ -131,9 +160,7 @@ public final class NotificationsDialog {
         final Store store = new Store(a);
         final Handler ui = new Handler(Looper.getMainLooper());
         Xtream.IO.execute(() -> {
-            List<JSONObject> items = null;
-            try { items = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
-            final List<JSONObject> fi = inbox(a, items);
+            final List<JSONObject> fi = inbox(a, fetchAll(a));
             ui.post(() -> {
                 if (!d.isShowing()) return;
                 progress.setVisibility(View.GONE);

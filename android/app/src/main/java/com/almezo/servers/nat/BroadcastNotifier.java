@@ -128,6 +128,75 @@ public final class BroadcastNotifier {
         return out;
     }
 
+    /**
+     * إشعارات هذا الحساب الشخصية (ردّ الإدارة على ملاحظة العميل مثلاً) لصندوق الإشعارات، الأحدث أولاً.
+     * كانت تصل شريطاً فقط ولا تُحفظ، فيختفي الرد من الصندوق. القراءة باسم الحساب (جلسة الموقع
+     * المحفوظة في AiClient)، وقواعد قاعدة البيانات لا تعطي أي حساب إلا إشعاراته هو.
+     * بلا جلسة أو عند أي خطأ: قائمة فارغة (الصندوق يعرض العامة وحدها). من خيط خلفي فقط.
+     */
+    public static List<JSONObject> fetchPersonal(Context context, int limit) {
+        List<JSONObject> out = new ArrayList<>();
+        try {
+            String token = new AiClient(context).tokenOrEmpty();
+            String uid = uidOf(token);
+            if (uid.isEmpty()) return out;
+            JSONArray rows = new JSONArray(post(queryUrl(),
+                    "{\"structuredQuery\":{\"from\":[{\"collectionId\":\"broadcast_notifications\"}],"
+                            + "\"where\":{\"fieldFilter\":{\"field\":{\"fieldPath\":\"targetUid\"},"
+                            + "\"op\":\"EQUAL\",\"value\":{\"stringValue\":" + JSONObject.quote(uid) + "}}},"
+                            + "\"orderBy\":[{\"field\":{\"fieldPath\":\"timestamp\"},\"direction\":\"DESCENDING\"}],"
+                            + "\"limit\":" + Math.max(1, Math.min(50, limit)) + "}}", token));
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject doc = rows.getJSONObject(i).optJSONObject("document");
+                if (doc == null) continue;
+                JSONObject f = doc.optJSONObject("fields");
+                if (f == null) continue;
+                String kind = stringField(f, "kind");
+                // بطاقة الاشتراك في المشغل تُحسب من الجهاز نفسه (ExpiryReminder): لا نكررها.
+                // التنبيهات الأمنية للمدير تُعرض لحظتها ثم تُحذف، ومكانها غرفة المراقبة.
+                if ("subscription_expiry".equals(kind) || "security_alert".equals(kind)) continue;
+                long ts = longField(f, "timestamp");
+                if (ts <= 0 || ts > now + 60_000L) continue;
+                if (f.has("pending") && f.getJSONObject("pending").optBoolean("booleanValue", false)) continue;
+                if (f.has("active") && !f.getJSONObject("active").optBoolean("booleanValue", true)) continue;
+                String name = doc.optString("name");
+                JSONObject item = new JSONObject();
+                item.put("id", name.substring(name.lastIndexOf('/') + 1));
+                item.put("ts", ts);
+                item.put("title", stringField(f, "title"));
+                item.put("message", stringField(f, "message"));
+                item.put("url", stringField(f, "actionUrl"));
+                item.put("image", stringField(f, "image"));
+                item.put("type", stringField(f, "type"));
+                item.put("kind", kind);
+                out.add(item);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "personal fetch failed", t);
+        }
+        return out;
+    }
+
+    /** معرّف الحساب من رمز الدخول نفسه (لا من إعداد محفوظ)، فيطابق ما تفحصه قواعد قاعدة البيانات. */
+    static String uidOf(String idToken) {
+        try {
+            if (idToken == null) return "";
+            String[] parts = idToken.split("\\.");
+            if (parts.length < 2) return "";
+            byte[] raw = android.util.Base64.decode(parts[1],
+                    android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
+            JSONObject claims = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+            String uid = claims.optString("user_id", claims.optString("sub", ""));
+            return uid.matches("[A-Za-z0-9]{6,128}") ? uid : "";
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** ضغطة على إشعار ردّ الإدارة: يفتح صندوق الإشعارات (فيه نص الرد كاملاً). */
+    public static final String OPEN_INBOX_URL = "#inbox";
+
     static void checkNow(Context context) {
         try {
             // الإشعارات العامة فقط (targetUid فارغ). بدون هذا المرشّح كان الفحص الدوري يعرض
@@ -502,6 +571,10 @@ public final class BroadcastNotifier {
     }
 
     private static String post(String url, String body) throws Exception {
+        return post(url, body, null);
+    }
+
+    private static String post(String url, String body, String idToken) throws Exception {
         HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
         try {
             c.setConnectTimeout(15000);
@@ -509,6 +582,7 @@ public final class BroadcastNotifier {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
+            if (idToken != null && !idToken.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + idToken);
             try (OutputStream os = c.getOutputStream()) {
                 os.write(body.getBytes(StandardCharsets.UTF_8));
             }

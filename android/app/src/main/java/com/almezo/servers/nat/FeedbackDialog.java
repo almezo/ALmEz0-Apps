@@ -209,7 +209,8 @@ public final class FeedbackDialog {
     private static final class State {
         Activity a;
         NatDialog d;
-        boolean en, wide, sending, sent;
+        boolean en, wide, sending, sent, mine;
+        int mineGen;
         TextView contactView, diagView;
         LinearLayout body;
         ScrollView scroll;
@@ -228,6 +229,13 @@ public final class FeedbackDialog {
     public static void show(Activity a) {
         show(a, null);
     }
+
+    /** يفتح «طلباتي» مباشرة. */
+    public static void showMine(Activity a) {
+        show(a, MINE_PREFILL);
+    }
+
+    private static final Prefill MINE_PREFILL = new Prefill();
 
     public static void show(Activity a, Prefill prefill) {
         if (a == null || a.isFinishing()) return;
@@ -275,7 +283,7 @@ public final class FeedbackDialog {
         // زر الرجوع داخل النموذج: يعود لاختيار النوع بدل إغلاق النافذة
         d.setKeyInterceptor(ev -> {
             if (ev.getKeyCode() != KeyEvent.KEYCODE_BACK && ev.getKeyCode() != KeyEvent.KEYCODE_ESCAPE) return false;
-            if (st.cat == null || st.sending) return false;
+            if ((st.cat == null && !st.mine) || st.sending) return false;
             if (ev.getAction() == KeyEvent.ACTION_UP) { saveDraft(st); renderPick(st); }
             return true;
         });
@@ -283,7 +291,8 @@ public final class FeedbackDialog {
         d.setOnDismissListener(x -> saveDraft(st));
 
         markIntroSeen(a);
-        if (prefill != null && cat(prefill.category) != null) renderForm(st, cat(prefill.category), prefill);
+        if (prefill == MINE_PREFILL) renderMine(st);
+        else if (prefill != null && cat(prefill.category) != null) renderForm(st, cat(prefill.category), prefill);
         else renderPick(st);
         d.show();
     }
@@ -292,6 +301,8 @@ public final class FeedbackDialog {
 
     private static void renderPick(State st) {
         st.cat = null;
+        st.mine = false;
+        st.mineGen++;
         st.body.removeAllViews();
         Activity a = st.a;
         TextView q = text(st, st.en ? "What would you like to tell us?" : "ماذا تريد أن تخبرنا؟", 16, C_TEXT, true);
@@ -334,7 +345,193 @@ public final class FeedbackDialog {
             card.setOnClickListener(v -> renderForm(st, c, null));
             if (first == null) first = card;
         }
+        // «طلباتي»: رسائل العميل وحالتها وردود الإدارة
+        TextView mine = text(st, "📋  " + (st.en ? "My requests & replies" : "طلباتي وردود الإدارة"), 15, 0xFFFBCFE8, true);
+        mine.setGravity(Gravity.CENTER);
+        mine.setPadding(dp(a, 12), dp(a, 12), dp(a, 12), dp(a, 12));
+        mine.setFocusable(true);
+        mine.setClickable(true);
+        mine.setBackground(withFocus(a, rounded(a, 14, 0x1AEC4899, 0x8CEC4899, 1.5f)));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.setMargins(dp(a, 5), dp(a, 12), dp(a, 5), dp(a, 6));
+        st.body.addView(mine, mlp);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(mine, 1.03f);
+        mine.setOnClickListener(v -> renderMine(st));
         focusLater(st, first);
+    }
+
+    // ------------------------------------------------------------------ «طلباتي»
+
+    private static String mineStatus(State st, String status) {
+        switch (status) {
+            case "progress": return st.en ? "🔧 In progress" : "🔧 قيد المتابعة";
+            case "done": return st.en ? "✅ Done" : "✅ تمت";
+            case "archived": return st.en ? "📁 Closed" : "📁 مغلقة";
+            default: return st.en ? "📨 Received" : "📨 وصلت للإدارة";
+        }
+    }
+
+    private static int mineStatusColor(String status) {
+        switch (status) {
+            case "progress": return 0xFFFCD34D;
+            case "done": return 0xFF86EFAC;
+            case "archived": return 0xFFCBD5E1;
+            default: return 0xFF93C5FD;
+        }
+    }
+
+    private static String mineDate(State st, long ms) {
+        if (ms <= 0) return "";
+        try {
+            return new java.text.SimpleDateFormat("d/M/yyyy  HH:mm", java.util.Locale.ENGLISH /* Western digits like the rest of the app */).format(new java.util.Date(ms));
+        } catch (Throwable t) { return ""; }
+    }
+
+    private static void mineHeader(State st) {
+        Activity a = st.a;
+        LinearLayout crumb = new LinearLayout(a);
+        crumb.setOrientation(LinearLayout.HORIZONTAL);
+        crumb.setGravity(Gravity.CENTER_VERTICAL);
+        crumb.setPadding(0, dp(a, 8), 0, dp(a, 6));
+        TextView back = pill(st, st.en ? "← Back" : "→ رجوع", false);
+        back.setOnClickListener(v -> renderPick(st));
+        crumb.addView(back);
+        TextView ct = text(st, "📋  " + (st.en ? "My requests" : "طلباتي"), 16, C_TEXT, true);
+        ct.setPadding(dp(a, 12), 0, dp(a, 12), 0);
+        crumb.addView(ct);
+        st.body.addView(crumb);
+        focusLater(st, back);
+    }
+
+    private static void mineNote(State st, String msg) {
+        TextView t = text(st, msg, 14, 0xFFCBD5E1, false);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.3f);
+        t.setPadding(dp(st.a, 10), dp(st.a, 26), dp(st.a, 10), dp(st.a, 10));
+        st.body.addView(t);
+    }
+
+    private static void renderMine(State st) {
+        st.cat = null;
+        st.mine = true;
+        final int gen = ++st.mineGen;
+        st.body.removeAllViews();
+        mineHeader(st);
+        mineNote(st, st.en ? "Loading your requests…" : "جاري جلب طلباتك…");
+        final Handler ui = new Handler(Looper.getMainLooper());
+        final Context app = st.a.getApplicationContext();
+        new Thread(() -> {
+            JSONArray items = null;
+            String err = null;
+            try {
+                String token = new AiClient(app).tokenOrEmpty();
+                if (token == null || token.isEmpty()) throw new AiClient.AuthRequiredException();
+                JSONObject r = post(mineUrl(), new JSONObject(), token);
+                items = r.optJSONArray("items");
+                if (items == null) items = new JSONArray();
+            } catch (AiClient.AuthRequiredException e) {
+                err = st.en ? "Sign in to your site account to see your requests and replies."
+                        : "سجّل الدخول بحسابك في الموقع باش تشوف طلباتك وردود الإدارة.";
+            } catch (ServerMessage m) {
+                err = m.getMessage();
+            } catch (Throwable t) {
+                err = st.en ? "Couldn't load your requests, check your internet and try again"
+                        : "تعذّر جلب طلباتك، تحقق من الإنترنت وحاول مجدداً";
+            }
+            final JSONArray fi = items;
+            final String fe = err;
+            ui.post(() -> {
+                // العميل رجع أو قفل أثناء الانتظار
+                if (st.a.isFinishing() || !st.d.isShowing() || !st.mine || st.mineGen != gen) return;
+                st.body.removeAllViews();
+                mineHeader(st);
+                if (fe != null) {
+                    mineNote(st, fe);
+                    TextView retry = bigButton(st, st.en ? "Try again" : "حاول مرة ثانية");
+                    retry.setOnClickListener(v -> renderMine(st));
+                    st.body.addView(retry);
+                    focusLater(st, retry);
+                    return;
+                }
+                if (fi.length() == 0) {
+                    mineNote(st, st.en ? "You have no requests yet. Anything you send from \"Your feedback\" shows up here with the team's reply."
+                            : "ما عندكش طلبات لحد الآن. أي رسالة تبعتها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.");
+                    return;
+                }
+                View first = null;
+                for (int i = 0; i < fi.length(); i++) {
+                    JSONObject it = fi.optJSONObject(i);
+                    if (it == null) continue;
+                    View card = mineCard(st, it);
+                    if (first == null) first = card;
+                }
+                if (first != null) focusLater(st, first);
+            });
+        }, "almezo-feedback-mine").start();
+    }
+
+    private static View mineCard(State st, JSONObject it) {
+        Activity a = st.a;
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        card.setFocusable(true);
+        card.setBackground(withFocus(a, rounded(a, 14, 0x0AFFFFFF, 0x1AFFFFFF, 1.5f)));
+        Cat c = cat(it.optString("category"));
+        String status = it.optString("status", "new");
+
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = text(st, (c != null ? c.icon + "  " + (st.en ? c.en : c.ar) : "💬"), 14, C_TEXT, true);
+        top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView badge = text(st, mineStatus(st, status), 12, mineStatusColor(status), true);
+        badge.setPadding(dp(a, 10), dp(a, 3), dp(a, 10), dp(a, 3));
+        badge.setBackground(rounded(a, 999, (mineStatusColor(status) & 0x00FFFFFF) | 0x2E000000, 0, 0));
+        top.addView(badge);
+        card.addView(top);
+
+        String sum = it.optString("summary", "");
+        if (!sum.isEmpty()) {
+            TextView s = text(st, sum, 13.5f, 0xFFE2E8F0, false);
+            s.setLineSpacing(0, 1.25f);
+            s.setPadding(0, dp(a, 6), 0, 0);
+            card.addView(s);
+        }
+        TextView date = text(st, mineDate(st, it.optLong("createdAt")), 11.5f, 0xFF64748B, false);
+        date.setPadding(0, dp(a, 4), 0, 0);
+        card.addView(date);
+
+        JSONArray replies = it.optJSONArray("replies");
+        int n = replies == null ? 0 : replies.length();
+        for (int i = 0; i < n; i++) {
+            JSONObject r = replies.optJSONObject(i);
+            if (r == null || r.optString("text").isEmpty()) continue;
+            LinearLayout box = new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(a, 12), dp(a, 9), dp(a, 12), dp(a, 9));
+            box.setBackground(rounded(a, 12, 0x1422C55E, 0x5922C55E, 1f));
+            String when = mineDate(st, r.optLong("at"));
+            box.addView(text(st, "💬 " + (st.en ? "Team reply" : "رد الإدارة") + (when.isEmpty() ? "" : " · " + when), 12, 0xFF86EFAC, true));
+            TextView rt = text(st, r.optString("text"), 14, 0xFFF1F5F9, false);
+            rt.setLineSpacing(0, 1.3f);
+            rt.setPadding(0, dp(a, 4), 0, 0);
+            box.addView(rt);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(a, 10);
+            card.addView(box, blp);
+        }
+        if (n == 0 && ("new".equals(status) || "progress".equals(status))) {
+            TextView w = text(st, st.en ? "When the team replies you'll get a notification and see it here."
+                    : "لما ترد الإدارة يوصلك إشعار ويظهر الرد هنا.", 12, C_MUTED, false);
+            w.setPadding(0, dp(a, 8), 0, 0);
+            card.addView(w);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(a, 6), 0, dp(a, 4));
+        st.body.addView(card, lp);
+        if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(card, 1.02f);
+        return card;
     }
 
     private static void renderForm(State st, Cat c, Prefill prefill) {
@@ -712,6 +909,11 @@ public final class FeedbackDialog {
         return FUNCTION_URL;
     }
 
+    /** نفس عنوان submitFeedback (أو سيرفر الاختبار) لكن لدالة myFeedback. */
+    private static String mineUrl() {
+        return functionUrl().replace("submitFeedback", "myFeedback");
+    }
+
     private static JSONObject call(Context app, JSONObject payload) throws Exception {
         // باسم حساب العميل إن وُجدت جلسة الموقع (يصله الرد إشعاراً)، وإلا كزائر (حد أقل)
         String token = new AiClient(app).tokenOrEmpty();
@@ -725,9 +927,13 @@ public final class FeedbackDialog {
     }
 
     private static JSONObject post(JSONObject payload, String token) throws Exception {
+        return post(functionUrl(), payload, token);
+    }
+
+    private static JSONObject post(String url, JSONObject payload, String token) throws Exception {
         JSONObject body = new JSONObject();
         body.put("data", payload);
-        HttpURLConnection c = (HttpURLConnection) URI.create(functionUrl()).toURL().openConnection();
+        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
         try {
             c.setConnectTimeout(15000);
             c.setReadTimeout(25000);

@@ -38,6 +38,11 @@ public class PushService extends FirebaseMessagingService {
             if (d.get("image") != null) image = d.get("image");
             else if ("1".equals(d.get("hasImage"))) image = "#doc";
             try { ts = Long.parseLong(d.get("ts")); } catch (Exception ignored) { }
+            // ردّ الإدارة على ملاحظة العميل: الإشعار يقول «لديك رد» فقط (لا نص الرد في رسالة Push)،
+            // والضغط عليه يفتح صندوق الإشعارات، وفيه الرد كاملاً بعد التحقق من الحساب.
+            if ("feedback_reply".equals(d.get("kind")) && (actionUrl == null || actionUrl.isEmpty())) {
+                actionUrl = BroadcastNotifier.OPEN_INBOX_URL;
+            }
         }
         if (message.getNotification() != null) {
             RemoteMessage.Notification n = message.getNotification();
