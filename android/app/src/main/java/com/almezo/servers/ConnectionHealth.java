@@ -109,10 +109,10 @@ final class ConnectionHealth implements TransferListener {
     /** الحالة الحالية بناءً على التقطيع أولاً ثم المخزن ثم السرعة. */
     int verdict(long bufferedAheadMs, boolean playWhenReady, int videoBitrate) {
         long now = SystemClock.elapsedRealtime();
-        while (!stalls.isEmpty() && now - stalls.peekFirst() > 90_000) stalls.removeFirst();
+        while (!stalls.isEmpty() && now - stalls.peekFirst() > 120_000) stalls.removeFirst();
         int recent = 0;
         long last = 0;
-        for (Long t : stalls) { if (now - t <= 60_000) recent++; last = t; }
+        for (Long t : stalls) { if (now - t <= 60_000) recent++; if (now - t <= 90_000) last = t; }
 
         boolean stallingNow = playWhenReady && bufferingSince > 0 && now - bufferingSince > 700
                 && now - lastSeekAt > 2000;
@@ -123,6 +123,17 @@ final class ConnectionHealth implements TransferListener {
         if (playWhenReady && bufferedAheadMs >= 0 && bufferedAheadMs < 3000 && wasReady) return FAIR;
         if (videoBitrate > 0 && lastMbps > 0 && lastMbps * 1_000_000f < videoBitrate * 1.2f) return FAIR;
         return GOOD;
+    }
+
+    /**
+     * عدد مرات التقطيع الحقيقي في آخر windowMs (أقصى نافذة 120 ثانية). لا يحسب تحميل الفتح الأول
+     * ولا ما بعد التقديم/الترجيع اليدوي، فهذول مستثنين من التسجيل أصلاً في onState.
+     */
+    int stallsWithin(long windowMs) {
+        long now = SystemClock.elapsedRealtime();
+        int n = 0;
+        for (Long t : stalls) if (now - t <= windowMs) n++;
+        return n;
     }
 
     boolean stallingNow() {

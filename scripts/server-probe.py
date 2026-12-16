@@ -16,7 +16,8 @@
 حدود هادئة حتى لا يحظر السيرفر الـIP (راجع xtream-panel-rate-limits):
   - سيرفر واحد في كل مرة، وطلب واحد في كل مرة.
   - قناتان كحد أقصى لكل سيرفر، و20 ثانية بين كل فتح بث.
-  - لا فحص للبث إن كان الحساب مستخدماً الآن (active_cons >= max_connections).
+  - لا فحص للبث إلا إذا كان الحساب فاضي تماماً (active_cons = 0) قبل كل عينة.
+  - سيرفر 001 أسماء فقط دائماً. معدل البث من مقطع واحد = تقديري.
 لا تُطبع كلمات المرور ولا روابط البث الكاملة أبداً.
 
 التشغيل:  python scripts/server-probe.py            (كل السيرفرات في الملف)
@@ -31,6 +32,7 @@ REPORT = os.path.join(ROOT, 'scripts', 'server-probe-report.json')
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ALmEz0/Probe'
 STREAM_GAP = 20      # ثوانٍ بين كل فتح بث
 MAX_SAMPLES = 2      # قنوات لكل سيرفر
+NAMES_ONLY_ALWAYS = {'001'}  # سيرفر اكس يحظر بسرعة: أسماء فقط مهما كان في ملف الحسابات
 
 QUALITY_TOKENS = [
     ('4K', r'4K|UHD|2160P?'),
@@ -128,8 +130,13 @@ def probe_stream(host, user, pw, sid):
             if l.startswith('#EXT-X-STREAM-INF'):
                 a = parse_attrs(l.split(':', 1)[1])
                 variants.append({'bandwidth_mbps': round(int(a.get('BANDWIDTH', '0') or 0) / 1e6, 2), 'resolution': a.get('RESOLUTION', '?').strip('"')})
-        out['kind'] = 'متعددة الجودات (master)'
+        # قائمة رئيسية فيها نسخة وحدة (أو نسخ بنفس الدقة والسرعة تقريباً) مش تعدد جودات حقيقي
+        distinct = []
+        for v in variants:
+            if not any(v['resolution'] == d['resolution'] and abs(v['bandwidth_mbps'] - d['bandwidth_mbps']) <= 0.2 * max(d['bandwidth_mbps'], 0.1) for d in distinct):
+                distinct.append(v)
         out['variants'] = variants
+        out['kind'] = 'متعددة الجودات (%d نسخ مختلفة)' % len(distinct) if len(distinct) >= 2 else 'قائمة رئيسية لكن جودة وحدة فعلياً'
         return out
     out['kind'] = 'جودة واحدة'
     segs = []
@@ -151,7 +158,7 @@ def probe_stream(host, user, pw, sid):
         t0 = time.time()
         _, _, data = get(seg_url, limit=25 * 1024 * 1024, timeout=30)
         out['segment_seconds'] = round(d, 1)
-        out['bitrate_mbps'] = round(len(data) * 8 / d / 1e6, 2)
+        out['bitrate_mbps_estimate'] = round(len(data) * 8 / d / 1e6, 2)  # من مقطع واحد: تقديري، اللقطات السريعة أعلى
         out['download_seconds'] = round(time.time() - t0, 1)
         res = re.search(rb'\x00\x00\x00\x01\x67', data[:200000])  # وجود H.264 تقريبي
         out['h264_seen'] = bool(res)
@@ -215,17 +222,23 @@ def main():
                 names['channels'], names['with_quality_tag'], names['multi_quality_groups']))
             for ex in names['examples']:
                 say('   مثال:', ex['base'], '←', ' / '.join(ex['versions']))
-            if acc.get('names_only'):
-                say('names_only: بدون فتح بث.')
-                continue
-            busy = int(ui.get('active_cons') or 0) >= int(ui.get('max_connections') or 1)
-            if busy:
-                say('الحساب مستخدم الآن (اتصالات نشطة)، ما نفتحش بث.')
-                r['streams'] = 'skipped: account in use'
+            if acc.get('names_only') or code in NAMES_ONLY_ALWAYS:
+                say('أسماء فقط: بدون فتح بث.')
                 continue
             r['streams'] = []
             for q, name, sid in pick_samples(streams, multi):
                 time.sleep(STREAM_GAP)
+                # قبل كل عينة: الحساب لازم يكون فاضي تماماً (صفر اتصالات). أي شك = نوقف
+                try:
+                    ui = (api(host, acc['user'], acc['pass']).get('user_info') or {})
+                    active = int(ui.get('active_cons'))
+                except Exception:
+                    active = None
+                if active != 0:
+                    say('الحساب مستخدم أو حالته مش واضحة (active_cons=%s)، نوقف فتح البث في هذا السيرفر.' % active)
+                    r['streams_stopped'] = 'account busy or unknown'
+                    break
+                time.sleep(3)
                 res = probe_stream(host, acc['user'], acc['pass'], sid)
                 res['label'] = q
                 res['name'] = name

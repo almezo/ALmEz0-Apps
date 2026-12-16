@@ -808,6 +808,25 @@
                         android:paddingEnd="12dp"
                         android:paddingBottom="12dp" />
 
+                    <!-- وضع المشاهدة: عادي / نت ضعيف (انتظار أطول قبل التشغيل وبعد كل تقطيع) -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="8dp"
+                        android:text="📶  وضع المشاهدة"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <RadioGroup
+                        android:id="@+id/rg_watch_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="12dp" />
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"

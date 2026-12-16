@@ -43,7 +43,6 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -113,6 +112,11 @@ public class PlayerActivity extends AppCompatActivity {
     private View settingsDrawer;
     private RadioGroup rgVideoTracks;
     private RadioGroup rgAudioTracks;
+    private RadioGroup rgWatchMode;
+    /** وضع المشاهدة (عادي / نت ضعيف): يتبدل أثناء التشغيل بدون فتح الرابط من جديد. */
+    private WatchModeLoadControl loadControl;
+    /** اقتراح وضع النت الضعيف يظهر مرة وحدة فقط في كل تشغيلة للتطبيق. */
+    private static boolean weakSuggested = false;
     private RadioGroup rgSubtitleTracks;
     private TextView tvNoSubtitles;
 
@@ -209,6 +213,7 @@ public class PlayerActivity extends AppCompatActivity {
             try {
                 connHealth.tick();
                 if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) renderConnHealth();
+                maybeSuggestWeakMode();
             } catch (Throwable t) {
                 Log.w(TAG, "connHealth error", t);
             }
@@ -522,6 +527,7 @@ public class PlayerActivity extends AppCompatActivity {
         settingsDrawer = findViewById(R.id.settings_drawer);
         rgVideoTracks = findViewById(R.id.rg_video_tracks);
         rgAudioTracks = findViewById(R.id.rg_audio_tracks);
+        rgWatchMode = findViewById(R.id.rg_watch_mode);
         rgSubtitleTracks = findViewById(R.id.rg_subtitle_tracks);
         tvNoSubtitles = findViewById(R.id.tv_no_subtitles);
 
@@ -1054,6 +1060,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void openSettingsDrawer() {
         if (settingsDrawerOverlay != null) {
             populateSettingsTracks();
+            populateWatchMode();
             populateSleepTimer();
             settingsDrawerOverlay.setVisibility(View.VISIBLE);
             handler.removeCallbacks(hideControlsRunnable);
@@ -1221,6 +1228,15 @@ public class PlayerActivity extends AppCompatActivity {
                         }
                     }
                 }
+                // جودة وحدة: نوضح إن "تلقائي" ما يقدرش يخفف الاستهلاك في هذي القناة
+                if (videoIndex == 1) {
+                    android.widget.TextView note = new android.widget.TextView(this);
+                    note.setText("جودة وحدة ثابتة من السيرفر");
+                    note.setTextColor(0xFF9CA3AF);
+                    note.setTextSize(12f);
+                    note.setPadding(12, 4, 12, 6);
+                    rgVideoTracks.addView(note);
+                }
             }
 
             // 2. AUDIO TRACKS
@@ -1319,16 +1335,55 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isWeakMode() {
+        return store != null && "weak".equals(store.getString("player_watch_mode", "normal"));
+    }
+
+    private void setWeakMode(boolean on) {
+        if (store != null) store.putString("player_watch_mode", on ? "weak" : "normal");
+        if (loadControl != null) loadControl.setWeak(on);
+    }
+
+    private void populateWatchMode() {
+        if (rgWatchMode == null) return;
+        rgWatchMode.removeAllViews();
+        boolean weak = isWeakMode();
+        addRadioButton(rgWatchMode, "عادي — مناسب للمشاهدة اليومية", !weak, (b, isChecked) -> {
+            if (isChecked && isWeakMode()) setWeakMode(false);
+        });
+        addRadioButton(rgWatchMode, "نت ضعيف — تقطيع أقل، ومتأخر شوية عن المباشر", weak, (b, isChecked) -> {
+            if (isChecked && !isWeakMode()) setWeakMode(true);
+        });
+    }
+
+    /** يُفحص كل ثانية: لو تكرر التقطيع والمشترك على الوضع العادي، نقترح عليه (مرة وحدة، بدون فرض). */
+    private void maybeSuggestWeakMode() {
+        if (weakSuggested || isWeakMode() || !everReady || player == null) return;
+        if (videoUrl == null || videoUrl.startsWith("file:")) return;
+        if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) return;
+        if (connHealth.stallsWithin(120_000) < 3) return;
+        weakSuggested = true;
+        chipIsFailureReport = false;
+        showActionChip("📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف",
+                new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
+                    setWeakMode(true);
+                    com.almezo.servers.nat.Ui.toast(this, "تم تفعيل وضع النت الضعيف — ترجّعه من الإعدادات وقت ما تبي", true);
+                });
+    }
+
     private void addRadioButton(RadioGroup group, String text, boolean isChecked, RadioButton.OnCheckedChangeListener listener) {
         RadioButton rb = new RadioButton(this);
+        // معرّف قبل الإضافة: بدونه RadioGroup ما يعرفش الخيار المعلَّم أصلاً، فيبقى معلَّماً مع الخيار
+        // الجديد (خياران مختاران معاً في الجودة/الصوت/المؤقت/وضع المشاهدة)
+        rb.setId(View.generateViewId());
         rb.setText(text);
         rb.setTextColor(Color.WHITE);
         rb.setTextSize(13.5f);
         rb.setChecked(isChecked);
         rb.setPadding(12, 10, 12, 10);
         rb.setButtonTintList(ColorStateList.valueOf(Color.parseColor("#5240d8")));
+        // الريموت يصلها بالأسهم؛ باللمس تتفعّل من أول ضغطة (كانت الضغطة الأولى تعطي التركيز فقط)
         rb.setFocusable(true);
-        rb.setFocusableInTouchMode(true);
         rb.setOnCheckedChangeListener(listener);
         group.addView(rb);
     }
@@ -1589,16 +1644,9 @@ public class PlayerActivity extends AppCompatActivity {
             // البث المباشر أيضاً: تبديل القناة يلقى نفس رفض "مشغول" من اللوحة ذات الاتصال الواحد
             mediaSourceFactory.setLoadErrorHandlingPolicy(new PanelErrorPolicy(!isLiveStream));
 
-            // مخزن مؤقت واحد لكل الأجهزة بلا تفرقة بين ضعيف وقوي
-            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                        isLiveStream ? 8000 : 15000,
-                        isLiveStream ? 25000 : 50000,
-                        1000,
-                        2500
-                    )
-                    .setPrioritizeTimeOverSizeThresholds(true)
-                    .build();
+            // مخزن مؤقت واحد لكل الأجهزة بلا تفرقة بين ضعيف وقوي. الوضع العادي = نفس الأرقام القديمة
+            // (حي 8/25 ث، أفلام 15/50 ث، بدء بعد 1 ث، استئناف بعد 2.5 ث)؛ "نت ضعيف" يختاره المشترك بنفسه
+            loadControl = new WatchModeLoadControl(isLiveStream, isWeakMode());
 
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -1694,7 +1742,8 @@ public class PlayerActivity extends AppCompatActivity {
                             btnPlayPause.setImageResource(wantsPlay ? R.drawable.ic_player_pause : R.drawable.ic_player_play);
                             btnPlayPause.setColorFilter(Color.WHITE);
                             if (isPlaying) {
-                                hideReportChip();
+                                // زر البلاغ يختفي لما يرجع التشغيل؛ اقتراح النت الضعيف يقعد مدته كاملة
+                                if (chipIsFailureReport) hideReportChip();
                                 resetControlsHideTimer();
                             } else if (!wantsPlay && player.getPlaybackState() != Player.STATE_ENDED) {
                                 // إيقاف فعلي من المستخدم فقط؛ التوقف بسبب بطء الإنترنت لا يُظهر أزرار التحكم
@@ -1911,15 +1960,29 @@ public class PlayerActivity extends AppCompatActivity {
     // "أبلغنا بالمشكلة" بعد فشل التشغيل (رأيك يهمنا)
     // ==========================================
     private android.widget.TextView reportChip;
+    /** true = زر "أبلغنا بالمشكلة"، false = اقتراح وضع النت الضعيف (نفس الزر بنص مختلف). */
+    private boolean chipIsFailureReport = true;
     private final Runnable hideReportChipRunnable = this::hideReportChip;
 
     private void showReportChip() {
+        chipIsFailureReport = true;
+        showActionChip("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة", new int[]{0xF2EC4899, 0xF2BE185D}, () -> {
+            com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
+            p.category = "stream";
+            p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
+            p.contentName = currentTitle();
+            p.issue = "لا تفتح";
+            com.almezo.servers.nat.FeedbackDialog.show(this, p);
+        });
+    }
+
+    /** زر صغير أعلى الشاشة (يصله الريموت بسهم أعلى): بلاغ عن مشكلة، أو اقتراح وضع النت الضعيف. يختفي وحده بعد 20 ثانية. */
+    private void showActionChip(String text, int[] colors, Runnable action) {
         try {
             if (isFinishing()) return;
             if (reportChip == null) {
                 float d = getResources().getDisplayMetrics().density;
                 android.widget.TextView chip = new android.widget.TextView(this);
-                chip.setText("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة");
                 chip.setTextColor(Color.WHITE);
                 chip.setTextSize(15);
                 try { chip.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.tajawal_extrabold)); } catch (Throwable ignored) { }
@@ -1927,26 +1990,6 @@ public class PlayerActivity extends AppCompatActivity {
                 chip.setFocusable(true);
                 chip.setClickable(true);
                 chip.setElevation(8 * d);
-                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xF2EC4899, 0xF2BE185D});
-                bg.setCornerRadius(999 * d);
-                bg.setStroke(Math.round(1.5f * d), 0x99FFFFFF);
-                android.graphics.drawable.GradientDrawable focused = (android.graphics.drawable.GradientDrawable) bg.getConstantState().newDrawable().mutate();
-                focused.setStroke(Math.round(3 * d), Color.WHITE);
-                android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
-                sl.addState(new int[]{android.R.attr.state_focused}, focused);
-                sl.addState(new int[]{android.R.attr.state_pressed}, focused);
-                sl.addState(new int[]{}, bg);
-                chip.setBackground(sl);
-                chip.setOnClickListener(v -> {
-                    hideReportChip();
-                    com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
-                    p.category = "stream";
-                    p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
-                    p.contentName = currentTitle();
-                    p.issue = "لا تفتح";
-                    com.almezo.servers.nat.FeedbackDialog.show(this, p);
-                });
                 android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
@@ -1954,6 +1997,23 @@ public class PlayerActivity extends AppCompatActivity {
                 ((ViewGroup) findViewById(android.R.id.content)).addView(chip, lp);
                 reportChip = chip;
             }
+            float d = getResources().getDisplayMetrics().density;
+            reportChip.setText(text);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR, colors);
+            bg.setCornerRadius(999 * d);
+            bg.setStroke(Math.round(1.5f * d), 0x99FFFFFF);
+            android.graphics.drawable.GradientDrawable focused = (android.graphics.drawable.GradientDrawable) bg.getConstantState().newDrawable().mutate();
+            focused.setStroke(Math.round(3 * d), Color.WHITE);
+            android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+            sl.addState(new int[]{android.R.attr.state_focused}, focused);
+            sl.addState(new int[]{android.R.attr.state_pressed}, focused);
+            sl.addState(new int[]{}, bg);
+            reportChip.setBackground(sl);
+            reportChip.setOnClickListener(v -> {
+                hideReportChip();
+                action.run();
+            });
             reportChip.setVisibility(View.VISIBLE);
             reportChip.setAlpha(0f);
             reportChip.animate().alpha(1f).setDuration(250).start();
@@ -2006,6 +2066,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (isLiveStream || url.contains(".m3u8") || url.contains("/live/")) {
             if (!url.contains(".ts") && !url.contains(".mp4") && !url.contains(".mkv")) {
                 b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+                // نت ضعيف: نتفرج أبعد شوية عن آخر البث فيتسع الاحتياطي (المحرك يقصّها لو القائمة أقصر)
+                if (isWeakMode()) {
+                    b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).build());
+                }
             }
         }
         return b.build();
