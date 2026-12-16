@@ -115,11 +115,30 @@ function safeName(s) {
     return n || 'ALmEz0';
 }
 
-function uniqueFile(dir, title, ext) {
+/**
+ * اسم ملف الحلقة يحمل الموسم والحلقة (Show - الحلقة 1 - S02E01). كان بلا موسم، فتأخذ الحلقة 1 من
+ * الموسمين الاسم نفسه ويحذف آخرهما اكتمالاً ملف الأول.
+ */
+function fileBase(req) {
+    const s = parseInt(req.season, 10) || 0, ep = parseInt(req.episode, 10) || 0;
+    if (req.kind === 'episode' && (s > 0 || ep > 0)) {
+        const two = (n) => (n < 10 ? '0' : '') + n;
+        return `${req.title || ''} - S${two(s)}E${two(ep)}`;
+    }
+    return req.title;
+}
+
+/** الاسم محجوز إن كان لعنصر آخر في القائمة، ولو لم يبدأ تنزيله بعد (ويندوز لا يفرّق بين الحروف الكبيرة والصغيرة). */
+function pathTaken(f, except) {
+    const low = f.toLowerCase();
+    return items.some(o => o !== except && o.file && o.file.toLowerCase() === low);
+}
+
+function uniqueFile(dir, title, ext, except) {
     const e = String(ext || 'mp4').replace(/[^A-Za-z0-9]/g, '') || 'mp4';
     const base = safeName(title);
     let f = path.join(dir, base + '.' + e), n = 2;
-    while (fs.existsSync(f) || fs.existsSync(f + '.part')) f = path.join(dir, `${base} (${n++}).${e}`);
+    while (fs.existsSync(f) || fs.existsSync(f + '.part') || pathTaken(f, except)) f = path.join(dir, `${base} (${n++}).${e}`);
     return f;
 }
 
@@ -136,7 +155,8 @@ function enqueue(req) {
         ex = {
             id: req.id, kind: req.kind || 'movie', title: req.title || 'ALmEz0', subtitle: req.subtitle || '',
             poster: req.poster || '', url: req.url, ext: req.ext || 'mp4', contentKey: req.contentKey || req.id,
-            file: uniqueFile(dir, req.title, req.ext),
+            accountId: req.accountId || '', season: parseInt(req.season, 10) || 0, episode: parseInt(req.episode, 10) || 0,
+            file: uniqueFile(dir, fileBase(req), req.ext),
             posterFile: path.join(dir, '.posters', safeName(req.id).replace(/\s/g, '_') + '.jpg'),
             state: QUEUED, error: '', total: 0, done: 0, speed: 0, retries: 0, createdAt: Date.now()
         };
@@ -231,8 +251,20 @@ function isBusyCode(c) {
     return c === 401 || c === 403 || c === 429 || (c >= 500 && c < 600);
 }
 
+/** خطأ كتابة على القرص (امتلأ، أو فُصل الفلاش، أو لا صلاحية) — ليس انقطاع إنترنت، فلا يُعاد تلقائياً. */
+function diskError(e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    err.disk = true;
+    return err;
+}
+
 function friendlyError(err) {
     if (err && err.code === 'SPACE') return 'المساحة غير كافية على الجهاز';
+    if (err && err.disk) {
+        if (err.code === 'ENOSPC') return 'امتلأ القرص — احذف ملفات ثم اضغط استئناف، وما نزل محفوظ';
+        if (err.code === 'EACCES' || err.code === 'EPERM' || err.code === 'EROFS') return 'لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل';
+        return 'تعذّرت الكتابة في مكان الحفظ (هل فُصل الفلاش أو القرص؟) — ما نزل محفوظ';
+    }
     if (err && err.httpCode) {
         const c = err.httpCode;
         if (c === 401 || c === 403) return `السيرفر رفض التنزيل (${c}) — قد يكون مشغولاً باتصال آخر أو انتهى الاشتراك`;
@@ -244,7 +276,7 @@ function friendlyError(err) {
 
 async function downloadOne(i) {
     const part = i.file + '.part';
-    fs.mkdirSync(path.dirname(i.file), { recursive: true });
+    try { fs.mkdirSync(path.dirname(i.file), { recursive: true }); } catch (e) { throw diskError(e); }
     let have = 0;
     try { have = fs.statSync(part).size; } catch (e) { }
 
@@ -278,8 +310,17 @@ async function downloadOne(i) {
     i.total = total; i.done = have;
     await new Promise((resolve, reject) => {
         const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
-        let windowStart = Date.now(), windowBytes = 0;
+        let windowStart = Date.now(), windowBytes = 0, failed = false;
+        // كان خطأ الكتابة (امتلاء القرص، فصل الفلاش) بلا معالج، فيُظهر البرنامج كله نافذة خطأ
+        out.on('error', (e) => {
+            if (failed) return;
+            failed = true;
+            try { res.destroy(); } catch (x) { }
+            try { req.destroy(); } catch (x) { }
+            reject(diskError(e));
+        });
         res.on('data', chunk => {
+            if (failed) return;
             have += chunk.length;
             windowBytes += chunk.length;
             i.done = have;
@@ -291,7 +332,7 @@ async function downloadOne(i) {
             if (!out.write(chunk)) { res.pause(); out.once('drain', () => res.resume()); }
             save(); notify();
         });
-        const end = (err) => out.end(() => err ? reject(err) : resolve());
+        const end = (err) => { if (failed) return; out.end(() => { if (!failed) { if (err) reject(err); else resolve(); } }); };
         res.on('end', () => end(total > 0 && have < total ? new Error('incomplete') : null));
         res.on('aborted', () => end(new Error('aborted')));
         res.on('error', end);
@@ -303,8 +344,17 @@ async function downloadOne(i) {
 
 function finish(i) {
     try {
-        if (fs.existsSync(i.file)) fs.unlinkSync(i.file);
-        fs.renameSync(i.file + '.part', i.file);
+        const part = i.file + '.part';
+        if (fs.existsSync(i.file)) {
+            if (pathTaken(i.file, i)) {
+                // الاسم لملف تنزيل آخر (من نسخة سابقة كانت تكرر الأسماء): لا نحذفه، نحفظ باسم جديد
+                const ext = path.extname(i.file).slice(1);
+                i.file = uniqueFile(path.dirname(i.file), path.basename(i.file, path.extname(i.file)), ext || i.ext, i);
+            } else {
+                fs.unlinkSync(i.file);
+            }
+        }
+        fs.renameSync(part, i.file);
         i.state = DONE; i.error = ''; i.speed = 0;
         i.done = fs.statSync(i.file).size;
         if (!i.total) i.total = i.done;
@@ -349,7 +399,7 @@ async function work() {
                     // رفض "مشغول" (403 وأخواتها) مؤقت: التنزيل يُستأنف بعد ثانية من إغلاق المشغل، واللوحة ذات
                     // الاتصال الواحد تبقى تحسب اتصال المشغل ثوانيَ، فكان يُعلَّم فاشلاً نهائياً برسالة مضلِّلة
                     const busy = isBusyCode(err.httpCode);
-                    if (next.retries <= MAX_AUTO_RETRIES && (!err.httpCode || busy) && err.code !== 'SPACE') {
+                    if (next.retries <= MAX_AUTO_RETRIES && (!err.httpCode || busy) && err.code !== 'SPACE' && !err.disk) {
                         next.state = QUEUED; // انقطاع مؤقت: يعيد المحاولة من حيث توقف
                         next.error = busy ? 'السيرفر مشغول، إعادة المحاولة…' : 'انقطع الاتصال، إعادة المحاولة…';
                         save(true); notify(true);

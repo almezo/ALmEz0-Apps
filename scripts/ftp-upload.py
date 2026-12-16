@@ -50,7 +50,7 @@ def web_files():
             continue
         if os.path.splitext(name)[1].lower() in WEB_EXT or name in SPECIAL:
             out.append(name)
-    for folder in ("photo", "sounds"):
+    for folder in ("photo", "sounds", "vendor"):
         for dirpath, _, names in os.walk(os.path.join(ROOT, folder)):
             for n in names:
                 out.append(os.path.relpath(os.path.join(dirpath, n), ROOT).replace("\\", "/"))

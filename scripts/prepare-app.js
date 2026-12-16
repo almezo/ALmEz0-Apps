@@ -30,6 +30,8 @@ function copyDir(src, dest) {
 // 1. Copy photo folder
 copyDir(path.join(rootDir, 'photo'), path.join(outDir, 'photo'));
 copyDir(path.join(rootDir, 'sounds'), path.join(outDir, 'sounds'));
+// مكتبات المشغل المحلية (يعمل بلا إنترنت للملفات المنزّلة)
+copyDir(path.join(rootDir, 'vendor'), path.join(outDir, 'vendor'));
 
 // 2. Allowed root files
 const allowedExtensions = ['.html', '.css', '.js', '.json', '.ico', '.png', '.jpg', '.jpeg', '.svg'];

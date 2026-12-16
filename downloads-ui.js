@@ -46,6 +46,22 @@
         return null;
     }
 
+    /** الحساب النشط (السيرفر + المستخدم): فيلم رقم 125 في سيرفر غير فيلم 125 في سيرفر آخر. */
+    function accId() {
+        try { return localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { return ''; }
+    }
+    function scopedId(base) {
+        var a = accId();
+        return a ? base + '@' + a : base;
+    }
+    /** تنزيل هذا المحتوى في الحساب النشط، أو تنزيل قديم (قبل إضافة الحساب للمعرّف). */
+    function findFor(base) {
+        var i = find(scopedId(base));
+        if (i) return i;
+        var legacy = find(base);
+        return legacy && !legacy.accountId ? legacy : null;
+    }
+
     function statusText(i) {
         switch (i.state) {
             case 'running': return 'جاري التنزيل';
@@ -307,11 +323,14 @@
             watch.insertAdjacentElement('afterend', btn);
         }
         btn.onclick = function () {
-            var id = 'vod:' + movieCtx.id;
-            if (find(id)) { openBox(id); return; }
+            var base = 'vod:' + movieCtx.id;
+            var have = findFor(base);
+            if (have) { openBox(have.id); return; }
+            var id = scopedId(base);
             api.enqueue({
                 id: id, kind: 'movie', title: movieCtx.name, subtitle: 'فيلم', poster: movieCtx.cover,
-                ext: movieCtx.ext, url: streamUrl('movie', movieCtx.id, movieCtx.ext), contentKey: id
+                ext: movieCtx.ext, url: streamUrl('movie', movieCtx.id, movieCtx.ext), contentKey: base,
+                accountId: accId()
             }).then(function () { return api.list(); }).then(function (snap) { apply(snap); openBox(id); });
         };
         paintMovie();
@@ -320,7 +339,7 @@
     function paintMovie() {
         var btn = document.getElementById('btnDownloadMovie');
         if (!btn || !movieCtx) return;
-        var i = find('vod:' + movieCtx.id);
+        var i = findFor('vod:' + movieCtx.id);
         var icon = 'fa-download', text = 'تنزيل';
         if (i) {
             if (i.state === 'done') { icon = 'fa-circle-check'; text = 'تم التنزيل ✓ — بدون إنترنت'; }
@@ -345,7 +364,8 @@
         if (m && m[1] && /S\d+[\.\s]?E\d+/i.test(t)) t = 'الحلقة ' + parseInt(m[1], 10);
         var ext = ep.container_extension || 'mp4';
         return {
-            id: 'ep:' + epId, kind: 'episode', epId: epId,
+            id: scopedId('ep:' + epId), base: 'ep:' + epId, kind: 'episode', epId: epId,
+            accountId: accId(), season: parseInt(seasonNum, 10) || 0, episode: parseInt(num, 10) || 0,
             title: seriesName + ' - ' + t,
             subtitle: 'الموسم ' + seasonNum + ' · الحلقة ' + num,
             poster: (ep.info && ep.info.movie_image) ? ep.info.movie_image : cover,
@@ -361,7 +381,7 @@
         cards.forEach(function (card, idx) {
             var r = reqs[idx];
             if (!r || !r.epId) return;
-            card.setAttribute('data-dl-id', r.id);
+            card.setAttribute('data-dl-id', r.base);
             var box = card.querySelector('.episode-thumb-box') || card;
             var badge = document.createElement('button');
             badge.type = 'button';
@@ -385,13 +405,14 @@
     }
 
     function downloadEpisode(r) {
-        if (find(r.id)) { openBox(r.id); return; }
+        var have = findFor(r.base);
+        if (have) { openBox(have.id); return; }
         api.enqueue(r).then(function () { return api.list(); }).then(function (snap) { apply(snap); openBox(r.id); });
     }
 
     function downloadSeason() {
         if (!season) return;
-        var todo = season.reqs.filter(function (r) { return r.epId && !find(r.id); });
+        var todo = season.reqs.filter(function (r) { return r.epId && !findFor(r.base); });
         if (!todo.length) {
             if (typeof showToast === 'function') showToast('كل حلقات الموسم ' + season.num + ' منزّلة أو في قائمة التنزيل', 'info');
             return;
@@ -409,7 +430,7 @@
         if (!season || !season.grid || !document.body.contains(season.grid)) return;
         var done = 0;
         season.grid.querySelectorAll('.episode-card[data-dl-id]').forEach(function (card) {
-            var i = find(card.getAttribute('data-dl-id'));
+            var i = findFor(card.getAttribute('data-dl-id'));
             var badge = card.querySelector('.mdl-ep-badge');
             if (!badge) return;
             var cls = 'mdl-ep-badge', html = '<i class="fas fa-download"></i>';
@@ -435,7 +456,7 @@
 
     /** رابط الملف المنزّل (file://) إن كان جاهزاً، وإلا فارغ. */
     function localUrl(type, id) {
-        var i = find((type === 'vod' ? 'vod:' : 'ep:') + id);
+        var i = findFor((type === 'vod' ? 'vod:' : 'ep:') + id);
         return i && i.state === 'done' && i.fileUrl ? i.fileUrl : '';
     }
 

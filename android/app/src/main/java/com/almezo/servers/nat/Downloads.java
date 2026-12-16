@@ -137,6 +137,11 @@ public final class Downloads {
             JSONArray arr = new JSONArray(prefs.getString("items", "[]"));
             for (int n = 0; n < arr.length(); n++) {
                 Item i = Item.fromJson(arr.getJSONObject(n));
+                // التنزيلات القديمة كانت تُعرَّف برقم الفيلم وحده (vod:125)، فيختلط فيلمان بنفس الرقم
+                // من سيرفرين. نضيف لها الحساب المحفوظ معها فتبقى ظاهرة لحسابها فقط.
+                if (i.id.indexOf('@') < 0 && i.accountId != null && !i.accountId.isEmpty()) {
+                    i.id = scopedId(i.id, i.accountId);
+                }
                 // التنزيل الذي كان يعمل عند إغلاق البرنامج يعود للطابور ويكمل من ملفه الجزئي
                 if (RUNNING.equals(i.state)) i.state = QUEUED;
                 File part = new File(i.file + ".part");
@@ -213,6 +218,25 @@ public final class Downloads {
         return null;
     }
 
+    /** معرّف التنزيل: نوع المحتوى ورقمه والحساب (السيرفر + المستخدم)، فلا يلتقي فيلمان من سيرفرين. */
+    public static String scopedId(String base, String accountId) {
+        return (accountId == null || accountId.isEmpty()) ? base : base + "@" + accountId;
+    }
+
+    /** تنزيل هذا المحتوى لهذا الحساب (أو تنزيل قديم بلا حساب محفوظ). */
+    public Item findFor(String base, String accountId) {
+        Item i = find(scopedId(base, accountId));
+        if (i != null) return i;
+        Item legacy = find(base);
+        return legacy != null && (legacy.accountId == null || legacy.accountId.isEmpty()) ? legacy : null;
+    }
+
+    /** مسار الملف المحلي لهذا المحتوى في هذا الحساب، وإلا null. */
+    public String localFileFor(String base, String accountId) {
+        Item i = findFor(base, accountId);
+        return i == null ? null : localFile(i.id);
+    }
+
     public Item current() {
         return current;
     }
@@ -256,7 +280,7 @@ public final class Downloads {
             int dirIndex = storageIndex();
             File dir = storageDirs().get(dirIndex);
             req.dirIndex = dirIndex;
-            req.file = uniqueFile(dir, req.title, req.ext).getAbsolutePath();
+            req.file = uniqueFile(dir, fileBase(req), req.ext).getAbsolutePath();
             req.posterFile = new File(dir, ".posters/" + safeName(req.id) + ".jpg").getAbsolutePath();
             req.state = QUEUED;
             req.createdAt = System.currentTimeMillis();
@@ -420,7 +444,7 @@ public final class Downloads {
                         // رفض "مشغول" (403 وأخواتها) مؤقت: التنزيل يُستأنف بعد ثانية من إغلاق المشغل، واللوحة ذات
                         // الاتصال الواحد تبقى تحسب اتصال المشغل ثوانيَ، فكان يُعلَّم فاشلاً نهائياً برسالة مضلِّلة
                         boolean busy = t instanceof HttpException && isBusyCode(((HttpException) t).code);
-                        if (next.retries <= MAX_AUTO_RETRIES && !(t instanceof SpaceException) && (!(t instanceof HttpException) || busy)) {
+                        if (next.retries <= MAX_AUTO_RETRIES && !(t instanceof SpaceException) && !(t instanceof DiskException) && (!(t instanceof HttpException) || busy)) {
                             next.state = QUEUED; // انقطاع مؤقت: نعيد المحاولة من حيث توقف
                             next.error = busy ? "السيرفر مشغول، إعادة المحاولة…" : "انقطع الاتصال، إعادة المحاولة…";
                         } else {
@@ -445,6 +469,11 @@ public final class Downloads {
         SpaceException() { super("space"); }
     }
 
+    /** فشل الكتابة على الذاكرة (امتلأت، أو أُخرجت بطاقة SD، أو لا صلاحية) — ليس انقطاع إنترنت. */
+    private static final class DiskException extends IOException {
+        DiskException(Throwable cause) { super("disk", cause); }
+    }
+
     private static final class HttpException extends IOException {
         final int code;
         HttpException(int code) { super("HTTP " + code); this.code = code; }
@@ -456,6 +485,12 @@ public final class Downloads {
 
     private static String friendlyError(Throwable t) {
         if (t instanceof SpaceException) return "المساحة غير كافية على الجهاز";
+        if (t instanceof DiskException) {
+            String m = String.valueOf(t.getCause() != null ? t.getCause().getMessage() : "");
+            if (m.contains("ENOSPC")) return "امتلأت الذاكرة — احذف ملفات ثم اضغط استئناف، وما نزل محفوظ";
+            if (m.contains("EACCES") || m.contains("EROFS") || m.contains("EPERM")) return "لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل";
+            return "تعذّرت الكتابة في مكان الحفظ (هل أُخرجت بطاقة الذاكرة؟) — ما نزل محفوظ";
+        }
         if (t instanceof HttpException) {
             int c = ((HttpException) t).code;
             if (c == 401 || c == 403) return "السيرفر رفض التنزيل (" + c + ") — قد يكون مشغولاً باتصال آخر أو انتهى الاشتراك";
@@ -515,10 +550,22 @@ public final class Downloads {
         }
         byte[] buf = new byte[BUFFER];
         long windowStart = System.currentTimeMillis(), windowBytes = 0, lastSave = windowStart;
-        try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part, append)) {
+        OutputStream fileOut;
+        try {
+            fileOut = new FileOutputStream(part, append);
+        } catch (IOException e) {
+            activeConn = null;
+            c.disconnect();
+            throw new DiskException(e);
+        }
+        try (InputStream in = c.getInputStream(); OutputStream out = fileOut) {
             int n;
             while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
+                try {
+                    out.write(buf, 0, n);
+                } catch (IOException e) {
+                    throw new DiskException(e);
+                }
                 have += n;
                 windowBytes += n;
                 long now = System.currentTimeMillis();
@@ -551,7 +598,22 @@ public final class Downloads {
     }
 
     private void finish(Item i, File part, File target) {
-        if (target.exists()) target.delete();
+        if (target.exists()) {
+            boolean owned;
+            synchronized (lock) { owned = pathTaken(target.getPath(), i); }
+            if (owned) {
+                // الاسم لملف تنزيل آخر (من نسخة سابقة كانت تكرر الأسماء): لا نحذفه، نحفظ باسم جديد
+                File parent = target.getParentFile();
+                String name = target.getName();
+                int dot = name.lastIndexOf('.');
+                synchronized (lock) {
+                    target = uniqueFile(parent, dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : i.ext);
+                    i.file = target.getAbsolutePath();
+                }
+            } else {
+                target.delete();
+            }
+        }
         if (!part.renameTo(target)) {
             synchronized (lock) {
                 i.state = FAILED;
@@ -637,12 +699,32 @@ public final class Downloads {
         return n.isEmpty() ? "ALmEz0" : n;
     }
 
-    private static File uniqueFile(File dir, String title, String ext) {
+    /**
+     * اسم الملف: الحلقة تحمل رقم الموسم والحلقة (Show - الحلقة 1 - S02E01). كان الاسم بلا موسم،
+     * فتأخذ الحلقة 1 من الموسمين الاسم نفسه ويحذف آخرهما اكتمالاً ملف الأول.
+     */
+    private static String fileBase(Item req) {
+        String t = req.title;
+        if ("episode".equals(req.kind) && (req.season > 0 || req.episode > 0)) {
+            t = t + String.format(Locale.US, " - S%02dE%02d", Math.max(0, req.season), Math.max(0, req.episode));
+        }
+        return t;
+    }
+
+    /** الاسم محجوز إن كان على القرص أو لعنصر آخر في القائمة (ولو لم يبدأ تنزيله بعد). */
+    private boolean pathTaken(String path, Item except) {
+        for (Item o : items) {
+            if (o != except && o.file != null && o.file.equalsIgnoreCase(path)) return true;
+        }
+        return false;
+    }
+
+    private File uniqueFile(File dir, String title, String ext) {
         String e = (ext == null || ext.isEmpty()) ? "mp4" : ext.replaceAll("[^A-Za-z0-9]", "");
         String base = safeName(title);
         File f = new File(dir, base + "." + e);
         int n = 2;
-        while (f.exists() || new File(f.getPath() + ".part").exists()) {
+        while (f.exists() || new File(f.getPath() + ".part").exists() || pathTaken(f.getPath(), null)) {
             f = new File(dir, base + " (" + n++ + ")." + e);
         }
         return f;

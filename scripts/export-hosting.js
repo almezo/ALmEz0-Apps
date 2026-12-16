@@ -31,6 +31,7 @@ function copyDir(src, dest) {
 
 copyDir(path.join(rootDir, 'photo'), path.join(outDir, 'photo'));
 copyDir(path.join(rootDir, 'sounds'), path.join(outDir, 'sounds'));
+copyDir(path.join(rootDir, 'vendor'), path.join(outDir, 'vendor'));
 
 // 3. Allowed file extensions for web hosting
 const allowedExtensions = ['.html', '.css', '.js', '.json', '.ico', '.png', '.jpg', '.jpeg', '.svg', '.php'];

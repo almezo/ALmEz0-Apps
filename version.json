@@ -28,11 +28,11 @@
     "windows": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe"
   },
   "beta": {
-    "version": "2.1.5",
-    "versionCode": 166,
-    "releaseDate": "2026-12-15",
-    "title": "🧪 نسخة تجريبية — v2.1.5",
-    "notes": "🧪 للمجرّبين: أكواد الشركات، استوديو الميزو للمالك، وإصلاحات في لوحة المدير.",
+    "version": "2.1.6",
+    "versionCode": 167,
+    "releaseDate": "2026-12-16",
+    "title": "🧪 نسخة تجريبية — v2.1.6",
+    "notes": "🧪 للمجرّبين: إصلاحات التنزيل والمشغل عند انقطاع النت، جودة تلقائية، واستوديو بزر واحد.",
     "testers": [
       "e6e1984a135b01c2473136b4ce0dfe69",
       "4d2faf2ef0dcccac5f08917f01e9d623"

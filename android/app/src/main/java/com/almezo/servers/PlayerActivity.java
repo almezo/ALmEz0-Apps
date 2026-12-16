@@ -137,6 +137,25 @@ public class PlayerActivity extends AppCompatActivity {
     /** امتدادات الأفلام والحلقات التي نجرّبها بالترتيب عند فشل التشغيل. */
     private static final String[] VOD_EXTENSIONS = {"mkv", "mp4", "avi", "ts"};
     private int vodExtTried = 0;
+    /**
+     * المحتوى الحالي اشتغل فعلاً مرة على الأقل، وبأي رابط. بعدها أي خطأ اتصال هو انقطاع إنترنت لا
+     * امتداد خاطئ: كان المشغل يجرّب mkv/mp4/avi/ts وسط الفيلم فيعيده من الصفر.
+     */
+    private boolean everReady = false;
+    private String lastGoodUrl = null;
+    /** محاولة إعادة اتصال مؤجلة: تُلغى عند تغيير القناة/الحلقة، أو خروج المشغل للخلفية، أو الإعادة اليدوية. */
+    private boolean reconnectPending = false;
+    private final Runnable reconnectRunnable = new Runnable() {
+        @Override public void run() {
+            reconnectPending = false;
+            if (isFinishing() || player == null) return;
+            if (player.getPlaybackState() != Player.STATE_IDLE) return; // عاد وحده أو فُتح محتوى آخر
+            // البث المباشر يكمل من اللحظة الحالية، والفيلم من موضعه
+            if (isLiveStream) player.seekToDefaultPosition();
+            player.prepare();
+            player.setPlayWhenReady(!isUserPaused); // أوقفه المشاهد بنفسه: يرجع الاتصال ويبقى موقوفاً
+        }
+    };
     /** رابط الفيلم/الحلقة كما جاء من اللوحة، قبل أي تجربة لامتداد بديل. */
     private String originalUrl = null;
     /**
@@ -924,6 +943,8 @@ public class PlayerActivity extends AppCompatActivity {
                 // بعد خطأ يتوقف المشغل كلياً (IDLE) ولا يفعل play() شيئاً: زر التشغيل يصبح "أعد المحاولة"
                 if (player.getPlaybackState() == Player.STATE_IDLE && videoUrl != null) {
                     if (switchPending) return; // الحلقة التالية ستُفتح وحدها بعد إغلاق السابقة
+                    cancelReconnect();
+                    reconnectAttempts = 0;
                     vodExtTried = 0;
                     isRetried = false;
                     resumeChecked = false;
@@ -1140,7 +1161,28 @@ public class PlayerActivity extends AppCompatActivity {
             // 1. VIDEO TRACKS
             if (rgVideoTracks != null) {
                 rgVideoTracks.removeAllViews();
-                addRadioButton(rgVideoTracks, "بدون صورة", false, (buttonView, isChecked) -> {
+                /*
+                 * "تلقائي": المحرك يختار الجودة حسب سرعة النت (لو القناة فيها أكثر من جودة). كان اختيار
+                 * جودة بعينها يثبّتها ولا يوجد طريق للرجوع للتلقائي إلا بإعادة فتح المشغل.
+                 */
+                TrackSelectionParameters cur = player.getTrackSelectionParameters();
+                boolean videoOff = cur.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO);
+                boolean pinned = false;
+                for (TrackSelectionOverride o : cur.overrides.values()) {
+                    if (o.getType() == C.TRACK_TYPE_VIDEO) { pinned = true; break; }
+                }
+                final boolean autoVideo = !videoOff && !pinned;
+                addRadioButton(rgVideoTracks, "تلقائي (حسب سرعة النت)", autoVideo, (buttonView, isChecked) -> {
+                    if (isChecked) {
+                        TrackSelectionParameters params = player.getTrackSelectionParameters()
+                                .buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                .build();
+                        player.setTrackSelectionParameters(params);
+                    }
+                });
+                addRadioButton(rgVideoTracks, "بدون صورة", videoOff, (buttonView, isChecked) -> {
                     if (isChecked) {
                         TrackSelectionParameters params = player.getTrackSelectionParameters()
                                 .buildUpon()
@@ -1159,7 +1201,8 @@ public class PlayerActivity extends AppCompatActivity {
                             String res = (f.width > 0 && f.height > 0) ? (f.width + " x " + f.height) : "Default";
                             String codec = f.sampleMimeType != null ? f.sampleMimeType.replace("video/", "") : "h264";
                             String label = videoQualityLabel(f, videoIndex);
-                            boolean isSelected = group.isTrackSelected(i);
+                            // في الوضع التلقائي لا تُعلَّم جودة بعينها (الاختيار الواحد في المجموعة هو "تلقائي")
+                            boolean isSelected = !autoVideo && !videoOff && group.isTrackSelected(i);
 
                             final int finalIndex = i;
                             final TrackGroup finalTg = tg;
@@ -1617,6 +1660,8 @@ public class PlayerActivity extends AppCompatActivity {
 
                         if (playbackState == Player.STATE_READY && player != null) {
                             reconnectAttempts = 0;
+                            everReady = true;
+                            lastGoodUrl = videoUrl;
                             long dur = player.getDuration();
                             if (dur > 0 && tvDuration != null) {
                                 tvDuration.setText(formatTime(dur));
@@ -1678,7 +1723,10 @@ public class PlayerActivity extends AppCompatActivity {
                          * ما زال محسوباً، وتجربة امتدادات أخرى كانت تضاعف الطلبات المرفوضة حتى 20 طلباً
                          * في 19 ثانية لملفات غير موجودة، وهذا ما يجعل اللوحة تحظر الـIP.
                          */
-                        if (!busy && !isLiveStream && videoUrl != null && !videoUrl.startsWith("file:") && vodExtTried < VOD_EXTENSIONS.length) {
+                        boolean connLoss = !busy && (isNetworkError(error)
+                                || (everReady && httpCode(error) == 0 && error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED));
+                        // الامتداد البديل فقط لملف لم يشتغل بعد ورد عليه السيرفر (لا لانقطاع الإنترنت)
+                        if (!busy && !connLoss && !everReady && !isLiveStream && videoUrl != null && !videoUrl.startsWith("file:") && vodExtTried < VOD_EXTENSIONS.length) {
                             int dot = videoUrl.lastIndexOf('.');
                             int slash = videoUrl.lastIndexOf('/');
                             if (dot > slash && slash > 0) {
@@ -1701,7 +1749,7 @@ public class PlayerActivity extends AppCompatActivity {
 
                         // Automatic fallback for IPTV live streams: if .m3u8 fails, retry with .ts and vice-versa
                         // (إلا عند رفض "مشغول": الصيغة سليمة والاتصال السابق ما زال محسوباً)
-                        if (!busy && isLiveStream && videoUrl != null && !isRetried) {
+                        if (!busy && !connLoss && !everReady && isLiveStream && videoUrl != null && !isRetried) {
                             isRetried = true;
                             String fallbackUrl = null;
                             if (videoUrl.contains(".m3u8")) {
@@ -1724,28 +1772,30 @@ public class PlayerActivity extends AppCompatActivity {
 
                         // انقطاع الإنترنت أو مهلة الاتصال (لا رفض "مشغول" من اللوحة): إعادة اتصال تلقائية
                         // متباعدة من آخر موضع، بدل أن يتوقف المشغل وينتظر ضغطة العميل
-                        if (!busy && isNetworkError(error) && reconnectAttempts < RECONNECT_DELAYS_MS.length
+                        if (connLoss && reconnectAttempts < RECONNECT_DELAYS_MS.length
                                 && videoUrl != null && !videoUrl.startsWith("file:")) {
+                            if (everReady) videoUrl = lastGoodUrl != null ? lastGoodUrl : videoUrl;
+                            savePosition(); // لو أغلق المشغل أثناء الانتظار يستأنف من نفس الدقيقة
                             long delay = RECONNECT_DELAYS_MS[reconnectAttempts++];
                             com.almezo.servers.nat.Ui.toast(PlayerActivity.this, "انقطع الاتصال، جاري إعادة الاتصال تلقائياً...");
                             if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
-                            handler.postDelayed(() -> {
-                                if (isFinishing() || player == null) return;
-                                // البث المباشر يكمل من اللحظة الحالية، والفيلم من موضعه
-                                if (isLiveStream) player.seekToDefaultPosition();
-                                player.prepare();
-                                player.setPlayWhenReady(true);
-                            }, delay);
+                            handler.removeCallbacks(reconnectRunnable);
+                            reconnectPending = true;
+                            handler.postDelayed(reconnectRunnable, delay);
                             return;
                         }
 
-                        // زر التشغيل يعيد المحاولة بالرابط الأصلي لا بآخر امتداد مجرَّب (كان يبقى .ts)
-                        if (!isLiveStream && originalUrl != null) videoUrl = originalUrl;
+                        // زر التشغيل يعيد المحاولة بالرابط الذي اشتغل فعلاً، وإلا بالأصلي (لا بآخر امتداد مجرَّب)
+                        if (!isLiveStream) {
+                            savePosition();
+                            if (lastGoodUrl != null) videoUrl = lastGoodUrl;
+                            else if (originalUrl != null) videoUrl = originalUrl;
+                        }
                         // فشل حقيقي (لا "مشغول"): زر "أبلغنا بالمشكلة" والاسم والنوع جاهزان في رأيك يهمنا
                         if (!busy) showReportChip();
                         com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
-                                ? (isLiveStream ? "السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات"
-                                        : "السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات")
+                                ? busyMessage(httpCode(error))
+                                : connLoss ? "انقطع الإنترنت ولم يرجع — اضغط تشغيل بعد رجوعه وتكمل من نفس المكان"
                                 : "تعذر استكمال البث من السيرفر");
                         if (!isLiveStream) {
                             // المشغل متوقف الآن: أيقونة التشغيل تدل على أن الزر يعيد المحاولة (togglePlayPause)
@@ -1893,8 +1943,7 @@ public class PlayerActivity extends AppCompatActivity {
                     com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
                     p.category = "stream";
                     p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
-                    String t = getIntent() != null ? getIntent().getStringExtra("title") : null;
-                    p.contentName = t == null ? "" : t;
+                    p.contentName = currentTitle();
                     p.issue = "لا تفتح";
                     com.almezo.servers.nat.FeedbackDialog.show(this, p);
                 });
@@ -2033,6 +2082,9 @@ public class PlayerActivity extends AppCompatActivity {
         }
         updateLastChannelButton();
         reconnectAttempts = 0;
+        cancelReconnect();
+        everReady = false;
+        lastGoodUrl = null;
         PlayQueue.setIndex(i);
         PlayQueue.Entry e = PlayQueue.current();
         if (e == null) return;
@@ -2116,6 +2168,39 @@ public class PlayerActivity extends AppCompatActivity {
     /** رفض "مشغول": حد الاتصالات أو ضغط مؤقت في اللوحة، لا ملف مفقود. */
     private static boolean isPanelBusy(int code) {
         return code == 401 || code == 403 || code == 429 || (code >= 500 && code < 600);
+    }
+
+    private void cancelReconnect() {
+        handler.removeCallbacks(reconnectRunnable);
+        reconnectPending = false;
+    }
+
+    /**
+     * رسالة رفض اللوحة حسب السبب: الاشتراك المنتهي (من تاريخ الانتهاء المحفوظ) لا يُقال له "مشغول"،
+     * وتعطّل السيرفر (5xx) غير حد الاتصالات (401/403/429).
+     */
+    private String busyMessage(int code) {
+        if (code == 401 || code == 403) {
+            try {
+                com.almezo.servers.nat.Models.Account acc = store != null ? store.active() : null;
+                String raw = acc == null || acc.userInfoJson == null ? "" : new org.json.JSONObject(acc.userInfoJson).optString("exp_date", "").trim();
+                long exp = raw.matches("\\d+") ? Long.parseLong(raw) : 0;
+                if (exp > 0 && exp * 1000L < System.currentTimeMillis()) {
+                    return "اشتراكك في هذا السيرفر منتهي — جدّده وبعدين ارجع شغّل";
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (code >= 500) return "السيرفر فيه عطل مؤقت (" + code + ")، جرّب بعد شوية";
+        return isLiveStream ? "السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات"
+                : "السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات";
+    }
+
+    /** اسم القناة/الحلقة المعروضة الآن (تتغير بالتنقل داخل المشغل)، لا اسم ما فُتح أولاً. */
+    private String currentTitle() {
+        CharSequence shown = tvTitle != null ? tvTitle.getText() : null;
+        if (shown != null && shown.length() > 0) return shown.toString();
+        String t = getIntent() != null ? getIntent().getStringExtra("title") : null;
+        return t == null ? "" : t;
     }
 
     /**
@@ -2329,6 +2414,10 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         com.almezo.servers.nat.InAppBanner.detach(this);
+        // إعادة الاتصال المؤجلة لا تشتغل والمشغل في الخلفية؛ تُعاد عند الرجوع
+        boolean hadReconnect = reconnectPending;
+        handler.removeCallbacks(reconnectRunnable);
+        reconnectPending = hadReconnect;
         savePosition();
         if (player != null) {
             try {
@@ -2353,10 +2442,14 @@ public class PlayerActivity extends AppCompatActivity {
             else handler.postDelayed(sleepTick, 1_000L);
         }
         try {
-            String t = getIntent() != null ? getIntent().getStringExtra("title") : null;
-            com.almezo.servers.nat.PlayerPresence.ping(this, true, t == null ? "" : t);
+            String t = currentTitle();
+            com.almezo.servers.nat.PlayerPresence.ping(this, true, t);
             com.almezo.servers.nat.FeedbackDialog.noteWatching(isLiveStream, videoUrl != null && videoUrl.contains("/series/"), t);
         } catch (Throwable ignored) { }
+        if (reconnectPending) {
+            handler.removeCallbacks(reconnectRunnable);
+            handler.postDelayed(reconnectRunnable, 500);
+        }
         if (player != null && !isUserPaused) {
             try {
                 player.play();
@@ -2368,6 +2461,7 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(sleepTick);
+        cancelReconnect();
         if (previousCrashHandler != null) Thread.setDefaultUncaughtExceptionHandler(previousCrashHandler);
         try {
             handler.removeCallbacksAndMessages(null);

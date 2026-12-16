@@ -478,14 +478,20 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         sb.append(part.trim());
     }
 
+    /** معرّف التنزيل لهذا الفيلم في هذا الحساب (السيرفر + المستخدم). */
     private String downloadId() {
-        return "vod:" + id;
+        return Downloads.scopedId("vod:" + id, account != null ? account.id : null);
+    }
+
+    /** تنزيل هذا الفيلم لهذا الحساب (أو تنزيل قديم قبل إضافة الحساب للمعرّف). */
+    private Downloads.Item downloadItem(Downloads dl) {
+        return dl.findFor("vod:" + id, account != null ? account.id : null);
     }
 
     /** زر التنزيل: يبدأ التنزيل، أو يفتح صندوق متابعته، أو يشغّل الملف المنزّل. */
     private void onDownloadClick() {
         Downloads dl = Downloads.get(this);
-        Downloads.Item existing = dl.find(downloadId());
+        Downloads.Item existing = downloadItem(dl);
         if (existing != null) {
             DownloadDialog.show(this, existing.id);
             return;
@@ -514,7 +520,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         ImageView icon = findViewById(R.id.det_btn_download_icon);
         if (text == null) return;
         Downloads dl = Downloads.get(this);
-        Downloads.Item i = dl.find(downloadId());
+        Downloads.Item i = downloadItem(dl);
         if (i == null) {
             text.setText("تنزيل");
             icon.setImageResource(R.drawable.fa_download);
@@ -539,7 +545,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
     private void playMovie() {
         store.recordContinueWatching(Models.VOD, id);
         // الملف المنزّل أولاً: يعمل بلا إنترنت ولا يفتح اتصالاً بالسيرفر
-        String local = Downloads.get(this).localFile(downloadId());
+        String local = Downloads.get(this).localFileFor("vod:" + id, account != null ? account.id : null);
         String url = local != null ? Uri.fromFile(new java.io.File(local)).toString() : api.streamUrl(Models.VOD, id, ext);
         PlayQueue.single(new PlayQueue.Entry(url, name, cover, "vod:" + id, id, Models.VOD));
         Intent i = new Intent(this, PlayerActivity.class);

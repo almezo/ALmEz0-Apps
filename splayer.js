@@ -483,6 +483,15 @@ function mizoIsBusyStatus(status) {
     return status === 401 || status === 403 || status === 429 || (status >= 500 && status < 600);
 }
 
+/** الاشتراك منتهي حسب تاريخ الانتهاء المحفوظ من السيرفر: رفضه ليس "مشغول". */
+function mizoSubscriptionExpired() {
+    try {
+        const raw = String((state.userInfo && state.userInfo.exp_date) || '').trim();
+        const exp = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+        return exp > 0 && exp * 1000 < Date.now();
+    } catch (e) { return false; }
+}
+
 /**
  * رمز HTTP لرابط فيلم/حلقة بطلب صغير (أول بايت فقط) يُقطع فور وصول الرد. في برنامج الكمبيوتر
  * (webSecurity معطل) يُقرأ الرمز فعلاً؛ في المتصفح يمنعه CORS فيعود 0 ويكمل المشغل كالسابق.
@@ -2510,6 +2519,10 @@ function playStream(id, type, extension, name, icon) {
         let isSeeking = false;
         let seekTargetTime = 0;
         let seekRecoveryCount = 0;
+        // آخر موضع مشاهدة حقيقي (لا أثناء التقديم): منه يكمل المشغل بعد انقطاع الإنترنت
+        let lastStableTime = 0;
+        // إعادة الاتصال وسط الفيلم: محاولات متباعدة تكفي انقطاعاً لنصف دقيقة تقريباً، باتصال واحد كل مرة
+        const SEEK_RECOVERY_DELAYS = [500, 3000, 6000, 12000, 20000];
         let lastProgressSaveTime = 0;
 
         try {
@@ -2670,10 +2683,20 @@ function playStream(id, type, extension, name, icon) {
                     }
                 });
 
+                player.on('timeupdate', function () {
+                    if (isSeeking || (player.seeking && player.seeking())) return;
+                    const t = player.currentTime();
+                    if (t > 1) lastStableTime = t;
+                });
+                player.on('playing', function () {
+                    if (!isSeeking) seekRecoveryCount = 0; // اشتغل من جديد: الانقطاع القادم له محاولاته كاملة
+                });
+
                 player.on('seeked', function () {
                     const pEl = player.el();
                     player.one('playing', function () {
                         isSeeking = false;
+                        seekTargetTime = 0; // نجح التقديم: لا نرجع له لاحقاً (كان يعيد المشاهد للدقيقة 10 بعد الدقيقة 42)
                         seekRecoveryCount = 0;
                         if (pEl) {
                             pEl.classList.remove('is-seeking-custom');
@@ -2682,6 +2705,7 @@ function playStream(id, type, extension, name, icon) {
                     });
                     setTimeout(() => {
                         isSeeking = false;
+                        seekTargetTime = 0;
                         seekRecoveryCount = 0;
                         if (pEl) {
                             pEl.classList.remove('is-seeking-custom');
@@ -3088,18 +3112,24 @@ function playStream(id, type, extension, name, icon) {
                 } catch (e) { }
 
                 // إذا حدث الخطأ أثناء التقديم (Seeking) أو أثناء تشغيل الفيديو بالفعل
-                if (isSeeking || (player && player.seeking && player.seeking()) || currentT > 1) {
-                    if (seekRecoveryCount < 3) {
-                        seekRecoveryCount++;
-                        console.warn(`[SeekRecovery] Attempt #${seekRecoveryCount}`);
+                const midSeek = isSeeking || (player && player.seeking && player.seeking());
+                if (midSeek || currentT > 1 || lastStableTime > 1) {
+                    if (seekRecoveryCount < SEEK_RECOVERY_DELAYS.length) {
+                        const wait = SEEK_RECOVERY_DELAYS[seekRecoveryCount++];
+                        console.warn(`[SeekRecovery] Attempt #${seekRecoveryCount} after ${wait}ms`);
 
                         if (typeof showToast === 'function') {
-                            showToast('جاري استكمال البث وتجاوز انقطاع التقديم...', 'info', 2000);
+                            showToast(midSeek ? 'جاري استكمال البث وتجاوز انقطاع التقديم...' : 'انقطع الاتصال، جاري إعادة الاتصال تلقائياً...', 'info', 2000);
                         }
 
-                        const targetTime = seekTargetTime || currentT;
+                        // التقديم الجاري فقط يرجع لهدف التقديم؛ غير ذلك آخر موضع مشاهدة فعلي
+                        const targetTime = (midSeek && seekTargetTime) ? seekTargetTime : (currentT > 1 ? currentT : lastStableTime);
+                        if (type !== 'live' && targetTime > 5) {
+                            try { localStorage.setItem(progressKey, targetTime); } catch (e) { }
+                        }
 
                         setTimeout(() => {
+                            if (playToken !== mizoPlayToken || window.vjsPlayer !== player) return; // أُغلق أو شُغّل غيره
                             try {
                                 player.src({ src: playUrl, type: mimeType });
                                 player.one('loadedmetadata', function () {
@@ -3111,9 +3141,18 @@ function playStream(id, type, extension, name, icon) {
                             } catch (e) {
                                 console.error("Seek recovery error:", e);
                             }
-                        }, 500);
+                        }, wait);
 
                         return; // منع هدم المشغل تماماً
+                    }
+                    if (type !== 'live' && lastStableTime > 1) {
+                        // الفيلم كان شغالاً: الانقطاع من الإنترنت لا من صيغة الملف، فلا نجرّب امتدادات أخرى
+                        // (كانت تفتحه من الصفر). الموضع محفوظ، ويكمل منه عند تشغيله من جديد.
+                        mizoReleaseVideos();
+                        if (typeof showToast === 'function') {
+                            showToast('انقطع الإنترنت ولم يرجع — أغلق المشغل وشغّل من جديد بعد رجوعه، ويكمل من نفس المكان', 'warning', 8000);
+                        }
+                        return;
                     }
                 }
 
@@ -3147,10 +3186,18 @@ function playStream(id, type, extension, name, icon) {
             // ونفتح الفيديو مرة واحدة حين تُفرج اللوحة؛ وإن صار الرد "مفقود" ننتقل للامتداد التالي.
             const decide = (status) => {
                 if (playToken !== mizoPlayToken) { fallbackTimer = null; return; }
+                if ((status === 401 || status === 403) && mizoSubscriptionExpired()) {
+                    // لا انتظار ولا امتدادات أخرى: السبب الحقيقي يظهر للمشترك
+                    fallbackTimer = null;
+                    mizoReleaseVideos();
+                    if (typeof showToast === 'function') showToast('اشتراكك في هذا السيرفر منتهي — جدّده وبعدين ارجع شغّل', 'error', 8000);
+                    return;
+                }
                 if (mizoIsBusyStatus(status) && busyRetries < MIZO_BUSY_DELAYS.length) {
                     const wait = MIZO_BUSY_DELAYS[busyRetries++];
                     if (busyRetries === 1 && typeof showToast === 'function') {
-                        showToast('السيرفر ما زال مشغولاً بالحلقة السابقة، جاري إعادة المحاولة...', 'info');
+                        showToast(status >= 500 ? 'السيرفر فيه عطل مؤقت (' + status + ')، جاري إعادة المحاولة...'
+                            : 'السيرفر ما زال مشغولاً بالحلقة السابقة، جاري إعادة المحاولة...', 'info');
                     }
                     console.warn(`السيرفر مشغول (${status})، فحص نفس الرابط بعد ${wait}ms`);
                     fallbackTimer = setTimeout(() => mizoProbeStatus(failedUrl).then(decide), wait);
@@ -3826,7 +3873,7 @@ async function runSequentialAutoSync() {
 async function dropStreamsCache(type) {
     try {
         const streamsAction = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
-        const streamsKey = `${state.username || ''}_${streamsAction}`;
+        const streamsKey = `${mizoCacheUser()}_${streamsAction}`;
         delete globalStreamsCache[streamsKey];
         delete globalStreamsInFlight[streamsKey];
         const db = await openPersistCacheDb();
@@ -4054,7 +4101,7 @@ async function loadCategories(action, type) {
     const contCount = contList.length;
 
     // استرجاع العدادات المحفوظة محلياً لضمان ظهور الأرقام فوراً وبدون أي تأخير
-    const countsCacheKey = 'sp_counts_' + (state.username || '') + '_' + effectiveType;
+    const countsCacheKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
     let cachedCounts = {};
     try {
         cachedCounts = JSON.parse(localStorage.getItem(countsCacheKey) || '{}');
@@ -4183,6 +4230,15 @@ async function loadCategories(action, type) {
 // ==========================================
 // 2. محرك كاش وتنسيق طلبات البث الموحد (Shared Streams Cache Engine)
 // ==========================================
+/**
+ * صاحب القوائم المحفوظة: الحساب (السيرفر + المستخدم)، لا اسم المستخدم وحده. كان مستخدمان بنفس الاسم
+ * في سيرفرين يريان قوائم بعض من الذاكرة.
+ */
+function mizoCacheUser() {
+    let acc = '';
+    try { acc = localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { }
+    return (acc || state.host || '') + '|' + (state.username || '');
+}
 const globalStreamsCache = {};
 const globalStreamsInFlight = {};
 
@@ -4260,7 +4316,7 @@ async function clearPersistCache() {
 window.clearPersistCache = clearPersistCache;
 
 async function getAllStreamsForType(type, action) {
-    const cacheKey = `${state.username || ''}_${action}`;
+    const cacheKey = `${mizoCacheUser()}_${action}`;
 
     // 1) الذاكرة السريعة (نفس الجلسة)
     if (globalStreamsCache[cacheKey] && Array.isArray(globalStreamsCache[cacheKey].data)) {
@@ -4376,7 +4432,7 @@ async function fetchCategoryCounts(type, containerId) {
             }
         }
 
-        const countsCacheKey = 'sp_counts_' + (state.username || '') + '_' + effectiveType;
+        const countsCacheKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
         try {
             const existing = JSON.parse(localStorage.getItem(countsCacheKey) || '{}');
             const merged = Object.assign(existing, counts);
@@ -4392,7 +4448,7 @@ async function fetchCategoryCounts(type, containerId) {
 // ==========================================
 async function loadStreams(action, categoryId, type) {
     const specialIds = ['all', 'favs', 'continue', 'recent'];
-    const cacheKey = `${state.username || ''}_${action}`;
+    const cacheKey = `${mizoCacheUser()}_${action}`;
 
     let container = '';
     const loadingHtml = `
@@ -4503,7 +4559,7 @@ async function loadStreams(action, categoryId, type) {
         // حفظ عداد هذا القسم فوراً في التخزين المحلي ليبقى ظاهراً دوماً
         try {
             const effectiveType = (type === 'movies') ? 'vod' : type;
-            const cKey = 'sp_counts_' + (state.username || '') + '_' + effectiveType;
+            const cKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
             const curCounts = JSON.parse(localStorage.getItem(cKey) || '{}');
             curCounts[categoryId] = items.length;
             if (categoryId === 'all') curCounts['all'] = items.length;

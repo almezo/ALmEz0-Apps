@@ -1,8 +1,8 @@
 (() => {
 'use strict'
-// Unreleased build: keep all Studio changes in the current browser.
-const local=true
+// The offline sandbox tool keeps everything in this browser; the real site saves drafts and publishes through the server.
 const sandbox=Boolean(window.offlineCatalog)
+const local=sandbox
 const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
 const empty=()=>({elements:{},blocks:{},order:{},pages:{},theme:{},products:{}})
 let db,rev=0,queue=Promise.resolve(),conflict=false

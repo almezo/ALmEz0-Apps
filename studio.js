@@ -143,14 +143,25 @@ function setProp(key,value,style=false){
   if(value===''&&style)delete rec[key];else rec[key]=value
  },false)
 }
-const tools={layers:['☷','الطبقات'],edit:['✎','الخصائص'],add:['＋','العناصر'],theme:['◐','الهوية'],pages:['▤','الصفحات'],catalog:['◈','المنتجات'],media:['▧','الصور'],history:['↶','الإصدارات'],search:['⌕','بحث'],assistant:['✧','المساعد']}
+const tools={layers:['☷','الطبقات'],edit:['✎','الخصائص'],add:['＋','العناصر'],theme:['◐','الهوية'],pages:['▤','الصفحات'],catalog:['◈','المنتجات'],media:['▧','الصور'],history:['↶','الإصدارات'],search:['⌕','بحث'],assistant:['✧','المساعد'],live:['⚡','التعديل المباشر']}
 function show(name,hide=false){
  mode=name;panel.hidden=hide||preview||before
  for(const b of $('tools').children)b.classList.toggle('active',b.dataset.name===name)
  if(panel.hidden)return
  $('heading').textContent=tools[name][1]
  fields.replaceChildren()
- ;({layers:tree,edit:properties,add:library,theme:themes,pages:pagesPanel,catalog:catalogPanel,media:mediaPanel,history:versions,search,assistant})[name]()
+ ;({layers:tree,edit:properties,add:library,theme:themes,pages:pagesPanel,catalog:catalogPanel,media:mediaPanel,history:versions,search,assistant,live:livePanel})[name]()
+}
+// Things the Studio doesn't cover are edited on the real page (old live editor), then it returns here.
+function livePanel(){
+ note('يعدّل بيانات المنظومة نفسها، وتوصل طول للمناديب والتقارير والتطبيق:')
+ const list=node('ul','','live-list')
+ for(const s of ['الاسم الحقيقي للمنتج (اللي يطلع في المبيعات والتقارير)','حذف المنتجات واسترجاعها، وترتيبها الحقيقي','روابط التطبيقات (أندرويد، آيفون، ويندوز) وأكواد Downloader','بطاقات الرئيسية: الاسم والصورة وحجم الشعار والإيقاف','ترتيب أزرار المدير العائمة'])node('li',s,'',list)
+ note(S.local?'غير متاح في التجربة المحلية.':'تُحفظ مسودتك أولاً، وبعد ما تكمّل اضغط ✕ الأحمر وترجع للاستوديو.')
+ const file=(Object.hasOwn(pageNames(),page)&&!page.startsWith('custom-')?page:'index')+'.html'
+ const target=file+'?'+(pid&&/details$/.test(page)?'id='+encodeURIComponent(pid)+'&':'')+'mzedit=1'
+ const b=btn('فتح التعديل المباشر لهذه الصفحة',async()=>{try{await save();pending=false;location.href=target}catch(e){report(e)}},fields,'primary full')
+ b.disabled=S.local
 }
 function tree(){
  if(page==='devices')deviceToolbar()
@@ -991,7 +1002,7 @@ try{
  if(!Object.hasOwn(pageNames(),page))page='index'
  pid=src.searchParams.get('id')||''
  $('exit').hidden=!!window.offlineCatalog&&!location.search.includes('from=')
- $('mode').textContent=window.offlineCatalog?'محلي · بيانات تجريبية':'المدير العام · حفظ محلي'
+ $('mode').textContent=window.offlineCatalog?'محلي · بيانات تجريبية':S.local?'المدير العام · حفظ محلي':'المدير العام'
  $('status').textContent='مسودة · إصدار '+S.version
  for(const [k,[icon,name]] of Object.entries(tools)){
   const b=btn(name,()=>show(k,mode===k&&!panel.hidden),$('tools'));b.dataset.name=k
@@ -1042,7 +1053,7 @@ try{
    },10000)
   }
  }
- frame.srcdoc='<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio-blocks.css?v=216"><style>body{overflow:auto!important;visibility:visible!important;opacity:1!important}body.editing [data-mz]{cursor:pointer;pointer-events:auto!important;animation:none!important}body.editing [data-mz]:hover{outline:1px dashed #7bf5cd;outline-offset:2px}body.editing .mz-selected{outline:2px solid #71ffcb!important;outline-offset:3px}body.editing [contenteditable]{cursor:text!important}body.editing [data-lock]{outline-color:orange}body.editing .main-category-card{opacity:1;transform:none}body{font-family:Tahoma,Arial,sans-serif}body.editing [data-mz]:has([data-mz]:hover){outline:none}#pwa-install-container{display:block!important}.mz-block{max-width:100%}</style></head><body></body></html>'
+ frame.srcdoc='<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio-blocks.css?v=217"><style>body{overflow:auto!important;visibility:visible!important;opacity:1!important}body.editing [data-mz]{cursor:pointer;pointer-events:auto!important;animation:none!important}body.editing [data-mz]:hover{outline:1px dashed #7bf5cd;outline-offset:2px}body.editing .mz-selected{outline:2px solid #71ffcb!important;outline-offset:3px}body.editing [contenteditable]{cursor:text!important}body.editing [data-lock]{outline-color:orange}body.editing .main-category-card{opacity:1;transform:none}body{font-family:Tahoma,Arial,sans-serif}body.editing [data-mz]:has([data-mz]:hover){outline:none}#pwa-install-container{display:block!important}.mz-block{max-width:100%}</style></head><body></body></html>'
 }catch(e){$('mode').textContent='تعذر فتح الاستوديو';$('heading').textContent=e.message;report(e)}
 })()
 

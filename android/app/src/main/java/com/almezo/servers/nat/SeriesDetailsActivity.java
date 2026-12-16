@@ -357,13 +357,17 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
 
     // ------------------------------------------------------------------ التنزيل
 
+    private String accId() {
+        return account != null ? account.id : null;
+    }
+
     private Downloads.Item episodeRequest(JSONObject ep, int position) {
         String eId = episodeId(ep);
         JSONObject info = ep.optJSONObject("info");
         String epNum = ep.optString("episode_num", String.valueOf(position + 1));
         String img = info != null ? info.optString("movie_image", "") : "";
         Downloads.Item req = new Downloads.Item();
-        req.id = "ep:" + eId;
+        req.id = Downloads.scopedId("ep:" + eId, account != null ? account.id : null);
         req.kind = "episode";
         req.title = name + " - " + cleanEpisodeTitle(ep.optString("title", ""), epNum, position + 1);
         req.subtitle = "الموسم " + activeSeason + " · الحلقة " + epNum;
@@ -384,7 +388,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         if (position < 0 || position >= episodes.size()) return;
         JSONObject ep = episodes.get(position);
         Downloads dl = Downloads.get(this);
-        Downloads.Item existing = dl.find("ep:" + episodeId(ep));
+        Downloads.Item existing = dl.findFor("ep:" + episodeId(ep), accId());
         if (existing != null) {
             DownloadDialog.show(this, existing.id);
             return;
@@ -401,7 +405,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         String first = null;
         for (int n = 0; n < episodes.size(); n++) {
             JSONObject ep = episodes.get(n);
-            if (dl.find("ep:" + episodeId(ep)) != null) continue;
+            if (dl.findFor("ep:" + episodeId(ep), accId()) != null) continue;
             Downloads.Item it = dl.enqueue(episodeRequest(ep, n));
             if (first == null) first = it.id;
             added++;
@@ -428,7 +432,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         Downloads dl = Downloads.get(this);
         int done = 0;
         for (JSONObject ep : episodes) {
-            Downloads.Item i = dl.find("ep:" + episodeId(ep));
+            Downloads.Item i = dl.findFor("ep:" + episodeId(ep), accId());
             if (i != null && Downloads.DONE.equals(i.state)) done++;
         }
         String label;
@@ -496,7 +500,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             String eId = episodeId(e);
             String t = name + " - " + cleanEpisodeTitle(e.optString("title", ""), e.optString("episode_num", ""), n + 1);
             // الحلقة المنزّلة تُشغَّل من الجهاز: بلا إنترنت وبلا اتصال بالسيرفر
-            String local = Downloads.get(this).localFile("ep:" + eId);
+            String local = Downloads.get(this).localFileFor("ep:" + eId, accId());
             String url = local != null ? Uri.fromFile(new java.io.File(local)).toString()
                     : api.streamUrl(Models.SERIES, eId, e.optString("container_extension", "mp4"));
             list.add(new PlayQueue.Entry(url, t, cover, "ep:" + eId, eId, Models.SERIES));
@@ -732,7 +736,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         }
 
         private void bindDownloadBadge(VH h, JSONObject ep) {
-            Downloads.Item i = Downloads.get(SeriesDetailsActivity.this).find("ep:" + episodeId(ep));
+            Downloads.Item i = Downloads.get(SeriesDetailsActivity.this).findFor("ep:" + episodeId(ep), accId());
             h.dlPct.setVisibility(View.GONE);
             h.dlIcon.setVisibility(View.VISIBLE);
             if (i == null) {

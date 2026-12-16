@@ -329,10 +329,28 @@ function checkFABMode() {
 
             // إضافة الأزرار للحاويات المخصصة لها
             fabContainerRight.appendChild(broadcastFab);
-            // التعديل المباشر للأسعار والمحتوى يبقى لكل المدراء كما كان
+            // المالك: زر واحد للتعديل (الاستوديو). التعديل المباشر القديم يُفتح من داخل الاستوديو
+            // (أداة «التعديل المباشر» ← الصفحة?mzedit=1)، وزر ✕ الأحمر ينهيه ويرجع للاستوديو.
+            // المدراء الفرعيون: الاستوديو للمالك فقط، فيبقى لهم القلم الأخضر كما كان.
+            const ownerStudio = user.uid === ADMIN_UID && !!window.MZContent;
+            if (ownerStudio) {
+                const liveFromStudio = /[?&]mzedit=1(&|$)/.test(location.search);
+                const toggleLiveEdit = editFab.onclick;
+                editFab.title = 'إنهاء التعديل المباشر والرجوع للاستوديو';
+                editFab.style.display = liveFromStudio ? '' : 'none';
+                editFab.onclick = async function () {
+                    const wasEditing = isEditMode;
+                    await toggleLiveEdit();
+                    if (wasEditing && !isEditMode) {
+                        const back = location.pathname.split('/').pop() + location.search.replace(/([?&])mzedit=1(&|$)/, function (m, a, b) { return b ? a : ''; });
+                        location.href = 'studio.html?from=' + encodeURIComponent(back || 'index.html');
+                    }
+                };
+                if (liveFromStudio) setTimeout(function () { if (!isEditMode) editFab.onclick(); }, 0);
+            }
             fabContainerRight.appendChild(editFab);
-            // زر منفصل لاستوديو الميزو — للمالك فقط
-            if (user.uid === ADMIN_UID && window.MZContent) {
+            // زر استوديو الميزو — للمالك فقط
+            if (ownerStudio) {
                 const studioFab = document.createElement('button');
                 studioFab.id = 'adminStudioFab';
                 studioFab.className = 'floating-btn studio-fab';
@@ -389,13 +407,14 @@ function checkFABMode() {
 const ADMIN_FAB_LABELS = {
     adminBroadcastFab: { name: 'إرسال الإشعارات', icon: 'fa-bullhorn' },
     adminFab: { name: 'زر التعديل', icon: 'fa-pen-to-square' },
+    adminStudioFab: { name: 'استوديو الميزو', icon: 'fa-wand-magic-sparkles' },
     adminSecurityBtn: { name: 'غرفة المراقبة والأمان', icon: 'fa-shield-halved' },
     adminReportsBtn: { name: 'التقارير ولوحة الإدارة', icon: 'fa-chart-pie' },
     adminPurchasesBtn: { name: 'المشتريات والمخزون', icon: 'fa-boxes-packing' },
     adminUsersIntelBtn: { name: 'مركز العملاء', icon: 'fa-users-gear' }
 };
 const DEFAULT_ADMIN_FAB_LAYOUT = {
-    right: ['adminSecurityBtn', 'adminFab', 'adminBroadcastFab'],
+    right: ['adminSecurityBtn', 'adminStudioFab', 'adminFab', 'adminBroadcastFab'],
     left: ['adminUsersIntelBtn', 'adminPurchasesBtn', 'adminReportsBtn']
 };
 let adminFabLayout = null;
@@ -489,7 +508,8 @@ window.moveAdminFab = function (id, action) {
         list.splice(i, 1);
         layout[side === 'right' ? 'left' : 'right'].push(id);
     } else {
-        const j = i + action;
+        let j = i + action;
+        while (j >= 0 && j < list.length && !adminFabShown(list[j])) j += action;
         if (j < 0 || j >= list.length) return;
         list[i] = list[j];
         list[j] = id;
@@ -501,12 +521,17 @@ window.resetAdminFabLayout = function () {
     saveAdminFabLayout(DEFAULT_ADMIN_FAB_LAYOUT);
 };
 
+function adminFabShown(id) {
+    const el = document.getElementById(id);
+    return !!el && el.style.display !== 'none';
+}
+
 function renderAdminLayoutPanel() {
     const panel = document.getElementById('adminLayoutPanel');
     if (!panel) return;
     const layout = readAdminFabLayout();
     function column(side, title) {
-        const list = layout[side];
+        const list = layout[side].filter(adminFabShown);
         const rows = list.map(function (id, i) {
             const meta = ADMIN_FAB_LABELS[id];
             return '<div class="alp-row">' +

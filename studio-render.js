@@ -345,9 +345,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
 }
 window.MZContent={catalogTypes,catalogType,deviceGroups,pages,categories,details,themes,sizes,safe,fill,apply,tick}
 
-// No cloud reads or automatic updates while this build is under review.
-// Keep the home tile in sync with the owner's local section name.
-if(window.db && window.firebase && document.getElementById('homeCategoriesGrid')){
+// Published Studio content reaches every visitor from studioPublished/current.
+// The two blocks below are the old browser-only preview; they stay off once cloud publishing is on.
+const cloudPublishingEnabled=true
+if(!cloudPublishingEnabled && window.db && window.firebase && document.getElementById('homeCategoriesGrid')){
  const originalTitles=new WeakMap()
  const syncTitle=()=>{
   const heading=document.querySelector('#homeCategoriesGrid .main-category-card.devices h3')
@@ -366,7 +367,7 @@ if(window.db && window.firebase && document.getElementById('homeCategoriesGrid')
 }
 // On the actual devices page only the signed-in owner can see this browser's
 // published preview. Never feed these display prices into transaction handlers.
-if(window.db && window.firebase && document.getElementById('deviceCatalog')){
+if(!cloudPublishingEnabled && window.db && window.firebase && document.getElementById('deviceCatalog')){
  let showing=false
  const renderOwnerDevices=()=>{
   if(!window.ADMIN_UID||uidNow()!==window.ADMIN_UID){
@@ -386,7 +387,6 @@ if(window.db && window.firebase && document.getElementById('deviceCatalog')){
  window.addEventListener('pageshow',event=>{if(event.persisted)renderOwnerDevices()})
  window.addEventListener('storage',event=>{if(event.key==='studio.212.ownerpublished')renderOwnerDevices()})
 }
-const cloudPublishingEnabled=false
 if(!cloudPublishingEnabled||!window.db||document.getElementById('studio'))return
 let current,version
 const query=new URLSearchParams(location.search)

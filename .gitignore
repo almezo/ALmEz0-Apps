@@ -42,3 +42,7 @@ Thumbs.db
 github pass.txt
 *pass*.txt
 .ftp-upload-state.json
+
+# server probe (local only, contains test credentials)
+scripts/server-probe-accounts.json
+scripts/server-probe-report.json
