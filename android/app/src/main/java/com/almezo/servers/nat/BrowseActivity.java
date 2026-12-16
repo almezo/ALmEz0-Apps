@@ -321,6 +321,8 @@ public class BrowseActivity extends BaseActivity {
         } else {
             categories.add(new Models.Category("continue", Lang.t(this, "متابعة المشاهدة"), store.continueWatching(type).size(), true));
             categories.add(new Models.Category("recent", Lang.t(this, "المضافة حديثاً"), Math.min(RECENT_ITEMS_LIMIT, allItems.size()), true));
+            // «⭐ لحظاتي» نافذة مستقلة (زي الويب): ما تبدّلش القسم المعروض
+            categories.add(new Models.Category("moments", Lang.isEnglish(this) ? "⭐ My moments" : "⭐ لحظاتي", Moments.count(this), true));
         }
         if (serverCats != null) {
             for (Models.Category c : serverCats) {
@@ -330,7 +332,7 @@ public class BrowseActivity extends BaseActivity {
         }
         boolean found = false;
         for (Models.Category c : categories) if (c.id.equals(activeCatId)) { found = true; break; }
-        if (!found) activeCatId = "all";
+        if (!found || "moments".equals(activeCatId)) activeCatId = "all";
         catAdapter.notifyDataSetChanged();
     }
 
@@ -340,6 +342,7 @@ public class BrowseActivity extends BaseActivity {
         for (Models.Category c : categories) {
             if ("favs".equals(c.id)) c.count = store.favorites(type).size();
             else if ("continue".equals(c.id)) c.count = store.continueWatching(type).size();
+            else if ("moments".equals(c.id)) c.count = Moments.count(this);
         }
         catAdapter.notifyDataSetChanged();
     }
@@ -545,6 +548,10 @@ public class BrowseActivity extends BaseActivity {
             h.count.setText(c.count > 0 || c.special ? String.valueOf(c.count) : "");
             h.itemView.setActivated(c.id.equals(activeCatId));
             h.itemView.setOnClickListener(v -> {
+                if ("moments".equals(c.id)) {
+                    Moments.show(BrowseActivity.this, () -> { if (!isFinishing()) refreshSpecialCounts(); });
+                    return;
+                }
                 int previous = -1;
                 for (int n = 0; n < categories.size(); n++) if (categories.get(n).id.equals(activeCatId)) { previous = n; break; }
                 activeCatId = c.id;

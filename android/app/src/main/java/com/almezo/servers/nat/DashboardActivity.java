@@ -101,14 +101,6 @@ public class DashboardActivity extends BaseActivity {
             matchesBtn.setOnClickListener(v -> MatchesDialog.show(this));
         }
 
-        // «لحظاتي» ⭐ بجانب المباريات: المشاهد اللي حفظها العميل من الأفلام والحلقات
-        View momentsBtn = findViewById(R.id.dash_btn_moments);
-        if (momentsBtn != null) {
-            applyFocusScale(momentsBtn, 1.1f);
-            momentsBtn.setContentDescription(Lang.isEnglish(this) ? "My moments" : "لحظاتي");
-            momentsBtn.setOnClickListener(v -> Moments.show(this));
-        }
-
         // زر قياس سرعة الإنترنت (Speed Test)
         View speedBtn = findViewById(R.id.dash_btn_speed);
         if (speedBtn != null) {

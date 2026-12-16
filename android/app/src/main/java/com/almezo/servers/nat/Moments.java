@@ -34,8 +34,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * «لحظاتي»: زر ⭐ في المشغل يحفظ دقيقة من فيلم أو حلقة (مع ملاحظة اختيارية)، والقائمة (زر ⭐
- * في الرئيسية) ترجّع العميل لنفس الثانية. محفوظة على الجهاز لكل حساب، بلا أي طلب للسيرفر
+ * «لحظاتي»: زر ⭐ في المشغل يحفظ دقيقة من فيلم أو حلقة (مع ملاحظة اختيارية)، والقائمة (قسم «⭐ لحظاتي»
+ * في الأفلام والمسلسلات) ترجّع العميل لنفس الثانية. محفوظة على الجهاز لكل حساب، بلا أي طلب للسيرفر
  * غير تشغيل المحتوى نفسه. نفس فكرة MizoMoments في مشغل الويب والكمبيوتر.
  */
 public final class Moments {
@@ -248,9 +248,18 @@ public final class Moments {
         (BaseActivity.isTvDevice(a) ? save : note).requestFocus();
     }
 
-    // ------------------------------------------------------------------ القائمة (من الرئيسية)
+    // ------------------------------------------------------------------ القائمة (قسم «⭐ لحظاتي» في الأفلام والمسلسلات)
+
+    public static int count(Context c) {
+        return list(c).size();
+    }
 
     public static void show(Activity a) {
+        show(a, null);
+    }
+
+    /** onClosed: يُستدعى لما تتسكر النافذة (مثلاً لتحديث عدد القسم بعد الحذف). */
+    public static void show(Activity a, Runnable onClosed) {
         if (a == null || a.isFinishing()) return;
         final boolean en = Lang.isEnglish(a);
         final NatDialog d = new NatDialog(a);
@@ -391,6 +400,7 @@ public final class Moments {
             d.getWindow().setLayout(Math.min(dm.widthPixels - dp(a, 28), dp(a, 720)), Math.min(dm.heightPixels - dp(a, 24), dp(a, 640)));
         }
         Fx.setFocusScale(close, 1.1f);
+        if (onClosed != null) d.setOnDismissListener(x -> onClosed.run());
         d.show();
         paint[0].run();
     }
