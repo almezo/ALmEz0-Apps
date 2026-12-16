@@ -1351,7 +1351,9 @@ public class PlayerActivity extends AppCompatActivity {
         addRadioButton(rgWatchMode, "عادي — مناسب للمشاهدة اليومية", !weak, (b, isChecked) -> {
             if (isChecked && isWeakMode()) setWeakMode(false);
         });
-        addRadioButton(rgWatchMode, "نت ضعيف — تقطيع أقل، ومتأخر شوية عن المباشر", weak, (b, isChecked) -> {
+        // الأفلام والحلقات ما فيهاش "مباشر": الفرق الوحيد عندها انتظار أطول قبل التشغيل وبعد التقطيع
+        addRadioButton(rgWatchMode, isLiveStream ? "نت ضعيف — تقطيع أقل، ومتأخر شوية عن المباشر"
+                : "نت ضعيف — يستنى شوية أكثر بعد التقطيع، فيقطّع أقل", weak, (b, isChecked) -> {
             if (isChecked && !isWeakMode()) setWeakMode(true);
         });
     }

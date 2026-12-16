@@ -2578,7 +2578,7 @@ function playStream(id, type, extension, name, icon) {
                     document.querySelector(`#${containerSelector} video`) ||
                     document.getElementById(containerSelector);
 
-                window.hlsInstance = new Hls({
+                window.hlsInstance = new Hls(Object.assign({
                     enableWorker: true,
                     lowLatencyMode: false, // تعطيل نمط lowLatency لمنع تسريع/تبطيء الفيديو والتشويش البصري على سيرفرات IPTV
                     backBufferLength: 15,
@@ -2596,7 +2596,7 @@ function playStream(id, type, extension, name, icon) {
                     fragLoadingTimeOut: 20000,
                     manifestLoadingTimeOut: 15000,
                     levelLoadingTimeOut: 15000
-                });
+                }, window.MizoWatchMode ? window.MizoWatchMode.hlsOverrides() : {}));
 
                 window.hlsInstance.loadSource(playUrl);
                 if (videoTag) {
@@ -2653,6 +2653,7 @@ function playStream(id, type, extension, name, icon) {
                 const player = this;
                 try { mizoInstallQueueButtons(); } catch (e) { }
                 try { mzInstallSleepButton(); } catch (e) { }
+                try { if (window.MizoWatchMode) window.MizoWatchMode.installButton(); } catch (e) { }
 
                 /*
                  * بعض مضيفات الملفات ترسل مقطعاً بديلاً مدته ثوانٍ فيه رسالة حظر (مثل رسالة
@@ -2808,6 +2809,7 @@ function playStream(id, type, extension, name, icon) {
                 `;
                 playerEl.insertAdjacentHTML('beforeend', topBarHtml);
                 if (window.MizoConnHealth) window.MizoConnHealth.attach(player, playUrl);
+                if (window.MizoWatchMode) window.MizoWatchMode.attach(player, playUrl, type === 'live');
 
                 const closeBtn = document.getElementById('innerPlayerClose');
                 if (closeBtn) {
@@ -7493,6 +7495,184 @@ window.MizoConnHealth = (function () {
     }
 
     return { attach, detach };
+})();
+
+// =========================================================================
+// وضع المشاهدة: عادي / نت ضعيف (نفس فكرة WatchModeLoadControl في مشغل أندرويد)
+// =========================================================================
+/*
+ * العادي = سلوك المشغل كما كان بالضبط. "نت ضعيف" يجمّد الصورة (سرعة 0، بلا إيقاف وبلا فتح الرابط
+ * من جديد: اللوحات ذات الاتصال الواحد ترفض الفتح الثاني القريب) حتى يتجمع احتياطي كافٍ قبل البدء
+ * وبعد كل تقطيع، فيقل عدد مرات التقطيع مقابل انتظار أطول مرة وحدة. في البث المباشر هذا يعني تأخراً
+ * عن المباشر بثوانٍ، ومكتوب للمشترك. لو المصدر ما يقدرش يعطي أكثر (آخر البث أو سقف التحميل) نكمل
+ * بما عندنا بدل الانتظار للأبد.
+ * ولو تكرر التقطيع في الوضع العادي (3 مرات في دقيقتين، بدون الفتح والتقديم) نقترح الوضع الضعيف مرة
+ * وحدة في كل تشغيلة للبرنامج، بلا فرض.
+ */
+window.MizoWatchMode = (function () {
+    const KEY = 'mz_watch_mode';
+    const NEED = { live: { start: 4, resume: 8 }, vod: { start: 3, resume: 8 } }; // ثوانٍ
+    let suggested = false;
+    let st = null;
+
+    function isWeak() {
+        try { return localStorage.getItem(KEY) === 'weak'; } catch (e) { return false; }
+    }
+
+    function toast(msg, kind) {
+        if (typeof showToast === 'function') showToast(msg, kind || 'info');
+    }
+
+    function setWeak(on, silent) {
+        try { localStorage.setItem(KEY, on ? 'weak' : 'normal'); } catch (e) { }
+        paintButton();
+        if (!on) release();
+        // الأفلام والحلقات ما فيهاش "مباشر": الفرق عندها انتظار أطول بعد التقطيع فقط
+        const live = !!(st && st.live);
+        if (!silent) toast(on ? (live ? '📶 وضع النت الضعيف: تقطيع أقل، ومتأخر شوية عن المباشر' : '📶 وضع النت الضعيف: يستنى شوية أكثر بعد التقطيع، فيقطّع أقل') : 'رجعنا لوضع المشاهدة العادي');
+    }
+
+    /** إضافات hls.js للبث المباشر في الوضع الضعيف: نتفرج أبعد شوية عن آخر البث (تنطبق من فتح القناة). */
+    function hlsOverrides() {
+        return isWeak() ? { liveSyncDurationCount: 5, liveMaxLatencyDurationCount: Infinity, maxBufferLength: 45 } : {};
+    }
+
+    function videoOf(player) {
+        try {
+            const t = player.tech({ IWillNotUseThisInPlugins: true });
+            return t ? t.el() : null;
+        } catch (e) { return null; }
+    }
+
+    function ahead(v) {
+        try {
+            const t = v.currentTime, b = v.buffered;
+            for (let i = 0; i < b.length; i++) {
+                if (b.start(i) <= t + 0.3 && b.end(i) >= t) return b.end(i) - t;
+            }
+        } catch (e) { }
+        return 0;
+    }
+
+    function hold(need) {
+        if (!st || st.holding) return;
+        const v = videoOf(st.player);
+        if (!v || v.paused) return;
+        const now = Date.now();
+        st.holding = { need: need, since: now, best: ahead(v), bestAt: now, rate: v.playbackRate || 1 };
+        try { v.playbackRate = 0; } catch (e) { st.holding = null; return; }
+        st.timer = setInterval(check, 250);
+        check();
+    }
+
+    function check() {
+        if (!st || !st.holding) return;
+        const p = st.player;
+        if (p.isDisposed && p.isDisposed()) { detach(); return; }
+        const v = videoOf(p);
+        if (!v) return;
+        const h = st.holding, now = Date.now(), a = ahead(v);
+        if (a > h.best + 0.2) { h.best = a; h.bestAt = now; }
+        const d = v.duration;
+        const nearEnd = isFinite(d) && d > 0 && d - v.currentTime <= h.need + 0.5;
+        const noMore = now - h.bestAt > 3000 && a >= 1;
+        if (a >= h.need || nearEnd || noMore || now - h.since > 30000 || v.paused || v.seeking) {
+            release();
+        } else {
+            try { p.addClass('vjs-waiting'); } catch (e) { } // علامة التحميل تبقى ظاهرة أثناء الانتظار
+        }
+    }
+
+    function release() {
+        if (!st || !st.holding) return;
+        const h = st.holding;
+        st.holding = null;
+        clearInterval(st.timer);
+        st.timer = null;
+        const v = videoOf(st.player);
+        try { if (v && v.playbackRate === 0) v.playbackRate = h.rate || 1; } catch (e) { }
+        try { st.player.removeClass('vjs-waiting'); } catch (e) { }
+    }
+
+    function suggest() {
+        suggested = true;
+        const el = st && st.player.el();
+        if (!el) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mz-weak-chip';
+        b.textContent = '📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف';
+        b.style.cssText = 'position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:30;'
+            + 'background:linear-gradient(135deg,rgba(14,165,233,.95),rgba(3,105,161,.95));color:#fff;'
+            + 'border:1.5px solid rgba(255,255,255,.6);border-radius:999px;padding:10px 20px;font:inherit;'
+            + 'font-size:15px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.45);white-space:nowrap;';
+        const remove = () => { try { b.remove(); } catch (e) { } };
+        b.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            remove();
+            setWeak(true, true);
+            toast('تم تفعيل وضع النت الضعيف — ترجّعه من زر 📶 في شريط المشغل وقت ما تبي', 'success');
+        };
+        el.appendChild(b);
+        setTimeout(remove, 20000);
+    }
+
+    function detach() {
+        release();
+        if (st && st.timer) clearInterval(st.timer);
+        st = null;
+    }
+
+    function attach(player, url, live) {
+        detach();
+        if (!player || /^(file|blob):/i.test(String(url || ''))) return;
+        const mine = st = { player: player, live: !!live, holding: null, timer: null, played: false, lastSeek: Date.now(), stalls: [] };
+        const need = live ? NEED.live : NEED.vod;
+        const on = (ev, fn) => player.on(ev, () => { if (st === mine) fn(); });
+        on('seeking', () => { mine.lastSeek = Date.now(); release(); });
+        on('loadstart', () => { mine.played = false; mine.lastSeek = Date.now(); release(); });
+        on('loadeddata', () => { if (isWeak() && !mine.played) setTimeout(() => { if (st === mine) hold(need.start); }, 0); });
+        on('timeupdate', () => { if (!mine.holding && !player.paused() && player.currentTime() > 0) mine.played = true; });
+        on('waiting', () => {
+            const now = Date.now();
+            // تحميل فتح القناة وما بعد التقديم/الترجيع ما ينحسبوش تقطيعاً
+            if (!mine.played || now - mine.lastSeek < 2500 || player.paused()) return;
+            mine.stalls = mine.stalls.filter((t) => now - t <= 120000);
+            mine.stalls.push(now);
+            if (isWeak()) hold(need.resume);
+            else if (!suggested && mine.stalls.length >= 3) suggest();
+        });
+        on('dispose', detach);
+        paintButton();
+    }
+
+    function installButton() {
+        const bar = document.querySelector('.video-js .vjs-control-bar');
+        if (!bar) return;
+        if (!bar.querySelector('.mz-watch-btn')) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'vjs-control mz-watch-btn';
+            b.style.order = 9;
+            b.innerHTML = '<i class="fas fa-signal"></i><span class="mz-watch-label"></span>';
+            b.onclick = () => setWeak(!isWeak());
+            bar.appendChild(b);
+        }
+        paintButton();
+    }
+
+    function paintButton() {
+        const weak = isWeak();
+        document.querySelectorAll('.mz-watch-btn').forEach((b) => {
+            b.title = weak ? 'وضع المشاهدة: نت ضعيف (اضغط للرجوع للعادي)' : 'وضع المشاهدة: عادي (اضغط لوضع النت الضعيف)';
+            b.classList.toggle('active', weak);
+            const t = b.querySelector('.mz-watch-label');
+            if (t) t.textContent = weak ? ' نت ضعيف' : '';
+        });
+    }
+
+    return { isWeak: isWeak, setWeak: setWeak, hlsOverrides: hlsOverrides, attach: attach, detach: detach, installButton: installButton };
 })();
 
 window.MizoSpeedTest = (function () {
