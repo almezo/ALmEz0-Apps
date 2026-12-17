@@ -216,6 +216,22 @@ public class PlayerActivity extends AppCompatActivity {
     /** إبطاء خفيف (0.93x) في الوضع الضعيف لما القناة توصل أبطأ مما تنعرض. */
     private boolean autoSlow;
     private static final float WEAK_SLOW_SPEED = 0.93f;
+    /**
+     * المباشر m3u8: التبطيء يوقّف لحاق المشغل بالمباشر (المحرك ما يعدّلش السرعة إلا لو هي 1x)، فالتأخير
+     * يكبر لين نطيحوا برا قائمة البث. نبطّؤوا بس لو باقي على أول القائمة أكثر من هذا، ونرجعوا عادي تحته.
+     */
+    private static final long SLOW_MIN_ROOM_MS = 16_000, SLOW_STOP_ROOM_MS = 12_000;
+    private static final long TS_SLOW_ON_MS = 30_000, TS_SLOW_OFF_MS = 45_000;
+    /** آخر قفزة صامتة لآخر البث بعد التأخر عن قائمته (لتباعد التكرار السريع). */
+    private long lastLiveResyncAt;
+    /**
+     * الوضع الضعيف في المباشر يشتغل بالبث المتواصل (.ts): الاحتياطي يتخزن في الجهاز ويوصل دقيقتين، عكس
+     * m3u8 اللي السيرفر يمسح قطعه بعد نص دقيقة. لو السيرفر رفض .ts لهذا الحساب نكملوا بـ m3u8 للجلسة.
+     */
+    private boolean tsRefused;
+    private PanelErrorPolicy errorPolicy;
+    /** بين إغلاق الرابط القديم وفتح الجديد عند تبديل وضع المشاهدة (اللوحة تسمح باتصال واحد). */
+    private static final long MODE_SWITCH_GAP_MS = 3000;
     // اقتراح الوضع الضعيف: يرجع يطلع لو التقطيع استمر، بفواصل تكبر (فوراً، 3، 6، 10 دقائق)
     private static long weakSuggestAt;
     private static int weakSuggestCount;
@@ -353,6 +369,23 @@ public class PlayerActivity extends AppCompatActivity {
         tvConnHealth.setVisibility(View.VISIBLE);
     }
 
+    // Keep progress persistence on its normal cadence, even in PiP. Draw only visible controls.
+    private void renderProgress(long duration, long position) {
+        if (duration > 0 && tvDuration != null) {
+            String label = formatTime(duration);
+            if (!label.contentEquals(tvDuration.getText())) tvDuration.setText(label);
+        }
+        if (isUserSeeking) return;
+        if (duration > 0 && seekBar != null) {
+            int progress = (int) Math.min(1000, Math.max(0, position * 1000 / duration));
+            if (seekBar.getProgress() != progress) seekBar.setProgress(progress);
+        }
+        if ((duration > 0 || position > 0) && tvPosition != null) {
+            String label = formatTime(position);
+            if (!label.contentEquals(tvPosition.getText())) tvPosition.setText(label);
+        }
+    }
+
     private final Runnable updateProgressRunnable = new Runnable() {
         @Override
         public void run() {
@@ -360,25 +393,12 @@ public class PlayerActivity extends AppCompatActivity {
                 if (isLiveStream) return;
                 if (player != null && !isFinishing() && !isDestroyed()) {
                     long dur = player.getDuration();
-                    long pos = player.getCurrentPosition();
-
-                    if (dur > 0) {
-                        if (tvDuration != null) {
-                            tvDuration.setText(formatTime(dur));
-                        }
-                        if (!isUserSeeking && seekBar != null) {
-                            int progress = (int) Math.min(1000, Math.max(0, (pos * 1000) / dur));
-                            seekBar.setProgress(progress);
-                        }
-                        if (!isUserSeeking && tvPosition != null) {
-                            tvPosition.setText(formatTime(pos));
-                        }
-                        if (++saveTick >= 20) {
-                            saveTick = 0;
-                            savePosition();
-                        }
-                    } else if (pos > 0 && !isUserSeeking && tvPosition != null) {
-                        tvPosition.setText(formatTime(pos));
+                    if (controlsOverlay != null && controlsOverlay.isShown()) {
+                        renderProgress(dur, player.getCurrentPosition());
+                    }
+                    if (dur > 0 && ++saveTick >= 20) {
+                        saveTick = 0;
+                        savePosition();
                     }
                 }
             } catch (Throwable t) {
@@ -1490,11 +1510,48 @@ public class PlayerActivity extends AppCompatActivity {
         if (rgWatchMode != null && settingsDrawerOverlay != null && settingsDrawerOverlay.getVisibility() == View.VISIBLE) {
             try { populateWatchMode(); } catch (Throwable ignored) { }
         }
+        // المباشر: الوضع الضعيف بالبث المتواصل والعادي بـ m3u8، فالتبديل يحتاج فتح الرابط من جديد
+        String want = liveUrlForMode(videoUrl);
+        if (player != null && want != null && !want.equals(videoUrl)) reopenForMode(want);
+    }
+
+    /** رابط المباشر حسب الوضع: الضعيف = .ts (لو السيرفر يقبله)، العادي = الرابط الأصلي (m3u8). */
+    private String liveUrlForMode(String url) {
+        if (url == null || !isLiveStream || !url.startsWith("http")) return url;
+        boolean ts = isWeakMode() && !tsRefused;
+        if (ts && url.endsWith(".m3u8")) return url.substring(0, url.length() - 5) + ".ts";
+        if (!ts && url.endsWith(".ts") && originalUrl != null && originalUrl.endsWith(".m3u8")) return originalUrl;
+        return url;
+    }
+
+    /** نسكّروا الرابط الحالي ونفتحوا رابط الوضع الجديد بعد مهلة (بلا اتصالين في نفس اللحظة). */
+    private void reopenForMode(String url) {
+        cancelReconnect();
+        handler.removeCallbacks(openPendingItem);
+        try {
+            player.stop();
+            player.clearMediaItems();
+        } catch (Throwable t) {
+            Log.w(TAG, "reopenForMode stop error", t);
+        }
+        setAutoSlow(false);
+        videoUrl = url;
+        everReady = false;
+        lastGoodUrl = null;
+        isRetried = false;
+        reconnectAttempts = 0;
+        if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+        android.util.Log.d("MZNET", "mode reopen -> " + (url.endsWith(".ts") ? "ts" : "m3u8"));
+        switchPending = true;
+        handler.postDelayed(openPendingItem, MODE_SWITCH_GAP_MS);
     }
 
     /** النت استقر 10 دقائق في الوضع الضعيف: نرجعوا للعادي (مرة وحدة في الجلسة). */
     private void maybeAutoRevertWeak(boolean playingReady) {
         if (!weakSession || weakAutoRevertDone) return;
+        // المباشر ما يرجعش للعادي وحده: الرجوع يرمي الاحتياطي كله ويفتح الرابط من جديد، والوضع هذا
+        // اختاره المشترك باش القناة تمشي بلا تقطيع (يرجع عادي لما يطلع من المشغل أو بإيده)
+        if (isLiveStream) return;
         long now = android.os.SystemClock.elapsedRealtime();
         // آخر لحظة مشكلة فعلية (تقطيع أو تبطيء): العشر دقائق تُحسب منها هي. كان أي تقطيع داخل آخر
         // عشر دقائق يعيد العدّ كل ثانية، فيصير الانتظار الفعلي حتى عشرين دقيقة. ويُسجَّل قبل شرط
@@ -1519,7 +1576,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (isChecked && isWeakMode()) setWeakMode(false);
         });
         // الأفلام والحلقات ما فيهاش "مباشر": الفرق الوحيد عندها انتظار أطول قبل التشغيل وبعد التقطيع
-        addRadioButton(rgWatchMode, isLiveStream ? "نت ضعيف — تقطيع أقل، ومتأخر شوية عن المباشر"
+        addRadioButton(rgWatchMode, isLiveStream ? "نت ضعيف — احتياطي كبير باش القناة تمشي بلا تقطيع (متأخرة عن المباشر)"
                 : "نت ضعيف — يستنى شوية أكثر بعد التقطيع، فيقطّع أقل", weak, (b, isChecked) -> {
             if (isChecked && !isWeakMode()) setWeakMode(true);
         });
@@ -1553,7 +1610,10 @@ public class PlayerActivity extends AppCompatActivity {
                     });
         } else if (isLiveStream) {
             float r = connHealth.arrivalRatio();
-            boolean slowerThanChannel = connHealth.stallsWithin(5 * 60_000L) >= 3 && r >= 0 && r < 0.95f;
+            // التقطيع المحسوب من بعد تفعيل الوضع الضعيف بس: كان يطلع لحظة التفعيل نفسها من تقطيع الوضع العادي
+            long inWeak = weakSince > 0 ? now - weakSince : 0;
+            boolean slowerThanChannel = inWeak >= 2 * 60_000L
+                    && connHealth.stallsWithin(Math.min(5 * 60_000L, inWeak)) >= 3 && r >= 0 && r < 0.95f;
             if (!slowerThanChannel || (slowNetHintAt > 0 && now - slowNetHintAt < 10 * 60_000L)) return;
             slowNetHintAt = now;
             android.util.Log.d("MZNET", "hint slower than channel");
@@ -1585,17 +1645,51 @@ public class PlayerActivity extends AppCompatActivity {
     private void manageWeakMode() {
         if (player == null || loadControl == null) return;
         boolean weak = isWeakMode();
-        loadControl.setRebufferLevel(connHealth.stallsWithin(15 * 60_000L) - 1);
+        // البث المتواصل: الدرجات تُحسب من تقطيع ما بعد تفعيل الوضع بس (تقطيع الوضع العادي قبله ما يبداش بانتظار 45 ثانية)
+        long histMs = 15 * 60_000L;
+        if (loadControl.isTsLive() && weakSince > 0) histMs = Math.max(1, Math.min(histMs, android.os.SystemClock.elapsedRealtime() - weakSince));
+        loadControl.setRebufferLevel(connHealth.stallsWithin(histMs) - 1);
+        long winMs = isLiveStream ? liveWindowMs() : C.TIME_UNSET;
+        loadControl.setLiveWindowMs(winMs);
+        syncTsLive();
 
         float userSpeed = playbackSpeeds[currentSpeedIndex];
         boolean playingReady = player.getPlaybackState() == Player.STATE_READY && player.getPlayWhenReady();
         long buf = player.getTotalBufferedDuration();
         float r = connHealth.arrivalRatio();
+        /*
+         * m3u8 المباشر واقف يحمّل، وآخر ما تحمّل قرّب يطيح برا القائمة (القطع القديمة تنمسح من السيرفر):
+         * الانتظار هنا ما يجيبش احتياطي، يجيب "تأخرنا عن القائمة" بعد ثواني. نقفزوا لآخر البث بصمت
+         * من الآن (نفس اللي يديره مشغل الكمبيوتر). كان الوضع الضعيف يستنى 20-30 ثانية هنا والقائمة
+         * ماشية، فيطيح برّاها كل دقيقة أو دقيقتين وتطلع "انقطع الاتصال" (مقيس 17/12/2026).
+         */
+        if (winMs != C.TIME_UNSET && player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady()) {
+            long loaderRoom = player.getBufferedPosition();
+            long margin = Math.min(10_000L, winMs / 4);
+            long nowR = android.os.SystemClock.elapsedRealtime();
+            if (loaderRoom < margin && nowR - lastLiveResyncAt > 10_000) {
+                lastLiveResyncAt = nowR;
+                android.util.Log.d("MZNET", "edge guard -> jump live loaderRoom=" + loaderRoom + " win=" + winMs);
+                player.seekToDefaultPosition();
+            }
+        }
+        long room = isLiveStream ? liveWindowRoomMs() : Long.MAX_VALUE;
+        // في قائمة قصيرة الحدود تكبر معاها: نبطّؤوا بس لو قدامنا أكثر من نصفها، ونوقفوا تحت الثلث
+        long slowMinRoom = winMs == C.TIME_UNSET ? 0 : Math.max(SLOW_MIN_ROOM_MS, winMs / 2);
+        long slowStopRoom = winMs == C.TIME_UNSET ? 0 : Math.max(SLOW_STOP_ROOM_MS, winMs / 3);
         if (!weak || !isLiveStream || userSpeed != 1f) {
             setAutoSlow(false);
+        } else if (loadControl.isTsLive()) {
+            // البث المتواصل: ما فيش قائمة تنمسح، فالتبطيء يبني احتياطي بهدوء لين 45 ثانية لما فيه مشكلة
+            boolean trouble = (r >= 0 && r < 0.97f) || connHealth.stallsWithin(10 * 60_000L) >= 1;
+            if (!autoSlow) {
+                if (playingReady && trouble && buf < TS_SLOW_ON_MS) setAutoSlow(true);
+            } else if (buf >= TS_SLOW_OFF_MS) {
+                setAutoSlow(false);
+            }
         } else if (!autoSlow) {
-            if (playingReady && r >= 0 && r < 0.97f && buf < 15_000) setAutoSlow(true);
-        } else if ((r >= 1.03f && buf >= 6_000) || buf >= 20_000) {
+            if (playingReady && r >= 0 && r < 0.97f && buf < 15_000 && room > slowMinRoom) setAutoSlow(true);
+        } else if ((r >= 1.03f && buf >= 6_000) || buf >= 20_000 || room < slowStopRoom) {
             setAutoSlow(false);
         }
         maybeAutoRevertWeak(playingReady);
@@ -1618,7 +1712,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (autoSlow == on || player == null) return;
         autoSlow = on;
         player.setPlaybackParameters(new PlaybackParameters(on ? WEAK_SLOW_SPEED : playbackSpeeds[currentSpeedIndex]));
-        android.util.Log.d("MZNET", on ? "slow on" : "slow off");
+        android.util.Log.d("MZNET", (on ? "slow on" : "slow off") + " room=" + liveWindowRoomMs());
     }
 
     private void addRadioButton(RadioGroup group, String text, boolean isChecked, RadioButton.OnCheckedChangeListener listener) {
@@ -1902,7 +1996,8 @@ public class PlayerActivity extends AppCompatActivity {
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this)
                     .setDataSourceFactory(new androidx.media3.datasource.DefaultDataSource.Factory(this, httpDataSourceFactory));
             // البث المباشر أيضاً: تبديل القناة يلقى نفس رفض "مشغول" من اللوحة ذات الاتصال الواحد
-            mediaSourceFactory.setLoadErrorHandlingPolicy(new PanelErrorPolicy(!isLiveStream));
+            errorPolicy = new PanelErrorPolicy(!isLiveStream);
+            mediaSourceFactory.setLoadErrorHandlingPolicy(errorPolicy);
 
             // مخزن مؤقت واحد لكل الأجهزة بلا تفرقة بين ضعيف وقوي. الوضع العادي = نفس الأرقام القديمة
             // (حي 8/25 ث، أفلام 15/50 ث، بدء بعد 1 ث، استئناف بعد 2.5 ث)؛ "نت ضعيف" يختاره المشترك بنفسه
@@ -2036,6 +2131,27 @@ public class PlayerActivity extends AppCompatActivity {
                         boolean busy = isPanelBusy(httpCode(error));
 
                         /*
+                         * المباشر (m3u8) تأخر عن قائمة البث: القطع اللي كنا بنحمّلوها انمسحت من السيرفر.
+                         * هذا مش انقطاع: الاتصال شغال، بس نقفزوا لآخر البث ونكملوا بصمت. كان يُعامل
+                         * كانقطاع فتطلع "انقطع الاتصال، جاري إعادة الاتصال" مع انتظار 3 ثواني وتكرر
+                         * كل دقيقة أو دقيقتين في النت الضعيف (مقيس على المحاكي 17/12/2026).
+                         * لو تكرر بسرعة (أقل من 20 ثانية) نستنوا ثانيتين بس، باش ما نضغطوش على اللوحة.
+                         */
+                        if (isLiveStream && isBehindLiveWindow(error) && videoUrl != null && !videoUrl.startsWith("file:")) {
+                            long now = android.os.SystemClock.elapsedRealtime();
+                            long delay = now - lastLiveResyncAt < 20_000 ? 2000 : 0;
+                            lastLiveResyncAt = now;
+                            android.util.Log.d("MZNET", "behind live window -> resync delay=" + delay);
+                            if (everReady && lastGoodUrl != null) videoUrl = lastGoodUrl;
+                            if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+                            handler.removeCallbacks(reconnectRunnable);
+                            reconnectPending = true;
+                            if (delay == 0) reconnectRunnable.run();
+                            else handler.postDelayed(reconnectRunnable, delay);
+                            return;
+                        }
+
+                        /*
                          * الأفلام والحلقات: لوحات Xtream ترسل container_extension أحياناً ناقصاً أو
                          * خاطئاً، فيُبنى الرابط بامتداد mp4 افتراضاً ويفشل من أول مرة، ثم ينجح في
                          * المحاولة الثانية بعد وصول بيانات الفيلم. لم تكن هناك أي إعادة محاولة لغير
@@ -2067,6 +2183,18 @@ public class PlayerActivity extends AppCompatActivity {
                                     return;
                                 }
                             }
+                        }
+
+                        /*
+                         * الوضع الضعيف فتح .ts وما اشتغلش من الأول (السيرفر رفضه حتى بعد انتظارات "مشغول"
+                         * الهادئة، أو ما يقبلش الصيغة هذي): نكملوا الجلسة بـ m3u8 بعد مهلة، بلا رسالة خطأ.
+                         */
+                        if (!everReady && isLiveStream && isWeakMode() && !tsRefused && videoUrl != null && videoUrl.endsWith(".ts")
+                                && originalUrl != null && originalUrl.endsWith(".m3u8")) {
+                            tsRefused = true;
+                            android.util.Log.d("MZNET", "ts refused (" + httpCode(error) + ") -> m3u8");
+                            reopenForMode(originalUrl);
+                            return;
                         }
 
                         // Automatic fallback for IPTV live streams: if .m3u8 fails, retry with .ts and vice-versa
@@ -2152,7 +2280,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (isScreenLocked || isInPipNow()) return;
         try {
             if (controlsOverlay != null) {
+                boolean reveal = controlsOverlay.getVisibility() != View.VISIBLE;
                 controlsOverlay.setVisibility(View.VISIBLE);
+                if (reveal && !isLiveStream && player != null) {
+                    renderProgress(player.getDuration(), player.getCurrentPosition());
+                }
             }
             try { renderConnHealth(); } catch (Throwable ignored) { }
             if (!isTvDevice && !usingRemote) {
@@ -2339,10 +2471,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (isLiveStream || url.contains(".m3u8") || url.contains("/live/")) {
             if (!url.contains(".ts") && !url.contains(".mp4") && !url.contains(".mkv")) {
                 b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
-                // نت ضعيف: نتفرج أبعد شوية عن آخر البث فيتسع الاحتياطي (المحرك يقصّها لو القائمة أقصر)
-                if (isWeakMode()) {
-                    b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).build());
-                }
+                // نقطة البداية نفسها في الوضعين (3 قطع وراء المباشر، قاعدة المحرك). كانت 20 ثانية في الوضع
+                // الضعيف، وفي قوائم Xtream القصيرة هذا يعني أول القائمة بلا أي هامش فأول ضعف يطيّحنا برّاها
+                // (نفس اللي انقاس على الكمبيوتر). الاحتياطي يتبني بعد البداية بالانتظار بعد التقطيع.
             }
         }
         return b.build();
@@ -2474,6 +2605,8 @@ public class PlayerActivity extends AppCompatActivity {
         switchPending = false;
         if (player == null || videoUrl == null) return;
         try {
+            videoUrl = liveUrlForMode(videoUrl);
+            syncTsLive();
             player.setMediaItem(buildMediaItem(videoUrl));
             player.prepare();
             player.setPlayWhenReady(true);
@@ -2563,11 +2696,14 @@ public class PlayerActivity extends AppCompatActivity {
          * الأفلام والحلقات: الملف المفقود لا يُعاد (يُجرَّب الامتداد التالي). البث المباشر يُبقي
          * سلوك ExoPlayer الافتراضي لـ404، فمقاطع HLS تختفي من القائمة وتعود طبيعياً.
          */
-        private final boolean failFastOnMissing;
+        private volatile boolean failFastOnMissing;
 
         PanelErrorPolicy(boolean failFastOnMissing) {
             this.failFastOnMissing = failFastOnMissing;
         }
+
+        /** الوضع الضعيف يجرب .ts: لو السيرفر قال "مش موجود" نرجعوا لـ m3u8 من أول رد، بلا تكرار الطلب. */
+        void setFailFastOnMissing(boolean on) { failFastOnMissing = on; }
 
         @Override
         public long getRetryDelayMsFor(LoadErrorInfo info) {
@@ -2614,6 +2750,48 @@ public class PlayerActivity extends AppCompatActivity {
                 || c == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 || c == PlaybackException.ERROR_CODE_TIMEOUT
                 || c == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
+    }
+
+    /** المباشر تأخر عن قائمة البث (القطع المطلوبة انمسحت من السيرفر)، مش انقطاع اتصال. */
+    private static boolean isBehindLiveWindow(PlaybackException e) {
+        if (e == null) return false;
+        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return true;
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
+            if (t instanceof androidx.media3.exoplayer.source.BehindLiveWindowException) return true;
+        }
+        return false;
+    }
+
+    /** يقول للمخزن إن الوضع الضعيف شغال على البث المتواصل (.ts) فيسمح باحتياطي كبير. */
+    private void syncTsLive() {
+        boolean ts = isLiveStream && videoUrl != null && videoUrl.endsWith(".ts");
+        if (loadControl != null) loadControl.setTsLive(ts);
+        if (errorPolicy != null) errorPolicy.setFailFastOnMissing(!isLiveStream || (ts && isWeakMode() && !tsRefused));
+    }
+
+    /** m3u8 مباشر: طول قائمة البث الحالية بالمللي ثانية، أو C.TIME_UNSET (روابط ts ما عندهاش قائمة). */
+    private long liveWindowMs() {
+        try {
+            if (player == null) return C.TIME_UNSET;
+            androidx.media3.common.Timeline tl = player.getCurrentTimeline();
+            if (tl.isEmpty()) return C.TIME_UNSET;
+            androidx.media3.common.Timeline.Window w = tl.getWindow(player.getCurrentMediaItemIndex(), new androidx.media3.common.Timeline.Window());
+            if (!w.isDynamic || !w.isLive()) return C.TIME_UNSET;
+            long d = w.getDurationMs();
+            return d > 0 ? d : C.TIME_UNSET;
+        } catch (Throwable t) {
+            return C.TIME_UNSET;
+        }
+    }
+
+    /**
+     * m3u8 مباشر: كم باقي (مللي ثانية) بين موضع العرض وأول قائمة البث، يعني قبل ما نطيحوا برّاها.
+     * موضع العرض في المباشر محسوب من أول القائمة، فهو نفسه المسافة. (getCurrentLiveOffset ما ينفعش:
+     * قوائم Xtream ما فيهاش وقت البث فيرجع TIME_UNSET.) Long.MAX_VALUE لغير m3u8 المباشر.
+     */
+    private long liveWindowRoomMs() {
+        if (liveWindowMs() == C.TIME_UNSET) return Long.MAX_VALUE;
+        return Math.max(0, player.getCurrentPosition());
     }
 
     /** بطاقة القناة: الرقم والاسم والشعار، ثم برنامج الآن/التالي من دليل البرامج إن توفر. */

@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.1.11",
+    "version": "2.1.15",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -38,6 +38,7 @@
             "electron/**/*",
             "studio*.js", "studio*.css", "studio.html",
             "screen-adapter.js",
+            "site-performance.js",
             "app-bridge.js",
             "ai-config.js",
             "ai-assistant.js",

@@ -19,7 +19,7 @@
     <!-- flatpickr مثبّت بنسخة وبصمة سلامة (SRI): أعلى صفحة صلاحية في الموقع لا تشغّل كوداً خارجياً متغيّراً -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" integrity="sha384-RkASv+6KfBMW9eknReJIJ6b3UnjKOKC5bOUaNgIY778NFbQ8MtWq9Lr/khUgqtTt" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/dark.css" integrity="sha384-heUUtXw0Djj2DElfLOVPlASSWFKNL3JDY6s3FEqQD03GYyWOeophY5DsfEG40sYX" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=4101.0">
+    <link rel="stylesheet" href="style.css?v=4102.0">
 
     <style>
         /* =============================================
@@ -1619,6 +1619,28 @@
                 font-size: 0.78rem !important;
             }
         }
+            #bannedUsersModal .banned-modal-content { margin-inline:auto !important; }
+        .banned-modal-content .temp-lock .temp-lift { min-height:40px; padding:7px 14px; font-size:.88rem; }
+        .temp-lock-list { display:grid; grid-column:1/-1; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); }
+        .lock-views { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+        .lock-views button { border:1px solid #405161; border-radius:10px; background:#152230; color:#d5e1ea; font:inherit; font-size:.85rem; padding:8px 12px; cursor:pointer; }
+        .lock-views button[aria-pressed="true"] { border-color:#6be6bd; background:#153b36; color:#89ffda; }
+        .lock-views b { margin-inline-start:5px; }
+        #lockoutFeedState:not(:empty) { color:#ffcc80; margin-bottom:10px; }
+        .temp-lock { border-color:#97642d; color:#eff5fc; overflow-wrap:anywhere; }
+        .temp-lock time { font:bold 1.1rem monospace; color:#ffd08b; }
+        .temp-ref { color:#78ebc5; }
+        .temp-device { font-size:.82rem; color:#aabace; }
+        .temp-lock .banned-reason-box { color:#ffc784; background:#362a1d; border-color:#956b38; }
+        .temp-lock .banned-action-row { font-size:.84rem; flex-wrap:wrap; }
+        .temp-lift.network-lift { background:#362a1d; border-color:#fec375; color:#fec375; }
+        .temp-lift:disabled { opacity:.5; cursor:wait; }
+        .banned-modal-content .banned-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr)); }
+        .banned-modal-content .banned-search-box { min-width:min(100%,260px); }
+        .banned-modal-content .banned-list-header { margin-bottom:10px; }
+        .banned-modal-content .banned-card { min-width:0; }
+        .banned-modal-content .banned-card-head { flex-wrap:wrap; gap:6px; }
+        .banned-modal-content .banned-grid > .banned-empty-state { grid-column:1/-1; }
     </style>
 </head>
 
@@ -1701,7 +1723,7 @@
                     <i class="fas fa-user-slash"></i>
                 </div>
                 <div class="soc-kpi-info">
-                    <h4>المستخدمين والأجهزة المحظورة</h4>
+                    <h4>حالات الحظر والإيقاف</h4>
                     <div class="kpi-value kpi-banned-value" id="kpiBannedCount">0</div>
                     <div class="kpi-sub kpi-sub-banned"><i class="fas fa-external-link-alt"></i> انقر لإدارة المحظورين</div>
                 </div>
@@ -1843,20 +1865,28 @@
                 <div>
                     <h2 class="modal-soc-title banned-modal-title">
                         <i class="fas fa-user-slash banned-modal-icon"></i>
-                        قائمة المستخدمين والأجهزة المحظورة إدارياً
+                        إدارة الحظر والإيقاف
                         <span class="logs-count-badge banned-modal-badge" id="modalBannedTotalBadge">0 محظور</span>
                     </h2>
                     <p class="banned-modal-subtitle">
-                        سجل الأجهزة والمستخدمين المحظورين نهائياً من دخول وسيرفرات الموقع، مع إمكانية رفع الحظر فوراً بضغطة زر.
+                        طابق رقم الحالة قبل فك الحظر. الرقم المُدخل للمساعدة في البحث وقد لا يكون لصاحب الجهاز.
                     </p>
                 </div>
                 <div class="banned-search-box">
                     <i class="fas fa-search banned-search-icon"></i>
-                    <input type="text" id="bannedSearchInput" placeholder="بحث بالاسم، الهاتف، بصمة الجهاز، السبب...">
+                    <input type="text" id="bannedSearchInput" placeholder="رقم الحالة، الهاتف، الجهاز، الشبكة…">
                 </div>
             </div>
 
-            <div id="bannedModalGrid" class="banned-grid">
+            <div class="lock-views" id="lockoutViews" role="group" aria-label="نوع الحظر">
+                    <button type="button" data-view="all">الكل <b>0</b></button>
+                    <button type="button" data-view="device">الدخول المؤقت <b>0</b></button>
+                    <button type="button" data-view="network">الشبكات <b>0</b></button>
+                    <button type="button" data-view="permanent">الحظر الدائم <b>0</b></button>
+                    <button type="button" data-view="account">الحسابات الموقوفة <b>0</b></button>
+                </div>
+                <div id="lockoutFeedState" role="status"></div>
+                <div id="bannedModalGrid" class="banned-grid">
                 <!-- يُحقن محتوى البطاقات بواسطة جافاسكربت -->
             </div>
         </div>
@@ -1880,10 +1910,10 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/ar.js" integrity="sha384-yZqNNZeGVo7J+Bv4HgUkz1jHmDHbupbt4fBAWj+MJyFAsVQqQ/VpRncxzdCgVPn4" crossorigin="anonymous"></script>
 
     <!-- Scripts -->
-    <script src="firebase-config.js?v=4105.0"></script>
+    <script src="firebase-config.js?v=4106.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4107.0"></script>
-    <script src="security-monitor.js?v=4094.3"></script>
+    <script src="ui.js?v=4108.0"></script>
+    <script src="security-monitor.js?v=4095.0"></script>
 </body>
 
 </html>

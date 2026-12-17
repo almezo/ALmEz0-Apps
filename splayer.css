@@ -167,15 +167,13 @@ body.touch-device-mode #app-scaler {
 }
 
 .auth-card {
-    background: rgba(12, 16, 26, 0.65);
+    background: rgba(12, 16, 26, 0.93);
     border: 1.5px solid rgba(255, 255, 255, 0.1);
     border-radius: 28px;
     padding: 65px 45px;
     width: 100%;
     max-width: 600px;
     box-shadow: 0 30px 60px rgba(0, 0, 0, 0.7);
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
     text-align: center;
     position: relative;
 }
@@ -312,8 +310,6 @@ body.touch-device-mode #app-scaler {
     align-items: center;
     padding: 20px 40px;
     background: rgba(8, 12, 20, 0.75);
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     position: sticky;
@@ -349,8 +345,6 @@ body.touch-device-mode #app-scaler {
     border: 1.5px solid rgba(255, 255, 255, 0.15);
     box-shadow: 0 0 14px rgba(217, 36, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.5);
     background: rgba(0, 0, 0, 0.3);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
     transition: transform 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -614,7 +608,6 @@ body.touch-device-mode #app-scaler {
     transform: translateZ(0);
     -webkit-backface-visibility: hidden;
     backface-visibility: hidden;
-    will-change: transform;
     /* بلا backdrop-filter: البطاقات معتمة 88-99% فالتمويه خلفها لا يُرى، لكنه كان يُعاد حسابه مع كل
        حركة (الدخول والمرور) فوق صورة الخلفية، وهو أثقل ما في الشاشة على كروت الشاشة الضعيفة */
 }
@@ -828,8 +821,6 @@ body.touch-device-mode .dash-card p {
     gap: 12px;
     padding: 15px 20px;
     background: rgba(0, 0, 0, 0.25);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
     border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -896,9 +887,7 @@ body.touch-device-mode .dash-card p {
 .col-sidebar {
     width: 480px;
     min-width: 480px;
-    background: rgba(10, 14, 22, 0.68);
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
+    background: rgba(10, 14, 22, 0.9);
     border-left: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
@@ -906,9 +895,7 @@ body.touch-device-mode .dash-card p {
 
 .col-list {
     width: 485px;
-    background: rgba(12, 16, 26, 0.68);
-    -webkit-backdrop-filter: blur(24px);
-    backdrop-filter: blur(24px);
+    background: rgba(12, 16, 26, 0.9);
     border-left: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
@@ -917,8 +904,6 @@ body.touch-device-mode .dash-card p {
 .col-player {
     flex: 1;
     background: rgba(8, 11, 18, 0.5);
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1093,8 +1078,6 @@ body.touch-device-mode .dash-card p {
     margin-bottom: 15px;
     display: flex;
     align-items: center;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
 
@@ -1289,8 +1272,6 @@ body.touch-device-mode .dash-card p {
    ========================================================= */
 .profile-card {
     background: rgba(0, 0, 0, 0.35) !important;
-    -webkit-backdrop-filter: blur(12px) !important;
-    backdrop-filter: blur(12px) !important;
     width: 100%;
     max-width: 750px !important;
     border-radius: 24px !important;
@@ -1413,8 +1394,6 @@ body.touch-device-mode .dash-card p {
     right: 0;
     bottom: 0;
     background: rgba(0, 0, 0, 0.75);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
 }
 
 .gen-style-4 {
@@ -1534,8 +1513,6 @@ body.touch-device-mode .dash-card p {
     padding: 20px;
     overflow-y: auto;
     background: rgba(0, 0, 0, 0.2);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
 }
 
 .gen-style-22 {
@@ -1546,8 +1523,6 @@ body.touch-device-mode .dash-card p {
     flex-direction: column;
     overflow-y: auto;
     background: rgba(0, 0, 0, 0.2);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
 }
 
 .gen-style-24 {
@@ -1812,8 +1787,6 @@ body.touch-device-mode .dash-card p {
 .sort-modal-content {
     pointer-events: auto !important;
     background: rgba(18, 22, 30, 0.95) !important;
-    -webkit-backdrop-filter: blur(16px) !important;
-    backdrop-filter: blur(16px) !important;
     color: #fff !important;
     width: 440px !important;
     /* زيادة عرض الصندوق */
@@ -2213,9 +2186,7 @@ span.cat-count:empty {
     display: flex;
     gap: 50px;
     align-items: center;
-    background: rgba(14, 18, 27, 0.45);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+    background: rgba(14, 18, 27, 0.82);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 28px;
     padding: 45px 50px;
@@ -2468,9 +2439,7 @@ span.cat-count:empty {
     display: flex;
     gap: 40px;
     align-items: flex-start;
-    background: rgba(14, 18, 27, 0.45);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+    background: rgba(14, 18, 27, 0.82);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 28px;
     padding: 35px 40px;
@@ -2509,8 +2478,6 @@ span.cat-count:empty {
     align-items: center;
     gap: 10px;
     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
 }
 
 .btn-play-trailer:hover {
@@ -2678,8 +2645,6 @@ span.cat-count:empty {
     top: 8px;
     right: 8px;
     background: rgba(0, 0, 0, 0.75);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
     border: 1px solid rgba(255, 255, 255, 0.15);
     padding: 3px 8px;
     border-radius: 6px;
@@ -2754,8 +2719,6 @@ span.cat-count:empty {
     width: 100%;
     height: 100%;
     background: rgba(0, 0, 0, 0.88);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
     z-index: 99999;
     display: flex;
     align-items: center;
@@ -2879,8 +2842,6 @@ span.cat-count:empty {
     /* زيادة التباعد داخل الزر */
     transition: all 0.25s ease;
     white-space: nowrap;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
 }
 
 .season-tab-btn:hover {
@@ -2922,8 +2883,6 @@ span.cat-count:empty {
 
 .episode-card {
     background: rgba(0, 0, 0, 0.3);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 16px;
     overflow: hidden;
@@ -3007,8 +2966,6 @@ span.cat-count:empty {
     font-weight: 700;
     padding: 3px 10px;
     border-radius: 20px;
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
 }
 
 .episode-info-box {
@@ -3074,8 +3031,6 @@ span.cat-count:empty {
     align-items: center;
     justify-content: center;
     transition: opacity 0.4s ease, transform 0.25s ease, background 0.25s ease;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.6);
     opacity: 1;
     pointer-events: auto;
@@ -3110,8 +3065,6 @@ span.cat-count:empty {
     border-radius: 20px !important;
     border: 1px solid rgba(255, 255, 255, 0.12) !important;
     box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8) !important;
-    -webkit-backdrop-filter: blur(16px) !important;
-    backdrop-filter: blur(16px) !important;
     font-family: 'Tajawal', 'Cairo', sans-serif !important;
     padding: 30px 25px !important;
     background: rgba(18, 22, 30, 0.95) !important;
@@ -3579,8 +3532,6 @@ input.search-input[placeholder*="المسلسلات"] {
     pointer-events: none !important;
     opacity: 0 !important;
     transition: opacity 0.22s cubic-bezier(0.2, 0.9, 0.3, 1), transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
 }
 
 .vjs-player-osd-pill.show {
@@ -3750,8 +3701,6 @@ input.search-input[placeholder*="المسلسلات"] {
     display: flex;
     justify-content: center;
     align-items: center;
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
     transition: all 0.2s ease;
 }
 
@@ -3870,9 +3819,7 @@ input.search-input[placeholder*="المسلسلات"] {
     height: 90px !important;
     line-height: 85px !important;
     /* الترتيب الصحيح لدعم متصفحات آبل ثم المتصفحات القياسية */
-    -webkit-backdrop-filter: blur(5px) !important;
-    backdrop-filter: blur(5px) !important;
-    animation: pulseGlow 2s infinite !important;
+
     /* تشغيل النبض */
     transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1) !important;
 }
@@ -3920,8 +3867,6 @@ input.search-input[placeholder*="المسلسلات"] {
     animation: vjsSpinnerSpin 0.75s linear infinite !important;
     box-shadow: 0 0 25px rgba(229, 9, 20, 0.6) !important;
     background: rgba(0, 0, 0, 0.45) !important;
-    -webkit-backdrop-filter: blur(8px) !important;
-    backdrop-filter: blur(8px) !important;
     box-sizing: border-box !important;
     pointer-events: none !important;
 }
@@ -3944,8 +3889,6 @@ input.search-input[placeholder*="المسلسلات"] {
 
 /* إصلاح ترتيب الفلتر الزجاجي لأزرار الشريط العلوي أيضاً */
 .vjs-top-btn {
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
 }
 
 /* 2. ألوان متدرجة مضيئة (Gradient Glow) لشريط تقدم الفيديو وشريط الصوت */
@@ -4111,7 +4054,7 @@ input.search-input[placeholder*="المسلسلات"] {
 }
 
 .profile-icon {
-    animation: softPulse 3s infinite;
+
 }
 
 /* 7. تحسينات لونية عصرية للخلفية (إعطاء عمق أكبر) */
@@ -4975,8 +4918,6 @@ body.tv-mode {
     position: absolute;
     inset: 0;
     background: rgba(8, 12, 20, 0.76);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -4996,8 +4937,6 @@ body.tv-mode {
 
 .card-update-overlay.waiting {
     background: rgba(8, 12, 20, 0.52);
-    -webkit-backdrop-filter: blur(3px);
-    backdrop-filter: blur(3px);
 }
 
 .card-update-overlay.waiting .card-update-spinner {
@@ -5312,7 +5251,7 @@ body.tv-mode {
     border-radius: 50%;
     background: #10b981;
     box-shadow: 0 0 10px #10b981;
-    animation: liveRadarPulse 1.8s infinite cubic-bezier(0.4, 0, 0.2, 1);
+
 }
 
 @keyframes liveRadarPulse {
@@ -5351,7 +5290,7 @@ body.tv-mode {
 /* 4. Cinematic Backdrop Zoom (Ken Burns Effect) */
 .movie-backdrop,
 .series-backdrop {
-    animation: kenBurnsAmbient 25s infinite alternate ease-in-out;
+
 }
 
 @keyframes kenBurnsAmbient {
@@ -5391,8 +5330,6 @@ body.tv-mode {
     width: 100%;
     height: 100%;
     background: rgba(0, 0, 0, 0.85);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
 }
 
 .device-mode-content {
@@ -5784,22 +5721,13 @@ body.tv-mode {
    TV MODE HIGH PERFORMANCE & D-PAD FOCUS ENGINE (.tv-device-mode)
    ========================================================= */
 
-/* تسريع عتادي فائق عبر كرت الشاشة (Hardware Compositing) لكافة البطاقات والقوائم */
-.dash-card,
-.vod-card,
-.list-item,
-.channel-item,
-.device-card,
-.btn-auth-circular,
-.btn-home-return,
-.vjs-control {
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
-    -webkit-backface-visibility: hidden;
-    backface-visibility: hidden;
-    will-change: transform;
+/* Allow the compositor to promote only cards currently being animated. */
+#liveChannels .list-item, #liveChannels .vod-card, #vodGrid .vod-card {
+    transition-duration: .14s;
 }
-
+#liveChannels .channel-poster-img, #liveChannels .channel-icon, #vodGrid .vod-poster {
+    content-visibility: auto;
+}
 body.tv-device-mode .auth-card,
 body.tv-device-mode .playlists-modal-content,
 body.tv-device-mode .device-mode-content,
@@ -6333,18 +6261,7 @@ video,
     overflow: hidden;
 }
 
-.nav-btn-ai::after {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: linear-gradient(45deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-    transform: rotate(45deg);
-    animation: aiShine 3s infinite ease-in-out;
-    pointer-events: none;
-}
+.nav-btn-ai::after { content: none; }
 
 .nav-btn-ai:hover {
     background: linear-gradient(135deg, #f59e0b, #8b5cf6) !important;
@@ -6463,8 +6380,6 @@ video.aspect-4-3 {
     justify-content: center;
     cursor: pointer;
     transition: all 0.25s ease;
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
     opacity: 0.85;
 }
 
@@ -6528,8 +6443,6 @@ body:not(.screen-is-dashboard) .speed-floating-trigger {
     cursor: pointer;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(245, 158, 11, 0.4);
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
     direction: rtl;
     -webkit-user-select: none;
     user-select: none;
@@ -6550,7 +6463,7 @@ body:not(.screen-is-dashboard) .speed-floating-trigger {
     display: flex;
     align-items: center;
     justify-content: center;
-    animation: aiPulse 2s infinite ease-in-out;
+
 }
 
 .ai-floating-label {
@@ -6582,8 +6495,6 @@ body.in-fullscreen-player .speed-floating-trigger,
     height: 100vh;
     z-index: 999999;
     background: rgba(4, 7, 14, 0.82);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -6673,7 +6584,7 @@ body.in-fullscreen-player .speed-floating-trigger,
     border-radius: 50%;
     background: #10b981;
     border: 2px solid #0f172a;
-    animation: aiPulse 2s infinite;
+
 }
 
 .ai-header-text .ai-title {
@@ -7230,8 +7141,6 @@ body.tv-device-mode .ai-floating-trigger:focus {
     width: 290px;
     max-width: 85%;
     background: rgba(15, 23, 42, 0.98);
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
     border-left: 1px solid rgba(255, 255, 255, 0.1);
     z-index: 50;
     display: flex;
@@ -8340,8 +8249,6 @@ html.lang-en .time-display {
     cursor: pointer;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(34, 197, 94, 0.35);
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
     -webkit-user-select: none;
     user-select: none;
 }
@@ -8385,8 +8292,6 @@ html.lang-en .time-display {
     cursor: pointer;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(6, 182, 212, 0.4);
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
     -webkit-user-select: none;
     user-select: none;
 }
@@ -8443,8 +8348,6 @@ body.tv-device-mode .speed-floating-trigger:focus {
     width: 100%;
     height: 100%;
     background: rgba(3, 7, 18, 0.84);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
 }
 .speed-test-card {
     position: relative;
@@ -8891,7 +8794,7 @@ html.lang-en .auto-style-36 { direction: ltr; }
     z-index: 1001;
     box-shadow: 0 4px 16px rgba(239, 68, 68, 0.5), 0 0 14px rgba(248, 113, 113, 0.35);
     transition: box-shadow 0.2s ease;
-    animation: notifPulseGlow 2.5s infinite ease-in-out;
+
 }
 .mz-notif-fab:hover, .mz-notif-fab:focus-visible {
     transform: translateY(-3px) scale(1.06);
@@ -8935,8 +8838,6 @@ html.lang-en .auto-style-36 { direction: ltr; }
     position: fixed;
     inset: 0;
     background: rgba(2, 5, 10, 0.72);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
     display: none;
     align-items: center;
     justify-content: center;
@@ -9090,8 +8991,6 @@ body.screen-is-dashboard #app-scaler {
 }
 body.screen-is-dashboard #dashboard-nav {
     background: rgba(0, 0, 0, 0.32);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     box-shadow: none;
 }
@@ -9131,12 +9030,17 @@ body.screen-is-dashboard #dashboard-nav {
 .video-js .mz-watch-btn .mz-watch-label { font-size: 0.8em; font-weight: 700; }
 .video-js .mz-pip-btn { cursor: pointer; width: auto !important; padding: 0 10px; display: inline-flex; align-items: center; }
 .video-js .mz-pip-btn:hover { color: #38bdf8; }
+/* الأزرار الثلاثة كانت تنضغط لعرض 12–20 نقطة (قاعدة ثانية تصفّر الحشوة وخط الشريط 10px)، فيصعب
+   الضغط عليها بالماوس. نفس حجم زر التشغيل جنبها على الأقل، والأيقونة بحجم أيقونات الشريط. */
+.video-js .vjs-control-bar .mz-watch-btn,
+.video-js .vjs-control-bar .mz-pip-btn,
+.video-js .vjs-control-bar .mz-sleep-btn { min-width: 2.7em !important; padding: 0 0.4em !important; justify-content: center; flex-shrink: 0; font-size: 1.5em; }
+.video-js .vjs-control-bar .mz-watch-btn .mz-watch-label,
+.video-js .vjs-control-bar .mz-sleep-btn .mz-sleep-left { font-size: 0.75em; }
 
 /* الشريط السفلي في الشاشة الرئيسية للمشغل: نفس ضبابية الشريط العلوي حتى تبقى الأزرار واضحة */
 body.screen-is-dashboard .dash-footer {
     background: rgba(0, 0, 0, 0.32);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
 }
 
 /* ===== إعدادات الإشعارات داخل نافذة الجرس + ألوان الأنواع الجديدة ===== */
@@ -9181,7 +9085,7 @@ body.screen-is-dashboard .dash-footer {
     border: 2px solid #0b0f17;
 }
 /* مباراة مهمة مباشرة: الكرة تبقى بيضاء وسوداء، والشارة وحدها حمراء نابضة */
-.mz-matches-fab.has-live .mz-matches-badge { background: #ef4444; color: #fff; animation: mzmBlink 1.1s ease-in-out infinite; }
+.mz-matches-fab.has-live .mz-matches-badge { background: #ef4444; color: #fff; }
 .mz-player-fab-row .mz-matches-fab { position: relative !important; }
 
 .mzm-overlay {
@@ -9271,7 +9175,7 @@ body.screen-is-dashboard .dash-footer {
 .mzm-pill.live { background: #ef4444; color: #fff; }
 .mzm-pill.ft { background: rgba(255, 255, 255, 0.1); color: #94a3b8; }
 .mzm-pill.soon { background: rgba(34, 197, 94, 0.12); color: #4ade80; }
-.mzm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; animation: mzmBlink 1s infinite; }
+.mzm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
 .mzm-pill .mzm-dot { width: 7px; height: 7px; background: #fff; margin-inline-end: 4px; vertical-align: 1px; }
 @keyframes mzmBlink { 50% { opacity: 0.25; } }
 .mzm-side { flex: 0 0 262px; text-align: center; padding: 0 12px; margin-inline-start: 12px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -9427,7 +9331,7 @@ body.in-live-fullscreen #mizoFeedbackBtn,
 }
 .mzfb-backdrop {
     position: absolute; inset: 0; background: rgba(3, 7, 18, 0.84);
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+
 }
 .mzfb-card {
     position: relative; z-index: 2; width: 100%; max-width: 700px;
@@ -9661,4 +9565,14 @@ body.in-live-fullscreen #mizoFeedbackBtn,
     .mzfb-row { flex-wrap: wrap; }
     .mzfb-row .mzfb-input:not(.mzfb-year) { flex: 1 1 100%; }
     .mzfb-year { flex: 0 0 130px; width: 130px; }
+}
+
+/* The catalog preserves scroll position with spacers as rows leave the DOM. */
+#vod-screen .col-player, #liveChannels {
+    overflow-anchor: none;
+}
+#liveChannels:not(.channels-grid-mode) .list-item > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }

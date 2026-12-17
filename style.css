@@ -10180,3 +10180,72 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
     .bc-fb-diag-grid { grid-template-columns: 1fr; }
     .bc-sub-tab { font-size: .8rem; padding: 8px 6px; }
 }
+
+/* Site display preferences. Keep the remote focus ring and loading indicators. */
+.site-performance { display:grid; justify-items:center; gap:7px; max-width:100%; color:#d4e0ea; font-size:.88rem; }
+.site-performance-options { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; padding:4px; background:#0d151e; border:1px solid #344556; border-radius:14px; }
+.site-performance-options button { font:inherit; font-weight:600; cursor:pointer; border:none; background:transparent; color:#d4e0ea; border-radius:10px; min-height:44px; padding:6px 12px; }
+.site-performance-options button[aria-pressed="true"] { background:#79e7c5; color:#09251e; }
+.site-performance-options button:focus, .lockout-check:focus { outline:3px solid #fff; outline-offset:2px; }
+#sitePerformanceHint { font-size:.8rem; color:#adbfcd; }
+html[data-site-performance="lite"] body { background-attachment:scroll !important; }
+html[data-site-performance="lite"] body *,
+html[data-site-performance="lite"] body *::before,
+html[data-site-performance="lite"] body *::after {
+    -webkit-backdrop-filter:none !important;
+    backdrop-filter:none !important;
+    transition-duration:0s !important;
+    transition-delay:0s !important;
+}
+html[data-site-performance="lite"] .modal { background-color:rgba(3,7,12,.92) !important; }
+html[data-site-performance="lite"] .modal-content { background-color:#151e28 !important; }
+html[data-site-performance="lite"] header,
+html[data-site-performance="lite"] footer { background-color:#0b121b !important; }
+html[data-site-performance="lite"] .pwa-install-box-wrapper,
+html[data-site-performance="lite"] .main-category-card,
+html[data-site-performance="lite"] .server-card,
+html[data-site-performance="lite"] .modal-content {
+    box-shadow:0 2px 6px #0005 !important;
+    will-change:auto !important;
+}
+html[data-site-performance="lite"] .main-category-card { background-color:#111c28 !important; }
+html[data-site-performance="lite"] .main-category-card img,
+html[data-site-performance="lite"] .main-category-card::after,
+html[data-site-performance="lite"] .main-category-card::before,
+html[data-site-performance="lite"] .modal-content { filter:none !important; animation:none !important; }
+html[data-site-performance="lite"] .main-category-card:focus,
+html[data-site-performance="lite"] .tv-focused { outline:3px solid #83ffcd !important; outline-offset:3px; }
+
+.lockout-notice { border:1px solid #b8584c; background:#311f24; border-radius:12px; padding:12px; text-align:center; color:#ffe8e3; line-height:1.6; }
+.lockout-explanation, .lockout-code, .lockout-result { font-size:.85rem; }
+.lockout-time { font:bold 1.35rem monospace; color:#ffcb87; }
+.lockout-check { margin:7px auto; padding:9px 16px; min-height:44px; font:inherit; font-weight:700; color:#09251e; border:none; border-radius:9px; background:#79e7c5; cursor:pointer; }
+.lockout-check:disabled { opacity:.6; }
+
+/* Automatic mode keeps the original accent colors and focus indicators on every screen.
+   Dark translucent fills replace per-frame sampling of the background. */
+html[data-site-performance="balanced"] body *,
+html[data-site-performance="balanced"] body *::before,
+html[data-site-performance="balanced"] body *::after {
+    -webkit-backdrop-filter:none !important;
+    backdrop-filter:none !important;
+}
+html[data-site-performance="balanced"] .modal { background-color:rgba(0,0,0,.82) !important; }
+html[data-site-performance="balanced"] .modal-content { background-color:rgba(26,30,35,.97) !important; }
+html[data-site-performance="balanced"] header,
+html[data-site-performance="balanced"] footer,
+html[data-site-performance="balanced"] .main-category-card,
+html[data-site-performance="balanced"] .pwa-install-box-wrapper,
+html[data-site-performance="balanced"] .product-card {
+    background-color:rgba(26,30,35,.83);
+}
+html[data-site-performance="balanced"] .main-category-card,
+html[data-site-performance="balanced"] .product-card,
+html[data-site-performance="balanced"] .server-card {
+    will-change:auto;
+    transition-duration:.14s;
+    animation-duration:.22s;
+    animation-delay:0s;
+}
+html[data-site-performance="balanced"] .custom-confirm-box .confirm-icon,
+html[data-site-performance="balanced"] .custom-alert-box .alert-icon { animation:none; }

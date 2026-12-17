@@ -60,7 +60,9 @@ public class BrowseActivity extends BaseActivity {
     private final List<Models.Category> categories = new ArrayList<>();
     private final List<Models.Item> shown = new ArrayList<>();
     private final Set<String> favIds = new HashSet<>();
-    private final Set<String> prefetched = new HashSet<>();
+    private boolean browsing;
+    private boolean limitedMemory;
+    private Thread searchWarmup;
     /** عدد عناصر خانة "المضافة حديثاً" (كان 20) */
     private static final int RECENT_ITEMS_LIMIT = 50;
 
@@ -245,7 +247,15 @@ public class BrowseActivity extends BaseActivity {
         grid.setLayoutManager(glm);
         grid.setHasFixedSize(true);
         grid.setItemAnimator(null);
-        grid.setItemViewCacheSize(COLUMNS * 3);
+        limitedMemory = Ui.limitedMemory(this);
+        grid.setItemViewCacheSize(COLUMNS * (limitedMemory ? 1 : 3));
+        grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView view, int state) {
+                if (state == RecyclerView.SCROLL_STATE_IDLE) schedulePreload();
+                else ui.removeCallbacks(preloadNextRow);
+            }
+        });
         final int spacing = Math.round(14 * getResources().getDisplayMetrics().density);
         grid.addItemDecoration(new RecyclerView.ItemDecoration() {
             @Override
@@ -283,7 +293,7 @@ public class BrowseActivity extends BaseActivity {
             final List<Models.Item> fi = items;
             final String fe = error;
             ui.post(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
                 progress.setVisibility(View.GONE);
                 if (fe != null) { showEmpty(fe); return; }
                 onData(fc, fi);
@@ -347,7 +357,54 @@ public class BrowseActivity extends BaseActivity {
         catAdapter.notifyDataSetChanged();
     }
 
+    // Prefetch only the next row once scrolling settles. Clear obsolete requests
+    // on a category change or before playback, without clearing the shared disk cache.
+    private final Map<String, com.bumptech.glide.request.target.Target<java.io.File>> previews = new HashMap<>();
+    private final Runnable preloadNextRow = () -> {
+        if (!browsing || grid == null || grid.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return;
+        GridLayoutManager layout = (GridLayoutManager) grid.getLayoutManager();
+        if (layout == null) return;
+        int last = layout.findLastVisibleItemPosition();
+        if (last == RecyclerView.NO_POSITION) return;
+        boolean live = Models.LIVE.equals(type);
+        Set<String> next = new java.util.LinkedHashSet<>();
+        for (int i = last + 1; i < shown.size() && i <= last + COLUMNS; i++) {
+            Models.Item item = shown.get(i);
+            String icon = item.icon;
+            if (live && (icon == null || icon.trim().isEmpty())) icon = ChannelLogos.logoFor(item.safeName());
+            if (icon != null && !icon.trim().isEmpty()) next.add(icon);
+        }
+        java.util.Iterator<Map.Entry<String, com.bumptech.glide.request.target.Target<java.io.File>>> it =
+                previews.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, com.bumptech.glide.request.target.Target<java.io.File>> old = it.next();
+            if (!next.contains(old.getKey())) {
+                com.bumptech.glide.Glide.with(this).clear(old.getValue());
+                it.remove();
+            }
+        }
+        for (String icon : next) {
+            if (previews.containsKey(icon)) continue;
+            com.bumptech.glide.request.target.Target<java.io.File> target = Ui.prefetch(this, icon, live);
+            if (target != null) previews.put(icon, target);
+        }
+    };
+
+    private void schedulePreload() {
+        ui.removeCallbacks(preloadNextRow);
+        if (browsing && !limitedMemory) ui.postDelayed(preloadNextRow, 140);
+    }
+
+    private void cancelPreload() {
+        ui.removeCallbacks(preloadNextRow);
+        for (com.bumptech.glide.request.target.Target<java.io.File> target : previews.values()) {
+            com.bumptech.glide.Glide.with(this).clear(target);
+        }
+        previews.clear();
+    }
+
     private void applyFilter() {
+        cancelPreload();
         List<Models.Item> base = new ArrayList<>();
         if (!query.isEmpty()) {
             // البحث يشمل كل عناصر النوع (الكل) كما في مشغل الويب
@@ -374,6 +431,7 @@ public class BrowseActivity extends BaseActivity {
         shown.addAll(base);
         gridAdapter.notifyDataSetChanged();
         grid.scrollToPosition(0);
+        schedulePreload();
 
         Models.Category active = null;
         for (Models.Category c : categories) if (c.id.equals(activeCatId)) { active = c; break; }
@@ -430,17 +488,22 @@ public class BrowseActivity extends BaseActivity {
 
     /** تُجهَّز الأسماء المطبَّعة في الخلفية فور التحميل، فلا يتحمل أول حرف في البحث كلفتها على أجهزة TV الضعيفة. */
     private void warmSearchNames(final List<Models.Item> items) {
+        if (searchWarmup != null) searchWarmup.interrupt();
         final List<Models.Item> copy = new ArrayList<>(items);
         // خيط منفصل منخفض الأولوية، لا خيوط Xtream.IO (اثنان فقط): لا يؤخر تحميل القوائم ولا التشغيل
         Thread warm = new Thread(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-            final java.util.IdentityHashMap<Models.Item, String> m = new java.util.IdentityHashMap<>(copy.size() * 2);
-            for (Models.Item it : copy) m.put(it, normalize(it.safeName()));
+            final java.util.IdentityHashMap<Models.Item, String> m = new java.util.IdentityHashMap<>(copy.size());
+            for (Models.Item it : copy) {
+                if (Thread.currentThread().isInterrupted()) return;
+                m.put(it, normalize(it.safeName()));
+            }
             ui.post(() -> {
-                if (isFinishing() || allItems.isEmpty() || allItems.get(0) != copy.get(0)) return;
+                if (isFinishing() || isDestroyed() || allItems.isEmpty() || allItems.get(0) != copy.get(0)) return;
                 normNames = m;
             });
         }, "search-warm");
+        searchWarmup = warm;
         warm.setDaemon(true);
         warm.start();
     }
@@ -496,6 +559,8 @@ public class BrowseActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        browsing = true;
+        schedulePreload();
         if (nav != null) nav.start();
         // قد تكون المفضلة أو متابعة المشاهدة تغيّرت من شاشة التفاصيل
         if (!categories.isEmpty()) {
@@ -507,8 +572,18 @@ public class BrowseActivity extends BaseActivity {
 
     @Override
     protected void onPause() {
+        browsing = false;
+        cancelPreload();
         super.onPause();
         if (nav != null) nav.stop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ui.removeCallbacks(applySearch);
+        ui.removeCallbacks(preloadNextRow);
+        if (searchWarmup != null) searchWarmup.interrupt();
+        super.onDestroy();
     }
 
     @Override
@@ -633,7 +708,6 @@ public class BrowseActivity extends BaseActivity {
             } else {
                 h.progress.setVisibility(View.GONE);
             }
-            prefetchAhead(position);
             h.itemView.setOnClickListener(v -> open(it));
             h.itemView.setOnLongClickListener(v -> { toggleFavorite(it, h.getBindingAdapterPosition()); return true; });
             h.itemView.setOnKeyListener((v, keyCode, e) -> {
@@ -656,20 +730,10 @@ public class BrowseActivity extends BaseActivity {
             return id == null ? position : id.hashCode();
         }
 
-        /** تنزيل صور الصفوف الثلاثة التالية مسبقاً حتى تظهر فوراً عند التمرير إليها. */
-        private void prefetchAhead(int position) {
-            // صف واحد فقط: ثلاثة صفوف كانت تصطف بمئات طلبات الصور على سيرفر العميل
-            int end = Math.min(shown.size(), position + 1 + COLUMNS);
-            boolean isLive = Models.LIVE.equals(type);
-            for (int i = position + 1; i < end; i++) {
-                Models.Item ahead = shown.get(i);
-                String icon = ahead.icon;
-                if (isLive && (icon == null || icon.trim().isEmpty())) icon = ChannelLogos.logoFor(ahead.safeName());
-                if (icon != null && prefetched.add(icon)) {
-                    if (isLive) Ui.prefetchChannelLogo(BrowseActivity.this, icon);
-                    else Ui.prefetch(BrowseActivity.this, icon);
-                }
-            }
+        @Override
+        public void onViewRecycled(@NonNull VH holder) {
+            com.bumptech.glide.Glide.with(holder.img.getContext().getApplicationContext()).clear(holder.img);
+            super.onViewRecycled(holder);
         }
     }
 }

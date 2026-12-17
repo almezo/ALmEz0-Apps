@@ -1208,7 +1208,9 @@ exports.loginGuard = onCall(async (request) => {
             remainingAttempts: 0,
             // حظر المدير الدائم مقابل القفل المؤقت بعد 3 محاولات: المشغل الأصلي وشاشة الموقع
             // يُغلقان للدائم وحده
-            permanent: !!active.permanent
+            permanent: !!active.permanent,
+            lockScope: active.key.startsWith("ip_") ? "network" : "device",
+            caseCode: rows.find(r => r.key === active.key).data.caseCode || ""
         };
     }
 
@@ -1248,10 +1250,13 @@ exports.loginGuard = onCall(async (request) => {
         status: "counting",
         updatedAt: FieldValue.serverTimestamp()
     }, guardPersonalFields(r.key, cleanPhone, ip, device)), { merge: true });
+    // Opaque support references contain no phone, IP or device identifier.
+    const caseCodes = {};
     const writeLock = (r, seconds, nextTier, tierNo) => batch.set(r.ref, Object.assign({
         key: r.key,
         hw: String(d.hw || "").slice(0, 40),
         attempts: 0,
+        caseCode: (caseCodes[r.key] = "MZ-" + require("node:crypto").randomBytes(5).toString("hex").toUpperCase()),
         tierIndex: nextTier,
         tier: tierNo,
         durationSeconds: seconds,
@@ -1273,7 +1278,8 @@ exports.loginGuard = onCall(async (request) => {
             else writeCounting(ipRow, ipAttempts, 0);
         }
         await batch.commit();
-        const durationSeconds = lockHw ? hwSeconds : GUARD_IP_LOCK_SECONDS;
+        const networkFirst = lockIp && (!lockHw || GUARD_IP_LOCK_SECONDS > hwSeconds);
+        const durationSeconds = networkFirst ? GUARD_IP_LOCK_SECONDS : hwSeconds;
 
         // إشعار أمني فوري للمدير من السيرفر فور تفعيل الحظر لضمان وصوله حتى والتطبيق مغلق
         try {
@@ -1308,7 +1314,9 @@ exports.loginGuard = onCall(async (request) => {
             remainingSeconds: durationSeconds,
             durationSeconds: durationSeconds,
             formattedDuration: guardFormatDuration(durationSeconds),
-            tierIndex: lockHw ? tierIndex : 0,
+            lockScope: networkFirst ? "network" : "device",
+            caseCode: caseCodes[networkFirst ? ipRow.key : hwRow.key],
+            tierIndex: networkFirst ? 0 : tierIndex,
             attempts: GUARD_MAX_ATTEMPTS,
             remainingAttempts: 0
         };
@@ -1510,6 +1518,51 @@ exports.liftLockout = onCall(async (request) => {
     });
     await batch.commit();
     return { ok: true, lifted: refs.length };
+});
+
+/** Release exactly the temporary lock the administrator reviewed. Never clear other scopes. */
+exports.liftTemporaryLockout = onCall(async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "سجّل الدخول أولاً.");
+    const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+    const db = getFirestore();
+    const uid = request.auth.uid;
+    const { key, scope, lockedUntil, caseCode = "" } = request.data || {};
+    const validKey = scope === "device" ? /^hw_[\w-]{1,40}$/ : /^ip_[a-fA-F0-9_]{1,45}$/;
+    if (!["device", "network"].includes(scope) || typeof key !== "string" ||
+        !validKey.test(key) || !Number.isSafeInteger(lockedUntil) || typeof caseCode !== "string") {
+        throw new HttpsError("invalid-argument", "بيانات الحظر غير صحيحة.");
+    }
+    const target = db.collection("security_lockouts").doc(key);
+    const audit = db.collection("activity_logs").doc();
+    return db.runTransaction(async (tx) => {
+        let name = "المدير العام";
+        if (uid !== AI_ADMIN_UID) {
+            const admin = await tx.get(db.collection("admins").doc(uid));
+            if (!admin.exists) throw new HttpsError("permission-denied", "للإدارة فقط.");
+            name = String(admin.data().name || request.auth.token?.name || "المدير").slice(0, 80);
+        }
+        const data = (await tx.get(target)).data();
+        const now = Date.now();
+        if (!data || data.status !== "active" || guardIsPermanent(data) ||
+            data.lockedUntil !== lockedUntil || lockedUntil <= now || (data.caseCode || "") !== caseCode) {
+            throw new HttpsError("failed-precondition", "انتهى الحظر أو تغيّرت حالته. راجع القائمة.");
+        }
+        tx.update(target, {
+            attempts: 0, tier: 0, tierIndex: 0, lockedUntil: 0, status: "lifted_by_admin",
+            liftedBy: uid, liftedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+        });
+        const action = "admin_lift_temporary_lockout";
+        tx.set(audit, {
+            action, category: "security", severity: "info",
+            title: scope === "device" ? "رفع حظر الدخول المؤقت عن جهاز" : "رفع حظر الدخول المؤقت عن شبكة مشتركة",
+            details: { scope, key, caseCode, tier: data.tier || 0, previousExpiry: lockedUntil },
+            user: { uid, name, role: "admin", phone: "" },
+            device: {}, hardwareFingerprint: "", publicIp: logClientIp(request),
+            page: "security-monitor", url: "", clientTime: "", createdAt: now,
+            timestamp: FieldValue.serverTimestamp(), purgeAt: logPurgeAt({ action, category: "security" })
+        });
+        return { ok: true, scope };
+    });
 });
 
 /** تنظيف سجلات الحظر المنتهية (أقدم من 30 يوماً) مع تنظيف السجلات اليومي. */

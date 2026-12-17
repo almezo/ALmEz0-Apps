@@ -6370,61 +6370,64 @@ function formatLockoutSeconds(seconds) {
     return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
 }
 
-function startLockoutCountdown(remainingSeconds, errEl, btn, formattedDuration, tierIndex) {
-    if (lockoutCountdownInterval) {
-        clearInterval(lockoutCountdownInterval);
-    }
-
-    if (typeof listenToDeviceLockoutUpdates === 'function') {
-        listenToDeviceLockoutUpdates();
-    }
-
-    var timeLeft = remainingSeconds;
-    var durationLabel = formattedDuration || 'دقيقة واحدة';
-    var tierNumber = (tierIndex !== undefined ? tierIndex + 1 : 1);
-
-    var phoneInput = document.getElementById('loginPhone');
-    var passInput = document.getElementById('loginPassword');
-    var bannerEl = document.getElementById('loginLockoutBanner');
-    var genErrEl = document.getElementById('loginGeneralError');
-
-    if (genErrEl) { genErrEl.style.display = 'none'; genErrEl.innerText = ''; }
-    if (phoneInput) phoneInput.disabled = true;
-    if (passInput) passInput.disabled = true;
+function startLockoutCountdown(remainingSeconds, errEl, btn, formattedDuration, tierIndex, serverLock) {
+    clearInterval(lockoutCountdownInterval);
+    if (typeof listenToDeviceLockoutUpdates === 'function') listenToDeviceLockoutUpdates();
+    var banner = document.getElementById('loginLockoutBanner');
+    var current = serverLock || checkDeviceLockout();
+    var deadline = Date.now() + remainingSeconds * 1000;
+    var permanent = !!(current.permanent || current.isPermanent);
+    ['loginPhone', 'loginPassword'].forEach(function (id) {
+        var input = document.getElementById(id);
+        if (input) input.disabled = true;
+    });
+    var error = document.getElementById('loginGeneralError');
+    if (error) error.style.display = 'none';
     if (btn) btn.disabled = true;
-
+    if (!banner) return;
+    banner.style.display = 'block';
+    banner.innerHTML = '<div class="lockout-notice"><strong></strong><div class="lockout-explanation"></div>' +
+        '<b dir="ltr" class="lockout-time"></b><div class="lockout-code"></div>' +
+        '<button type="button" class="lockout-check">تحقق من رفع الحظر</button>' +
+        '<div role="status" class="lockout-result"></div></div>';
+    var title = banner.querySelector('strong');
+    var clock = banner.querySelector('.lockout-time');
+    var check = banner.querySelector('.lockout-check');
+    var status = banner.querySelector('.lockout-result');
+    var network = current.lockScope === 'network';
+    title.textContent = permanent ? 'حظر إداري دائم' : network ? 'حظر مؤقت على الشبكة' :
+        'حظر الدخول المؤقت · المستوى ' + ((tierIndex || 0) + 1);
+    banner.querySelector('.lockout-explanation').textContent = permanent ? 'تواصل مع الإدارة لمراجعة الحظر.' :
+        'تكررت محاولات الدخول الخاطئة. انتظر انتهاء العداد أو تواصل مع الإدارة.';
+    banner.querySelector('.lockout-code').textContent = !permanent && current.caseCode ? 'رقم الحالة ' + current.caseCode : '';
+    check.hidden = permanent;
+    check.onclick = async function () {
+        check.disabled = true;
+        status.textContent = 'جارٍ التحقق…';
+        var state = await refreshLoginLock();
+        if (!check.isConnected) return;
+        status.textContent = !state ? 'تعذّر الاتصال. حاول مجدداً.' :
+            state.lockScope === 'network' ? 'ما زال الحظر سارياً على الشبكة.' : 'ما زال الحظر سارياً.';
+        check.disabled = false;
+    };
     function tick() {
-        var currentLock = (typeof checkDeviceLockout === 'function') ? checkDeviceLockout() : { isLocked: true };
-        if (!currentLock.isLocked || timeLeft <= 0) {
-            clearInterval(lockoutCountdownInterval);
-            lockoutCountdownInterval = null;
-            if (phoneInput) phoneInput.disabled = false;
-            if (passInput) passInput.disabled = false;
-            if (bannerEl) {
-                bannerEl.style.display = 'block';
-                bannerEl.innerHTML = '<div style="background: rgba(76, 175, 80, 0.18); border: 1.5px solid #4caf50; border-radius: 10px; padding: 12px; text-align: center; color: #fff;"><i class="fas fa-unlock-alt" style="color: #69f0ae; font-size: 1.4rem; margin-bottom: 4px; display:block;"></i><div style="font-weight: 800; color: #81c784; font-size: 0.98rem;">انتهت فترة الحظر المؤقت بنجاح</div><div style="font-size: 0.84rem; color: #c8e6c9; margin-top: 3px;">يمكنك الآن إعادة إدخال بياناتك بشكل صحيح لتسجيل الدخول.</div></div>';
-            }
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> دخول للحساب';
-            }
+        var seconds = Math.ceil((deadline - Date.now()) / 1000);
+        if (seconds <= 0) {
+            unlockUiImmediately(false);
+            banner.style.display = 'block';
+            banner.textContent = 'انتهت مدة الانتظار. يمكنك إعادة المحاولة.';
             return;
         }
-
-        var timeStr = formatLockoutSeconds(timeLeft);
-        if (bannerEl) {
-            bannerEl.style.display = 'block';
-            bannerEl.innerHTML = '<div style="background: linear-gradient(135deg, rgba(244, 67, 54, 0.25), rgba(183, 28, 28, 0.45)); border: 1.8px solid #ff1744; box-shadow: 0 0 20px rgba(255, 23, 68, 0.35); border-radius: 10px; padding: 14px 12px; text-align: center; color: #fff;"><div style="display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:6px;"><i class="fas fa-shield-alt fa-shake" style="color:#ff5252; font-size:1.35rem;"></i><strong style="font-size:1.05rem; color:#ff8a80;">حظر أمني مؤقت (المستوى ' + tierNumber + ')</strong></div><div style="font-size:0.86rem; color:#cfd8dc; margin-bottom:8px; line-height:1.4;">تم حظر هذا الجهاز لمدة <strong style="color:#ffd54f;">(' + durationLabel + ')</strong> بسبب تكرار إدخال بيانات خاطئة.</div><div style="display:inline-flex; align-items:center; justify-content:center; gap:8px; background:rgba(0,0,0,0.65); border:1px solid rgba(255,82,82,0.45); padding:6px 18px; border-radius:8px; margin-top:2px;"><i class="fas fa-hourglass-half fa-spin" style="color:#ffb74d; font-size:1.1rem;"></i><span style="font-size:1.35rem; font-family:monospace; font-weight:800; color:#fff; letter-spacing:1.5px;">' + timeStr + '</span></div><div style="font-size:0.75rem; color:#b0bec5; margin-top:6px;">⌛ يفتح النظام وتلغى القيود تلقائياً فور انتهاء العداد.</div></div>';
-        }
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-lock"></i> محظور مؤقتاً (' + timeStr + ')';
-        }
-        timeLeft--;
+        clock.textContent = formatLockoutSeconds(seconds);
+        if (btn) btn.textContent = 'محظور مؤقتاً';
     }
-
-    tick();
+    lockoutCountdownInterval = null;
+    if (permanent) {
+        if (btn) btn.textContent = 'حظر إداري';
+        return;
+    }
     lockoutCountdownInterval = setInterval(tick, 1000);
+    tick();
 }
 
 // =============================================
@@ -6704,7 +6707,7 @@ async function handleLogin() {
     if (typeof serverLoginGuard === 'function') {
         var serverState = await serverLoginGuard('check', phone);
         if (serverState && serverState.locked && serverState.remainingSeconds > 0) {
-            startLockoutCountdown(serverState.remainingSeconds, errEl, btn, serverState.formattedDuration, serverState.tierIndex || 0);
+            startLockoutCountdown(serverState.remainingSeconds, errEl, btn, serverState.formattedDuration, serverState.tierIndex || 0, serverState);
             showToast('⛔ الجهاز محظور مؤقتاً من تسجيل الدخول متبقي: ' + formatLockoutSeconds(serverState.remainingSeconds), 'error', 4000);
             return;
         }
@@ -6903,12 +6906,16 @@ async function handleLogin() {
         }
         if (typeof serverLoginGuard === 'function') {
             var srv = await serverLoginGuard('fail', phone);
-            if (srv) lockResult = Object.assign(lockResult, srv, { lockedNow: !!srv.lockedNow });
+            if (srv) lockResult = Object.assign(lockResult, srv, { lockedNow: !!srv.locked });
         }
 
         if (lockResult.lockedNow) {
+                if (lockResult.permanent || (srv && srv.locked && !srv.lockedNow)) {
+                    startLockoutCountdown(lockResult.remainingSeconds, errEl, btn, lockResult.formattedDuration, lockResult.tierIndex, lockResult);
+                    return;
+                }
             // تفعيل الحظر المؤقت مع العداد التنازلي الحي
-            startLockoutCountdown(lockResult.remainingSeconds, errEl, btn, lockResult.formattedDuration, lockResult.tierIndex);
+            startLockoutCountdown(lockResult.remainingSeconds, errEl, btn, lockResult.formattedDuration, lockResult.tierIndex, lockResult);
 
             if (typeof logActivity === 'function') {
                 logActivity({
@@ -6918,6 +6925,8 @@ async function handleLogin() {
                     title: '🚨 حظر أمني مؤقت (' + lockResult.formattedDuration + ') لـ ' + phone,
                     details: Object.assign({
                         attemptedPhone: phone,
+                        caseCode: lockResult.caseCode || '',
+                        lockScope: lockResult.lockScope || '',
                         attempts: 3,
                         tier: lockResult.tierIndex + 1,
                         durationSeconds: lockResult.durationSeconds,

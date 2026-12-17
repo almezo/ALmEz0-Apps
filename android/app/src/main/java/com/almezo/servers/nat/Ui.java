@@ -76,6 +76,11 @@ public final class Ui {
 
     private static volatile boolean imageLoaderReady = false;
 
+    static boolean limitedMemory(Context ctx) {
+        android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+        return am != null && (am.isLowRamDevice() || am.getMemoryClass() <= 128);
+    }
+
     /**
      * إعداد محمّل الصور مرة واحدة قبل أول استخدام. الإعداد الافتراضي لـ Glide يحمّل 4 صور فقط في
      * نفس الوقت، وشعارات القنوات تأتي من عشرات السيرفرات المختلفة،
@@ -91,7 +96,7 @@ public final class Ui {
                 Context app = ctx.getApplicationContext();
                 // 4 اتصالات فقط: لوحات Xtream تعتبر أكثر من ذلك من نفس الـIP هجوماً
                 // وتحظره، وشعارات القنوات تأتي غالباً من سيرفر العميل نفسه.
-                int threads = 4;
+                int threads = limitedMemory(app) ? 3 : 4;
                 GlideBuilder builder = new GlideBuilder()
                         .setSourceExecutor(GlideExecutor.newSourceBuilder().setThreadCount(threads).build())
                         .setDiskCache(new InternalCacheDiskCacheFactory(app, 400L * 1024 * 1024));
@@ -200,26 +205,15 @@ public final class Ui {
                 .into(view);
     }
 
-    /** تنزيل صورة مسبقاً إلى كاش القرص (للأفلام والمسلسلات). */
-    public static void prefetch(Context ctx, String url) {
+    /** Low-priority, activity-scoped disk request. The owning list cancels it when hidden. */
+    static com.bumptech.glide.request.target.Target<java.io.File> prefetch(
+            android.app.Activity owner, String url, boolean live) {
         String u = cleanUrl(url);
-        if (u == null) return;
-        try {
-            Glide.with(ctx.getApplicationContext()).downloadOnly().load(imageUrl(u))
-                    .apply(new RequestOptions().timeout(IMAGE_TIMEOUT_MS).priority(Priority.LOW))
-                    .submit();
-        } catch (Throwable ignored) { }
-    }
-
-    /** تنزيل مسبق لشعارات القنوات إلى كاش القرص بنفس هوية المتصفح ومهلة الملصقات. */
-    public static void prefetchChannelLogo(Context ctx, String url) {
-        String u = cleanUrl(url);
-        if (u == null) return;
-        try {
-            Glide.with(ctx.getApplicationContext()).downloadOnly().load(imageUrl(u))
-                    .apply(new RequestOptions().timeout(CHANNEL_LOGO_TIMEOUT_MS).priority(Priority.LOW))
-                    .submit();
-        } catch (Throwable ignored) { }
+        if (u == null || owner.isDestroyed() || owner.isFinishing()) return null;
+        return Glide.with(owner).downloadOnly().load(imageUrl(u))
+                .apply(new RequestOptions().timeout(live ? CHANNEL_LOGO_TIMEOUT_MS : IMAGE_TIMEOUT_MS)
+                        .priority(Priority.LOW))
+                .preload();
     }
 
     /** "★ 7.5" أو "★ 8" من تقييم العمل. */

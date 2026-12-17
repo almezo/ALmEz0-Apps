@@ -355,9 +355,8 @@ public class DashboardActivity extends BaseActivity {
     }
 
     /** يعيد حساب رقم الجرس من السيرفر (عند وصول إشعار جديد أو بعد فتح الصندوق). */
-    private android.animation.ObjectAnimator matchesPulse;
 
-    /** شارة كرة الجدول: عدد المباريات المهمة اليوم (برتقالية)، وحمراء نابضة أثناء مباراة مهمة مباشرة.
+    /** شارة كرة الجدول: عدد المباريات المهمة اليوم (برتقالية)، وحمراء أثناء مباراة مهمة مباشرة.
      *  الكرة نفسها تبقى بيضاء وسوداء دائماً حتى لا تشبه زر الإشعارات الأحمر. */
     void refreshMatchesBadge() {
         MatchesDialog.stats(this, (n, live) -> {
@@ -367,18 +366,8 @@ public class DashboardActivity extends BaseActivity {
             badge.setBackgroundResource(live ? R.drawable.nat_badge_live : R.drawable.nat_badge_red);
             badge.setTextColor(live ? 0xFFFFFFFF : 0xFF111111);
             badge.setVisibility(live || n > 0 ? View.VISIBLE : View.GONE);
-            if (live && matchesPulse == null) {
-                matchesPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(badge,
-                        android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.45f));
-                matchesPulse.setDuration(700);
-                matchesPulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-                matchesPulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-                matchesPulse.start();
-            } else if (!live && matchesPulse != null) {
-                matchesPulse.cancel();
-                matchesPulse = null;
-                badge.setAlpha(1f);
-            }
+            // A steady red badge keeps the live signal without a permanent redraw loop.
+            badge.setAlpha(1f);
         });
     }
 
@@ -522,10 +511,5 @@ public class DashboardActivity extends BaseActivity {
         ui.removeCallbacks(statusTicker);
     }
 
-    @Override
-    protected void onDestroy() {
-        // نبض "مباشر" لا نهائي: لا يبقى يعمل بعد إغلاق الشاشة
-        if (matchesPulse != null) { matchesPulse.cancel(); matchesPulse = null; }
-        super.onDestroy();
-    }
+
 }

@@ -111,7 +111,8 @@
         })();
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4101.0">
+    <script src="site-performance.js?v=3"></script>
+    <link rel="stylesheet" href="style.css?v=4103.0">
     <!-- تنسيق غطاء الإقلاع هنا لا في سمة style على العنصر: يُقرأ قبل جسم الصفحة فيُرسم
          الغطاء مع أول بكسل كما كان، دون تنسيق مضمّن (تحذير no-inline-styles). -->
     <style>
@@ -271,6 +272,11 @@
 
             function launchIntro() {
                 if (!window.MizoIntro) return;
+                if (document.documentElement.hasAttribute('data-skip-intro') &&
+                    !document.documentElement.classList.contains('mz-app-gate')) {
+                    window.MizoIntro.dismissBootOverlay();
+                    return;
+                }
                 // داخل البرنامج: لا افتتاحية "سيرفرات الميزو" (البرنامج مشغل الميزو فقط). المسجّل ينتقل
                 // للمشغل وافتتاحيته هناك، وغير المسجّل يرى افتتاحية المشغل مرة في الجلسة ثم البوابة.
                 if (document.documentElement.classList.contains('mz-app-gate')) {
@@ -386,6 +392,15 @@
                 <p>جميع الحقوق محفوظة © 2026 - سيرفرات الميزو - ALmEz0</p>
             </div>
             <!-- أيقونات التواصل الاجتماعي -->
+            <section class="site-performance" id="sitePerformance" aria-labelledby="sitePerformanceLabel">
+                <strong id="sitePerformanceLabel">أداء الموقع</strong>
+                <div class="site-performance-options" role="group" aria-labelledby="sitePerformanceLabel">
+                    <button type="button" value="auto" aria-pressed="true">تلقائي</button>
+                    <button type="button" value="lite" aria-pressed="false">أداء خفيف</button>
+                    <button type="button" value="full" aria-pressed="false">جودة كاملة</button>
+                </div>
+                <span id="sitePerformanceHint" role="status"></span>
+            </section>
             <div class="social-icons">
                 <a href="tel:0945772649" title="Call">
                     <i class="fas fa-phone-alt"></i>
@@ -411,10 +426,10 @@
     <script src="screen-adapter.js?v=4070.0"></script>
     <script src="intro.js?v=2.0"></script>
     <script src="app-bridge.js?v=4089.0"></script>
-    <script src="firebase-config.js?v=4105.0"></script>
+    <script src="firebase-config.js?v=4106.0"></script>
     <script src="validation.js?v=4078.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="ui.js?v=4107.0"></script>
+    <script src="ui.js?v=4108.0"></script>
     <script src="whatsapp.js?v=4070.0"></script>
     <script>
         function openPlayerExclusiveModal(autoDownload) {

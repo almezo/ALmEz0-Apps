@@ -1218,7 +1218,9 @@ function showScreen(screenId, isBackNavigation = false) {
         if (savedScroll) {
             const scrollEl = getScrollTarget('vod');
             if (scrollEl) {
+                const view = activeCatalog;
                 setTimeout(() => {
+                    if (!view || view !== activeCatalog) return;
                     scrollEl.scrollTop = parseInt(savedScroll, 10) || 0;
                 }, 30);
             }
@@ -2101,7 +2103,25 @@ window.handleLogin = handleLogin;
  * (mkv ثم avi ثم ts ...) تفتح اتصالاتها والسابقة ما زالت مفتوحة: 7 اتصالات بالسيرفر في ثانية
  * واحدة عند فشل فيلم، وهذا ما يجعل لوحات Xtream تحظر الـIP.
  */
+/** يدعم البرنامج البث المتواصل (.ts) عبر mpegts.js؟ (وضع النت الضعيف: احتياطي كبير في الجهاز) */
+function mizoTsSupported() {
+    try { return typeof mpegts !== 'undefined' && !!mpegts.getFeatureList().mseLivePlayback; } catch (e) { return false; }
+}
+
+/** يسكّر مشغل البث المتواصل واتصاله بالسيرفر (اللوحة تسمح باتصال واحد). */
+function mizoDestroyTs() {
+    const p = window.mpegtsInstance;
+    if (!p) return;
+    window.mpegtsInstance = null;
+    try { if (p._mzTimer) clearInterval(p._mzTimer); } catch (e) { }
+    try { p.pause(); } catch (e) { }
+    try { p.unload(); } catch (e) { }
+    try { p.detachMediaElement(); } catch (e) { }
+    try { p.destroy(); } catch (e) { }
+}
+
 function mizoReleaseVideos() {
+    mizoDestroyTs();
     ['fullscreenVideoContainer', 'liveVideoContainer', 'livePlayerWrapper'].forEach(function (cid) {
         const box = document.getElementById(cid);
         if (!box) return;
@@ -2144,6 +2164,7 @@ function mizoReleaseVideos() {
             if (window.hlsInstance) {
                 try { window.hlsInstance.stopLoad(); } catch (e) { }
             }
+            mizoDestroyTs();
             if (window.vjsPlayer) {
                 try { window.vjsPlayer.pause(); } catch (e) { }
             }
@@ -2159,6 +2180,7 @@ function mizoReleaseVideos() {
         }
 
         // 1. قطع الاتصال القديم فوراً لإرسال إشارة FIN وإغلاق الـ Session في السيرفر
+        mizoDestroyTs();
         if (window.hlsInstance) {
             try {
                 window.hlsInstance.stopLoad();
@@ -2360,8 +2382,11 @@ function playStream(id, type, extension, name, icon) {
     let urlQueue = [];
 
     if (type === 'live') {
-        urlQueue.push(`${hostUrl}/live/${user}/${pass}/${id}.m3u8`);
-        urlQueue.push(`${hostUrl}/live/${user}/${pass}/${id}.ts`);
+        const liveM3u8 = `${hostUrl}/live/${user}/${pass}/${id}.m3u8`, liveTs = `${hostUrl}/live/${user}/${pass}/${id}.ts`;
+        // وضع النت الضعيف: البث المتواصل أولاً (احتياطي كبير في الجهاز، مش محدود بقائمة السيرفر القصيرة)،
+        // ولو السيرفر رفضه نرجعوا لـ m3u8 وحدنا (نفس مشغل أندرويد)
+        if (window.MizoWatchMode && window.MizoWatchMode.useTs()) urlQueue.push(liveTs, liveM3u8);
+        else urlQueue.push(liveM3u8, liveTs);
         urlQueue.push(`${hostUrl}/live/${user}/${pass}/${id}`);
     } else if (type === 'vod') {
         // تشغيل الفيلم داخل المشغل: الصيغة الفعلية للسيرفر أولاً، ثم mp4، ثم مباشر بدون امتداد
@@ -2589,7 +2614,68 @@ function playStream(id, type, extension, name, icon) {
             }
 
 
-            if (isHlsStream && typeof Hls !== 'undefined' && Hls.isSupported()) {
+            const isTsLive = type === 'live' && /\.ts(\?|$)/i.test(streamUrl) && mizoTsSupported();
+            if (isTsLive) {
+                /*
+                 * البث المتواصل (.ts) عبر mpegts.js: اتصال واحد مفتوح والسيرفر يبعث البث كأنه نهر، والاحتياطي
+                 * يتخزن في الجهاز (يقدر يوصل دقيقتين، عكس m3u8 اللي السيرفر يمسح قطعه بعد نص دقيقة). ما فيش
+                 * لحاق بالمباشر: المشغل يكمل من وين وقف، وهذا المطلوب في وضع النت الضعيف.
+                 */
+                const playerEl = window.vjsPlayer.el();
+                const videoTag = (window.vjsPlayer.tech() && window.vjsPlayer.tech().el()) ||
+                    (playerEl && playerEl.querySelector('video')) ||
+                    document.querySelector(`#${containerSelector} video`) ||
+                    document.getElementById(containerSelector);
+                const tsp = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: playUrl }, {
+                    enableWorker: false, // نفس الصفحة (بلا عامل خلفي): أبسط وأضمن مع كل إعدادات البرنامج
+                    enableStashBuffer: true,
+                    stashInitialSize: 384 * 1024,
+                    liveBufferLatencyChasing: false,
+                    liveSync: false,
+                    lazyLoad: false,
+                    autoCleanupSourceBuffer: true,
+                    autoCleanupMaxBackwardDuration: 40,
+                    autoCleanupMinBackwardDuration: 20
+                });
+                window.mpegtsInstance = tsp;
+                if (videoTag) tsp.attachMediaElement(videoTag);
+                tsp.load();
+                let tsPlayed = false, tsRetries = 0, tsLostAt = 0;
+                const TS_RECONNECT_MIN_MS = [1500, 3000, 6000, 12000, 20000];
+                if (videoTag) videoTag.addEventListener('playing', () => { tsPlayed = true; tsRetries = 0; });
+                const tsAhead = () => {
+                    try {
+                        const t = videoTag.currentTime, b = videoTag.buffered;
+                        for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.3 && b.end(i) >= t) return b.end(i) - t;
+                    } catch (e) { }
+                    return 0;
+                };
+                tsp.on(mpegts.Events.ERROR, function (etype, detail, info) {
+                    if (window.mpegtsInstance !== tsp || playToken !== mizoPlayToken) return;
+                    console.warn('[TS] error', etype, detail, info);
+                    if (!tsPlayed) {
+                        // ما اشتغلش من الأول: السيرفر ما يقبلش .ts لهذا الحساب، نكملوا بـ m3u8
+                        if (window.MizoWatchMode) window.MizoWatchMode.markTsRefused();
+                        triggerFallback();
+                        return;
+                    }
+                    if (tsLostAt) return; // إعادة اتصال مجدولة أصلاً
+                    if (tsRetries >= TS_RECONNECT_MIN_MS.length) { triggerFallback(); return; }
+                    // اشتغل وبعدين انقطع الاتصال: نكملوا من الاحتياطي اللي في الجهاز، ونعيدوا الاتصال لما
+                    // يقرب يخلص (إعادة الاتصال تمسح المخزن وتبدا من الآن)، وبفاصل ما يقلّش على المحاولة
+                    tsLostAt = Date.now();
+                    const minWait = TS_RECONNECT_MIN_MS[tsRetries++];
+                    tsp._mzTimer = setInterval(() => {
+                        if (window.mpegtsInstance !== tsp || playToken !== mizoPlayToken) { clearInterval(tsp._mzTimer); return; }
+                        if (Date.now() - tsLostAt < minWait || (tsAhead() > 3 && !videoTag.paused)) return;
+                        clearInterval(tsp._mzTimer);
+                        tsp._mzTimer = null;
+                        tsLostAt = 0;
+                        console.warn('[TS] reconnect #' + tsRetries);
+                        try { tsp.unload(); tsp.load(); const pr = tsp.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { triggerFallback(); }
+                    }, 500);
+                });
+            } else if (isHlsStream && typeof Hls !== 'undefined' && Hls.isSupported()) {
                 const playerEl = window.vjsPlayer.el();
                 const videoTag = (window.vjsPlayer.tech() && window.vjsPlayer.tech().el()) ||
                     (playerEl && playerEl.querySelector('video')) ||
@@ -2888,7 +2974,7 @@ function playStream(id, type, extension, name, icon) {
                         if (oldModal) oldModal.remove();
 
                         const alertHtml = `
-                            <div class="custom-player-alert" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 99999; color: #fff; font-family: inherit; animation: fadeInAlert 0.25s ease;">
+                            <div class="custom-player-alert" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 99999; color: #fff; font-family: inherit; animation: fadeInAlert 0.25s ease;">
                                 <div style="background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; padding: 24px 28px; text-align: center; max-width: 410px; width: 92%; box-shadow: 0 15px 35px rgba(0,0,0,0.85); direction: rtl;">
                                     <div style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 14px;">
                                         <div style="font-size: 26px; color: #38bdf8;"><i class="fas fa-info-circle"></i></div>
@@ -3132,6 +3218,13 @@ function playStream(id, type, extension, name, icon) {
 
                 console.warn("Video.js Error:", mediaErr, "currentT:", currentT, "isSeeking:", isSeeking);
 
+                // البث المتواصل (.ts): mpegts.js يتولى إعادة الاتصال والرجوع لـ m3u8 بنفسه (تعيين المصدر هنا
+                // يفتح اتصالاً ثانياً بالرابط نفسه بلا mpegts)
+                if (window.mpegtsInstance) {
+                    try { player.error(null); } catch (e) { }
+                    return;
+                }
+
                 // إزالة شاشة الخطأ السوداء فوراً من المشغل حتى لا تومض رسالة الخطأ على الشاشة
                 try {
                     player.error(null);
@@ -3326,7 +3419,7 @@ function logout() {
     if (oldModal) oldModal.remove();
 
     const logoutHtml = `
-        <div class="custom-logout-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.9); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999999; color: #fff; font-family: inherit;">
+        <div class="custom-logout-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999999; color: #fff; font-family: inherit;">
             <div class="custom-logout-box" style="background: #161b22; border: 1.5px solid rgba(255,255,255,0.18); border-radius: 24px; padding: 45px 50px; text-align: center; max-width: 540px; width: 92%; box-shadow: 0 30px 80px rgba(0,0,0,0.95);">
                 <div style="font-size: 70px; color: #f59e0b; margin-bottom: 20px;"><i class="fas fa-exclamation-triangle"></i></div>
                 <h3 style="margin: 0 0 16px 0; font-size: 30px; color: #fff; font-weight: bold;">تسجيل الخروج</h3>
@@ -3413,6 +3506,8 @@ function logout() {
         state.streams = [];
         state.activeCategory = null;
         state.activeTab = null;
+    ++catalogRevision;
+    clearCatalogItems();
 
         // 4. إخفاء شريط التنقل العلوي
         const navEl = document.getElementById('dashboard-nav');
@@ -3489,32 +3584,10 @@ function switchTab(tabId, element) {
     } else if (tabId === 'movies') {
         showScreen('vod-screen');
         sessionStorage.setItem('sp_active_cat_vod', 'recent');
-        const vodGrid = document.getElementById('vodGrid');
-        if (vodGrid) {
-            vodGrid.innerHTML = `
-                <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:350px; color:#fff;">
-                    <i class="fas fa-spinner fa-spin" style="font-size:45px; color:#e5b935; margin-bottom:15px;"></i>
-                    <span style="font-size:22px; font-weight:bold;">جاري تحميل الأفلام...</span>
-                </div>
-            `;
-            const scrollEl = getScrollTarget('vod');
-            if (scrollEl) scrollEl.scrollTop = 0;
-        }
         loadCategories('get_vod_categories', 'vod');
     } else if (tabId === 'series') {
         showScreen('vod-screen');
         sessionStorage.setItem('sp_active_cat_series', 'recent');
-        const vodGrid = document.getElementById('vodGrid');
-        if (vodGrid) {
-            vodGrid.innerHTML = `
-                <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:350px; color:#fff;">
-                    <i class="fas fa-spinner fa-spin" style="font-size:45px; color:#e5b935; margin-bottom:15px;"></i>
-                    <span style="font-size:22px; font-weight:bold;">جاري تحميل المسلسلات...</span>
-                </div>
-            `;
-            const scrollEl = getScrollTarget('vod');
-            if (scrollEl) scrollEl.scrollTop = 0;
-        }
         loadCategories('get_series_categories', 'series');
     } else if (tabId === 'profile') {
         showScreen('profile-screen');
@@ -3788,13 +3861,18 @@ function updateCardTimestamps() {
         const el = document.getElementById('lastUpdated' + key);
         if (el) {
             const ts = parseInt(localStorage.getItem('sp_last_updated_' + type) || '0', 10);
-            el.innerText = formatRelativeTimeArabic(ts);
+            const label = formatRelativeTimeArabic(ts);
+            if (el.textContent !== label) el.textContent = label;
         }
     });
 }
 
 // تحديث التوقيتات النسبية كل 15 ثانية تلقائياً
-setInterval(updateCardTimestamps, 15000);
+function refreshVisibleTimestamps() {
+    if (!document.hidden && currentScreenId === 'dashboard-screen') updateCardTimestamps();
+}
+setInterval(refreshVisibleTimestamps, 15000);
+document.addEventListener('visibilitychange', refreshVisibleTimestamps);
 
 let isSequentialSyncRunning = false;
 
@@ -4107,6 +4185,35 @@ async function proxyFetch(apiUrl, useCache = true) {
 // 1. دالة تحميل الأقسام (مصححة)
 // ==========================================
 async function loadCategories(action, type) {
+    if (type === 'movies') type = 'vod';
+    const catalog = ++catalogRevision;
+    const owner = mizoCacheUser();
+    clearCatalogItems();
+    const initial = streamRevision;
+    showCatalogLoading(type);
+    const selections = new Map();
+    function bindCategory(el, id, name) {
+        function select(keepSearch) {
+            if (!valid()) return;
+            if (id === 'moments') {
+                if (window.MizoMoments) window.MizoMoments.open();
+                return;
+            }
+            sessionStorage.setItem('sp_active_cat_' + type, id);
+            container.querySelectorAll('.list-item').forEach(i => i.classList.remove('active'));
+            el.classList.add('active');
+            if (type === 'live' && !keepSearch) {
+                const title = document.getElementById('liveItemsCategoryTitle');
+                if (title) title.innerText = name || 'القنوات';
+            }
+            const action = type === 'live' ? 'get_live_streams' : type === 'vod' ? 'get_vod_streams' : 'get_series';
+            loadStreams(action, id, type, keepSearch);
+        }
+        selections.set(el, select);
+        el.onclick = () => select(false);
+    }
+    currentSortContext = type;
+    const valid = () => catalog === catalogRevision && owner === mizoCacheUser();
     const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
     const user = encodeURIComponent(state.username);
     const pass = encodeURIComponent(state.password);
@@ -4153,30 +4260,13 @@ async function loadCategories(action, type) {
             <span class="cat-name">${mzEsc(cat.name)}</span>
             <span class="cat-count" data-cat-id="${mzEsc(cat.id)}">${displayVal}</span>
         `;
-        el.onclick = () => {
-            // «لحظاتي» نافذة مستقلة: ما تغيّرش القسم المعروض
-            if (cat.id === 'moments') {
-                if (window.MizoMoments) window.MizoMoments.open();
-                return;
-            }
-            sessionStorage.setItem('sp_active_cat_' + type, cat.id);
-            document.querySelectorAll(`#${container.id} .list-item`).forEach(i => i.classList.remove('active'));
-            el.classList.add('active');
-
-            if (type === 'live') {
-                const titleEl = document.getElementById('liveItemsCategoryTitle');
-                if (titleEl) titleEl.innerText = cat.name || 'القنوات';
-                loadStreams('get_live_streams', cat.id, 'live');
-            } else {
-                let stAction = type === 'vod' ? 'get_vod_streams' : 'get_series';
-                loadStreams(stAction, cat.id, type);
-            }
-        };
+        bindCategory(el, cat.id, cat.name);
         container.appendChild(el);
     });
 
     try {
         const categories = await proxyFetch(url);
+        if (!valid()) return;
 
         categories.forEach(cat => {
             const rawName = (cat.category_name || '').trim().toUpperCase();
@@ -4204,20 +4294,7 @@ async function loadCategories(action, type) {
                 <span class="cat-name">${mzEsc(cat.category_name)}</span>
                 <span class="cat-count" data-cat-id="${mzEsc(cat.category_id)}">${displayCount}</span>
             `;
-            el.onclick = () => {
-                sessionStorage.setItem('sp_active_cat_' + type, cat.category_id);
-                document.querySelectorAll(`#${container.id} .list-item`).forEach(i => i.classList.remove('active'));
-                el.classList.add('active');
-
-                if (type === 'live') {
-                    const titleEl = document.getElementById('liveItemsCategoryTitle');
-                    if (titleEl) titleEl.innerText = cat.category_name || 'القنوات';
-                    loadStreams('get_live_streams', cat.category_id, 'live');
-                } else {
-                    let stAction = type === 'vod' ? 'get_vod_streams' : 'get_series';
-                    loadStreams(stAction, cat.category_id, type);
-                }
-            };
+            bindCategory(el, cat.category_id, cat.category_name);
             container.appendChild(el);
         });
 
@@ -4226,9 +4303,10 @@ async function loadCategories(action, type) {
         } catch (e) { }
 
         setTimeout(() => {
-            fetchCategoryCounts(type, container.id);
+            if (valid()) fetchCategoryCounts(type, container.id, catalog, owner);
         }, 1200);
 
+        if (streamRevision !== initial) return;
         const savedCatId = sessionStorage.getItem('sp_active_cat_' + type);
         let defaultClicked = false;
 
@@ -4240,7 +4318,7 @@ async function loadCategories(action, type) {
                 return countSpan && countSpan.getAttribute('data-cat-id') === String(savedCatId);
             });
             if (savedCatEl) {
-                savedCatEl.click();
+                selections.get(savedCatEl)(!!searchTerm);
                 defaultClicked = true;
             }
         }
@@ -4249,11 +4327,13 @@ async function loadCategories(action, type) {
             // فتح أول قسم فعلي مباشر يحتوي على محتويات سريعة التحميل
             const firstReal = container.querySelector('.list-item:not(.special-category)') || container.querySelector('.list-item');
             if (firstReal) {
-                firstReal.click();
+                selections.get(firstReal)(!!searchTerm);
                 defaultClicked = true;
             }
         }
     } catch (e) {
+        if (!valid() || streamRevision !== initial) return;
+        showCatalogFailure(type, () => loadCategories(action, type));
         console.error("Load Categories Error:", e);
         container.innerHTML = '<div class="empty-state">فشل في تحميل الأقسام</div>';
     }
@@ -4407,12 +4487,12 @@ async function getAllCategoriesForType(type) {
 }
 window.getAllCategoriesForType = getAllCategoriesForType;
 
-async function fetchCategoryCounts(type, containerId) {
+async function fetchCategoryCounts(type, containerId, catalog, owner) {
     let action = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
 
     try {
         const streams = await getAllStreamsForType(type, action);
-        if (!Array.isArray(streams)) return;
+        if (catalog !== catalogRevision || owner !== mizoCacheUser() || !Array.isArray(streams)) return;
 
         const counts = {};
         streams.forEach(s => {
@@ -4478,32 +4558,57 @@ async function fetchCategoryCounts(type, containerId) {
 // ==========================================
 // 3. دالة تحميل المحتوى الفورية الذكية
 // ==========================================
-async function loadStreams(action, categoryId, type) {
+function showCatalogLoading(type) {
+    catalogPending = true;
+    catalogRetry = null;
+    if (searchTerm) return;
+    disposeCatalog();
+    const grid = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
+    if (!grid) return;
+    const title = type === 'live' ? 'القنوات' : type === 'series' ? 'المسلسلات' : 'الأفلام';
+    grid.innerHTML = '<div role="status" style="grid-column:1/-1;text-align:center;padding:60px 0;color:white">' +
+        '<i class="fas fa-spinner fa-spin" style="font-size:45px;color:#e5b935"></i>' +
+        '<div style="font-size:22px;margin-top:15px">جاري تحميل ' + title + '...</div></div>';
+    getScrollTarget(type).scrollTop = 0;
+}
+
+function showCatalogFailure(type, retry) {
+    catalogPending = false;
+    catalogRetry = retry;
+    if (searchTerm) return;
+    disposeCatalog();
+    const container = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
+    if (!container) return;
+    const retryHtml = `
+        <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:300px; color:#fff; text-align:center; padding: 20px;">
+            <i class="fas fa-exclamation-triangle" style="font-size:50px; color:#ef4444; margin-bottom:16px;"></i>
+            <span style="font-size:22px; font-weight:bold; margin-bottom:14px;">تعذر تحميل المحتوى حالياً</span>
+            <button class="btn-primary" style="background:#22c55e; color:#fff; border:none; padding:12px 28px; border-radius:10px; font-weight:bold; cursor:pointer; font-size:16px;">
+                <i class="fas fa-redo-alt"></i> إعادة المحاولة
+            </button>
+        </div>
+    `;
+    container.innerHTML = retryHtml;
+    container.querySelector('button').onclick = retry;
+}
+
+function restoreCatalog(type) {
+    searchResults = null;
+    if (catalogPending) showCatalogLoading(type);
+    else if (catalogRetry) showCatalogFailure(type, catalogRetry);
+    else renderItems(currentItemsArray, type);
+}
+
+async function loadStreams(action, categoryId, type, keepSearch = false) {
+    if (!keepSearch) clearCatalogItems();
+    const request = keepSearch ? ++streamRevision : streamRevision;
+    const owner = mizoCacheUser();
+    const valid = () => request === streamRevision && owner === mizoCacheUser();
+    currentSortContext = type;
     const specialIds = ['all', 'favs', 'continue', 'recent'];
     const cacheKey = `${mizoCacheUser()}_${action}`;
 
-    let container = '';
-    const loadingHtml = `
-        <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:300px; color:#fff;">
-            <i class="fas fa-spinner fa-spin" style="font-size:45px; color:#e5b935; margin-bottom:15px;"></i>
-            <span style="font-size:24px; font-weight:bold;">جاري التحميل...</span>
-        </div>
-    `;
-
-    if (type === 'live') {
-        container = document.getElementById('liveChannels');
-        if (container) {
-            container.innerHTML = loadingHtml;
-            container.scrollTop = 0;
-        }
-    } else {
-        container = document.getElementById('vodGrid');
-        if (container) {
-            container.innerHTML = loadingHtml;
-            container.scrollTop = 0;
-            if (container.parentElement) container.parentElement.scrollTop = 0;
-        }
-    }
+    showCatalogLoading(type);
 
     try {
         let items = [];
@@ -4511,6 +4616,7 @@ async function loadStreams(action, categoryId, type) {
         if (specialIds.includes(categoryId) || (globalStreamsCache[cacheKey] && Array.isArray(globalStreamsCache[cacheKey].data)) || globalStreamsInFlight[cacheKey]) {
             const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000));
             const allStreams = await Promise.race([getAllStreamsForType(type, action), timeoutPromise]);
+            if (!valid()) return;
             if (specialIds.includes(categoryId)) {
                 items = [...allStreams];
             } else {
@@ -4522,6 +4628,7 @@ async function loadStreams(action, categoryId, type) {
             const pass = encodeURIComponent(state.password);
             let url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}&category_id=${categoryId}`;
             let itemsRaw = await proxyFetch(url);
+            if (!valid()) return;
             items = Array.isArray(itemsRaw) ? itemsRaw : [];
         }
         if (!Array.isArray(items)) {
@@ -4536,7 +4643,7 @@ async function loadStreams(action, categoryId, type) {
 
         const activeCat = document.querySelector(`#${type === 'live' ? 'liveCategories' : 'vodCategories'} .list-item.active .cat-name`);
         const catName = activeCat ? activeCat.innerText : '';
-        if (type === 'live' && catName) {
+        if (type === 'live' && catName && !searchTerm) {
             const titleEl = document.getElementById('liveItemsCategoryTitle');
             if (titleEl) titleEl.innerText = catName;
         }
@@ -4598,19 +4705,12 @@ async function loadStreams(action, categoryId, type) {
             localStorage.setItem(cKey, JSON.stringify(curCounts));
         } catch (e) { }
 
-        renderItems(currentItemsArray, type);
+        catalogPending = false;
+        if (!searchTerm) renderItems(currentItemsArray, type);
     } catch (e) {
+        if (!valid()) return;
         console.error("Load Streams Error:", e);
-        const retryHtml = `
-            <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:300px; color:#fff; text-align:center; padding: 20px;">
-                <i class="fas fa-exclamation-triangle" style="font-size:50px; color:#ef4444; margin-bottom:16px;"></i>
-                <span style="font-size:22px; font-weight:bold; margin-bottom:14px;">تعذر تحميل المحتوى حالياً</span>
-                <button class="btn-primary" style="background:#22c55e; color:#fff; border:none; padding:12px 28px; border-radius:10px; font-weight:bold; cursor:pointer; font-size:16px;" onclick="loadStreams('${action}', '${categoryId}', '${type}')">
-                    <i class="fas fa-redo-alt"></i> إعادة المحاولة
-                </button>
-            </div>
-        `;
-        if (container) container.innerHTML = retryHtml;
+        showCatalogFailure(type, () => loadStreams(action, categoryId, type));
     }
 }
 
@@ -5724,10 +5824,12 @@ function toggleHideNames() {
     const grid = document.getElementById('vodGrid');
     if (grid) {
         grid.classList.toggle('hide-vod-names');
+        if (activeCatalog && activeCatalog.schedule) activeCatalog.schedule();
     }
 }
 
 function openSortModal(context) {
+    if (context === 'vod' && state.activeTab === 'series') context = 'series';
     currentSortContext = context;
 
     // Hide 'Recently Added' option for live TV
@@ -5752,12 +5854,13 @@ function applySort() {
     const option = document.querySelector('input[name="sortOption"]:checked').value;
     document.getElementById('sortModal').classList.add('hidden');
 
-    if (currentItemsArray.length === 0) return;
+    const source = searchTerm ? (searchResults || []) : originalItemsArray;
+    if (!source.length) return;
 
-    let sorted = [...currentItemsArray];
+    let sorted = [...source];
 
     if (option === 'default') {
-        sorted = [...originalItemsArray];
+        sorted = [...source];
     } else if (option === 'added') {
         const parseAddedTime = (item) => {
             if (!item) return 0;
@@ -5788,6 +5891,7 @@ function applySort() {
         sorted.sort((a, b) => (b.name || '').localeCompare(a.name || ''));
     }
 
+    if (!searchTerm) currentItemsArray = sorted;
     renderItems(sorted, currentSortContext);
 }
 
@@ -5805,6 +5909,22 @@ const OFFSCREEN_IMG_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP/
 // aspect-ratio أو padding-bottom النسبية.
 const CHANNEL_POSTER_SPACER_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='3' viewBox='0 0 2 3'%3E%3C/svg%3E";
 const offscreenImageObservers = new WeakMap();
+// Limit look-ahead on devices with less memory or fewer CPU cores.
+const compactImageBuffer = (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
+    (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2);
+const eagerPosters = compactImageBuffer ? 5 : 10;
+function posterSource(src, priority, observer) {
+    const url = mzEsc(src);
+    return priority || !observer ? 'src="' + url + '"' :
+        'src="' + OFFSCREEN_IMG_PLACEHOLDER + '" data-unloaded-src="' + url + '"';
+}
+function resetImageObserver(root) {
+    const old = root && offscreenImageObservers.get(root);
+    if (old) {
+        old.disconnect();
+        offscreenImageObservers.delete(root);
+    }
+}
 
 function getOffscreenImageObserver(rootEl) {
     if (!rootEl || typeof IntersectionObserver === 'undefined') return null;
@@ -5813,6 +5933,7 @@ function getOffscreenImageObserver(rootEl) {
     const observer = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
             const img = entry.target;
+            if (!img.isConnected || offscreenImageObservers.get(rootEl) !== observer) return;
             if (entry.isIntersecting) {
                 if (img.dataset.unloadedSrc) {
                     img.src = img.dataset.unloadedSrc;
@@ -5826,7 +5947,7 @@ function getOffscreenImageObserver(rootEl) {
     }, {
         root: rootEl,
         // هامش أمان كبير جداً كي لا تُفرَّغ أي صورة قريبة من حافة الشاشة (تُفرَّغ فقط الأبعد بكثير)
-        rootMargin: '1200px 0px 1200px 0px',
+        rootMargin: compactImageBuffer ? '280px 0px' : '640px 0px',
         threshold: 0
     });
 
@@ -5834,21 +5955,52 @@ function getOffscreenImageObserver(rootEl) {
     return observer;
 }
 
-function watchImageForOffscreenUnload(img, rootEl) {
-    try {
-        const observer = getOffscreenImageObserver(rootEl);
-        if (observer) observer.observe(img);
-    } catch (e) { }
+// Each new section invalidates its pending category, count and item requests.
+// Searching a section leaves its base items available for the clear button.
+let catalogRevision = 0;
+let streamRevision = 0;
+let mzSearchSeq = 0;
+let catalogSearchTimer = null;
+let searchTerm = '';
+let catalogPending = false;
+let catalogRetry = null;
+let searchResults = null;
+let activeCatalog = null;
+
+function cancelCatalogSearch() {
+    ++mzSearchSeq;
+    clearTimeout(catalogSearchTimer);
+    searchTerm = '';
+    searchResults = null;
+    for (const id of ['searchLiveItems', 'searchVodItems']) {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+    }
 }
 
-// ==========================================
-// PROGRESSIVE CHUNKED RENDERING ENGINE
-// ==========================================
-let activeRenderList = [];
-let activeRenderType = '';
-let activeRenderOffset = 0;
-const RENDER_CHUNK_SIZE = 25;
-let isAppendingChunk = false;
+function clearCatalogItems() {
+    ++streamRevision;
+    catalogPending = false;
+    catalogRetry = null;
+    cancelCatalogSearch();
+    currentItemsArray = [];
+    originalItemsArray = [];
+    disposeCatalog();
+}
+
+function disposeCatalog() {
+    const view = activeCatalog;
+    if (!view) return;
+    activeCatalog = null;
+    cancelAnimationFrame(view.frame);
+    if (view.resize) view.resize.disconnect();
+    view.scroller.removeEventListener('scroll', view.schedule);
+    window.removeEventListener('resize', view.schedule);
+    resetImageObserver(view.scroller);
+    view.nodes.clear();
+    view.grid.textContent = '';
+}
+
 
 /**
  * شعارات القنوات من الفهرس المدمج — نفس نظام ChannelLogos في تطبيق أندرويد.
@@ -6037,79 +6189,136 @@ function getScrollTarget(type) {
     return (grid && grid.parentElement) ? grid.parentElement : grid;
 }
 
-function handleInfiniteScroll() {
-    if (isAppendingChunk) return;
-    const st = getScrollTarget(activeRenderType);
-    if (!st) return;
-    const remaining = st.scrollHeight - (st.scrollTop + st.clientHeight);
-    if (remaining <= 800) {
-        appendNextItemChunk();
+// Count the resolved CSS tracks, not a screen-width approximation. Live list mode
+// has one column. The measured row stride includes the gap and ignores hover scale.
+function catalogColumns(grid) {
+    const tracks = getComputedStyle(grid).gridTemplateColumns;
+    if (!tracks || tracks === 'none') return 1;
+    return tracks.trim().split(/\s+/).length;
+}
+
+function catalogSpacer() {
+    const spacer = document.createElement('div');
+    spacer.setAttribute('aria-hidden', 'true');
+    spacer.style.cssText = 'grid-column:1/-1;pointer-events:none;overflow:hidden;';
+    return spacer;
+}
+
+// Keep the full scroll range but only mount nearby rows. Preserve overlapping
+// nodes so moving by one row never reloads the visible images or steals focus.
+function drawCatalogRange(view, start, end) {
+    const { grid, nodes, top, bottom, items, columns, stride, gap } = view;
+    if (start === view.start && end === view.end && !view.remeasure) return;
+    const imageObserver = getOffscreenImageObserver(view.scroller);
+    const oldStart = view.start;
+    const oldEnd = view.end;
+    for (const [index, card] of nodes) {
+        if (index >= start && index < end) continue;
+        const image = card.querySelector('.channel-poster-img, .channel-icon, .vod-poster');
+        if (image && imageObserver) imageObserver.unobserve(image);
+        card.remove();
+        nodes.delete(index);
+    }
+    const overlap = start < oldEnd && end > oldStart;
+    if (!overlap) {
+        grid.insertBefore(buildCatalogCards(view, start, end, imageObserver), bottom);
+    } else {
+        if (start < oldStart) grid.insertBefore(buildCatalogCards(view, start, oldStart, imageObserver), nodes.get(oldStart));
+        if (end > oldEnd) grid.insertBefore(buildCatalogCards(view, oldEnd, end, imageObserver), bottom);
+    }
+    view.start = start;
+    view.end = end;
+    const space = (node, rows) => {
+        node.style.display = rows && stride ? 'block' : 'none';
+        node.style.height = Math.max(0, rows * stride - gap) + 'px';
+    };
+    space(top, start / columns);
+    space(bottom, Math.ceil((items.length - end) / columns));
+    view.remeasure = false;
+}
+
+function updateCatalogWindow(view, targetIndex) {
+    if (!view || view !== activeCatalog || !view.scroller.clientHeight || !view.items.length) return;
+    const { grid, scroller, items } = view;
+    const columns = catalogColumns(grid);
+    const first = view.nodes.get(view.start);
+    const sampleRows = Math.min(4, Math.floor((view.end - view.start - 1) / columns));
+    const sample = view.nodes.get(view.start + sampleRows * columns);
+    if (!first || !sample || sampleRows < 1) return;
+    const measured = (sample.offsetTop - first.offsetTop) / sampleRows;
+    const stride = Math.abs(measured - view.stride) < 0.5 ? view.stride : measured;
+    if (!(stride > 0)) return;
+    const oldIndex = view.stride ? Math.floor(scroller.scrollTop / view.stride) * view.columns : 0;
+    const resized = view.stride && (view.columns !== columns || view.stride !== stride);
+    view.remeasure = !view.stride || resized;
+    view.columns = columns;
+    view.stride = stride;
+    view.gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+    const totalRows = Math.ceil(items.length / columns);
+    const visible = Math.ceil(scroller.clientHeight / stride) + 1;
+    const buffer = compactImageBuffer ? 3 : 6;
+    const rows = visible + buffer * 2;
+    const focused = resized && grid.querySelector('.tv-focused[data-render-index]');
+    const anchor = focused ? Number(focused.dataset.renderIndex) : oldIndex;
+    const at = targetIndex != null ? Math.floor(targetIndex / columns) :
+        resized ? Math.floor(anchor / columns) : Math.floor(scroller.scrollTop / stride);
+    const startRow = Math.max(0, Math.min(totalRows - rows, at - buffer));
+    drawCatalogRange(view, startRow * columns, Math.min(items.length, (startRow + rows) * columns));
+    if (resized) {
+        const top = Math.floor(anchor / columns) * stride;
+        try { scroller.scrollTo({ top, behavior: 'instant' }); }
+        catch (_) { scroller.scrollTop = top; }
     }
 }
 
 function renderItems(items, type) {
-    const gridContainer = type === 'live' ? document.getElementById('liveChannels') : document.getElementById('vodGrid');
-    if (!gridContainer) return;
-
+    const grid = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
+    const scroller = getScrollTarget(type);
+    if (!grid || !scroller) return;
+    disposeCatalog();
     if (type === 'live') {
-        const isGridMode = document.body.classList.contains('platform-android') || (window.AlMeZ0App && window.AlMeZ0App.isAndroid) || !!window.AndroidNativeBridge || document.body.classList.contains('tv-device-mode');
-        if (isGridMode) {
-            gridContainer.classList.add('channels-grid-mode');
-        } else {
-            gridContainer.classList.remove('channels-grid-mode');
-        }
+        const gridMode = document.body.classList.contains('platform-android') ||
+            (window.AlMeZ0App && window.AlMeZ0App.isAndroid) || window.AndroidNativeBridge ||
+            document.body.classList.contains('tv-device-mode');
+        grid.classList.toggle('channels-grid-mode', !!gridMode);
     }
-
-    const scrollTarget = getScrollTarget(type);
-    if (scrollTarget) {
-        scrollTarget.scrollTop = 0;
-    }
-
-    gridContainer.innerHTML = '';
-    activeRenderList = Array.isArray(items) ? items : [];
-    activeRenderType = type;
-    activeRenderOffset = 0;
-
-    // Attach scroll listener directly to the element with overflow-y: auto
-    if (scrollTarget && !scrollTarget._hasInfiniteScroll) {
-        scrollTarget._hasInfiniteScroll = true;
-        scrollTarget.addEventListener('scroll', handleInfiniteScroll, { passive: true });
-    }
-
-    // Attach to window as global listener
-    if (!window._hasGlobalInfiniteScroll) {
-        window._hasGlobalInfiniteScroll = true;
-        window.addEventListener('scroll', handleInfiniteScroll, { passive: true });
-    }
-
-    // Render initial batch of items immediately (25 for VOD/Series, 50 for live)
-    appendNextItemChunk(type === 'live' ? 50 : 25);
-
-    // If screen has high resolution and hasn't formed a scrollbar yet, append another batch
-    setTimeout(() => {
-        const st = getScrollTarget(activeRenderType);
-        if (st && st.scrollHeight <= st.clientHeight + 300 && activeRenderOffset < activeRenderList.length) {
-            appendNextItemChunk(type === 'live' ? 50 : 25);
-        }
-    }, 60);
-}
-
-function appendNextItemChunk(customSize) {
-    const chunkSize = customSize || RENDER_CHUNK_SIZE;
-    if (activeRenderOffset >= activeRenderList.length || isAppendingChunk) return;
-    isAppendingChunk = true;
-
-    const container = activeRenderType === 'live' ? document.getElementById('liveChannels') : document.getElementById('vodGrid');
-    if (!container) {
-        isAppendingChunk = false;
+    grid.textContent = '';
+    const view = activeCatalog = {
+        type, grid, scroller, items: Array.isArray(items) ? items : [], nodes: new Map(),
+        top: catalogSpacer(), bottom: catalogSpacer(), start: 0, end: 0,
+        columns: catalogColumns(grid), stride: 0, gap: 0, frame: 0
+    };
+    if (!view.items.length) {
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">لا توجد نتائج</div>';
         return;
     }
+    grid.appendChild(view.top);
+    grid.appendChild(view.bottom);
+    drawCatalogRange(view, 0, Math.min(view.items.length, Math.max(25, view.columns * 5)));
+    scroller.scrollTop = 0;
+    updateCatalogWindow(view);
+    view.schedule = () => {
+        if (view.frame || activeCatalog !== view) return;
+        view.frame = requestAnimationFrame(() => {
+            view.frame = 0;
+            updateCatalogWindow(view);
+        });
+    };
+    scroller.addEventListener('scroll', view.schedule, { passive: true });
+    window.addEventListener('resize', view.schedule);
+    if (typeof ResizeObserver !== 'undefined') {
+        view.resize = new ResizeObserver(view.schedule);
+        view.resize.observe(scroller);
+    }
+    view.schedule();
+}
 
-    const chunk = activeRenderList.slice(activeRenderOffset, activeRenderOffset + chunkSize);
+function buildCatalogCards(view, start, end, imageObserver) {
+    const { grid: container, type, items } = view;
+    const chunk = items.slice(start, end);
     const fragment = document.createDocumentFragment();
-    const unloadRootEl = getScrollTarget(activeRenderType);
 
-    if (activeRenderType === 'live') {
+    if (type === 'live') {
         const isAndroidAppPlatform = document.body.classList.contains('platform-android') || (window.AlMeZ0App && window.AlMeZ0App.isAndroid) || !!window.AndroidNativeBridge || document.body.classList.contains('tv-device-mode');
         const savedLive = sessionStorage.getItem('sp_last_live_stream');
         let savedLiveObj = null;
@@ -6127,7 +6336,7 @@ function appendNextItemChunk(customSize) {
 
             // لا شعار من السيرفر: نكمله من الفهرس المدمج باسم القناة
             const iconSrc = cleanImageUrl(item.stream_icon || mizoChannelLogo(item.name));
-            const isPriority = (activeRenderOffset + index) < 15;
+            const isPriority = (start + index) < eagerPosters;
             const loadingAttr = isPriority ? 'eager' : 'lazy';
             const fetchPriorityAttr = isPriority ? 'fetchpriority="high"' : 'fetchpriority="low"';
 
@@ -6143,7 +6352,7 @@ function appendNextItemChunk(customSize) {
                 el.innerHTML = `
                     <div class="channel-poster-box">
                         <img class="channel-poster-spacer" src="${CHANNEL_POSTER_SPACER_SRC}" alt="" aria-hidden="true">
-                        <img src="${mzEsc(iconSrc)}" class="channel-poster-img" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
+                        <img ${posterSource(iconSrc, isPriority, imageObserver)} class="channel-poster-img" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
                     </div>
                     <div class="vod-info">
                         <div class="vod-title" title="${mzEsc(item.name || '')}">${mzEsc(item.name || '')}</div>
@@ -6155,7 +6364,7 @@ function appendNextItemChunk(customSize) {
                     el.classList.add('active');
                 }
                 el.innerHTML = `
-                    <img src="${mzEsc(iconSrc)}" class="channel-icon" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
+                    <img ${posterSource(iconSrc, isPriority, imageObserver)} class="channel-icon" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
                     <span>${mzEsc(item.name || '')}</span>
                 `;
             }
@@ -6163,13 +6372,15 @@ function appendNextItemChunk(customSize) {
             // نستهدف صورة الشعار تحديداً وليس أول صورة في البطاقة: أول صورة الآن هي صورة المقاس
             // الشفافة، ولو فُرِّغت واستُبدلت بصورة 1×1 لتغيّر ارتفاع البطاقة أثناء التمرير
             const elImg = el.querySelector('.channel-poster-img, .channel-icon');
-            if (elImg) watchImageForOffscreenUnload(elImg, unloadRootEl);
+            if (elImg && imageObserver) imageObserver.observe(elImg);
+            el.dataset.renderIndex = String(start + index);
 
             el.onclick = () => {
-                document.querySelectorAll('#liveChannels .vod-card, #liveChannels .live-card, #liveChannels .list-item').forEach(i => i.classList.remove('active'));
+                container.querySelectorAll('.vod-card.active, .live-card.active, .list-item.active').forEach(i => i.classList.remove('active'));
                 el.classList.add('active');
                 playStream(item.stream_id, 'live', 'm3u8', item.name, item.stream_icon);
             };
+            view.nodes.set(start + index, el);
             fragment.appendChild(el);
         });
     } else {
@@ -6182,42 +6393,39 @@ function appendNextItemChunk(customSize) {
             const cover = cleanImageUrl(rawCover);
             const ext = item.container_extension || 'mp4';
 
-            const isPriority = (activeRenderOffset + index) < 15;
+            const isPriority = (start + index) < eagerPosters;
             const loadingAttr = isPriority ? 'eager' : 'lazy';
             const fetchPriorityAttr = isPriority ? 'fetchpriority="high"' : 'fetchpriority="low"';
 
             card.innerHTML = `
-                <img src="${mzEsc(cover)}" class="vod-poster" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
+                <img ${posterSource(cover, isPriority, imageObserver)} class="vod-poster" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
                 <div class="vod-info">
                     <div class="vod-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
                 </div>
             `;
             const cardImg = card.querySelector('img');
-            if (cardImg) watchImageForOffscreenUnload(cardImg, unloadRootEl);
+            if (cardImg && imageObserver) imageObserver.observe(cardImg);
+            card.dataset.renderIndex = String(start + index);
 
             card.onclick = () => {
                 const scrollEl = getScrollTarget('vod');
                 if (scrollEl) {
                     sessionStorage.setItem('sp_vod_scroll_pos', String(scrollEl.scrollTop));
                 }
-                if (activeRenderType === 'series') {
+                if (type === 'series') {
                     showSeriesDetails(id, name, cover);
                 } else {
                     showMovieDetails(id, name, cover, ext);
                 }
             };
+            view.nodes.set(start + index, card);
             fragment.appendChild(card);
         });
     }
 
-    container.appendChild(fragment);
-    activeRenderOffset += chunk.length;
-    isAppendingChunk = false;
+    return fragment;
 }
 
-// ==========================================
-// FAVOURITES & CONTINUE WATCHING LOGIC
-// ==========================================
 let currentPlayingItem = null;
 
 function updateCategoryBadges(type) {
@@ -6307,15 +6515,11 @@ function toggleLiveSearch() {
 }
 
 function clearLiveSearch() {
+    cancelCatalogSearch();
     const wrap = document.getElementById('liveItemsSearchWrap');
     if (wrap) wrap.classList.add('hidden');
-    const inp = document.getElementById('searchLiveItems');
-    if (inp) inp.value = '';
-    const titleEl = document.getElementById('liveItemsCategoryTitle');
-    if (titleEl && state.activeCategory) {
-        titleEl.innerText = state.activeCategory.name || 'القنوات';
-    }
-    renderItems(currentItemsArray, 'live');
+    restoreLiveTitle();
+    restoreCatalog('live');
 }
 
 function toggleVodSearch() {
@@ -6334,12 +6538,13 @@ function toggleVodSearch() {
 }
 
 function clearVodSearch() {
+    cancelCatalogSearch();
     const wrap = document.getElementById('vodSearchWrap');
     if (wrap) wrap.classList.add('hidden');
     const inp = document.getElementById('searchVodItems');
     if (inp) inp.value = '';
     const ctx = currentSortContext || (state.activeTab === 'movies' ? 'vod' : 'series');
-    renderItems(currentItemsArray, ctx);
+    restoreCatalog(ctx);
 }
 
 window.toggleLiveSearch = toggleLiveSearch;
@@ -6363,65 +6568,45 @@ function mzSearchFilter(list, term) {
         return i._sn.includes(q);
     });
 }
-let mzSearchSeq = 0;
+function restoreLiveTitle() {
+    const title = document.getElementById('liveItemsCategoryTitle');
+    const category = document.querySelector('#liveCategories .list-item.active .cat-name');
+    if (title) title.innerText = category ? category.innerText : 'القنوات';
+}
 
 document.addEventListener('DOMContentLoaded', () => {
-    const searchLiveItems = document.getElementById('searchLiveItems');
-    if (searchLiveItems) {
-        let liveSearchTimer = null;
-        searchLiveItems.addEventListener('input', (e) => {
-            clearTimeout(liveSearchTimer);
-            const term = e.target.value.trim().toLowerCase();
-            liveSearchTimer = setTimeout(async () => {
-                if (!term) {
-                    ++mzSearchSeq;
-                    renderItems(currentItemsArray, 'live');
-                    const titleEl = document.getElementById('liveItemsCategoryTitle');
-                    if (titleEl && state.activeCategory) {
-                        titleEl.innerText = state.activeCategory.name || 'القنوات';
-                    }
-                } else {
-                    const titleEl = document.getElementById('liveItemsCategoryTitle');
-                    if (titleEl) titleEl.innerText = `نتائج البحث: "${term}"`;
-                    if (term.length >= 2) logPlayerSearchDebounced(term, 'قنوات البث المباشر');
-                    const seq = ++mzSearchSeq;
-                    try {
-                        const allLive = await getAllStreamsForType('live', 'get_live_streams');
-                        if (seq !== mzSearchSeq) return;
-                        renderItems(mzSearchFilter(allLive, term), 'live');
-                    } catch (err) {
-                        if (seq !== mzSearchSeq) return;
-                        renderItems(mzSearchFilter(currentItemsArray, term), 'live');
-                    }
+    for (const id of ['searchLiveItems', 'searchVodItems']) {
+        const input = document.getElementById(id);
+        if (!input) continue;
+        input.addEventListener('input', () => {
+            searchResults = null;
+            const seq = ++mzSearchSeq;
+            clearTimeout(catalogSearchTimer);
+            const term = searchTerm = input.value.trim().toLowerCase();
+            const type = id === 'searchLiveItems' ? 'live' : currentSortContext;
+            if (!term) {
+                if (type === 'live') restoreLiveTitle();
+                restoreCatalog(type);
+                return;
+            }
+            const owner = mizoCacheUser();
+            const valid = () => seq === mzSearchSeq && owner === mizoCacheUser();
+            catalogSearchTimer = setTimeout(async () => {
+                if (!valid()) return;
+                const live = type === 'live';
+                if (live) {
+                    const title = document.getElementById('liveItemsCategoryTitle');
+                    if (title) title.innerText = 'نتائج البحث: "' + term + '"';
                 }
-            }, 180);
-        });
-    }
-
-    const searchVodItems = document.getElementById('searchVodItems');
-    if (searchVodItems) {
-        let vodSearchTimer = null;
-        searchVodItems.addEventListener('input', (e) => {
-            clearTimeout(vodSearchTimer);
-            const term = e.target.value.trim().toLowerCase();
-            const ctx = currentSortContext || (state.activeTab === 'movies' ? 'vod' : 'series');
-            const action = ctx === 'vod' ? 'get_vod_streams' : 'get_series';
-            vodSearchTimer = setTimeout(async () => {
-                if (!term) {
-                    ++mzSearchSeq;
-                    renderItems(currentItemsArray, ctx);
-                } else {
-                    if (term.length >= 2) logPlayerSearchDebounced(term, ctx === 'vod' ? 'مكتبة الأفلام' : 'مكتبة المسلسلات');
-                    const seq = ++mzSearchSeq;
-                    try {
-                        const allItems = await getAllStreamsForType(ctx, action);
-                        if (seq !== mzSearchSeq) return;
-                        renderItems(mzSearchFilter(allItems, term), ctx);
-                    } catch (err) {
-                        if (seq !== mzSearchSeq) return;
-                        renderItems(mzSearchFilter(currentItemsArray, term), ctx);
-                    }
-                }
+                if (term.length >= 2) logPlayerSearchDebounced(term,
+                    live ? 'قنوات البث المباشر' : type === 'vod' ? 'مكتبة الأفلام' : 'مكتبة المسلسلات');
+                const action = live ? 'get_live_streams' : type === 'vod' ? 'get_vod_streams' : 'get_series';
+                let source;
+                try { source = await getAllStreamsForType(type, action); }
+                catch (_) { source = currentItemsArray; }
+                if (!valid()) return;
+                searchResults = mzSearchFilter(source, term);
+                renderItems(searchResults, type);
             }, 180);
         });
     }
@@ -6829,8 +7014,8 @@ function initTvNavigationEngine() {
             el.focus({ preventScroll: true });
         } catch (e) { }
         try {
-            el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-        } catch (e) { }
+            el.scrollIntoView({ behavior: el.hasAttribute('data-render-index') ? 'instant' : 'smooth', block: 'nearest', inline: 'nearest' });
+        } catch (e) { el.scrollIntoView(false); }
     }
 
     function clearTvFocus() {
@@ -6919,6 +7104,8 @@ function initTvNavigationEngine() {
             || (e.keyCode >= 37 && e.keyCode <= 40) || e.keyCode === 9 || e.keyCode === 13) {
             markKeyboardNav();
         }
+        if (currentFocusedEl && (currentFocusedEl.isConnected === false ||
+            currentFocusedEl.closest('.hidden, [inert]'))) clearTvFocus();
         const isArrowKey = (e.keyCode >= 37 && e.keyCode <= 40) || /^Arrow/.test(e.key || '');
         if (isArrowKey && e.repeat) {
             const nowTs = Date.now();
@@ -6945,14 +7132,15 @@ function initTvNavigationEngine() {
                 e.key === 'ArrowLeft' || e.keyCode === 37 || e.key === 'ArrowRight' || e.keyCode === 39) {
                 return; // السماح بالكتابة والمسح الطبيعي
             }
-            const isSearchInput = (e.target.id === 'searchVod' || e.target.id === 'searchLive' || e.target.id === 'searchSeries' || (e.target.closest && e.target.closest('#vodItemsSearchWrap, .search-box')));
+            const isSearchInput = (e.target.id === 'searchLiveItems' || e.target.id === 'searchVodItems' || e.target.id === 'searchVod' || e.target.id === 'searchLive' || e.target.id === 'searchSeries' || (e.target.closest && e.target.closest('#vodItemsSearchWrap, .search-box')));
             if (isSearchInput && (e.key === 'ArrowDown' || e.keyCode === 40 || e.key === 'Enter' || e.keyCode === 13)) {
                 e.preventDefault();
                 if (document.activeElement && typeof document.activeElement.blur === 'function') {
                     document.activeElement.blur();
                 }
                 // الانتقال المباشر لأول بطاقة في النتائج (أفلام، مسلسلات، قنوات)
-                const firstResult = document.querySelector('#vodGrid .vod-card:not(.hidden), #liveChannels .vod-card:not(.hidden), #liveChannels .live-card:not(.hidden), #liveChannels .list-item:not(.hidden), .channel-item:not(.hidden)');
+                if (activeCatalog && !activeCatalog.nodes.has(0)) updateCatalogWindow(activeCatalog, 0);
+                const firstResult = activeCatalog && activeCatalog.scroller.clientHeight && activeCatalog.nodes.get(0);
                 if (firstResult) {
                     setFocus(firstResult);
                     return;
@@ -7081,85 +7269,52 @@ function initTvNavigationEngine() {
             }
         }
 
-        // تنقل هندسي دقيق في شبكة بطاقات الأفلام والمسلسلات وقنوات البث المباشر بنظام 5 أعمدة
-        if (currentFocusedEl && (currentFocusedEl.classList.contains('vod-card') || currentFocusedEl.classList.contains('live-card') || currentFocusedEl.classList.contains('live-channel-card'))) {
-            const isLiveCard = currentFocusedEl.classList.contains('live-card') || currentFocusedEl.classList.contains('live-channel-card') || !!currentFocusedEl.closest('#liveChannels');
-            const allCards = Array.from(document.querySelectorAll(isLiveCard ? '#liveChannels .vod-card, #liveChannels .live-card, #liveChannels .live-channel-card' : '#vodGrid .vod-card'));
-            const cardIndex = allCards.indexOf(currentFocusedEl);
-            if (cardIndex !== -1) {
-                if (e.key === 'ArrowDown' || e.keyCode === 40) {
-                    if (cardIndex + 5 < allCards.length) {
-                        e.preventDefault();
-                        setFocus(allCards[cardIndex + 5]);
-                        return;
-                    } else {
-                        // عند الوصول لآخر صف: تحميل الدفعة التالية فوراً واستمرار النزول بسلاسة
-                        if (activeRenderOffset < activeRenderList.length && typeof appendNextItemChunk === 'function') {
-                            e.preventDefault();
-                            appendNextItemChunk();
-                            setTimeout(() => {
-                                const updatedCards = Array.from(document.querySelectorAll(isLiveCard ? '#liveChannels .vod-card, #liveChannels .live-card, #liveChannels .live-channel-card' : '#vodGrid .vod-card'));
-                                if (cardIndex + 5 < updatedCards.length) {
-                                    setFocus(updatedCards[cardIndex + 5]);
-                                } else if (updatedCards.length > cardIndex + 1) {
-                                    setFocus(updatedCards[cardIndex + 1]);
-                                }
-                            }, 50);
-                            return;
-                        }
-                    }
-                } else if (e.key === 'ArrowUp' || e.keyCode === 38) {
-                    if (cardIndex - 5 >= 0) {
-                        e.preventDefault();
-                        setFocus(allCards[cardIndex - 5]);
-                        return;
-                    } else {
-                        // العودة لحقل البحث أو الهيدر عند الوصول للصف الأول
-                        const searchInput = document.querySelector(isLiveCard ? '#searchLiveItems, #liveItemsSearchWrap input, #btnLiveSearchTrigger' : '#searchVodItems, #vodSearchWrap input, #btnVodSearchTrigger');
-                        if (searchInput) {
-                            e.preventDefault();
-                            setFocus(searchInput);
-                            return;
-                        }
-                    }
-                } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
-                    // في الواجهة العربية: اليمين يتنقل للبطاقة السابقة في الصف أو يعود لقائمة التصنيفات
-                    if (cardIndex % 5 === 0) {
-                        const activeCat = document.querySelector(
-                            isLiveCard
-                                ? '#liveCategories .list-item.active, #liveCategories .list-item, #liveCategories .cat-item'
-                                : '#vodCategories .list-item.active, #vodCategories .list-item, #vodCategories .cat-item'
-                        );
-                        if (activeCat) {
-                            e.preventDefault();
-                            setFocus(activeCat);
-                            return;
-                        }
-                    } else if (cardIndex - 1 >= 0) {
-                        e.preventDefault();
-                        setFocus(allCards[cardIndex - 1]);
-                        return;
-                    }
-                } else if (e.key === 'ArrowLeft' || e.keyCode === 37) {
-                    // الانتقال للبطاقة التالية مع دعم الالتفاف التلقائي للصف التالي
-                    if (cardIndex + 1 < allCards.length) {
-                        e.preventDefault();
-                        setFocus(allCards[cardIndex + 1]);
-                        return;
-                    }
+        // Follow the actual grid, including one-column channel lists and partial final rows.
+        if (currentFocusedEl && activeCatalog && currentFocusedEl.hasAttribute('data-render-index') &&
+            activeCatalog.grid.contains(currentFocusedEl) && isArrowKey) {
+            const view = activeCatalog;
+            const index = Number(currentFocusedEl.dataset.renderIndex);
+            const columns = catalogColumns(view.grid);
+            const rowStart = index - index % columns;
+            const live = view.type === 'live';
+            const sidebar = live ? '#liveCategories' : '#vodCategories';
+            const category = () => document.querySelector(sidebar + ' .list-item.active') ||
+                document.querySelector(sidebar + ' .list-item');
+            let next = index;
+            let control;
+            if (e.key === 'ArrowUp' || e.keyCode === 38) {
+                if (rowStart) next -= columns;
+                else {
+                    const input = document.getElementById(live ? 'searchLiveItems' : 'searchVodItems');
+                    const trigger = document.getElementById(live ? 'btnLiveSearchTrigger' : 'btnVodSearchTrigger');
+                    control = input && input.getClientRects().length ? input :
+                        trigger && trigger.getClientRects().length ? trigger : category();
                 }
+            } else if (e.key === 'ArrowDown' || e.keyCode === 40) {
+                if (rowStart + columns < view.items.length) next = Math.min(index + columns, view.items.length - 1);
+            } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
+                if (index === rowStart) control = category();
+                else next--;
+            } else if (columns > 1 && index + 1 < view.items.length) {
+                next++;
             }
+            e.preventDefault();
+            if (control) setFocus(control);
+            else if (next !== index) {
+                if (!view.nodes.has(next)) updateCatalogWindow(view, next);
+                if (view.nodes.has(next)) setFocus(view.nodes.get(next));
+            }
+            return;
         }
 
         // تنقل ذكي من قائمة الأقسام إلى شبكة البطاقات (البث المباشر والأفلام والمسلسلات)
         if (currentFocusedEl && (currentFocusedEl.classList.contains('cat-item') || (currentFocusedEl.classList.contains('list-item') && currentFocusedEl.closest('#liveCategories, #vodCategories')))) {
             if (e.key === 'ArrowLeft' || e.keyCode === 37) {
                 const isLiveCat = !!currentFocusedEl.closest('#liveCategories');
-                const firstTargetCard = document.querySelector(
-                    isLiveCat
-                        ? '#liveChannels .vod-card.active, #liveChannels .live-card.active, #liveChannels .vod-card, #liveChannels .live-card, #liveChannels .list-item.active, #liveChannels .list-item'
-                        : '#vodGrid .vod-card'
-                );
+                const view = activeCatalog;
+                const firstVisible = view && view.stride ? Math.floor(view.scroller.scrollTop / view.stride) * view.columns : 0;
+                const firstTargetCard = view && isLiveCat === (view.type === 'live') &&
+                    (view.nodes.get(firstVisible) || view.nodes.get(view.start));
                 if (firstTargetCard) {
                     e.preventDefault();
                     setFocus(firstTargetCard);
@@ -7714,6 +7869,11 @@ window.MizoWatchMode = (function () {
     const KEY = 'mz_watch_mode';
     const START_NEED = { live: 4, vod: 3 }; // ثوانٍ قبل أول تشغيل
     const REBUF_STEPS = [8, 14, 20, 28]; // ثوانٍ بعد كل تقطيع، تكبر مع التكرار
+    // البث المتواصل (.ts) في الوضع الضعيف: الاحتياطي في الجهاز مش محدود بقائمة السيرفر، والتأخير عن
+    // المباشر مش مهم في الوضع هذا (المهم القناة تمشي)، فالانتظار بعد التقطيع يكبر أسرع وأبعد
+    const TS_REBUF_STEPS = [10, 25, 45, 60];
+    const TS_SLOW_ON = 30, TS_SLOW_OFF = 45; // تبطيء خفيف يبني الاحتياطي بلا وقفات لين 45 ثانية
+    const SWITCH_GAP_MS = 3000; // بين إغلاق الرابط القديم وفتح الجديد (اللوحة تسمح باتصال واحد)
     const SLOW_SPEED = 0.93;
     const SUGGEST_COOLDOWN_MIN = [0, 3, 6, 10];
     const AUTO_REVERT_MS = 10 * 60 * 1000;
@@ -7725,6 +7885,8 @@ window.MizoWatchMode = (function () {
      * فيه ضعيف. ولو النت استقر 10 دقائق كاملة (بلا تقطيع وبلا تبطيء) نرجعوه للعادي وحدنا ونقولوله.
      */
     let weakNow = false, weakSince = 0, lastTroubleAt = 0, autoRevertDone = false;
+    // السيرفر ما قبلش البث المتواصل لهذا الحساب في الجلسة هذي: الوضع الضعيف يكمل بـ m3u8
+    let tsRefused = false, reopenTimer = null;
     try { localStorage.removeItem(KEY); } catch (e) { } // كان يتحفظ في النسخ القديمة
 
     function isWeak() {
@@ -7734,8 +7896,41 @@ window.MizoWatchMode = (function () {
     /** المشترك سكّر المشغل: الجلسة الجاية تبدا بالوضع العادي. */
     function endSession() {
         if (weakNow) { release(); setSlow(false); }
-        weakNow = false; weakSince = 0; autoRevertDone = false;
+        weakNow = false; weakSince = 0; autoRevertDone = false; tsRefused = false;
+        if (reopenTimer) { clearTimeout(reopenTimer); reopenTimer = null; }
         paintButton();
+    }
+
+    /** نفتحوا المباشر في الوضع الضعيف بالبث المتواصل (.ts)؟ */
+    function useTs() {
+        return weakNow && !tsRefused && typeof mizoTsSupported === 'function' && mizoTsSupported();
+    }
+
+    function markTsRefused() {
+        if (!weakNow || tsRefused) return;
+        tsRefused = true;
+        console.warn('[WatchMode] السيرفر ما قبلش .ts، الوضع الضعيف يكمل بـ m3u8');
+    }
+
+    /** القناة الحالية تحتاج رابط ثاني (m3u8 ↔ ts): نسكّروا الحالي ونستنوا قبل ما نفتحوا الجديد. */
+    function reopenLiveIfNeeded() {
+        const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
+        if (!info || info.type !== 'live' || !st || !st.live) return false;
+        const isTs = !!window.mpegtsInstance;
+        if (isTs === useTs()) return false;
+        if (window.hlsInstance) {
+            try { window.hlsInstance.stopLoad(); window.hlsInstance.destroy(); } catch (e) { }
+            window.hlsInstance = null;
+        }
+        mizoReleaseVideos();
+        const token = ++mizoPlayToken; // يلغي أي محاولة مؤجلة للتشغيل القديم
+        if (reopenTimer) clearTimeout(reopenTimer);
+        reopenTimer = setTimeout(() => {
+            reopenTimer = null;
+            if (token !== mizoPlayToken || currentStreamInfo !== info) return; // سكّر المشغل أو بدّل القناة
+            playStream(info.id, 'live', info.extension, info.name, info.icon);
+        }, SWITCH_GAP_MS);
+        return true;
     }
 
     function toast(msg, kind) {
@@ -7751,7 +7946,9 @@ window.MizoWatchMode = (function () {
         if (!on) { release(); setSlow(false); }
         // الأفلام والحلقات ما فيهاش "مباشر": الفرق عندها انتظار أطول بعد التقطيع فقط
         const live = !!(st && st.live);
-        if (!silent) toast(on ? (live ? '📶 وضع النت الضعيف: تقطيع أقل، ومتأخر شوية عن المباشر' : '📶 وضع النت الضعيف: يستنى شوية أكثر بعد التقطيع، فيقطّع أقل') : 'رجعنا لوضع المشاهدة العادي');
+        const reopening = reopenLiveIfNeeded();
+        if (!silent) toast(on ? (live ? '📶 وضع النت الضعيف: نجمّعوا احتياطي كبير باش القناة تمشي بلا تقطيع (متأخرة شوية عن المباشر)' : '📶 وضع النت الضعيف: يستنى شوية أكثر بعد التقطيع، فيقطّع أقل') : 'رجعنا لوضع المشاهدة العادي');
+        else if (reopening) toast(on ? '📶 جاري تحويل القناة لوضع النت الضعيف...' : 'جاري الرجوع للوضع العادي...');
     }
 
     /** إضافات hls.js للبث المباشر في الوضع الضعيف: نتفرج أبعد شوية عن آخر البث (تنطبق من فتح القناة). */
@@ -7793,8 +7990,12 @@ window.MizoWatchMode = (function () {
     /** الاحتياطي المطلوب بعد التقطيع الحالي: يكبر مع عدد التقطيعات في آخر 15 دقيقة (والحالي منها). */
     function resumeNeed() {
         const h = health();
-        const n = h ? h.stallsWithin(15 * 60 * 1000) : 1;
-        return REBUF_STEPS[Math.max(0, Math.min(REBUF_STEPS.length - 1, n - 1))];
+        const ts = !!(st && st.live && window.mpegtsInstance);
+        // البث المتواصل: الدرجات من تقطيع ما بعد تفعيل الوضع بس (نفس مشغل أندرويد)
+        const hist = ts && weakSince ? Math.max(1, Math.min(15 * 60 * 1000, Date.now() - weakSince)) : 15 * 60 * 1000;
+        const n = h ? h.stallsWithin(hist) : 1;
+        const steps = ts ? TS_REBUF_STEPS : REBUF_STEPS;
+        return steps[Math.max(0, Math.min(steps.length - 1, n - 1))];
     }
 
     function hold(resume) {
@@ -7894,9 +8095,22 @@ window.MizoWatchMode = (function () {
             const h = health();
             const r = h ? h.arrivalRatio() : -1;
             const a = ahead(v);
-            if (!st.autoSlow) {
-                if (r >= 0 && r < 0.97 && a < 15 && v.playbackRate === 1) setSlow(true);
-            } else if ((r >= 1.03 && a >= 6) || a >= 20) {
+            // HLS: التبطيء يأخّرنا عن المباشر، وفي قائمة Xtream القصيرة (~36 ث) هذا يطيّحنا برّاها فيقفز
+            // المشغل للمباشر ويحمّل من الصفر. نبطّؤوا بس لو قدامنا أكثر من نصف القائمة، ونوقفوا تحت الثلث.
+            const w = liveWindow(v);
+            const len = w ? w.edge - w.start : 0;
+            const room = w ? v.currentTime - w.start : Infinity;
+            if (window.mpegtsInstance) {
+                // البث المتواصل: ما فيش قائمة تنمسح، فالتبطيء يبني احتياطي بهدوء لين 45 ثانية لما فيه مشكلة
+                const trouble = (r >= 0 && r < 0.97) || (h && h.stallsWithin(10 * 60000) >= 1);
+                if (!st.autoSlow) {
+                    if (trouble && a < TS_SLOW_ON && v.playbackRate === 1) setSlow(true);
+                } else if (a >= TS_SLOW_OFF) {
+                    setSlow(false);
+                }
+            } else if (!st.autoSlow) {
+                if (r >= 0 && r < 0.97 && a < 15 && v.playbackRate === 1 && room > Math.max(16, len / 2)) setSlow(true);
+            } else if ((r >= 1.03 && a >= 6) || a >= 20 || room < Math.max(12, len / 3)) {
                 setSlow(false);
             }
         }
@@ -7907,6 +8121,9 @@ window.MizoWatchMode = (function () {
     /** النت استقر 10 دقائق في الوضع الضعيف: نرجعوا للعادي (مرة وحدة في الجلسة) وبزر يرجّعه. */
     function maybeAutoRevert(v) {
         if (!weakNow || autoRevertDone || !st || !st.played || v.paused) return;
+        // المباشر ما يرجعش للعادي وحده: الرجوع يرمي الاحتياطي كله ويفتح الرابط من جديد، والوضع هذا
+        // اختاره المشترك باش القناة تمشي بلا تقطيع (يرجع عادي لما يسكّر المشغل أو بإيده)
+        if (st.live) return;
         const h = health();
         const now = Date.now();
         // آخر لحظة مشكلة فعلية: العشر دقائق تُحسب منها (كان أي تقطيع داخل آخر عشر دقائق يعيد العدّ
@@ -8024,7 +8241,7 @@ window.MizoWatchMode = (function () {
         });
     }
 
-    return { isWeak: isWeak, setWeak: setWeak, endSession: endSession, hlsOverrides: hlsOverrides, attach: attach, detach: detach, installButton: installButton };
+    return { isWeak: isWeak, setWeak: setWeak, endSession: endSession, hlsOverrides: hlsOverrides, attach: attach, detach: detach, installButton: installButton, useTs: useTs, markTsRefused: markTsRefused };
 })();
 
 // =========================================================================

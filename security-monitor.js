@@ -158,12 +158,156 @@
             if (typeof u === 'function') { try { u(); } catch (e) { } }
         });
         logsUnsubscribe = lockoutsUnsubscribe = bannedMetaUnsubscribe = bannedAccountsUnsubscribe = null;
+        clearInterval(expiryTimer); expiryTimer = null;
         if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
     }
 
-    /**
-     * الاستماع الحي لقائمة الأجهزة والمستخدمين المحظورين في السحابة وتحديث الشاشة فوراً
-     */
+    // قفل تسجيل الدخول منفصل عن حظر الجهاز وإيقاف الحساب.
+    const tempLocks = new Map();
+    const releasing = new Set();
+    let banView = 'all';
+    let expiryTimer = null;
+    let lockFeedState = 'جارٍ التحقق من الحظر…';
+
+    function refreshLockViews() {
+        updateBannedCounters();
+        renderLogsTable();
+        if (document.getElementById('bannedUsersModal').style.display === 'block') renderBannedModalContent();
+        const detail = document.getElementById('logDetailsModal');
+        if (detail.style.display === 'flex' && detail.dataset.logId) {
+            // Clear outdated actions even when the original event left the live feed.
+            closeLogDetailsModal();
+            openLogDetailsModal(detail.dataset.logId);
+        }
+    }
+
+    function remaining(until) {
+        const n = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+        return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+            .map(x => String(x).padStart(2, '0')).join(':');
+    }
+
+    // Firestore does not send a snapshot just because the expiry time passed.
+    function tickTemporaryLocks() {
+        let changed = false;
+        for (const [key, item] of tempLocks) {
+            if (item.lockedUntil <= Date.now()) { tempLocks.delete(key); changed = true; }
+        }
+        if (changed) refreshLockViews();
+        document.querySelectorAll('[data-lock-expiry]').forEach(el => {
+            el.textContent = remaining(Number(el.dataset.lockExpiry));
+        });
+        if (!tempLocks.size) { clearInterval(expiryTimer); expiryTimer = null; }
+    }
+
+    function lockButton(item) {
+        const network = item.scope === 'network';
+        return `<button type="button" class="btn-lift-ban temp-lift${network ? ' network-lift' : ''}"
+            data-lift-key="${escapeHtml(item.key)}" data-until="${item.lockedUntil}" data-case="${escapeHtml(item.caseCode)}"
+            ${releasing.has(item.key) || lockFeedState ? 'disabled' : ''}>
+            <i class="fas fa-unlock-alt"></i> ${network ? 'فك حظر الشبكة' : 'فك الحظر المؤقت'}</button>`;
+    }
+
+    function temporaryControls(log, hw) {
+        if (!['client_locked_out', 'lockout_attempt', 'login_failed'].includes(log.action)) return '';
+        const item = tempLocks.get('hw_' + hw);
+        const ip = log.publicIp || (log.device && log.device.publicIp);
+        const network = ip && tempLocks.get('ip_' + String(ip).replace(/[.:]/g, '_'));
+        const showDevice = item && matchesLockLog(item, log);
+        if (!showDevice && !network) return '';
+        return (showDevice ? lockButton(item) : '') + (network
+            ? '<button type="button" class="btn-view-details" data-networks="true">مراجعة حظر الشبكات</button>'
+            : '');
+    }
+
+    function matchesLockLog(item, log) {
+        const hw = log.hardwareFingerprint || (log.device && log.device.hardwareFingerprint);
+        if (hw !== item.hw) return false;
+        if (log.details && log.details.caseCode && item.caseCode) return log.details.caseCode === item.caseCode;
+        const time = getLogMillis(log);
+        return time >= item.lockedUntil - item.durationSeconds * 1000 - 15000 && time < item.lockedUntil;
+    }
+
+    function temporaryCards(scope, q) {
+        const network = scope === 'network';
+        const list = [...tempLocks.values()].filter(item => item.scope === scope)
+            .sort((a, b) => a.lockedUntil - b.lockedUntil);
+        const cards = [];
+        for (const item of list) {
+            const event = !network && allLogs.find(l => l.action === 'client_locked_out' && matchesLockLog(item, l));
+            const phone = network ? item.phone : event && ((event.details && event.details.attemptedPhone) || (event.user && event.user.phone));
+            const device = event ? deviceOf(event) : item.device || {};
+            const label = network ? (item.ip || item.key) : [device.type, device.os, device.browser].filter(Boolean).join(' · ');
+            if (q && ![item.key, item.caseCode, phone, label].some(v => v && String(v).toLowerCase().includes(q))) continue;
+            const masked = phone && String(phone).replace(/\d(?=\d{4})/g, '•');
+            const title = network ? 'شبكة مشتركة' : 'جهاز · المستوى ' + item.tier;
+            const minutes = Math.ceil(item.durationSeconds / 60);
+            const duration = minutes === 1 ? 'دقيقة واحدة' : minutes <= 10 ? minutes + ' دقائق' :
+                minutes >= 60 ? (minutes === 60 ? 'ساعة واحدة' : minutes / 60 + ' ساعة') : minutes + ' دقيقة';
+            cards.push(`<article class="banned-card temp-lock">
+                <div class="banned-card-head"><strong>${escapeHtml(title)}</strong>
+                    <time dir="ltr" data-lock-expiry="${item.lockedUntil}">${remaining(item.lockedUntil)}</time></div>
+                <div class="temp-ref"><bdi>${escapeHtml(item.caseCode || item.key)}</bdi> · ${escapeHtml(label || 'جهاز غير محدد')}</div>
+                ${!network ? '<bdi class="temp-device">' + escapeHtml(item.hw) + '</bdi>' : ''}
+                ${masked ? '<div>الرقم المُدخل <bdi>' + escapeHtml(masked) + '</bdi></div>' : ''}
+                <div class="banned-reason-box">محاولات دخول خاطئة متكررة · المدة ${duration}
+                    ${network ? '<br>فك الحظر يشمل كل من يستخدم هذا العنوان.' : ''}</div>
+                <div class="banned-action-row"><span>حتى ${formatTime(item.lockedUntil)}</span>${lockButton(item)}</div>
+            </article>`);
+        }
+        if (!cards.length) return '';
+        const heading = network ? 'الشبكات المحظورة مؤقتاً' : 'حظر الدخول المؤقت';
+        return `<div class="banned-section-title">${heading} (${cards.length})</div><div class="temp-lock-list">` + cards.join('') + '</div>';
+    }
+
+    async function releaseTemporary(button) {
+        const key = button.dataset.liftKey;
+        const item = tempLocks.get(key);
+        if (releasing.has(key)) return;
+        if (lockFeedState || !item || item.lockedUntil <= Date.now() ||
+            item.lockedUntil !== Number(button.dataset.until) || item.caseCode !== button.dataset.case) {
+            showToast('تغيّرت الحالة. راجع القائمة مجدداً.', 'error');
+            return;
+        }
+        const network = item.scope === 'network';
+        const label = network ? (item.ip || item.key) : item.hw;
+        const warning = network ? 'سيشمل هذا الإجراء كل مستخدمي عنوان الشبكة. يبقى حظر الأجهزة مستقلاً.'
+            : 'سيعود عداد المحاولات إلى الصفر لهذا الجهاز فقط. سيبقى أي حظر للشبكة أو إيقاف للحساب سارياً.';
+        releasing.add(key);
+        button.disabled = true;
+        try {
+            const confirmed = await showConfirm([item.caseCode, label, warning].filter(Boolean).join('\n'), {
+                title: network ? 'فك حظر الشبكة بالكامل؟' : 'فك حظر الدخول المؤقت؟',
+                danger: network, okText: network ? 'فك حظر الشبكة' : 'تأكيد فك الحظر'
+            });
+            if (!confirmed) return;
+            const latest = tempLocks.get(key);
+            if (lockFeedState || !latest || latest.lockedUntil !== item.lockedUntil ||
+                latest.caseCode !== item.caseCode || latest.lockedUntil <= Date.now()) {
+                showToast('الحالة غير متاحة أو تغيّرت. لم يتم إرسال طلب الرفع.', 'error');
+                return;
+            }
+            const result = await functions.httpsCallable('liftTemporaryLockout')({
+                key, scope: item.scope, caseCode: item.caseCode, lockedUntil: item.lockedUntil
+            });
+            if (!result.data || !result.data.ok || result.data.scope !== item.scope) throw new Error();
+            const current = tempLocks.get(key);
+            if (current && current.lockedUntil === item.lockedUntil && current.caseCode === item.caseCode) tempLocks.delete(key);
+            closeLogDetailsModal();
+            refreshLockViews();
+            showToast(network ? 'رُفع حظر الشبكة فقط.' : 'رُفع حظر الجهاز. يمكن للعميل التحقق الآن من شاشة الدخول.', 'success');
+        } catch (error) {
+            showToast(error.code === 'functions/failed-precondition' ? 'انتهى الحظر أو تغيّر. راجع القائمة.'
+                : 'تعذّر تأكيد رفع الحظر. تحقق من الاتصال والصلاحيات ثم راجع الحالة.', 'error');
+        } finally {
+            releasing.delete(key);
+            button.disabled = false;
+            document.querySelectorAll('[data-lift-key]').forEach(el => {
+                if (el.dataset.liftKey === key) el.disabled = !!lockFeedState;
+            });
+        }
+    }
+
     function startLockoutsFeed() {
         if (lockoutsUnsubscribe) {
             try { lockoutsUnsubscribe(); } catch(e){}
@@ -171,7 +315,9 @@
         }
         if (typeof db === 'undefined' || !db) return;
 
-        lockoutsUnsubscribe = db.collection('security_lockouts').onSnapshot(function (snapshot) {
+        lockoutsUnsubscribe = db.collection('security_lockouts').onSnapshot({ includeMetadataChanges: true }, function (snapshot) {
+            lockFeedState = snapshot.metadata.fromCache ? 'البيانات غير متصلة بالسيرفر. فك الحظر المؤقت متوقف حتى عودة الاتصال.' : '';
+            tempLocks.clear();
             bannedDevicesSet.clear();
             allBannedDocs = [];
             snapshot.forEach(doc => {
@@ -182,6 +328,15 @@
                     data.status !== 'lifted_by_admin'
                 );
                 const hwVal = (data.hw || doc.id.replace(/^hw_/, '')).trim();
+                if (!isPermanentBan && data.status === 'active' && Number.isSafeInteger(data.lockedUntil) &&
+                    data.lockedUntil > Date.now() && /^(hw_|ip_)/.test(doc.id)) {
+                    tempLocks.set(doc.id, {
+                        key: doc.id, scope: doc.id.startsWith('hw_') ? 'device' : 'network',
+                        lockedUntil: data.lockedUntil, durationSeconds: Number(data.durationSeconds) || 60,
+                        tier: Number(data.tier) || 1, hw: doc.id.slice(3), device: data.device,
+                        ip: String(data.ip || ''), phone: String(data.phone || ''), caseCode: String(data.caseCode || '')
+                    });
+                }
                 if (isPermanentBan && hwVal && !bannedDevicesSet.has(hwVal)) {
                     bannedDevicesSet.add(hwVal);
                     allBannedDocs.push({
@@ -200,15 +355,11 @@
 
             // ترتيب المحظورين من الأحدث إلى الأقدم
             allBannedDocs.sort((a, b) => (b.bannedAtMillis || 0) - (a.bannedAtMillis || 0));
-
-            updateBannedCounters();
-            renderLogsTable();
-
-            const bannedModal = document.getElementById('bannedUsersModal');
-            if (bannedModal && bannedModal.style.display === 'block') {
-                renderBannedModalContent();
-            }
+            if (tempLocks.size && !expiryTimer) expiryTimer = setInterval(tickTemporaryLocks, 1000);
+            refreshLockViews();
         }, function (err) {
+            lockFeedState = 'تعذّر تحديث قائمة الحظر. أعد تحميل الصفحة.';
+            refreshLockViews();
             console.warn('⚠️ lockouts stream warning:', err);
         });
     }
@@ -251,6 +402,7 @@
         bannedAccountsUnsubscribe = db.collection('banned_accounts').onSnapshot(function (snapshot) {
             bannedAccounts.clear();
             snapshot.forEach(doc => bannedAccounts.set(doc.id, doc.data() || {}));
+            updateBannedCounters();
             renderLogsTable();
             const bannedModal = document.getElementById('bannedUsersModal');
             if (bannedModal && bannedModal.style.display === 'block') renderBannedModalContent();
@@ -264,7 +416,15 @@
      */
     function updateBannedCounters() {
         const count = allBannedDocs.length;
-        const totalBanned = count + bannedAccounts.size;
+        const devices = [...tempLocks.values()].filter(item => item.scope === 'device').length;
+        const totalBanned = count + bannedAccounts.size + tempLocks.size;
+        const counts = { all: totalBanned, device: devices, network: tempLocks.size - devices,
+            permanent: count, account: bannedAccounts.size };
+        document.querySelectorAll('#lockoutViews button').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.view === banView));
+            button.querySelector('b').textContent = counts[button.dataset.view];
+        });
+        document.getElementById('lockoutFeedState').textContent = lockFeedState;
 
         const kpiCountEl = document.getElementById('kpiBannedCount');
         if (kpiCountEl) kpiCountEl.innerText = totalBanned.toLocaleString();
@@ -276,7 +436,7 @@
         if (btnCountEl) btnCountEl.innerText = totalBanned.toLocaleString();
 
         const modalBadgeEl = document.getElementById('modalBannedTotalBadge');
-        if (modalBadgeEl) modalBadgeEl.innerText = `${count} جهاز • ${bannedAccounts.size} حساب`;
+        if (modalBadgeEl) modalBadgeEl.innerText = totalBanned + (totalBanned >= 3 && totalBanned <= 10 ? ' حالات' : ' حالة');
     }
 
     // =============================================
@@ -321,6 +481,7 @@
             // ترتيب السجلات في الذاكرة لضمان الدقة
             allLogs.sort((a, b) => getLogMillis(b) - getLogMillis(a));
             allLogsStamp++;
+                if (tempLocks.size && document.getElementById('bannedUsersModal').style.display === 'block') renderBannedModalContent();
 
             // تحديث وقت المزامنة
             const now = new Date();
@@ -680,7 +841,9 @@
                 const cHw = (log.hardwareFingerprint || (log.device && log.device.hardwareFingerprint) || '').replace(/[^\w-]/g, '').trim();
                 const isDevBanned = cHw && bannedDevicesSet.has(cHw);
                 const isAccBanned = log.user && log.user.uid && bannedAccounts.has(log.user.uid);
-                if (!isDevBanned && !isAccBanned) return false;
+                const ip = log.publicIp || (log.device && log.device.publicIp);
+                if (!isDevBanned && !isAccBanned && !tempLocks.has('hw_' + cHw) &&
+                    !(ip && tempLocks.has('ip_' + String(ip).replace(/[.:]/g, '_')))) return false;
             }
 
             // 2. فلترة البحث النصي (نص البحث لكل سجل يُبنى مرة ويُحفظ: كان JSON.stringify
@@ -977,6 +1140,7 @@
                                 const cHw = hwFp ? hwFp.replace(/[^\w-]/g, '').trim() : '';
                                 if (!cHw || cHw === 'غير متوفر') return '';
                                 const isBanned = bannedDevicesSet.has(cHw);
+                                if (!isBanned && tempLocks.has('hw_' + cHw)) return '';
                                 if (isBanned) {
                                     return `
                                         <button type="button" class="btn-lift-ban" onclick="liftLockoutAction(${jsArg(cHw)}, ${jsArg(userPhone || '')})" title="رفع الحظر الأمني عن هذا الجهاز فوراً">
@@ -986,12 +1150,13 @@
                                 } else {
                                     return `
                                         <button type="button" class="btn-ban-device" onclick="banDeviceAction(${jsArg(cHw)}, ${jsArg(userName)})" title="حظر هذا الجهاز نهائياً من دخول الموقع">
-                                            <i class="fas fa-ban"></i> حظر
+                                            <i class="fas fa-ban"></i> حظر دائم
                                         </button>
                                     `;
                                 }
                             })()}
-                            ${accountBanButtonHtml(log.user, true)}
+                            ${temporaryControls(log, hwFp)}
+                        ${accountBanButtonHtml(log.user, true)}
                         </div>
                     </td>
                 </tr>
@@ -1415,6 +1580,7 @@
         if (!log) return;
 
         const modal = document.getElementById('logDetailsModal');
+        modal.dataset.logId = logId;
         const summaryEl = document.getElementById('modalLogSummary');
 
         const logMillis = getLogMillis(log);
@@ -1470,6 +1636,7 @@
             }
         }
 
+        lockoutControlHtml += temporaryControls(log, cleanHwFp);
         let detailsExtraHtml = '';
         if (log.details && (typeof log.details === 'object' ? Object.keys(log.details).length > 0 : String(log.details).trim())) {
             let innerText = '';
@@ -1836,7 +2003,9 @@
         };
     }
 
-    window.openBannedModal = function () {
+    window.openBannedModal = function (view) {
+        banView = view === 'network' ? 'network' : 'all';
+        bannedSearchQuery = '';
         const modal = document.getElementById('bannedUsersModal');
         if (!modal) return;
         modal.style.display = 'block';
@@ -1955,16 +2124,21 @@
     function renderBannedModalContent() {
         const grid = document.getElementById('bannedModalGrid');
         if (!grid) return;
-        renderBannedDevicesInto(grid);
         const q = (bannedSearchQuery || '').toLowerCase().trim();
-        const accountsHtml = bannedAccountsSectionHtml(q);
-        if (accountsHtml) {
-            // لا نترك رسالة "لا يوجد محظور" فوق قائمة حسابات موقوفة
-            if (!allBannedDocs.length) grid.innerHTML = '';
-            grid.insertAdjacentHTML('beforeend', accountsHtml);
+        const show = type => banView === 'all' || banView === type;
+        updateBannedCounters();
+        let cards = show('device') ? temporaryCards('device', q) : '';
+        if (show('network')) cards += temporaryCards('network', q);
+        grid.innerHTML = '';
+        if (show('permanent')) {
+            renderBannedDevicesInto(grid);
+            if (grid.querySelector('.banned-empty-state')) grid.innerHTML = '';
+            if (grid.innerHTML) grid.insertAdjacentHTML('afterbegin', '<div class="banned-section-title">الأجهزة المحظورة إدارياً</div>');
         }
-        const badge = document.getElementById('modalBannedTotalBadge');
-        if (badge) badge.innerText = `${allBannedDocs.length} جهاز • ${bannedAccounts.size} حساب`;
+        if (show('account')) grid.insertAdjacentHTML('beforeend', bannedAccountsSectionHtml(q));
+        grid.insertAdjacentHTML('afterbegin', cards);
+        if (!grid.childElementCount) grid.innerHTML = '<div class="banned-empty-state">' +
+            (q ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد حالات في هذا القسم.') + '</div>';
     }
 
     function renderBannedDevicesInto(grid) {
@@ -2406,6 +2580,20 @@
         if (closeBtn1) closeBtn1.addEventListener('click', closeLogDetailsModal);
 
         // نافذة قائمة المحظورين إدارياً
+        document.addEventListener('click', function (event) {
+            const release = event.target.closest('[data-lift-key]');
+            if (release) releaseTemporary(release);
+            if (event.target.closest('[data-networks]')) {
+                closeLogDetailsModal();
+                window.openBannedModal('network');
+            }
+        });
+        document.getElementById('lockoutViews').addEventListener('click', function (event) {
+            const view = event.target.closest('button[data-view]');
+            if (!view) return;
+            banView = view.dataset.view;
+            renderBannedModalContent();
+        });
         const kpiBannedCard = document.getElementById('kpiBannedCard');
         if (kpiBannedCard) kpiBannedCard.addEventListener('click', window.openBannedModal);
 

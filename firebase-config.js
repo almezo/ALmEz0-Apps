@@ -1476,6 +1476,9 @@ function checkDeviceLockout() {
             const remaining = Math.ceil((data.lockedUntil - now) / 1000);
             return {
                 isLocked: true,
+                isPermanent: !!data.permanent,
+                lockScope: data.lockScope || '',
+                caseCode: data.caseCode || '',
                 remainingSeconds: remaining,
                 tierIndex: data.tierIndex || 0,
                 attempts: 3,
@@ -1496,11 +1499,14 @@ function checkDeviceLockout() {
 }
 
 /**
- * السيرفر هو مرجع الحظر (دالة loginGuard): يعدّ المحاولات ببصمة الجهاز وعنوان IP ورقم الهاتف
+ * السيرفر هو مرجع الحظر (دالة loginGuard): يعدّ المحاولات ببصمة الجهاز وعنوان IP
  * معاً، فلا يتجاوزه أحد بمسح بيانات المتصفح أو بنافذة خفية أو بتبديل المتصفح. وما يُحفظ هنا
  * نسخة للعرض الفوري وللعمل عند انقطاع الاتصال.
  */
+var lockGeneration = 0;
 async function serverLoginGuard(action, phone) {
+    if (action !== 'check') lockGeneration++;
+    const generation = lockGeneration;
     try {
         if (typeof functions === 'undefined' || !functions) return null;
         const res = await functions.httpsCallable('loginGuard')({
@@ -1510,7 +1516,8 @@ async function serverLoginGuard(action, phone) {
             device: getClientDeviceInfo()
         });
         const data = (res && res.data) || null;
-        if (data) cacheLockoutLocally(data, phone);
+        if (generation !== lockGeneration || !data || typeof data.locked !== 'boolean') return null;
+        cacheLockoutLocally(data, phone);
         return data;
     } catch (e) {
         console.warn('loginGuard call failed:', e && e.message);
@@ -1525,6 +1532,9 @@ function cacheLockoutLocally(data, phone) {
         const key = getLockoutStorageKey();
         if (data.locked && data.remainingSeconds > 0) {
             const payload = {
+                lockScope: data.lockScope || '',
+                caseCode: data.caseCode || '',
+                permanent: !!data.permanent,
                 tierIndex: data.tierIndex || 0,
                 durationSeconds: data.durationSeconds || (data.remainingSeconds || 60),
                 lockedUntil: Date.now() + (data.remainingSeconds * 1000),
@@ -1608,6 +1618,7 @@ function recordFailedAttemptAndLockout(phone) {
  * تصفير الحظر والمحاولات الفاشلة للجهاز عند تسجيل الدخول بنجاح أو رفع الحظر
  */
 function resetDeviceLockout() {
+    lockGeneration++;
     try {
         const key = getLockoutStorageKey();
         localStorage.removeItem(key);
@@ -1650,7 +1661,7 @@ function unlockUiImmediately(showBanner = true) {
     if (bannerEl) {
         if (showBanner) {
             bannerEl.style.display = 'block';
-            bannerEl.innerHTML = '<div style="background: rgba(76, 175, 80, 0.2); border: 1.8px solid #4caf50; border-radius: 10px; padding: 14px; text-align: center; color: #fff;"><i class="fas fa-unlock-alt" style="color: #69f0ae; font-size: 1.6rem; margin-bottom: 6px; display:block;"></i><div style="font-weight: 800; color: #81c784; font-size: 1rem;">تم رفع الحظر الأمني عن جهازك من قبل الإدارة</div><div style="font-size: 0.85rem; color: #c8e6c9; margin-top: 4px;">يمكنك الآن إدخال بياناتك وتسجيل الدخول مباشرة.</div></div>';
+            bannerEl.innerHTML = '<div style="background: rgba(76, 175, 80, 0.2); border: 1.8px solid #4caf50; border-radius: 10px; padding: 14px; text-align: center; color: #fff;"><i class="fas fa-unlock-alt" style="color: #69f0ae; font-size: 1.6rem; margin-bottom: 6px; display:block;"></i><div style="font-weight: 800; color: #81c784; font-size: 1rem;">لم يعد حظر الدخول المؤقت سارياً</div><div style="font-size: 0.85rem; color: #c8e6c9; margin-top: 4px;">يمكنك الآن إدخال بياناتك وتسجيل الدخول مباشرة.</div></div>';
         } else {
             bannerEl.style.display = 'none';
             bannerEl.innerHTML = '';
@@ -1672,6 +1683,26 @@ let lockoutUnsubscribeRef = null;
  * خصوصية الأرقام وعناوين IP)، فيسأل السيرفر كل 20 ثانية ما دام محظوراً، فيرتفع الحظر
  * تلقائياً خلال ثوانٍ من رفعك له في اللوحة.
  */
+// The timer and the manual check share one request. A failed check never unlocks the form.
+var pendingLockCheck = null;
+function refreshLoginLock() {
+    if (pendingLockCheck) return pendingLockCheck;
+    var before = checkDeviceLockout();
+    pendingLockCheck = serverLoginGuard('check', '').then(function (state) {
+        if (!state) return null;
+        if (state.locked === false && !checkDeviceLockout().isPermanent) {
+            unlockUiImmediately(true);
+        } else if (state.locked && state.remainingSeconds > 0 &&
+            (before.lockScope !== state.lockScope || before.caseCode !== state.caseCode ||
+             !!before.isPermanent !== !!state.permanent || Math.abs(before.remainingSeconds - state.remainingSeconds) > 3)) {
+            startLockoutCountdown(state.remainingSeconds, null, document.getElementById('confirmLoginBtn'),
+                state.formattedDuration, state.tierIndex, state);
+        }
+        return state;
+    }).catch(function () { return null; }).finally(function () { pendingLockCheck = null; });
+    return pendingLockCheck;
+}
+
 function listenToDeviceLockoutUpdates() {
     try {
         if (lockoutPollTimer) return;
@@ -1680,11 +1711,7 @@ function listenToDeviceLockoutUpdates() {
                 var local = checkDeviceLockout();
                 var counting = (typeof lockoutCountdownInterval !== 'undefined' && lockoutCountdownInterval !== null);
                 if (!local.isLocked && !counting) return;
-                var state = (typeof serverLoginGuard === 'function') ? await serverLoginGuard('check', '') : null;
-                if (state && !state.locked) {
-                    resetDeviceLockout();
-                    unlockUiImmediately(true);
-                }
+                await refreshLoginLock();
             } catch (e) { }
         }, 20000);
     } catch (e) { }
@@ -1711,18 +1738,17 @@ async function syncLockoutFromCloud() {
     try {
         listenToDeviceLockoutUpdates();
         // السيرفر يعرف حظر هذا الجهاز ببصمته وعنوان IP معاً، حتى لو كان الحظر فُرض من متصفح آخر
+        const wasLocked = checkDeviceLockout().isLocked || (typeof lockoutCountdownInterval !== 'undefined' && !!lockoutCountdownInterval);
         const state = await serverLoginGuard('check', '');
         if (!state) return;
         if (state.locked && state.remainingSeconds > 0) {
             const errEl = document.getElementById('loginGeneralError');
             const btn = document.getElementById('confirmLoginBtn');
             if (typeof startLockoutCountdown === 'function') {
-                startLockoutCountdown(state.remainingSeconds, errEl, btn, state.formattedDuration, state.tierIndex || 0);
+                startLockoutCountdown(state.remainingSeconds, errEl, btn, state.formattedDuration, state.tierIndex || 0, state);
             }
         } else {
-            const wasLocked = checkDeviceLockout().isLocked;
-            resetDeviceLockout();
-            if (wasLocked) unlockUiImmediately(true);
+            if (wasLocked && !checkDeviceLockout().isPermanent) unlockUiImmediately(true);
         }
     } catch (e) { }
 }
