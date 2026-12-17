@@ -1,0 +1,88 @@
+// Run with node scripts/display-navigation-test.cjs. No network, accounts or live media.
+'use strict';
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = readFileSync(path.join(__dirname, '..', 'site-performance.js'), 'utf8');
+
+function run(userAgent, maxTouchPoints, options = {}) {
+    const props = {}, events = {}, frames = [];
+    let now = 10000;
+    const storage = new Map([['mz.site.performance', 'lite']]);
+    const window = {
+        screen: {width: 1920, height: 1080},
+        matchMedia: () => ({matches: !!options.noPointer}),
+        addEventListener: (key, listener) => (events[key] ||= []).push(listener),
+        AndroidNativeBridge: options.bridge
+    };
+    const document = {
+        documentElement: {setAttribute: (k,v) => props[k] = v, removeAttribute: k => delete props[k]},
+        addEventListener() {},
+        getElementsByTagName: () => options.playing ? [{paused:false,ended:false}] : [],
+        querySelector: () => null
+    };
+    vm.runInNewContext(source, {
+        window, document, screen: window.screen,
+        location: {pathname:'/player.html'}, Date: {now: () => now},
+        navigator: {userAgent,maxTouchPoints},
+        getComputedStyle: el => el.style,
+        localStorage: {
+            getItem: key => { if (options.blocked) throw Error('blocked'); return storage.get(key) ?? null; },
+            setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)
+        },
+        requestAnimationFrame: window.requestAnimationFrame = f => frames.push(f)
+    });
+    if (!options.blocked) assert.equal(storage.has('mz.site.performance'), false);
+    return {
+        api: window.MizoDisplay, mode: () => props['data-site-performance'],
+        sample(step) {
+            now += 7000;
+            events.scroll[0]();
+            while (frames.length) frames.shift()(now += step);
+        }
+    };
+}
+for (const ua of ['Android TV', 'GoogleTV', 'Android TV Box', 'Android AFTMM',
+    'Smart-TV Tizen', 'WebOS', 'Android 11 Rockchip', 'Android 10']) {
+    assert.equal(run(ua,0).mode(),'lite',ua);
+}
+for (const [ua,touch] of [['Windows NT 10.0',0],['Macintosh',5],['Android Rockchip',10],
+    ['iPad',5],['iPhone',1],['Android 12 Mobile',1],['Electron/44.0',0]]) {
+    assert.equal(run(ua,touch,{noPointer:true}).mode(),'full',ua);
+}
+assert.equal(run('Android TV',0,{blocked:true}).mode(),'lite');
+assert.equal(run('Android 14',5,{bridge:{isPhysicalTv:()=>true,isTvDevice:()=>false}}).mode(),'lite');
+assert.equal(run('Android 14',5,{bridge:{isPhysicalTv:()=>false,isTvDevice:()=>true}}).mode(),'full');
+assert.equal(run('Unknown',0).mode(),'balanced');
+const slow = run('Android',5), video = run('Android',5,{playing:true});
+slow.sample(55); slow.sample(16); slow.sample(55); slow.sample(55);
+assert.equal(slow.mode(),'full');
+slow.sample(55);
+assert.equal(slow.mode(),'lite');
+for (let i=0;i<6;i++) video.sample(60);
+assert.equal(video.mode(),'full');
+console.log('PASS detection, old settings, optional storage, input independence and repeated slow frames');
+
+function box(x,y,cls='',w=50,h=50) {
+    return {
+        style: {}, classList: {contains: c=>c===cls},
+        getAttribute:()=>null, closest:()=>null, contains:()=>false,
+        getBoundingClientRect:()=>({left:x,top:y,width:w,height:h,right:x+w,bottom:y+h})
+    };
+}
+const {neighbor} = run('Android TV',0).api;
+const origin=box(0,0), upRight=box(80,-150), downRight=box(80,160), down=box(0,170);
+const aligned=box(430,0), disabled=box(70,0), hidden=box(65,0);
+hidden.style.display='none'; disabled.disabled=true;
+assert.equal(neighbor(origin,[hidden,disabled,upRight],'right'),upRight);
+assert.equal(neighbor(origin,[downRight,hidden],'right'),downRight);
+assert.equal(neighbor(origin,[upRight,downRight,aligned],'right'),aligned);
+assert.equal(neighbor(origin,[upRight,downRight,down],'down'),down);
+assert.equal(neighbor(origin,[upRight,downRight],'left'),null);
+const card=box(0,0,'dash-card',260,270), refresh=box(190,210,'card-refresh-btn');
+card.contains = el => el===refresh;
+assert.equal(neighbor(card,[refresh,aligned],'right'),aligned);
+assert.equal(neighbor(card,[refresh,downRight],'down'),refresh);
+assert.equal(neighbor(refresh,[card,aligned],'up'),card);
+console.log('PASS diagonal shortcuts, row preference, disabled controls and nested refresh');

@@ -922,6 +922,17 @@ auth.onAuthStateChanged(async function (firebaseUser) {
                 window.AndroidNativeBridge.setFirebaseSession(firebaseUser.refreshToken);
             }
         } catch (e) { }
+        // تحديثات المجرّبين: رقم الدخول للموقع (من بريد الدخول الداخلي 09xxxxxxxx@...) يميّز أجهزة
+        // المندوب والمدير، بغض النظر عن حساب المشغل الداخل بيه. يُقرأ في app-bridge.js وفي UpdateDialog.java
+        try {
+            var mzLogin = String(firebaseUser.email || '').split('@')[0].replace(/\D/g, '');
+            if (mzLogin) {
+                localStorage.setItem('mz_site_login', mzLogin);
+                if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.setSiteLogin === 'function') {
+                    window.AndroidNativeBridge.setSiteLogin(mzLogin);
+                }
+            }
+        } catch (e) { }
 
         // تعيين فوري ومؤقت لبيانات المستخدم من الكاش لمنع وميض "تسجيل الدخول" أثناء جلب الملف من Firestore
         if (!currentAuthUser) {

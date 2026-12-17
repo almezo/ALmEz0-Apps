@@ -112,8 +112,15 @@ public final class Fx {
         // صندوق الكتابة لا يُرفع: الرفع (translationZ) يجعله فوق الأزرار المرسومة عليه كزر العين
         // في كلمة المرور، فيأخذ لمساتها ولا يُضغط الزر إلا بعد نقل المؤشر لصندوق آخر
         float z = (v instanceof EditText) ? 0f : 10 * d;
-        v.animate().scaleX(s).scaleY(s).translationZ(z).setInterpolator(OVERSHOOT).setDuration(135).start();
-        glow(v, true);
+        if (DisplayPolicy.lite(v.getContext())) {
+            v.animate().cancel();
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setTranslationZ(0);
+        } else {
+            v.animate().scaleX(s).scaleY(s).translationZ(z).setInterpolator(OVERSHOOT).setDuration(135).start();
+            glow(v, true);
+        }
         if (!hasOwnFocusStyle(v)) {
             v.setTag(R.id.fx_prev_fg, v.getForeground() == null ? NO_FOREGROUND : v.getForeground());
             v.setForeground(new Ring(v));
@@ -122,7 +129,14 @@ public final class Fx {
 
     static void focusOut(View v) {
         if (isContainer(v) || fillsWindow(v)) return;
-        v.animate().scaleX(1f).scaleY(1f).translationZ(0).setInterpolator(DECEL).setDuration(110).start();
+        if (DisplayPolicy.lite(v.getContext())) {
+            v.animate().cancel();
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setTranslationZ(0);
+        } else {
+            v.animate().scaleX(1f).scaleY(1f).translationZ(0).setInterpolator(DECEL).setDuration(110).start();
+        }
         glow(v, false);
         Object prev = v.getTag(R.id.fx_prev_fg);
         if (prev != null) {
@@ -206,6 +220,18 @@ public final class Fx {
      */
     public static boolean move(View root, View from, int direction) {
         if (root == null || from == null) return false;
+        // A refresh button is a deliberate vertical stop, never a horizontal shortcut.
+        if (direction == View.FOCUS_DOWN && isDashboardCard(from)) {
+            View refresh = from.findViewById(R.id.card_refresh);
+            if (refresh != null && refresh.isShown() && refresh.isEnabled() && refresh.requestFocus()) return true;
+        }
+        if (direction == View.FOCUS_UP && from.getId() == R.id.card_refresh) {
+            android.view.ViewParent parent = from.getParent();
+            while (parent instanceof View) {
+                if (isDashboardCard((View) parent)) return ((View) parent).requestFocus();
+                parent = parent.getParent();
+            }
+        }
         View container = scrollParentOf(from);
         if (container != null) {
             View inside = searchIn(container, from, direction);
@@ -216,7 +242,7 @@ public final class Fx {
         View next = searchIn(root, from, direction);
         if (next != null && next != from && next.requestFocus()) return true;
         // لا شيء في هذا الاتجاه داخل قائمة: نبتلع الضغطة بدل أن يلتف النظام للطرف المقابل
-        return container != null;
+        return container != null || root.findViewById(R.id.dash_cards) != null;
     }
 
     /**
@@ -279,6 +305,11 @@ public final class Fx {
         return vertical ? container.canScrollVertically(d) : container.canScrollHorizontally(d);
     }
 
+    private static boolean isDashboardCard(View v) {
+        int id = v.getId();
+        return id == R.id.card_live || id == R.id.card_movies || id == R.id.card_series;
+    }
+
     private static View searchIn(View root, View from, int direction) {
         ArrayList<View> all = new ArrayList<>();
         root.addFocusables(all, direction, View.FOCUSABLES_ALL);
@@ -287,6 +318,9 @@ public final class Fx {
         Rect src = boundsOf(from);
         if (src == null) return null;
         float sx = src.exactCenterX(), sy = src.exactCenterY();
+        float density = root.getResources().getDisplayMetrics().density;
+        boolean horizontal = direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT;
+        int sign = (direction == View.FOCUS_LEFT || direction == View.FOCUS_UP) ? -1 : 1;
 
         View best = null;
         float bestScore = Float.MAX_VALUE;
@@ -295,7 +329,8 @@ public final class Fx {
         float bestNestedScore = Float.MAX_VALUE;
         for (int i = 0; i < all.size(); i++) {
             View v = all.get(i);
-            if (v == from || !v.isShown() || !v.isEnabled()) continue;
+            if (v == from || !v.isShown() || !v.isEnabled() || v.getAlpha() <= 0) continue;
+            if (v.getId() == R.id.card_refresh && from.getId() != R.id.card_refresh) continue;
             Rect r = boundsOf(v);
             if (r == null || r.width() < 2 || r.height() < 2) continue;
             // العنصر الذي يحتوي المصدر (حاوية أكبر) ليس هدفاً، أما العنصر الداخلي
@@ -325,30 +360,12 @@ public final class Fx {
                 continue;
             }
 
-            float along, across;
-            boolean overlaps;
-            switch (direction) {
-                case View.FOCUS_LEFT:
-                    along = src.left - r.right; across = Math.abs(r.exactCenterY() - sy);
-                    overlaps = r.bottom > src.top && r.top < src.bottom;
-                    break;
-                case View.FOCUS_RIGHT:
-                    along = r.left - src.right; across = Math.abs(r.exactCenterY() - sy);
-                    overlaps = r.bottom > src.top && r.top < src.bottom;
-                    break;
-                case View.FOCUS_UP:
-                    along = src.top - r.bottom; across = Math.abs(r.exactCenterX() - sx);
-                    overlaps = r.right > src.left && r.left < src.right;
-                    break;
-                default: // FOCUS_DOWN
-                    along = r.top - src.bottom; across = Math.abs(r.exactCenterX() - sx);
-                    overlaps = r.right > src.left && r.left < src.right;
-                    break;
-            }
-            if (along < -2) continue; // ليس في الاتجاه المطلوب
-
-            // العنصر المتقابل مع مصدر التركيز (في نفس الصف أو العمود) يُفضَّل بوضوح على البعيد جانبياً
-            float score = Math.max(along, 0) + across * (overlaps ? 0.25f : 2.5f);
+            float dx = r.exactCenterX() - sx, dy = r.exactCenterY() - sy;
+            float along = sign * (horizontal ? dx : dy);
+            float across = Math.abs(horizontal ? dy : dx);
+            float length = (horizontal ? src.width() + r.width() : src.height() + r.height()) * .5f;
+            float breadth = (horizontal ? src.height() + r.height() : src.width() + r.width()) * .5f;
+            float score = RemoteGeometry.score(along, across, length, breadth, density, root instanceof RecyclerView);
             if (score < bestScore) { bestScore = score; best = v; }
         }
 
@@ -360,11 +377,13 @@ public final class Fx {
     }
 
     private static Rect boundsOf(View v) {
-        v.getLocationOnScreen(LOC);
-        int w = Math.round(v.getWidth() * v.getScaleX());
-        int h = Math.round(v.getHeight() * v.getScaleY());
+        int w = v.getWidth(), h = v.getHeight();
         if (w <= 0 || h <= 0) return null;
-        return new Rect(LOC[0], LOC[1], LOC[0] + w, LOC[1] + h);
+        v.getLocationOnScreen(LOC);
+        // Ignore focus zoom around the pivot, even mid-animation.
+        int x = LOC[0] + Math.round(v.getPivotX() * (v.getScaleX() - 1));
+        int y = LOC[1] + Math.round(v.getPivotY() * (v.getScaleY() - 1));
+        return new Rect(x, y, x + w, y + h);
     }
 
     /** يحوّل زر الريموت إلى اتجاه تركيز، أو 0 إن لم يكن زر اتجاه. */
@@ -392,7 +411,7 @@ public final class Fx {
                 downX = ev.getRawX();
                 downY = ev.getRawY();
                 View target = findPressable(root, (int) ev.getRawX(), (int) ev.getRawY());
-                if (target != null) {
+                if (target != null && !DisplayPolicy.lite(root.getContext())) {
                     pressed = target;
                     float d = target.getResources().getDisplayMetrics().density;
                     target.animate().scaleX(0.95f).scaleY(0.95f).translationZ(6 * d).setInterpolator(DECEL).setDuration(90).start();

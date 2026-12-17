@@ -3439,7 +3439,8 @@ input.search-input[placeholder*="المسلسلات"] {
 .vjs-custom-spacer {
     flex: 1 1 auto !important;
     order: 15 !important;
-    min-width: 20px !important;
+    /* 0 مش 20: لما الشريط مليان الفاصل يتنازل عن مكانه قبل ما يطلع زر ملء الشاشة برا */
+    min-width: 0 !important;
     pointer-events: none !important;
 }
 
@@ -9576,3 +9577,54 @@ body.in-live-fullscreen #mizoFeedbackBtn,
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* Restrict decoration changes to menus. Keep playback, progress and loading indicators. */
+html[data-site-performance="lite"] .dashboard-content,
+html[data-site-performance="lite"] .navbar,
+html[data-site-performance="lite"] .dash-card,
+html[data-site-performance="lite"] .auth-card,
+html[data-site-performance="lite"] .modal-content,
+html[data-site-performance="lite"] .device-mode-content,
+html[data-site-performance="lite"] .playlists-modal-content,
+html[data-site-performance="lite"] .vod-card,
+html[data-site-performance="lite"] .list-item,
+html[data-site-performance="lite"] .nav-action-btn,
+html[data-site-performance="lite"] .header-icon-btn,
+html[data-site-performance="lite"] .ai-floating-trigger,
+html[data-site-performance="lite"] .lang-floating-trigger,
+html[data-site-performance="lite"] .speed-floating-trigger,
+html[data-site-performance="lite"] .feedback-floating-trigger {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    transition: none !important;
+    animation: none !important;
+}
+html[data-site-performance="lite"] .dash-card,
+html[data-site-performance="lite"] .vod-card,
+html[data-site-performance="lite"] .list-item,
+html[data-site-performance="lite"] .dashboard-content .tv-focused {
+    transition: none !important;
+    transform: none !important;
+}
+html[data-site-performance="lite"] .tv-focused {
+    box-shadow: none !important;
+    transition: none !important;
+    outline: 3px solid #83ffcd !important;
+    outline-offset: -3px !important;
+}
+
+/* شريط التحكم الضيق (mizoFitControlBar في splayer.js): نصغّروا على مراحل باش زر ملء الشاشة ما يطلعش برا */
+.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-btn .mizo-queue-text { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-btn { padding: 0 10px !important; margin: 0 3px !important; }
+.video-js .vjs-control-bar.mz-bar-fit2 .mz-watch-btn .mz-watch-label,
+.video-js .vjs-control-bar.mz-bar-fit2 .mz-sleep-btn .mz-sleep-left { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit3 .vjs-duration,
+.video-js .vjs-control-bar.mz-bar-fit3 .vjs-time-divider { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit4 .mizo-queue-btn,
+.video-js .vjs-control-bar.mz-bar-fit4 .mz-sleep-btn { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit5 .custom-vjs-aspect-btn,
+.video-js .vjs-control-bar.mz-bar-fit5 .vjs-volume-panel { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit6 .mz-watch-btn,
+.video-js .vjs-control-bar.mz-bar-fit6 .mz-pip-btn { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit7 .custom-vjs-settings-btn { display: none !important; }

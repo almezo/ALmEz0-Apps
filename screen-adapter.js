@@ -73,6 +73,7 @@
     }
 
     function detectIsTV() {
+        if (window.MizoDisplay) return window.MizoDisplay.isTV();
         const ua = (navigator.userAgent || '').toLowerCase();
         // TV user agent signatures
         const tvRegex = /smart-tv|smarttv|googletv|appletv|hbbtv|pov_tv|netcast.tv|tizen|webos|viera|bravia|boxee|roku|aft|firetv|mibox|shield android tv|dtv|crkey|large screen/i;

@@ -10181,13 +10181,9 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
     .bc-sub-tab { font-size: .8rem; padding: 8px 6px; }
 }
 
-/* Site display preferences. Keep the remote focus ring and loading indicators. */
-.site-performance { display:grid; justify-items:center; gap:7px; max-width:100%; color:#d4e0ea; font-size:.88rem; }
-.site-performance-options { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; padding:4px; background:#0d151e; border:1px solid #344556; border-radius:14px; }
-.site-performance-options button { font:inherit; font-weight:600; cursor:pointer; border:none; background:transparent; color:#d4e0ea; border-radius:10px; min-height:44px; padding:6px 12px; }
-.site-performance-options button[aria-pressed="true"] { background:#79e7c5; color:#09251e; }
-.site-performance-options button:focus, .lockout-check:focus { outline:3px solid #fff; outline-offset:2px; }
-#sitePerformanceHint { font-size:.8rem; color:#adbfcd; }
+/* Keep focus visible even when graphical effects are disabled.
+   إطار .tv-focused العادي (الأخضر مع التوهج) يقعد كما هو؛ اللون الفاتح للأداء الخفيف بس (تحت). */
+.lockout-check:focus { outline:3px solid #83ffcd !important; outline-offset:3px; }
 html[data-site-performance="lite"] body { background-attachment:scroll !important; }
 html[data-site-performance="lite"] body *,
 html[data-site-performance="lite"] body *::before,

@@ -1807,6 +1807,19 @@ public class PlayerActivity extends AppCompatActivity {
             }
         }
 
+        // Only move among visible controls. Keep seeking, report, lock and drawer shortcuts.
+        if (isArrowKey(keyCode) && controlsOverlay != null && controlsOverlay.isShown()
+                && controlsFocused() && (nextPanel == null || !nextPanel.isShown())) {
+            View control = getCurrentFocus();
+            boolean seeking = control == seekBar &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT);
+            if (!seeking && control != controlsOverlay && !(control instanceof android.widget.EditText)
+                    && Fx.move(controlsOverlay, control, Fx.directionOf(keyCode))) {
+                resetControlsHideTimer();
+                return true;
+            }
+        }
+
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:

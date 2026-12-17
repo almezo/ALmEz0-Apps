@@ -314,28 +314,12 @@ public class MainActivity extends BridgeActivity {
                     return com.almezo.servers.nat.Store.isTvMode(MainActivity.this);
                 }
             } catch (Throwable ignored) {}
-            try {
-                android.app.UiModeManager uiModeManager = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
-                if (uiModeManager != null && uiModeManager.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-                    return true;
-                }
-                android.content.pm.PackageManager pm = getPackageManager();
-                if (pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-                        || pm.hasSystemFeature("android.hardware.type.television")) {
-                    return true;
-                }
-                if (!pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
-                    return true;
-                }
-                String model = (Build.MODEL + " " + Build.DEVICE + " " + Build.PRODUCT + " " + Build.HARDWARE).toLowerCase(java.util.Locale.ROOT);
-                if (model.contains("tv") || model.contains("box") || model.contains("atv") || model.contains("shield")
-                        || model.contains("firetv") || model.contains("mibox") || model.contains("chromecast")
-                        || model.contains("amlogic") || model.contains("allwinner") || model.contains("rockchip")
-                        || model.contains("stb") || model.contains("receiver") || model.contains("mstar") || model.contains("realtek")) {
-                    return true;
-                }
-            } catch (Throwable ignored) {}
-            return false;
+            return isPhysicalTv();
+        }
+
+        @JavascriptInterface
+        public boolean isPhysicalTv() {
+            return com.almezo.servers.nat.BaseActivity.isTvDevice(MainActivity.this);
         }
 
         @JavascriptInterface
@@ -402,6 +386,13 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void clearFirebaseSession() {
             com.almezo.servers.nat.AiClient.clearSession(MainActivity.this);
+            com.almezo.servers.nat.UpdateDialog.saveSiteLogin(MainActivity.this, null);
+        }
+
+        /** رقم الدخول للموقع (أرقام فقط): يميّز أجهزة المجرّبين في صندوق التحديث الأصلي (UpdateDialog). */
+        @JavascriptInterface
+        public void setSiteLogin(String login) {
+            com.almezo.servers.nat.UpdateDialog.saveSiteLogin(MainActivity.this, login);
         }
 
         /**

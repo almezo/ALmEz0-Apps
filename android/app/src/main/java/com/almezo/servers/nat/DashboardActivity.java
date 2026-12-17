@@ -57,6 +57,7 @@ public class DashboardActivity extends BaseActivity {
         setContentView(R.layout.nat_activity_dashboard);
 
         nav = new NavBar(this);
+        DisplayPolicy.installSupport(this, findViewById(R.id.nav_brand));
         // زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل. زر الرجوع لا يذهب للموقع (ضغطتان للخروج).
         if (nav.home != null) {
             nav.home.setVisibility(View.VISIBLE);
@@ -199,22 +200,6 @@ public class DashboardActivity extends BaseActivity {
         refresh.setOnClickListener(v -> {
             if (refreshing.contains(type)) return;
             refreshType(card, type, title);
-        });
-        // زر التحديث داخل البطاقة: نظام التركيز لا ينتقل من البطاقة إلى عنصر بداخلها تلقائياً،
-        // فيُربط يدوياً: الأسفل من البطاقة إلى زر التحديث، والأعلى من الزر إلى البطاقة
-        card.setOnKeyListener((v, keyCode, e) -> {
-            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
-                refresh.requestFocus();
-                return true;
-            }
-            return false;
-        });
-        refresh.setOnKeyListener((v, keyCode, e) -> {
-            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
-                card.requestFocus();
-                return true;
-            }
-            return false;
         });
     }
 

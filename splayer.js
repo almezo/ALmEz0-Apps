@@ -221,9 +221,9 @@ function initDeviceMode() {
     const isAndroidPlatform = document.body.classList.contains('platform-android') || (window.AlMeZ0App && window.AlMeZ0App.isAndroid) || ua.includes('android');
     const hasNativeTv = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.isTvDevice === 'function' && window.AndroidNativeBridge.isTvDevice();
     const isAndroidNoTouch = isAndroidPlatform && (navigator.maxTouchPoints === 0 || (!('ontouchstart' in window) && !('msMaxTouchPoints' in navigator)));
-    const isTv = hasNativeTv || isAndroidNoTouch || ua.includes('tv') || ua.includes('box') || ua.includes('smart') || ua.includes('large') || ua.includes('amlogic') || ua.includes('rockchip') || ua.includes('allwinner');
+    const isTv = window.MizoDisplay ? (hasNativeTv || (!window.AndroidNativeBridge && window.MizoDisplay.isTV())) : hasNativeTv || isAndroidNoTouch || ua.includes('tv') || ua.includes('box') || ua.includes('smart') || ua.includes('large') || ua.includes('amlogic') || ua.includes('rockchip') || ua.includes('allwinner');
 
-    if (isElectronPlatform || (!isAndroidPlatform && !('ontouchstart' in window) && window.innerWidth >= 1024)) {
+    if (isElectronPlatform || (!isTv && !isAndroidPlatform && !('ontouchstart' in window) && window.innerWidth >= 1024)) {
         mode = 'desktop';
         localStorage.setItem('mizo_device_mode', 'desktop');
     } else if (isAndroidPlatform) {
@@ -606,6 +606,40 @@ function mizoInstallQueueButtons() {
     // عدّادي الوقت. الآن يأتيان بعد المدة مباشرة وقبل بقية الأزرار.
     bar.appendChild(make('prev', labels.prev, 'fa-backward-step', 8));
     bar.appendChild(make('next', labels.next, 'fa-forward-step', 9));
+}
+
+/*
+ * شريط التحكم صف واحد (nowrap): لما الشاشة ضيقة والأزرار كثيرة (السابقة/التالية بالنص + 📶 + النافذة
+ * العائمة + المؤقت) كان آخر زر (ملء الشاشة) يطلع برا الشريط ويختفي. نصغّروا على مراحل حتى يدخل الكل:
+ * 1) زرّا السابقة/التالية أيقونة بس، 2) بدون كتابة 📶 والمؤقت، 3) بدون المدة الكلية،
+ * 4) نخبّوا السابقة/التالية والمؤقت، 5) الأبعاد والصوت، 6) 📶 والنافذة العائمة، 7) الترجمة.
+ * التشغيل وملء الشاشة ما يتخبّوش أبداً.
+ */
+const MZ_BAR_FIT_LEVELS = ['mz-bar-fit1', 'mz-bar-fit2', 'mz-bar-fit3', 'mz-bar-fit4', 'mz-bar-fit5', 'mz-bar-fit6', 'mz-bar-fit7'];
+function mizoFitControlBar(bar) {
+    bar = bar || document.querySelector('.video-js .vjs-control-bar');
+    if (!bar || !bar.isConnected) return;
+    MZ_BAR_FIT_LEVELS.forEach(c => bar.classList.remove(c));
+    for (let i = 0; i < MZ_BAR_FIT_LEVELS.length; i++) {
+        if (bar.clientWidth <= 0 || bar.scrollWidth <= bar.clientWidth + 1) break;
+        bar.classList.add(MZ_BAR_FIT_LEVELS[i]);
+    }
+}
+const mzFitWatched = new WeakSet();
+function mizoWatchControlBarFit() {
+    const bar = document.querySelector('.video-js .vjs-control-bar');
+    if (!bar) return;
+    mizoFitControlBar(bar);
+    if (mzFitWatched.has(bar)) return;
+    mzFitWatched.add(bar);
+    let raf = 0;
+    const schedule = () => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => { raf = 0; mizoFitControlBar(bar); });
+    };
+    try { if (window.ResizeObserver) new ResizeObserver(schedule).observe(bar); } catch (e) { }
+    try { new MutationObserver(schedule).observe(bar, { childList: true, subtree: true, characterData: true }); } catch (e) { }
+    window.addEventListener('resize', schedule);
 }
 
 function playCurrentLiveNative() {
@@ -1776,7 +1810,7 @@ function renderPlaylists() {
             <div class="playlist-card ${isCurrentlyConnected ? 'is-active' : ''}" onclick="${cardClickHandler}" title="اضغط للدخول إلى ${mzEsc(serverName)}">
                 ${badgeHtml}
                 <div class="playlist-card-top">
-                    <img src="${mzEsc(serverLogo)}" alt="${mzEsc(serverName)}" class="playlist-logo" onerror="this.src='photo/logo.ico'" />
+                    <img src="${mzEsc(serverLogo)}" alt="${mzEsc(serverName)}" class="playlist-logo" onerror="if(this.getAttribute('src')!=='photo/logo.ico')this.src='photo/logo.ico'" />
                     <div class="playlist-card-meta">
                         <h4 title="${mzEsc(serverName)}">${mzEsc(serverName)}</h4>
                         <div class="playlist-username">
@@ -2759,6 +2793,7 @@ function playStream(id, type, extension, name, icon) {
                 try { mzInstallSleepButton(); } catch (e) { }
                 try { if (window.MizoWatchMode) window.MizoWatchMode.installButton(); } catch (e) { }
                 try { if (window.MizoPip) window.MizoPip.installButton(); } catch (e) { }
+                try { mizoWatchControlBarFit(); } catch (e) { }
 
                 /*
                  * بعض مضيفات الملفات ترسل مقطعاً بديلاً مدته ثوانٍ فيه رسالة حظر (مثل رسالة
@@ -4997,8 +5032,15 @@ function closeFullscreenPlayer(isFromPopState = false) {
 }
 
 // Close player if user exits fullscreen via ESC key
+// إلا لو الخروج من ملء الشاشة سببه النافذة العائمة (كروميوم يطلع منه وحده): كان يسكّر الفيلم
+function mzFsExitIsPip() {
+    try {
+        if (document.pictureInPictureElement) return true;
+        return !!(window.MizoPip && window.MizoPip.enteringRecently && window.MizoPip.enteringRecently());
+    } catch (e) { return false; }
+}
 document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) {
+    if (!document.fullscreenElement && !mzFsExitIsPip()) {
         const modal = document.getElementById('fullscreenVideoModal');
         if (modal && !modal.classList.contains('hidden')) {
             closeFullscreenPlayer();
@@ -5006,7 +5048,7 @@ document.addEventListener('fullscreenchange', () => {
     }
 });
 document.addEventListener('webkitfullscreenchange', () => {
-    if (!document.webkitFullscreenElement) {
+    if (!document.webkitFullscreenElement && !mzFsExitIsPip()) {
         const modal = document.getElementById('fullscreenVideoModal');
         if (modal && !modal.classList.contains('hidden')) {
             closeFullscreenPlayer();
@@ -5539,7 +5581,7 @@ async function showSeriesDetails(seriesId, name, cover) {
 
                 epCard.innerHTML = `
                     <div class="episode-thumb-box">
-                        <img src="${mzEsc(epCover)}" class="episode-thumb-img" onerror="this.src='${mzEsc(cover || 'photo/logo.ico')}'" alt="${mzEsc(epTitle)}">
+                        <img src="${mzEsc(epCover)}" class="episode-thumb-img" data-fallback="${mzEsc(cover || 'photo/logo.ico')}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${mzEsc(epTitle)}">
                         <div class="episode-play-overlay">
                             <div class="episode-play-icon"><i class="fas fa-play"></i></div>
                         </div>
@@ -5707,7 +5749,7 @@ function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
         card.className = 'popular-card';
         card.innerHTML = `
             <div class="popular-card-poster-wrap">
-                <img src="${mzEsc(cover)}" class="popular-card-poster" loading="lazy" onerror="this.src='photo/logo.ico'" alt="${mzEsc(name)}">
+                <img src="${mzEsc(cover)}" class="popular-card-poster" loading="lazy" onerror="if(this.getAttribute('src')!=='photo/logo.ico')this.src='photo/logo.ico'" alt="${mzEsc(name)}">
                 ${rating ? `<div class="popular-card-badge"><i class="fas fa-star"></i> ${mzEsc(rating)}</div>` : ''}
             </div>
             <div class="popular-card-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
@@ -5910,7 +5952,7 @@ const OFFSCREEN_IMG_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP/
 const CHANNEL_POSTER_SPACER_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='3' viewBox='0 0 2 3'%3E%3C/svg%3E";
 const offscreenImageObservers = new WeakMap();
 // Limit look-ahead on devices with less memory or fewer CPU cores.
-const compactImageBuffer = (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
+const compactImageBuffer = (window.MizoDisplay && window.MizoDisplay.isLite()) || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
     (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2);
 const eagerPosters = compactImageBuffer ? 5 : 10;
 function posterSource(src, priority, observer) {
@@ -6928,7 +6970,9 @@ function initTvNavigationEngine() {
     function getVisibleFocusables() {
         // فحص النوافذ المنبثقة النشطة لحصر التركيز داخلها ومنع تسرب الأسهم لخلفية الشاشة
         // نافذة التنبيه/التأكيد أولاً: قد تُفتح فوق نافذة أخرى (تأكيد حذف فوق قوائم التشغيل)
-        const activeModal = document.querySelector('.mz-dlg-overlay') || document.getElementById('mzFeedbackModal') || document.querySelector('#almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
+        const overlays = document.querySelectorAll('.mz-dlg-overlay, #mzFeedbackModal, #almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
+        const activeModal = Array.from(overlays).reverse().find(el => !el.closest('.hidden,[hidden],[inert]') &&
+            el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
         let container = activeModal;
         let includeNav = false;
 
@@ -6940,7 +6984,7 @@ function initTvNavigationEngine() {
             }
             // تضمين أزرار النافبار العلوي النشط فقط إذا كانت الشاشة الحالية تدعم ظهوره ولم يكن معطلاً بـ inert
             const nav = document.getElementById('dashboard-nav');
-            if (nav && !nav.classList.contains('hidden') && nav.offsetParent !== null && !nav.inert) {
+            if (nav && !nav.classList.contains('hidden') && nav.getClientRects().length && !nav.inert) {
                 includeNav = true;
             }
         }
@@ -6958,12 +7002,12 @@ function initTvNavigationEngine() {
         }
 
         return all.filter(el => {
-            if (el.disabled) return false;
+            if (el.disabled || el.closest('[hidden], [aria-hidden="true"]')) return false;
             if (el.inert || el.closest('[inert]')) return false;
             if (el.classList.contains('hidden')) return false;
             if (el.closest('.hidden')) return false;
             const style = window.getComputedStyle(el);
-            if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+            if (style.display === 'none' || style.visibility === 'hidden' || (style.opacity === '0' && !el.classList.contains('dash-card'))) return false;
             const r = el.getBoundingClientRect();
             // عناصر الشاشة القابلة للتمرير (البطاقات والقوائم) يجب شملها لتتمكن الأسهم والريموت من النزول إليها
             const isScrollChild = !!el.closest('#vodGrid, #liveChannels, .list-container, .vod-grid');
@@ -7010,6 +7054,10 @@ function initTvNavigationEngine() {
             }
         }
 
+        if (window.MizoDisplay) {
+            window.MizoDisplay.focus(el);
+            return;
+        }
         try {
             el.focus({ preventScroll: true });
         } catch (e) { }
@@ -7035,6 +7083,7 @@ function initTvNavigationEngine() {
             return dashCard || focusables[0];
         }
 
+        if (window.MizoDisplay) return window.MizoDisplay.neighbor(currentFocusedEl, focusables, direction);
         const currentRect = currentFocusedEl.getBoundingClientRect();
         const curCx = currentRect.left + currentRect.width / 2;
         const curCy = currentRect.top + currentRect.height / 2;
@@ -7100,12 +7149,14 @@ function initTvNavigationEngine() {
     const ARROW_MOVE_MIN_INTERVAL_MS = 70;
 
     window.addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || document.getElementById('mzDisplaySupport') ||
+            document.querySelector('.mz-notif-panel.open')) return;
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.key)
             || (e.keyCode >= 37 && e.keyCode <= 40) || e.keyCode === 9 || e.keyCode === 13) {
             markKeyboardNav();
         }
-        if (currentFocusedEl && (currentFocusedEl.isConnected === false ||
-            currentFocusedEl.closest('.hidden, [inert]'))) clearTvFocus();
+        if (currentFocusedEl && (currentFocusedEl.isConnected === false || currentFocusedEl.disabled ||
+            currentFocusedEl.closest('.hidden, [inert], [hidden]') || !currentFocusedEl.getClientRects().length)) clearTvFocus();
         const isArrowKey = (e.keyCode >= 37 && e.keyCode <= 40) || /^Arrow/.test(e.key || '');
         if (isArrowKey && e.repeat) {
             const nowTs = Date.now();
@@ -7185,88 +7236,11 @@ function initTvNavigationEngine() {
             return;
         }
 
-        // تنقل سلس ومحسوب بين كروت الشاشة الرئيسية وأزرار المساعد وتغيير اللغة وقياس السرعة
-        if (currentFocusedEl && (currentFocusedEl.classList.contains('dash-card') || currentFocusedEl.id === 'aiFloatingTrigger' || currentFocusedEl.id === 'mizoLangBtn' || currentFocusedEl.id === 'mizoSpeedBtn' || currentFocusedEl.id === 'mizoFeedbackBtn' || currentFocusedEl.classList.contains('ai-floating-trigger') || currentFocusedEl.classList.contains('lang-floating-trigger') || currentFocusedEl.classList.contains('speed-floating-trigger'))) {
-            const dashCards = Array.from(document.querySelectorAll('#dashboard-screen .dash-card'));
-            const isAiBtn = currentFocusedEl.id === 'aiFloatingTrigger' || currentFocusedEl.classList.contains('ai-floating-trigger');
-            const isSpeedBtn = currentFocusedEl.id === 'mizoSpeedBtn' || currentFocusedEl.classList.contains('speed-floating-trigger');
-            const isLangBtn = currentFocusedEl.id === 'mizoLangBtn' || currentFocusedEl.classList.contains('lang-floating-trigger');
-            const isFbBtn = currentFocusedEl.id === 'mizoFeedbackBtn';
-            const isEn = !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish());
-
-            if (isAiBtn || isSpeedBtn || isLangBtn || isFbBtn) {
-                if (e.key === 'ArrowUp' || e.keyCode === 38) {
-                    e.preventDefault();
-                    setFocus(dashCards[0] || document.getElementById('cardLive'));
-                    return;
-                }
-                if (e.key === 'ArrowLeft' || e.keyCode === 37) {
-                    e.preventDefault();
-                    let targetBtn = null;
-                    if (isEn) {
-                        // في الإنجليزية: المساعد يسار، ثم السرعة، ثم رأيك يهمنا، ثم اللغة يمين
-                        if (isLangBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
-                        else if (isFbBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('aiFloatingTrigger');
-                    } else {
-                        // في العربية: المساعد يمين، ثم السرعة، ثم رأيك يهمنا، ثم اللغة أقصى اليسار
-                        if (isAiBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
-                        else if (isFbBtn) targetBtn = document.getElementById('mizoLangBtn');
-                    }
-                    if (targetBtn && !targetBtn.classList.contains('hidden') && targetBtn.offsetParent !== null) setFocus(targetBtn);
-                    return;
-                }
-                if (e.key === 'ArrowRight' || e.keyCode === 39) {
-                    e.preventDefault();
-                    let targetBtn = null;
-                    if (isEn) {
-                        // في الإنجليزية: السهم اليمين يتحرك نحو اليمين (المساعد -> السرعة -> رأيك يهمنا -> اللغة)
-                        if (isAiBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
-                        else if (isFbBtn) targetBtn = document.getElementById('mizoLangBtn');
-                    } else {
-                        // في العربية: السهم اليمين يتحرك نحو اليمين (اللغة -> رأيك يهمنا -> السرعة -> المساعد)
-                        if (isLangBtn) targetBtn = document.getElementById('mizoFeedbackBtn');
-                        else if (isFbBtn) targetBtn = document.getElementById('mizoSpeedBtn');
-                        else if (isSpeedBtn) targetBtn = document.getElementById('aiFloatingTrigger');
-                    }
-                    if (targetBtn && !targetBtn.classList.contains('hidden') && targetBtn.offsetParent !== null) setFocus(targetBtn);
-                    return;
-                }
-            } else {
-                const dashIndex = dashCards.indexOf(currentFocusedEl);
-                if (dashIndex !== -1) {
-                    if (e.key === 'ArrowLeft' || e.keyCode === 37) {
-                        // في الواجهة العربية: سهم اليسار ينتقل للكرت التالي
-                        if (dashIndex + 1 < dashCards.length) {
-                            e.preventDefault();
-                            setFocus(dashCards[dashIndex + 1]);
-                            return;
-                        }
-                    } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
-                        if (dashIndex - 1 >= 0) {
-                            e.preventDefault();
-                            setFocus(dashCards[dashIndex - 1]);
-                            return;
-                        }
-                    } else if (e.key === 'ArrowDown' || e.keyCode === 40) {
-                        const targetBtn = (dashIndex === 0) ? (document.getElementById('aiFloatingTrigger') || document.getElementById('mizoLangBtn')) : (document.getElementById('mizoLangBtn') || document.getElementById('aiFloatingTrigger'));
-                        if (targetBtn && !targetBtn.classList.contains('hidden') && targetBtn.offsetParent !== null) {
-                            e.preventDefault();
-                            setFocus(targetBtn);
-                            return;
-                        }
-                    } else if (e.key === 'ArrowUp' || e.keyCode === 38) {
-                        const navFirst = document.querySelector('#dashboard-nav button:not([disabled])');
-                        if (navFirst && !navFirst.closest('.hidden')) {
-                            e.preventDefault();
-                            setFocus(navFirst);
-                            return;
-                        }
-                    }
-                }
-            }
+        // Dashboard arrows use the same spatial search as the rest of the interface.
+        // A hidden or fixed-position shortcut must not consume the key.
+        if (isArrowKey && !isInput && !currentFocusedEl && document.activeElement &&
+            document.activeElement !== document.body && getVisibleFocusables().includes(document.activeElement)) {
+            setFocus(document.activeElement);
         }
 
         // Follow the actual grid, including one-column channel lists and partial final rows.
@@ -7295,7 +7269,7 @@ function initTvNavigationEngine() {
             } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
                 if (index === rowStart) control = category();
                 else next--;
-            } else if (columns > 1 && index + 1 < view.items.length) {
+            } else if (index - rowStart + 1 < columns && index + 1 < view.items.length) {
                 next++;
             }
             e.preventDefault();
@@ -7356,8 +7330,12 @@ function initTvNavigationEngine() {
                 e.preventDefault();
                 setFocus(next);
             }
-        } else if (e.key === 'Enter' || e.keyCode === 13 || e.key === 'Select') {
-            if (currentFocusedEl && !['INPUT', 'TEXTAREA'].includes(currentFocusedEl.tagName)) {
+        } else if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23 || e.keyCode === 66 || e.key === 'Select') {
+            if (currentFocusedEl && !isInput && !['INPUT', 'TEXTAREA'].includes(currentFocusedEl.tagName)) {
+                if (e.repeat || !getVisibleFocusables().includes(currentFocusedEl)) {
+                    e.preventDefault();
+                    return;
+                }
                 e.preventDefault();
                 currentFocusedEl.click();
             } else if (isLivePlaying) {
@@ -7688,7 +7666,12 @@ window.MizoConnHealth = (function () {
     function measureMbps(player, v) {
         try {
             const hls = window.hlsInstance;
-            if (hls && hls.media === v && hls.bandwidthEstimate > 0) return hls.bandwidthEstimate / 1e6;
+            // قبل أول قطعة hls.js يرجّع تقديره الافتراضي (0.5) مش قياس حقيقي: نتجاهلوه
+            if (hls && hls.media === v && hls.bandwidthEstimate > 0) {
+                const def = hls.config && hls.config.abrEwmaDefaultEstimate;
+                if (hls.bandwidthEstimate !== def) return hls.bandwidthEstimate / 1e6;
+                return st.mbps > 0 ? st.mbps : -1;
+            }
         } catch (e) { }
         try {
             const tech = player.tech && player.tech({ IWillNotUseThisInPlugins: true });
@@ -7803,13 +7786,19 @@ window.MizoConnHealth = (function () {
         st.mbps = measureMbps(player, v);
         const k = verdict(v);
         const r = arrivalRatio();
+        // لسه يفتح: علامة رمادية «جاري الفتح» بدل «متذبذب»/«ممتاز» قبل ما تطلع أول صورة
+        // (وبعد 12 ثانية من غير تشغيل نرجعوا للحكم العادي)
+        const opening = k !== 2 && !st.played
+            && (v.readyState < 2 || (!v.paused && Date.now() - st.openAt < 12000));
         let sp = '';
         if (st.live && r >= 0 && st.need > 0) {
             sp = `يوصل <bdi>${num(Math.min(r, 1.5) * st.need)}</bdi> من <bdi>${num(st.need)} Mbps</bdi>`;
         } else if (st.mbps > 0) {
             sp = `<bdi>${num(st.mbps)} Mbps</bdi>`;
         }
-        const html = `<i style="color:${COLORS[k]}; font-size: 13px; text-shadow: 0 0 6px ${COLORS[k]};">●</i> ${LABELS[k]}${sp ? ' · ' + sp : ''}`;
+        const col = opening ? '#94a3b8' : COLORS[k];
+        const lab = opening ? 'جاري الفتح…' : LABELS[k];
+        const html = `<i style="color:${col}; font-size: 13px; text-shadow: 0 0 6px ${col};">●</i> ${lab}${sp ? ' · ' + sp : ''}`;
         if (html !== st.html) { el.innerHTML = html; st.html = html; }
         if (!el.onclick) {
             el.style.cursor = 'pointer';
@@ -7831,13 +7820,13 @@ window.MizoConnHealth = (function () {
         if (!player || /^(file|blob):/i.test(String(url || ''))) return;
         st = {
             player, live: !!live, played: false, waitingSince: 0, lastSeek: Date.now(), lastT: 0, lastAdvanceAt: Date.now(),
-            mbps: -1, need: -1, prog: { t0: null }, ends: [], html: ''
+            mbps: -1, need: -1, prog: { t0: null }, ends: [], html: '', openAt: Date.now()
         };
         const mine = st;
         const on = (ev, fn) => player.on(ev, () => { if (st === mine) fn(); });
         const resetFlow = () => { mine.ends = []; mine.waitingSince = 0; mine.lastAdvanceAt = Date.now(); closeEp(Date.now()); };
         on('seeking', () => { mine.lastSeek = Date.now(); resetFlow(); });
-        on('loadstart', () => { mine.lastSeek = Date.now(); mine.played = false; mine.prog = { t0: null }; resetFlow(); });
+        on('loadstart', () => { mine.lastSeek = Date.now(); mine.openAt = Date.now(); mine.played = false; mine.mbps = -1; mine.prog = { t0: null }; resetFlow(); });
         on('waiting', () => {
             const now = Date.now();
             if (!mine.waitingSince && mine.played && now - mine.lastSeek > 2500 && !player.paused()) mine.waitingSince = now;
@@ -8264,8 +8253,25 @@ window.MizoPip = (function () {
         } catch (e) { return null; }
     }
 
+    /* القناة المباشرة ترجع من النافذة العائمة للمشغل العادي، مش ملء الشاشة (طلب المالك 17/12/2026):
+       نطلعوا من ملء الشاشة بكل طبقاته. الأفلام لا: نافذة الفيلم نفسها ملء شاشة، والخروج منه يسكّر
+       الفيلم (closeFullscreenPlayer على fullscreenchange) فيوقف الفيديو اللي في النافذة العائمة. */
+    function normalLayout() {
+        const filmModal = document.getElementById('fullscreenVideoModal');
+        if (filmModal && !filmModal.classList.contains('hidden')) return;
+        try { if (typeof exitNativeFullscreen === 'function') exitNativeFullscreen(); } catch (err) { }
+        try {
+            const p = window.vjsPlayer;
+            if (p && !(p.isDisposed && p.isDisposed()) && p.isFullscreen && p.isFullscreen()) p.exitFullscreen();
+        } catch (err) { }
+    }
+
+    let enteringAt = 0;
+    const enteringRecently = () => Date.now() - enteringAt < 2000;
+
     function onLeave(e) {
         const v = e.target;
+        normalLayout();
         setTimeout(() => {
             // "رجوع" من النافذة الصغيرة (الفيديو لسه يمشي) = يبي يرجع للبرنامج. الإغلاق ✕ يوقف الفيديو فنخلّوه
             if (!v.isConnected || v.paused) return;
@@ -8282,7 +8288,9 @@ window.MizoPip = (function () {
                 return;
             }
             if (v.disablePictureInPicture) v.disablePictureInPicture = false;
+            enteringAt = Date.now();
             await v.requestPictureInPicture();
+            normalLayout();
             v.addEventListener('leavepictureinpicture', onLeave, { once: true });
             try { if (window.electronAPI && window.electronAPI.minimizeWindow) setTimeout(() => window.electronAPI.minimizeWindow(), 350); } catch (err) { }
         } catch (e) {
@@ -8309,7 +8317,7 @@ window.MizoPip = (function () {
         try { if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => { }); } catch (e) { }
     }
 
-    return { installButton: installButton, toggle: toggle, close: close, supported: supported };
+    return { installButton: installButton, toggle: toggle, close: close, supported: supported, enteringRecently: enteringRecently };
 })();
 
 window.MizoSpeedTest = (function () {

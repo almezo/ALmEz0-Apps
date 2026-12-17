@@ -15,14 +15,15 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 
     <!-- Custom CSS -->
-    <link href="splayer.css?v=26.3" rel="stylesheet" />
+    <script src="site-performance.js?v=4"></script>
+    <link href="splayer.css?v=26.5" rel="stylesheet" />
     <!-- Font Awesome -->
     <!-- نسخ محلية من المكتبات: المشغل يشتغل للملفات المنزّلة بلا إنترنت -->
     <link href="vendor/fontawesome/css/all.min.css" rel="stylesheet" />
     <!-- Screen Intelligence & App Bridge for Mobile & Desktop -->
-    <script src="screen-adapter.js"></script>
+    <script src="screen-adapter.js?v=4071.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4091.0"></script>
+    <script src="app-bridge.js?v=4093.0"></script>
     <!-- Firebase SDK & Security Tracker -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -244,7 +245,7 @@
                     </button>
                 </div>
                 <img alt="Player Logo" class="auth-logo"
-                    onerror="this.src='https://via.placeholder.com/70/0a0d12/4caf50?text=000'" src="photo/logo.ico" />
+                    onerror="this.onerror=null;this.src='photo/logo.png'" src="photo/logo.ico" />
                 <h2 class="auth-title" dir="rtl"><span>مشغل الميزو</span> - <span dir="ltr">ALmEz0</span></h2>
                 <div class="input-group auto-style-3">
                     <label class="input-label auto-style-4">أدخل كود السيرفر للمتابعة</label>
@@ -271,7 +272,7 @@
                 <a href="#" onclick="backToAuth1(); return false;" title="الرجوع" class="btn-home-return auto-style-7">
                     <i class="fas fa-arrow-right"></i>
                 </a>
-                <img alt="Server Logo" class="auth-logo" id="auth2Logo" onerror="this.src='photo/logo.ico'"
+                <img alt="Server Logo" class="auth-logo" id="auth2Logo" onerror="if(this.getAttribute('src')!=='photo/logo.ico')this.src='photo/logo.ico'"
                     src="photo/logo.ico" />
                 <h2 class="auth-title" id="authServerDisplay">XTV</h2>
                 <div class="input-group auto-style-8">
@@ -578,7 +579,7 @@
                 <div class="player-wrapper">
                     <div class="player-top-header hidden" id="playerTopHeader">
                         <div class="channel-info-header">
-                            <img alt="Channel Icon" id="playingChannelIcon" onerror="this.src='photo/logo.ico'"
+                            <img alt="Channel Icon" id="playingChannelIcon" onerror="if(this.getAttribute('src')!=='photo/logo.ico')this.src='photo/logo.ico'"
                                 src="" />
                             <span id="playingChannelName">اسم القناة</span><span id="playingChannelEpg" style="display:none; color:#fbbf24; font-size:0.8em; margin-inline-start:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:55vw;"></span>
                             <button type="button" id="btnLastChannel" class="mz-last-channel-btn" style="display:none;" onclick="mzSwitchToLastChannel()" title="آخر قناة"><i class="fas fa-history"></i> <span>آخر قناة</span></button>
@@ -981,7 +982,7 @@
             <script src="vendor/mpegts.min.js"></script>
             <!-- Custom Logic -->
             <script src="player-lang.js?v=1.3"></script>
-            <script src="splayer.js?v=36.9"></script>
+            <script src="splayer.js?v=37.1"></script>
             <script src="downloads-ui.js?v=4106.1"></script>
             <script src="matches.js?v=1.1"></script>
             <!-- AlMeZ0 AI Assistant (Voice & Text Intelligence) -->

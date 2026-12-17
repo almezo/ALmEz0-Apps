@@ -1,58 +1,290 @@
-// Apply before styles and first paint, including on direct links to a product.
+// Shared policy runs before first paint. Performance and input mode are independent.
 (function () {
     'use strict';
     var root = document.documentElement;
-    var key = 'mz.site.performance';
-    function preference(value) {
-        return value === 'lite' || value === 'full' ? value : 'auto';
+    var overrideKey = 'mz.display.override.v1';
+    var slowKey = 'mz.display.slow.v1';
+    var bridge = window.AndroidNativeBridge;
+    function read(key) {
+        try { return localStorage.getItem(key); } catch (_) { return null; }
     }
-    function readMode() {
-        try { return preference(localStorage.getItem(key)); }
-        catch (_) { return 'auto'; }
+    function save(key, value) {
+        try {
+            if (value) localStorage.setItem(key, value);
+            else localStorage.removeItem(key);
+            return true;
+        } catch (_) { return false; }
     }
-    function television() {
-        if (/android[ _-]?tv|tv[ _-]?box|mi[ _-]?box|google[ _-]?tv|smart[ _-]?tv|fire[ _-]?tv|shield[ _-]?tv|\baft[a-z0-9]*\b|hbbtv|tizen|webos|bravia|crkey|shield android tv|appletv|pov_tv|netcast\.tv|viera|boxee|roku|\bdtv\b|large screen/i.test(navigator.userAgent)) return true;
-        return !!(window.screen && screen.width >= 1920 && screen.height >= 1080 &&
-            navigator.maxTouchPoints === 0 && window.matchMedia &&
-            matchMedia('(hover: none) and (pointer: none)').matches);
+    // Old visible controls must not override automatic detection after the update.
+    if (read('mz.site.performance') !== null) save('mz.site.performance', null);
+
+    function identify() {
+        var ua = navigator.userAgent || '';
+        var touch = navigator.maxTouchPoints > 0;
+        var android = /android/i.test(ua);
+        if (window.electronAPI && window.electronAPI.isElectron || /\bElectron\//i.test(ua))
+            return ['desktop', 'تطبيق الكمبيوتر'];
+        try {
+            if (bridge && typeof bridge.isPhysicalTv === 'function')
+                return bridge.isPhysicalTv() ? ['tv', 'نظام التلفزيون'] : ['mobile', 'جهاز أندرويد يعمل باللمس'];
+        } catch (_) {}
+        if (/android[ _-]?tv|google[ _-]?tv|smart[ _-]?tv|fire[ _-]?tv|tv[ _-]?box|mi[ _-]?box|shield[ _-]?(android )?tv|\baft[a-z0-9]+\b|hbbtv|tizen.+tv|webos|bravia|crkey|appletv|pov_tv|netcast\.tv|viera|boxee|roku|\b(dtv|stb|aft|atv)\b/i.test(ua))
+            return ['tv', 'المتصفح يعرّف الجهاز كشاشة أو رسيفر'];
+        if (/iphone|ipad|ipod/i.test(ua) || (/Macintosh/i.test(ua) && touch) || android && touch)
+            return ['mobile', 'هاتف أو تابلت'];
+        if (/windows nt|macintosh|cros|linux (x86_64|i686)/i.test(ua) && !android)
+            return ['desktop', 'متصفح كمبيوتر'];
+        var noPointer = window.matchMedia && window.matchMedia('(hover: none) and (pointer: none)').matches;
+        var landscape = window.screen && screen.width >= 800 && screen.width > screen.height;
+        var box = /amlogic|rockchip|allwinner|receiver|large screen|\bbox\b|smartbox/i.test(ua);
+        if (navigator.maxTouchPoints === 0 && (android && (box || landscape) || noPointer && landscape))
+            return ['tv', 'شاشة بلا لمس مع مؤشرات جهاز تلفزيون'];
+        if (touch || /mobile|tablet/i.test(ua)) return ['mobile', 'جهاز لمس'];
+        return ['unknown', 'لم تتوفر مؤشرات كافية'];
     }
-    var mode = readMode();
+
+    var device = identify();
+    function readOverride() {
+        var value = read(overrideKey);
+        return value === 'lite' || value === 'full' ? value : null;
+    }
+    var forced = readOverride();
+    var slowUntil = Number(read(slowKey)) || 0;
+    var isPlayer = /\/player\.html$/i.test(location.pathname);
+    var mode, reason;
     function apply() {
-        var style = mode === 'auto' ? 'balanced' : mode;
-        root.setAttribute('data-site-performance', style);
-        if (style === 'lite' || (style === 'balanced' && television())) root.setAttribute('data-skip-intro', '');
+        reason = device[1];
+        if (forced === 'lite' || forced === 'full') {
+            mode = forced;
+            reason = 'اختيار محلي من الدعم';
+        } else if (device[0] === 'tv') mode = 'lite';
+        else if (slowUntil > Date.now()) {
+            mode = 'lite';
+            reason = 'تكرّر بطء حركة الواجهة';
+        } else mode = device[0] === 'unknown' ? 'balanced' : 'full';
+        root.setAttribute('data-site-performance', mode);
+        if (mode === 'lite') root.setAttribute('data-skip-intro', '');
         else root.removeAttribute('data-skip-intro');
-        var controls = document.getElementById('sitePerformance');
-        if (!controls) return;
-        var buttons = controls.querySelectorAll('button');
-        for (var i = 0; i < buttons.length; i++) {
-            buttons[i].setAttribute('aria-pressed', String(buttons[i].value === mode));
-        }
-        if (!document.getElementById('sitePerformanceHint')) return;
-        document.getElementById('sitePerformanceHint').textContent = style === 'balanced'
-            ? 'عرض متوازن بمؤثرات أخف'
-            : style === 'lite' ? 'الأداء الخفيف مفعّل لتقليل مؤثرات الشاشة'
-            : 'الجودة الكاملة مفعّلة';
     }
     apply();
-    document.addEventListener('DOMContentLoaded', function () {
-        var controls = document.getElementById('sitePerformance');
-        if (!controls) return;
-        apply();
-        controls.addEventListener('click', function (event) {
-            var button = event.target;
-            while (button && button !== controls && button.tagName !== 'BUTTON') button = button.parentNode;
-            if (!button || button === controls) return;
-            mode = preference(button.value);
-            apply();
-            try { localStorage.setItem(key, mode); }
-            catch (_) {
-                var hint = document.getElementById('sitePerformanceHint');
-                if (hint) hint.textContent += ' لهذه الصفحة فقط';
+
+    // Sample only short interactions, never network speed, hidden tabs or playback.
+    var lastSample = -10000, failures = 0, sampling = false;
+    function idleVideo() {
+        var videos = document.getElementsByTagName('video');
+        for (var i = 0; i < videos.length; i++)
+            if (!videos[i].paused && !videos[i].ended) return false;
+        return !document.querySelector('#livePlayerWrapper.is-playing, #fullscreenVideoModal:not(.hidden)');
+    }
+    function sample() {
+        if (sampling || forced || mode === 'lite' || document.hidden || Date.now() - lastSample < 6000 ||
+            !window.requestAnimationFrame || !idleVideo()) return;
+        lastSample = Date.now();
+        sampling = true;
+        var previous = 0, total = 0, late = 0;
+        function frame(now) {
+            if (document.hidden || forced || (previous && now - previous > 250)) {
+                sampling = false;
+                return;
             }
-        });
+            if (previous && now - previous > 48) late++;
+            previous = now;
+            if (++total < 16) return requestAnimationFrame(frame);
+            sampling = false;
+            if (!idleVideo()) return;
+            failures = late >= 6 ? failures + 1 : 0;
+            if (failures >= 3) {
+                slowUntil = Date.now() + 86400000;
+                save(slowKey, String(slowUntil));
+                apply();
+            }
+        }
+        requestAnimationFrame(frame);
+    }
+    window.addEventListener('scroll', sample, {capture:true, passive:true});
+    window.addEventListener('keydown', function (e) {
+        if (/^Arrow/.test(e.key) || (e.keyCode >= 37 && e.keyCode <= 40)) sample();
+    }, true);
+    window.addEventListener('storage', function (e) {
+        if (e.key === overrideKey || e.key === slowKey || e.key === null) {
+            forced = readOverride();
+            slowUntil = Number(read(slowKey)) || 0;
+            apply();
+        }
     });
-    window.addEventListener('storage', function (event) {
-        if (event.key === key || event.key === null) { mode = readMode(); apply(); }
+
+    // A local support tool only. Opening the link never changes the preference.
+    function support() {
+        var labels = {tv:'تلفزيون أو رسيفر', desktop:'كمبيوتر', mobile:'هاتف أو تابلت', unknown:'غير محدد'};
+        var effects = {full:'كاملة', lite:'خفيفة', balanced:'متوازنة'};
+        if (document.getElementById('mzDisplaySupport')) return;
+        var previous = document.activeElement;
+        var overlay = document.createElement('div');
+        overlay.id = 'mzDisplaySupport';
+        overlay.dir = 'rtl';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'تشخيص الواجهة');
+        overlay.style.cssText = 'position:fixed;inset:0;top:0;bottom:0;left:0;right:0;z-index:2147483647;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;color:white;font:17px sans-serif';
+        var panel = document.createElement('div');
+        panel.style.cssText = 'width:340px;max-width:94vw;max-height:92vh;overflow:auto;background:#111e28;border:1px solid #527168;border-radius:14px;padding:18px';
+        var info = document.createElement('div');
+        info.style.cssText = 'white-space:pre-line;line-height:1.7;margin-bottom:10px';
+        info.textContent = 'تشخيص الواجهة\nالجهاز — ' + labels[device[0]] +
+            '\nالمؤثرات — ' + effects[mode] + '\nالسبب — ' + reason;
+        panel.appendChild(info);
+        overlay.appendChild(panel);
+        var buttons = [];
+        function close() {
+            window.removeEventListener('keydown', keys, true);
+            overlay.parentNode.removeChild(overlay);
+            if (previous && previous.focus) previous.focus();
+        }
+        function keys(e) {
+            e.stopImmediatePropagation();
+            var i = buttons.indexOf(document.activeElement);
+            var code = e.keyCode;
+            if (e.key === 'Escape' || e.key === 'GoBack' || code === 4 || code === 27 || code === 8) close();
+            else if (e.key === 'Enter' || code === 13 || code === 23 || code === 66) {
+                if (!e.repeat && buttons[i]) buttons[i].click();
+            } else if (code === 9 || (code >= 37 && code <= 40) || /^Arrow/.test(e.key)) {
+                var back = code === 38 || code === 37 || e.shiftKey || /Up|Left/.test(e.key);
+                buttons[(i + (back ? 3 : 1)) % 4].focus();
+            }
+            e.preventDefault();
+        }
+        ['استعادة الكشف التلقائي', 'أداء خفيف', 'جودة كاملة', 'إغلاق'].forEach(function (label, i) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.style.cssText = 'display:block;width:100%;background:#203b42;padding:10px;color:white;font:inherit;border:none;margin:6px 0;border-radius:6px';
+            button.onfocus = function () { button.style.outline = '3px solid #7bf1ce'; };
+            button.onblur = function () { button.style.outline = 'none'; };
+            button.onclick = function () {
+                if (i === 3) return close();
+                forced = [null, 'lite', 'full'][i];
+                slowUntil = failures = 0;
+                save(slowKey, null);
+                var saved = save(overrideKey, forced);
+                apply();
+                close();
+                if (!saved) window.alert('التغيير لهذه الصفحة فقط لأن التخزين المحلي غير متاح.');
+            };
+            panel.appendChild(button);
+            buttons.push(button);
+        });
+        document.body.appendChild(overlay);
+        window.addEventListener('keydown', keys, true);
+        buttons[3].focus();
+    }
+    function supportLink() {
+        if (location.hash === '#mz-support') {
+            try { history.replaceState(history.state, '', location.pathname + location.search); } catch (_) {}
+            support();
+        }
+    }
+    window.addEventListener('hashchange', supportLink);
+    document.addEventListener('DOMContentLoaded', supportLink);
+
+    var count = 0, previousTap = 0;
+    document.addEventListener('click', function (e) {
+        if (!isPlayer || !e.target.closest || !e.target.closest('#dashboard-nav .logo') ||
+            !document.querySelector('#dashboard-screen:not(.hidden)')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var now = Date.now();
+        count = now - previousTap > 1400 ? 1 : count + 1;
+        previousTap = now;
+        if (count === 5) { count = 0; support(); }
+    }, true);
+
+    function usable(el) {
+        if (!el || el.disabled || el.inert || el.classList.contains("disabled-card") || el.getAttribute('aria-disabled') === 'true' ||
+            el.closest('.hidden,[inert],[hidden],[aria-hidden="true"]')) return false;
+        var style = getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' ||
+            (style.opacity === '0' && !el.classList.contains('dash-card'))) return false;
+        var rect = el.getBoundingClientRect();
+        return rect.width > 1 && rect.height > 1;
+    }
+
+    // The arrow is a physical direction in both RTL and LTR. Prefer the nearest
+    // aligned control. A diagonal candidate remains reachable when the row ends.
+    function neighbor(from, items, direction) {
+        var src = from.getBoundingClientRect();
+        var horizontal = direction === 'left' || direction === 'right';
+        var sign = direction === 'left' || direction === 'up' ? -1 : 1;
+        var best = null, cost = Infinity;
+        for (var i = 0; i < items.length; i++) {
+            var el = items[i];
+            if (el === from || !usable(el)) continue;
+            var rect = el.getBoundingClientRect();
+            var dx = (rect.left + rect.right - src.left - src.right) / 2;
+            var dy = (rect.top + rect.bottom - src.top - src.bottom) / 2;
+            var along = sign * (horizontal ? dx : dy);
+            var cross = Math.abs(horizontal ? dy : dx);
+            var breadth = horizontal ? (rect.height + src.height) / 2 : (rect.width + src.width) / 2;
+            var length = horizontal ? (rect.width + src.width) / 2 : (rect.height + src.height) / 2;
+            if (along <= Math.max(3, Math.min(length * 0.12, 12))) continue;
+            var score = Math.max(0, along - length) + 0.12 * along +
+                0.35 * cross + 1.8 * Math.max(0, cross - breadth);
+            // Don't detour through a button inside another card.
+            if (el.classList.contains('card-refresh-btn') && !from.classList.contains('card-refresh-btn') &&
+                !from.contains(el)) continue;
+            if (from.contains(el) || el.contains(from)) {
+                if (from.classList.contains('dash-card') && el.classList.contains('card-refresh-btn')) {
+                    if (direction === 'down') return el;
+                    continue;
+                }
+                if (el.classList.contains('dash-card') && from.classList.contains('card-refresh-btn')) {
+                    if (direction === 'up') return el;
+                    continue;
+                }
+                if (el.contains(from)) continue;
+            }
+            // Prefer the same row/column before diagonals, independent of TV resolution.
+            if (cross > breadth + 2) score += 1000000;
+            if (score < cost) { best = el; cost = score; }
+        }
+        return best;
+    }
+    function focus(el) {
+        if (!el) return;
+        if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+        try { el.focus({preventScroll:true}); } catch (_) { el.focus(); }
+        try { el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }
+        catch (_) { el.scrollIntoView(false); }
+    }
+    window.MizoDisplay = {
+        isTV: function () { return device[0] === 'tv'; },
+        isLite: function () { return mode === 'lite'; },
+        usable: usable, neighbor: neighbor, focus: focus
+    };
+    // Direct product pages don't load the app bridge. Keep their own forms and
+    // modal handlers, and delegate only arrows and activation on custom cards.
+    window.addEventListener('keydown', function (e) {
+        if (isPlayer || window.AlMeZ0App || e.defaultPrevented || document.getElementById('mzDisplaySupport')) return;
+        var from = document.activeElement;
+        if (from && (from.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(from.tagName))) return;
+        var key = e.key || '';
+        var direction = ({ArrowUp:'up',ArrowDown:'down',ArrowRight:'right',ArrowLeft:'left'})[key] ||
+            ({37:'left',38:'up',39:'right',40:'down'})[e.keyCode];
+        if (!direction) {
+            if (from && from.classList.contains('tv-focused') &&
+                (e.keyCode === 23 || e.keyCode === 66 || key === 'Select' ||
+                (key === 'Enter' && !/^(A|BUTTON)$/.test(from.tagName)))) {
+                e.preventDefault();
+                if (!e.repeat) from.click();
+            }
+            return;
+        }
+        var scope = Array.prototype.filter.call(document.querySelectorAll('.modal, [role="dialog"], .swal2-popup, .custom-confirm-overlay, .custom-alert-overlay'),usable).pop() || document;
+        var items = Array.prototype.filter.call(scope.querySelectorAll('button,a[href],input:not([type="hidden"]),select,textarea,[tabindex="0"],.main-category-card,.category-card,.price-card,.btn,[role="button"]'),usable);
+        var next = items.indexOf(from) < 0 ? items[0] : neighbor(from,items,direction);
+        if (!next) return;
+        e.preventDefault();
+        if (from) from.classList.remove('tv-focused');
+        next.classList.add('tv-focused');
+        focus(next);
     });
 })();

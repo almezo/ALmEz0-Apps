@@ -247,6 +247,7 @@ public class BrowseActivity extends BaseActivity {
         grid.setLayoutManager(glm);
         grid.setHasFixedSize(true);
         grid.setItemAnimator(null);
+        // الأداء الخفيف يخص الحركة والمؤثرات بس: تجهيز صف الصور الجاي يقعد على كل الشاشات
         limitedMemory = Ui.limitedMemory(this);
         grid.setItemViewCacheSize(COLUMNS * (limitedMemory ? 1 : 3));
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {

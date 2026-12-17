@@ -93,6 +93,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) DisplayPolicy.interaction(this);
         Fx.onTouch(getWindow().getDecorView(), ev);
         return super.dispatchTouchEvent(ev);
     }
@@ -106,6 +107,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
             int dir = Fx.directionOf(event.getKeyCode());
+            if (dir != 0) DisplayPolicy.interaction(this);
             View focused = getCurrentFocus();
             // داخل حقول الكتابة تبقى الأسهم لتحريك المؤشر بين الحروف
             if (dir != 0 && focused != null && !(focused instanceof android.widget.EditText)
@@ -198,12 +200,23 @@ public abstract class BaseActivity extends AppCompatActivity {
             if (ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) tv = true;
             PackageManager pm = ctx.getPackageManager();
             if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-                    || pm.hasSystemFeature("android.hardware.type.television")
-                    || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) tv = true;
-            String model = (Build.MODEL + " " + Build.DEVICE + " " + Build.PRODUCT + " " + Build.HARDWARE).toLowerCase(Locale.ROOT);
-            String[] hints = {"tv", "box", "atv", "shield", "firetv", "mibox", "chromecast", "amlogic",
-                    "allwinner", "rockchip", "stb", "receiver", "mstar", "realtek"};
-            for (String h : hints) if (model.contains(h)) { tv = true; break; }
+                    || pm.hasSystemFeature("android.hardware.type.television")) tv = true;
+            String model = (Build.MODEL + " " + Build.DEVICE + " " + Build.PRODUCT).toLowerCase(Locale.ROOT);
+            String chip = (model + " " + Build.HARDWARE + " " + Build.BOARD).toLowerCase(Locale.ROOT);
+            Configuration cfg = ctx.getResources().getConfiguration();
+            // صناديق صينية كثيرة (TX9 Pro وأمثالها) تعلن «شاشة لمس» في قائمة الخصائص وهي ما عندهاش.
+            // الإعداد الفعلي (cfg.touchscreen) يقرأ أجهزة الإدخال الموصولة: بلا لوحة لمس = NOTOUCH.
+            boolean touch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+                    && cfg.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH;
+            boolean dpad = pm.hasSystemFeature("android.hardware.dpad") ||
+                    cfg.navigation == Configuration.NAVIGATION_DPAD;
+            boolean box = model.matches(".*\\b(tv|atv|stb|receiver|mibox|tvbox|chromecast|firetv|aft[a-z0-9]+)\\b.*")
+                    || model.contains("shield android tv") || model.contains("tv box");
+            // اسم المعالج وحده موجود في تابلتات كمان (Rockchip/Allwinner)، فنشرطوا معاه غياب اللمس الفعلي.
+            // كان الكشف القديم يعتمد عليه، فبدونه الصناديق اللي ما اختارش أصحابها «نمط الجهاز» تتحوّل للمس.
+            boolean chipHint = chip.matches(".*(amlogic|allwinner|rockchip|realtek|mstar|hisilicon|\\bbox\\b).*");
+            if (box || (!touch && (dpad || chipHint || model.contains("box") ||
+                    cfg.orientation == Configuration.ORIENTATION_LANDSCAPE))) tv = true;
         } catch (Throwable ignored) { }
         cachedIsTv = tv;
         return tv;

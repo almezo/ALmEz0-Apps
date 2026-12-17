@@ -487,12 +487,34 @@ public final class UpdateDialog {
     // ------------------------------------------------------------------ المجرّبون (نفس حساب app-bridge.js)
 
     private static final String BETA_SALT = "almezo-beta-v1";
+    /** المجرّب برقم دخوله للموقع (المندوب أو المدير): ملح مختلف عن يوزر الاشتراك — نفس app-bridge.js */
+    private static final String BETA_LOGIN_SALT = "almezo-beta-login-v1";
     private static final int BETA_ITER = 100000;
+    private static final String SITE_PREFS = "almezo_beta";
+    private static final String SITE_LOGIN_KEY = "site_login";
 
-    /** هل أحد الحسابات المحفوظة على الجهاز ضمن قائمة المجرّبين؟ أي فشل = لا. */
+    /** يحفظه الموقع (firebase-config.js عبر MainActivity.setSiteLogin) ويمسحه عند الخروج (null). */
+    public static void saveSiteLogin(android.content.Context c, String login) {
+        try {
+            String v = login == null ? "" : login.replaceAll("[^0-9]", "");
+            android.content.SharedPreferences sp = c.getSharedPreferences(SITE_PREFS, android.content.Context.MODE_PRIVATE);
+            if (v.length() >= 6 && v.length() <= 15) sp.edit().putString(SITE_LOGIN_KEY, v).apply();
+            else sp.edit().remove(SITE_LOGIN_KEY).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    /** هل أحد الحسابات المحفوظة على الجهاز (يوزر الاشتراك أو رقم الدخول للموقع) ضمن المجرّبين؟ أي فشل = لا. */
     private static boolean isBetaTester(Activity a, JSONObject beta) {
         try {
             if (beta == null) return false;
+            org.json.JSONArray logins = beta.optJSONArray("testerLogins");
+            if (logins != null && logins.length() > 0) {
+                String mine = a.getSharedPreferences(SITE_PREFS, android.content.Context.MODE_PRIVATE).getString(SITE_LOGIN_KEY, "");
+                if (mine != null && !mine.isEmpty()) {
+                    String fp = betaFingerprint(mine, BETA_LOGIN_SALT);
+                    for (int i = 0; i < logins.length(); i++) if (fp.equalsIgnoreCase(logins.optString(i, ""))) return true;
+                }
+            }
             org.json.JSONArray list = beta.optJSONArray("testers");
             if (list == null || list.length() == 0) return false;
             java.util.HashSet<String> testers = new java.util.HashSet<>();
@@ -508,9 +530,13 @@ public final class UpdateDialog {
 
     /** PBKDF2-HMAC-SHA256 بكتلة واحدة (16 بايت) — يعمل على كل إصدارات أندرويد (minSdk 24). */
     static String betaFingerprint(String username) throws Exception {
+        return betaFingerprint(username, BETA_SALT);
+    }
+
+    static String betaFingerprint(String username, String saltText) throws Exception {
         javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
         mac.init(new javax.crypto.spec.SecretKeySpec(username.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] salt = BETA_SALT.getBytes(StandardCharsets.UTF_8);
+        byte[] salt = saltText.getBytes(StandardCharsets.UTF_8);
         byte[] first = new byte[salt.length + 4];
         System.arraycopy(salt, 0, first, 0, salt.length);
         first[salt.length + 3] = 1;

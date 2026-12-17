@@ -247,7 +247,7 @@
             const ua = (navigator.userAgent || '').toLowerCase();
             const hasNativeTv = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.isTvDevice === 'function' && window.AndroidNativeBridge.isTvDevice();
             const isNoTouch = (navigator.maxTouchPoints === 0 || (!('ontouchstart' in window) && !('msMaxTouchPoints' in navigator)));
-            const isTv = hasNativeTv || isNoTouch || ua.includes('tv') || ua.includes('box') || ua.includes('large') || ua.includes('amlogic') || ua.includes('allwinner') || ua.includes('rockchip') || localStorage.getItem('mizo_device_mode') === 'tv';
+            const isTv = window.MizoDisplay ? (hasNativeTv || (!window.AndroidNativeBridge && window.MizoDisplay.isTV())) : hasNativeTv || isNoTouch || ua.includes('tv') || ua.includes('box') || ua.includes('large') || ua.includes('amlogic') || ua.includes('allwinner') || ua.includes('rockchip') || localStorage.getItem('mizo_device_mode') === 'tv';
             if (isTv) {
                 body.classList.add('tv-device-mode', 'tv-mode');
                 document.documentElement.classList.add('tv-device-mode', 'tv-mode');
@@ -641,7 +641,10 @@
                 var isLeft = (e.key === 'ArrowLeft' || e.keyCode === 37);
                 var isRight = (e.key === 'ArrowRight' || e.keyCode === 39);
 
-                if (isDown) {
+                if (window.MizoDisplay && e.key !== 'Tab') {
+                    nextEl = find2DSpatialNeighbor(currentEl, focusables,
+                        isDown ? 'down' : isUp ? 'up' : isLeft ? 'left' : 'right');
+                } else if (isDown) {
                     if (curIndex < focusables.length - 1) {
                         nextEl = focusables[curIndex + 1];
                     } else {
@@ -665,6 +668,11 @@
 
             if (nextEl) {
                 if (currentEl && currentEl !== nextEl) currentEl.classList.remove('tv-focused');
+                if (window.MizoDisplay) {
+                    nextEl.classList.add('tv-focused');
+                    window.MizoDisplay.focus(nextEl);
+                    return;
+                }
                 try {
                     nextEl.focus();
                 } catch (err) { }
@@ -678,6 +686,7 @@
         function getSiteFocusables() {
             var selector = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], .main-category-card, .category-card, .price-card, .btn, [tabindex="0"]';
             var all = Array.from(document.querySelectorAll(selector));
+            if (window.MizoDisplay) return all.filter(window.MizoDisplay.usable);
             return all.filter(function (el) {
                 if (el.closest('.hidden') || el.closest('[style*="display: none"]')) return false;
                 var style = window.getComputedStyle(el);
@@ -688,6 +697,7 @@
         }
 
         function find2DSpatialNeighbor(currentEl, candidates, direction) {
+            if (window.MizoDisplay) return window.MizoDisplay.neighbor(currentEl, candidates, direction);
             var curRect = currentEl.getBoundingClientRect();
             var curCx = curRect.left + curRect.width / 2;
             var curCy = curRect.top + curRect.height / 2;
@@ -748,6 +758,7 @@
         }
 
         function handleSitePageDpadNavigation(e) {
+            if (e.defaultPrevented || (e.target && (e.target.isContentEditable || e.target.tagName === 'SELECT'))) return;
             if (isAlMeZ0PlayerEnv()) {
                 return;
             }
@@ -781,7 +792,7 @@
             var nextEl = null;
             if (!currentEl) {
                 var firstCard = document.querySelector('#homeCategoriesGrid .main-category-card, .main-category-card, .category-card, .price-card, .btn');
-                nextEl = firstCard || siteFocusables[0];
+                nextEl = siteFocusables.includes(firstCard) ? firstCard : siteFocusables[0];
             } else {
                 var direction = 'down';
                 if (e.key === 'ArrowUp' || e.keyCode === 38 || (e.key === 'Tab' && e.shiftKey)) direction = 'up';
@@ -792,7 +803,7 @@
                 nextEl = find2DSpatialNeighbor(currentEl, siteFocusables, direction);
 
                 // الانتقال التتابعي السلس إذا لم يتم العثور على جار مكاني مباشر في ذلك الاتجاه
-                if (!nextEl) {
+                if (!nextEl && (!window.MizoDisplay || e.key === 'Tab')) {
                     var curIdx = siteFocusables.indexOf(currentEl);
                     if (direction === 'down' && curIdx !== -1 && curIdx < siteFocusables.length - 1) {
                         nextEl = siteFocusables[curIdx + 1];
@@ -804,6 +815,11 @@
 
             if (nextEl) {
                 if (currentEl) currentEl.classList.remove('tv-focused');
+                if (window.MizoDisplay) {
+                    nextEl.classList.add('tv-focused');
+                    window.MizoDisplay.focus(nextEl);
+                    return;
+                }
                 nextEl.focus();
                 nextEl.classList.add('tv-focused');
                 try {
@@ -1250,6 +1266,7 @@
 
         // الاستماع المباشر لكافة أزرار الريموت ولوحة المفاتيح في المتصفح والـ WebView
         window.addEventListener('keydown', function (e) {
+            if (document.getElementById('mzDisplaySupport')) return;
             // 1. زر الرجوع في الريموت
             if (e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 27 || e.keyCode === 4) {
                 var handled = handleUniversalBackButton(e);
@@ -1291,9 +1308,9 @@
                     var active = document.activeElement;
                     if (active && active !== document.body) {
                         var isFormInput = active.tagName === 'INPUT' || active.tagName === 'TEXTAREA';
-                        if (!isFormInput) {
+                        if (!isFormInput && !active.isContentEditable && active.tagName !== 'SELECT') {
                             e.preventDefault();
-                            active.click();
+                            if (!e.repeat) active.click();
                         }
                     }
                 }
@@ -1306,7 +1323,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.1.15';
+    const CURRENT_APP_VERSION = '2.1.17';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -1332,20 +1349,50 @@
     const BETA_ITER = 100000;
     const betaFpCache = {};
 
-    async function betaFingerprint(username) {
+    // المجرّب يُعرف أيضاً برقم دخوله للموقع (حساب المندوب أو المدير)، بملح مختلف عن يوزر الاشتراك
+    const BETA_LOGIN_SALT = 'almezo-beta-login-v1';
+
+    async function betaFingerprint(username, salt) {
         const u = String(username || '').trim().toLowerCase();
+        const sl = salt || BETA_SALT;
         if (!u || !window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') return '';
-        if (betaFpCache[u]) return betaFpCache[u];
+        if (betaFpCache[sl + '|' + u]) return betaFpCache[sl + '|' + u];
         const enc = new TextEncoder();
         const key = await window.crypto.subtle.importKey('raw', enc.encode(u), 'PBKDF2', false, ['deriveBits']);
         const bits = await window.crypto.subtle.deriveBits(
-            { name: 'PBKDF2', salt: enc.encode(BETA_SALT), iterations: BETA_ITER, hash: 'SHA-256' }, key, 128);
+            { name: 'PBKDF2', salt: enc.encode(sl), iterations: BETA_ITER, hash: 'SHA-256' }, key, 128);
         const fp = Array.prototype.map.call(new Uint8Array(bits), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-        betaFpCache[u] = fp;
+        betaFpCache[sl + '|' + u] = fp;
         return fp;
     }
 
-    async function isBetaTester(testers) {
+    /** رقم الدخول للموقع لصاحب الجهاز، فقط وهو مسجّل دخول حالياً (أرقام فقط). */
+    function siteLoginsOnDevice() {
+        const out = [];
+        try {
+            const cached = JSON.parse(localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user') || 'null');
+            if (!cached) return out; // خرج من حسابه: ما يعتبرش مجرّب بحساب الموقع
+            const fromLogin = String(localStorage.getItem('mz_site_login') || '').replace(/\D/g, '');
+            if (fromLogin) out.push(fromLogin);
+            const phone = String(cached.phone || '').replace(/\D/g, '');
+            if (phone && out.indexOf(phone) < 0) out.push(phone);
+        } catch (e) { }
+        return out;
+    }
+
+    async function isBetaTester(beta) {
+        if (!beta) return false;
+        const logins = Array.isArray(beta.testerLogins) ? beta.testerLogins : [];
+        if (logins.length) {
+            const mine = siteLoginsOnDevice();
+            for (let i = 0; i < mine.length; i++) {
+                try {
+                    const fp = await betaFingerprint(mine[i], BETA_LOGIN_SALT);
+                    if (fp && logins.indexOf(fp) >= 0) return true;
+                } catch (e) { }
+            }
+        }
+        const testers = beta.testers;
         if (!Array.isArray(testers) || !testers.length) return false;
         const names = [];
         try {
@@ -1495,7 +1542,7 @@
             const beta = versionData.beta;
             if (beta && beta.version && compareVersions(beta.version, latestVer) > 0 &&
                 compareVersions(beta.version, installedVersion) > 0) {
-                try { if (await isBetaTester(beta.testers)) betaInfo = beta; } catch (e) { }
+                try { if (await isBetaTester(beta)) betaInfo = beta; } catch (e) { }
             }
             if (betaInfo) {
                 latestVer = betaInfo.version;
@@ -2583,7 +2630,7 @@
             <div class="push-banner-inner" style="border-top: 3px solid ${config.color}; box-shadow: 0 16px 36px rgba(0,0,0,0.6), 0 0 24px ${config.glow};">
                 <div class="push-banner-header">
                     <div class="push-app-id">
-                        <img src="photo/logo.ico" alt="ALmEz0" class="push-icon" onerror="this.src='photo/logo.png'">
+                        <img src="photo/logo.ico" alt="ALmEz0" class="push-icon" onerror="if(this.getAttribute('src')!=='photo/logo.png')this.src='photo/logo.png'">
                         <span class="push-app-title">سيرفرات الميزو • ALmEz0</span>
                     </div>
                     <div class="push-meta">
