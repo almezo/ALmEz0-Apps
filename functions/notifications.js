@@ -299,7 +299,10 @@ module.exports = function (deps) {
             throw new HttpsError("invalid-argument", "bad request");
         }
         const uid = request.auth ? request.auth.uid : "";
-        const devKey = crypto.createHash("sha1").update(uid ? "u:" + uid : "d:" + device).digest("hex").slice(0, 24);
+        // العدّ بالجهاز دائماً (عدّاد «ظهر على أجهزة»): كان بالحساب لو مسجّل وبالجهاز لو زائر، فالعميل
+        // بجهازين يُعدّ مرة، والجهاز نفسه قبل وبعد الدخول يُعدّ مرتين. الحساب يُحفظ في الوثيقة نفسها
+        // فتُعدّ «الحسابات» من المعرّفات الفريدة فيها.
+        const devKey = crypto.createHash("sha1").update("d:" + device).digest("hex").slice(0, 24);
         const nRef = db().collection("broadcast_notifications").doc(id);
         const vRef = db().collection("notification_devices").doc(id + "_" + devKey);
 
@@ -318,9 +321,13 @@ module.exports = function (deps) {
                 const inc = { seenCount: FieldValue.increment(1) };
                 if (event === "click") inc.clickCount = FieldValue.increment(1);
                 tx.update(nRef, inc);
-            } else if (event === "click" && !vSnap.data().clicked) {
-                tx.update(vRef, { clicked: true, clickedAt: now });
-                tx.update(nRef, { clickCount: FieldValue.increment(1) });
+            } else {
+                const v = vSnap.data() || {};
+                const upd = {};
+                if (uid && !v.uid) upd.uid = uid; // نفس الجهاز سجّل دخوله بعد ما شافه زائراً
+                if (event === "click" && !v.clicked) { upd.clicked = true; upd.clickedAt = now; }
+                if (Object.keys(upd).length) tx.update(vRef, upd);
+                if (upd.clicked) tx.update(nRef, { clickCount: FieldValue.increment(1) });
             }
         });
         return { ok: true };

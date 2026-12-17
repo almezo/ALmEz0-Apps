@@ -562,6 +562,18 @@ function isUserLoggedIn() {
     return false;
 }
 
+/**
+ * اسم الحساب للعرض، بقاعدة وحدة في كل مكان (زر الحساب في الرأس، الكاش، نافذة الحساب):
+ * الاسم الأول + اللقب، ولو حقل «الاسم» المحفوظ أطول ويبدأ بنفسه (فيه اللقب) نأخذه هو.
+ * كانت كل جهة تكوّن الاسم بطريقتها، فيطلع ناقص لحظة الريفرش وبعدين يكمل.
+ */
+window.mzDisplayName = function (u, fallback) {
+    var fn = String((u && u.firstName) || '').trim(), ln = String((u && u.lastName) || '').trim(), nn = String((u && u.name) || '').trim();
+    var full = fn ? (fn + (ln ? ' ' + ln : '')) : nn;
+    if (nn && nn.length > full.length && nn.indexOf(full) === 0) full = nn;
+    return full || (fallback || '');
+};
+
 function getCurrentUser() {
     if (currentAuthUser) return currentAuthUser;
     if (window.__almezo_explicit_logout) return null;
@@ -771,6 +783,7 @@ async function mzPromptCompleteProfile(firebaseUser) {
             overlay.remove();
             try {
                 currentAuthUser = Object.assign({ uid: firebaseUser.uid }, data);
+                currentAuthUser.name = window.mzDisplayName(currentAuthUser);
                 try { localStorage.setItem('almezo_cached_user', JSON.stringify(currentAuthUser)); } catch (e) { }
                 if (typeof sendRegistrationNotification === 'function') sendRegistrationNotification(data);
                 if (typeof updateHeaderLoginState === 'function') updateHeaderLoginState();
@@ -1950,6 +1963,21 @@ async function adminUnbanAccount(uid) {
 
 window.adminBanDevice = adminBanDevice;
 window.adminLiftDeviceLockout = adminLiftDeviceLockout;
+/**
+ * رسالة نتيجة الإيقاف كما حدثت فعلاً (كانت تقول «وإنهاء جلساته» حتى لو فشل إنهاء الجلسات):
+ * يرجع { text, type } لـ showToast.
+ */
+function mzBanResultMessage(res, name) {
+    var who = name ? ' ' + name : '';
+    if (res && res.authDisabled === false) {
+        return { text: '⚠️ سُجّل الإيقاف' + who + '، لكن حساب الدخول غير موجود في Firebase (ربما حُذف سابقاً)', type: 'info' };
+    }
+    if (res && res.tokensRevoked === false) {
+        return { text: '🟡 تم إيقاف الحساب' + who + ' وتعطيل دخوله، لكن تعذر إنهاء بعض جلساته المفتوحة — تنتهي وحدها خلال ساعة، وتقدر تعيد تطبيق الإيقاف من «سلامة البيانات»', type: 'info' };
+    }
+    return { text: '⛔ تم إيقاف الحساب' + who + ' وإنهاء جلساته', type: 'success' };
+}
+window.mzBanResultMessage = mzBanResultMessage;
 window.adminBanAccount = adminBanAccount;
 window.adminUnbanAccount = adminUnbanAccount;
 window.getLegacyFingerprint = getLegacyFingerprint;
@@ -2012,9 +2040,14 @@ function getClientDeviceInfo() {
         }
 
         // نوع الجهاز: تلفاز، هاتف، لوحي، أو كمبيوتر
-        const isTv = /tv|smart-tv|smarttv|googletv|appletv|crkey|bravia|aft|mibox|tx9|box|philipstv|netcast|webos|tizen/i.test(ua) ||
+        let bridgeTv = false;
+        try { bridgeTv = !!(window.AndroidNativeBridge && typeof window.AndroidNativeBridge.isTvDevice === 'function' && window.AndroidNativeBridge.isTvDevice()); } catch (e) { }
+        const isTv = bridgeTv ||
+            /tv|smart-tv|smarttv|googletv|appletv|crkey|bravia|aft|mibox|tx9|box|philipstv|netcast|webos|tizen|stb|receiver/i.test(ua) ||
+            // أندرويد بلا "mobile" وبلا شاشة لمس = رسيفر/بوكس، لا تابلت
+            (/android/i.test(ua) && !/mobile/i.test(ua) && maxTouch === 0) ||
             !!(window.AlMeZ0Screen && window.AlMeZ0Screen.mode === 'tv') ||
-            document.body.classList.contains('tv-device-mode');
+            (document.body && document.body.classList.contains('tv-device-mode'));
         let deviceType;
         if (isTv) {
             deviceType = isAndroidApp ? 'شاشة / TV Box (تطبيق أندرويد)' : 'شاشة / TV Box';
@@ -2023,9 +2056,14 @@ function getClientDeviceInfo() {
         } else if (/ipad/i.test(ua) || (/macintosh/i.test(ua) && maxTouch > 1)) {
             deviceType = 'آيباد (iPad)';
         } else if (/android/i.test(ua)) {
-            deviceType = /mobile/i.test(ua)
+            // بعض التابلتات (وتطبيقات WebView عليها) تكتب "Mobile" في البصمة: الشاشة هي الحكم.
+            // أقصر ضلع 600 فأكثر (بوحدات CSS) = تابلت، مثل قاعدة أندرويد نفسها
+            let shortSide = 0;
+            try { shortSide = Math.min(window.screen.width || 0, window.screen.height || 0); } catch (e) { }
+            const looksTablet = shortSide >= 600 || !/mobile/i.test(ua);
+            deviceType = !looksTablet
                 ? (isAndroidApp ? 'هاتف أندرويد (تطبيق ALmEz0)' : 'هاتف أندرويد (متصفح)')
-                : 'جهاز أندرويد لوحي';
+                : (isAndroidApp ? 'تابلت أندرويد (تطبيق ALmEz0)' : 'جهاز أندرويد لوحي');
         } else if (isWindowsApp) {
             deviceType = 'كمبيوتر (برنامج ALmEz0)';
         } else if (/tablet/i.test(ua)) {
@@ -2860,7 +2898,9 @@ window.MizoLedger = (function () {
         try {
             var u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
             if (!u) return null;
-            var p = window.currentAuthUser || {};
+            // currentAuthUser معرّف بـ let في أعلى الملف فلا يظهر على window؛ قراءته من window كانت
+            // ترجع فارغاً دائماً، فيُحفظ من رأى الإشعار بلا اسم
+            var p = (typeof currentAuthUser !== 'undefined' && currentAuthUser) ? currentAuthUser : (window.currentAuthUser || {});
             return {
                 uid: u.uid,
                 name: [p.firstName, p.lastName].filter(Boolean).join(' ') || '',
@@ -2989,8 +3029,11 @@ window.MizoLedger = (function () {
         return window.mzBroadcastAlreadySeen ? window.mzBroadcastAlreadySeen(id, ts, true) : false;
     }
 
-    /** يسجّل الإشعار مرئياً: على الجهاز، وفي حساب العميل/المدير، وفي سجل المشاهدات. */
-    function markSeen(notif) {
+    /**
+     * يمنع ظهور الإشعار مرة ثانية (على الجهاز وفي حساب العميل/المدير) بلا أي عدّ.
+     * للإشعارات الأقدم اللي ما تظهرش، وللأنواع اللي أطفأها العميل من إعداداته.
+     */
+    function markDismissed(notif) {
         if (!notif || !notif.id) return;
 
         // 1. تسجيل فوري لا يقبل الشك في localStorage للجهاز
@@ -3009,10 +3052,8 @@ window.MizoLedger = (function () {
 
         if (window.mzBroadcastAlreadySeen) window.mzBroadcastAlreadySeen(notif.id, notif.timestamp);
         if (accountSeen.indexOf(notif.id) === -1) accountSeen.push(notif.id);
-        // العدّ في السيرفر مرة واحدة لكل جهاز/حساب (كان يزيد مع كل ظهور في كل جهاز)
-        trackNotif(notif.id, 'seen');
 
-        // 2. المزامنة السحابية مع الحساب
+        // 2. المزامنة السحابية مع الحساب (حتى ما يظهرش في جهاز ثاني لنفس الحساب)
         var db = store();
         var user = currentUser();
         if (!db || !user || !user.uid) return;
@@ -3027,7 +3068,21 @@ window.MizoLedger = (function () {
             db.collection('admins').doc(user.uid).set({
                 seenBroadcasts: FV.arrayUnion(notif.id)
             }, { merge: true }).catch(function () { });
+        } catch (e) { }
+    }
 
+    /**
+     * الإشعار ظهر فعلاً قدام العميل: يمنع تكراره، ويُحسب مشاهدة في السيرفر (مرة لكل جهاز)
+     * وفي سجل أسماء من ظهر لهم. حالة الضغط السابقة ما تُمسحش (ما نكتبوش clicked هنا).
+     */
+    function markDisplayed(notif) {
+        if (!notif || !notif.id) return;
+        markDismissed(notif);
+        trackNotif(notif.id, 'seen');
+        var db = store();
+        var user = currentUser();
+        if (!db || !user || !user.uid) return;
+        try {
             db.collection('notification_views').doc(notif.id + '_' + user.uid).set({
                 notificationId: notif.id,
                 notificationTitle: String(notif.title || '').slice(0, 120),
@@ -3035,8 +3090,7 @@ window.MizoLedger = (function () {
                 name: user.name,
                 phone: user.phone,
                 device: deviceLabel(),
-                seenAt: Date.now(),
-                clicked: false
+                seenAt: Date.now()
             }, { merge: true }).catch(function () { });
         } catch (e) { }
     }
@@ -3067,6 +3121,18 @@ window.MizoLedger = (function () {
         return false;
     }
 
+    var visWait = false;
+    function pageHidden() {
+        try { return document.visibilityState === 'hidden'; } catch (e) { return false; }
+    }
+    /** إشعار من النظام يظهر حتى والصفحة مخفية: ويندوز (البرنامج) أو إشعارات المتصفح المسموحة. */
+    function osNotifyAvailable() {
+        try {
+            if (window.electronAPI && typeof window.electronAPI.showNotification === 'function') return true;
+            return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+        } catch (e) { return false; }
+    }
+
     function pump(show) {
         if (showing || !queue.length) return;
         if (busyWatching()) {
@@ -3075,16 +3141,38 @@ window.MizoLedger = (function () {
             return;
         }
         if (deferTimer) { clearInterval(deferTimer); deferTimer = null; }
+        // الصفحة مخفية (تبويب في الخلفية) وما فيش إشعار نظام (ويندوز/المتصفح) يظهر بداله: المربع
+        // ما يشوفه حد، فنستنو لين ترجع الصفحة ظاهرة، وبعدها يظهر ويُحسب
+        if (pageHidden() && !osNotifyAvailable()) {
+            if (!visWait) {
+                visWait = true;
+                var onVis = function () {
+                    if (pageHidden()) return;
+                    document.removeEventListener('visibilitychange', onVis);
+                    visWait = false;
+                    pump(show);
+                };
+                try { document.addEventListener('visibilitychange', onVis); } catch (e) { visWait = false; }
+            }
+            return;
+        }
         var notif = queue.shift();
         if (Date.now() - (notif.timestamp || 0) > WINDOW_MS) return pump(show);
         if (!wantsType(notif.type)) {
-            // العميل كتم هذا النوع: لا منبثق ولا صوت، ويبقى في قائمة الجرس
-            markSeen(notif);
+            // العميل كتم هذا النوع: لا منبثق ولا صوت، ويبقى في قائمة الجرس. ما ظهرش = ما يُحسبش.
+            markDismissed(notif);
             return pump(show);
         }
         showing = true;
-        markSeen(notif);
-        try { show(notif); } catch (e) { }
+        // يُحسب مشاهدة فقط لو المربع ظهر فعلاً (show ترجع false لو ما ظهرش)
+        var shown = false;
+        try { shown = show(notif) !== false; } catch (e) { shown = false; }
+        if (!shown) {
+            markDismissed(notif);
+            showing = false;
+            return pump(show);
+        }
+        markDisplayed(notif);
         // الإشعار يختفي بعد 5 ثوانٍ، وإعادة تهيئة حالة العرض بفاصل قصير (5.5 ثوانٍ)
         setTimeout(function () {
             showing = false;
@@ -3158,7 +3246,7 @@ window.MizoLedger = (function () {
                                     var latestNotif = fresh[0];
                                     // تعليم الإشعارات القديمة كمقروءة في السحابة حتى لا تظهر كطابور لاحقاً
                                     for (var i = 1; i < fresh.length; i++) {
-                                        markSeen(fresh[i]);
+                                        markDismissed(fresh[i]); // أقدم من المعروض: ما ظهرش، فما يُحسبش
                                     }
                                     queue = [latestNotif];
                                     pump(show);
@@ -3185,7 +3273,7 @@ window.MizoLedger = (function () {
                                 });
                                 if (!mine.length) return;
                                 mine.sort(function (a, b) { return (parseInt(b.timestamp, 10) || 0) - (parseInt(a.timestamp, 10) || 0); });
-                                for (var j = 1; j < mine.length; j++) markSeen(mine[j]);
+                                for (var j = 1; j < mine.length; j++) markDismissed(mine[j]);
                                 queue.push(mine[0]);
                                 pump(show);
                             }, function () { });
@@ -3245,7 +3333,7 @@ window.MizoLedger = (function () {
                                 secFresh.sort(function (a, b) { return (parseInt(b.timestamp, 10) || 0) - (parseInt(a.timestamp, 10) || 0); });
                                 var latestSec = secFresh[0];
                                 for (var i = 1; i < secFresh.length; i++) {
-                                    markSeen(secFresh[i]);
+                                    markDismissed(secFresh[i]);
                                 }
                                 queue = [latestSec];
                                 pump(show);

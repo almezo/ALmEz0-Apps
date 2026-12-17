@@ -120,7 +120,6 @@ public class PlayerActivity extends AppCompatActivity {
     /** وضع المشاهدة (عادي / نت ضعيف): يتبدل أثناء التشغيل بدون فتح الرابط من جديد. */
     private WatchModeLoadControl loadControl;
     /** اقتراح وضع النت الضعيف يظهر مرة وحدة فقط في كل تشغيلة للتطبيق. */
-    private static boolean weakSuggested = false;
     private RadioGroup rgSubtitleTracks;
     private TextView tvNoSubtitles;
 
@@ -174,6 +173,8 @@ public class PlayerActivity extends AppCompatActivity {
     private final Runnable openPendingItem = this::openCurrentItem;
     private boolean switchPending = false;
     private boolean isTvDevice = false;
+    /** آخر استعمال كان بالريموت/لوحة المفاتيح (يتغير مع كل لمسة أو ضغطة)؛ للتركيز ومهلة الإخفاء فقط */
+    private boolean usingRemote = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private GestureDetector gestureDetector;
@@ -210,12 +211,31 @@ public class PlayerActivity extends AppCompatActivity {
     // مؤشر صحة الاتصال: القياس مستمر كل ثانية، والعرض فقط وطبقة الأدوات ظاهرة
     private final ConnectionHealth connHealth = new ConnectionHealth();
     private TextView tvConnHealth;
+    /** ملاحظة تحت علامة التحميل في الوضع الضعيف: "نجمعوا احتياطي…" مع النسبة. */
+    private TextView tvBufferNote;
+    /** إبطاء خفيف (0.93x) في الوضع الضعيف لما القناة توصل أبطأ مما تنعرض. */
+    private boolean autoSlow;
+    private static final float WEAK_SLOW_SPEED = 0.93f;
+    // اقتراح الوضع الضعيف: يرجع يطلع لو التقطيع استمر، بفواصل تكبر (فوراً، 3، 6، 10 دقائق)
+    private static long weakSuggestAt;
+    private static int weakSuggestCount;
+    private static long slowNetHintAt;
+    private static final long[] SUGGEST_COOLDOWN_MS = {0L, 3 * 60_000L, 6 * 60_000L, 10 * 60_000L};
 
     private final Runnable connHealthRunnable = new Runnable() {
         @Override
         public void run() {
             try {
                 connHealth.tick();
+                if (player != null) {
+                    boolean playingReady = player.getPlaybackState() == Player.STATE_READY && player.getPlayWhenReady();
+                    connHealth.sample(player.getTotalBufferedDuration(), playingReady,
+                            player.getPlaybackParameters().speed, player.isLoading());
+                    connHealth.onFrames(renderedFrames(), playingReady);
+                    manageWeakMode();
+                    if (isInPipNow()) updatePipActions(false);
+                    presenceAndBanTick(playingReady);
+                }
                 if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) renderConnHealth();
                 maybeSuggestWeakMode();
             } catch (Throwable t) {
@@ -224,6 +244,85 @@ public class PlayerActivity extends AppCompatActivity {
             if (!isFinishing() && !isDestroyed()) handler.postDelayed(this, 1000);
         }
     };
+
+    private int presenceTicks = 0;
+    private long lastPlayingAt = 0L;
+    /** المحتوى اللي اشتغل عند lastPlayingAt: تشغيل قناة سابقة ما يُحسبش للقناة الجديدة. */
+    private String lastPlayingKey = "";
+    private String presenceWatchKey = "";
+    private String playLogKey = "";
+    private String playLoggedKey = "";
+    private int playLogSecs = 0;
+
+    /**
+     * كل دقيقة أثناء وجود المشغل: نبضة حضور (يشاهد الآن + اسم المحتوى، أو يتصفح لو موقوف مؤقتاً)
+     * حتى لا يظهر العميل "غير نشط" في مركز العملاء وهو يتفرج، وفحص حظر الجهاز حتى لا يكمل
+     * جهاز محظور مشاهدته داخل المشغل. الإرسال الفعلي محدود داخلياً (الحضور 3 دقائق، الحظر 5).
+     */
+    private void presenceAndBanTick(boolean playingReady) {
+        if (com.almezo.servers.nat.DeviceBan.isBanned() && player != null && player.getPlayWhenReady()) {
+            isUserPaused = true;
+            player.pause();
+        }
+        logPlayIfSettled(playingReady);
+        if (playingReady) {
+            lastPlayingAt = android.os.SystemClock.elapsedRealtime();
+            lastPlayingKey = playingContentKey();
+            // أول تشغيل فعلي لهذا المحتوى: «يشاهد» فوراً بدل انتظار النبضة الدورية
+            try {
+                String t = currentTitle();
+                if (!t.equals(presenceWatchKey)) {
+                    presenceWatchKey = t;
+                    com.almezo.servers.nat.PlayerPresence.ping(this, true, t);
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (++presenceTicks % 60 != 0) return;
+        try {
+            // «يشاهد» = الفيديو اشتغل فعلاً خلال آخر دقيقة؛ عالق في التحميل طول الدقيقة أو موقوف = يتصفح
+            // وللمحتوى الحالي نفسه: لو قلب لقناة ما اشتغلتش، تشغيل القناة السابقة ما يخليه «يشاهد» الجديدة
+            boolean watching = player != null && player.getPlayWhenReady() && !isUserPaused
+                    && lastPlayingAt != 0L && android.os.SystemClock.elapsedRealtime() - lastPlayingAt < 60_000L
+                    && playingContentKey().equals(lastPlayingKey);
+            com.almezo.servers.nat.PlayerPresence.ping(this, true, watching ? currentTitle() : "");
+        } catch (Throwable ignored) { }
+        try {
+            com.almezo.servers.nat.DeviceBan.checkAsync(this);
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * حركة «يشاهد كذا» في الرادار بعد 20 ثانية تشغيل فعلي لنفس المحتوى (لا لكل قناة يمرّ عليها
+     * وهو يقلّب)، ومرة واحدة لكل محتوى في هذا المشغل.
+     */
+    private void logPlayIfSettled(boolean playingReady) {
+        try {
+            if (videoUrl == null || videoUrl.startsWith("file:")) return;
+            String title = currentTitle();
+            String key = (isLiveStream ? "L|" : "V|") + title;
+            if (!key.equals(playLogKey)) { playLogKey = key; playLogSecs = 0; }
+            if (!playingReady || key.equals(playLoggedKey)) return;
+            if (++playLogSecs < 20) return;
+            playLoggedKey = key;
+            boolean series = videoUrl.contains("/series/");
+            String action = isLiveStream ? "player_play_live" : (series ? "player_play_series" : "player_play_movie");
+            String what = isLiveStream ? "قناة" : (series ? "حلقة مسلسل" : "فيلم");
+            org.json.JSONObject det = new org.json.JSONObject();
+            det.put(isLiveStream ? "channel" : (series ? "series" : "movie"), title);
+            det.put("type", isLiveStream ? "بث مباشر" : (series ? "مسلسلات" : "أفلام VOD"));
+            try {
+                Models.Account acc = new Store(this).active();
+                if (acc != null) {
+                    det.put("username", acc.username == null ? "" : acc.username);
+                    com.almezo.servers.nat.Servers.Server srv = com.almezo.servers.nat.Servers.find(acc.serverCode);
+                    det.put("server", srv != null ? srv.name : (acc.serverCode == null ? "" : acc.serverCode));
+                }
+            } catch (Throwable ignored) { }
+            det.put("watchMode", isWeakMode() ? "weak" : "normal");
+            det.put("source", "android_native");
+            com.almezo.servers.nat.ActivityLog.log(this, action, "iptv", "مشاهدة " + what + ": " + title, det);
+        } catch (Throwable ignored) { }
+    }
 
     private void renderConnHealth() {
         if (tvConnHealth == null) return;
@@ -237,10 +336,17 @@ public class PlayerActivity extends AppCompatActivity {
             androidx.media3.common.Format f = player.getVideoFormat();
             if (f != null && f.bitrate > 0) bitrate = f.bitrate;
         } catch (Throwable ignored) { }
-        int v = connHealth.verdict(player.getTotalBufferedDuration(), player.getPlayWhenReady(), bitrate);
-        String speed = ConnectionHealth.mbpsText(connHealth.mbps());
-        String text = "● " + ConnectionHealth.label(v)
-                + (speed != null ? " · ⁦" + speed + "⁩" : "");
+        int v = connHealth.verdict(player.getTotalBufferedDuration(), player.getPlayWhenReady(), bitrate, isLiveStream);
+        String text;
+        float got = connHealth.arrivalMbps(), need = connHealth.neededMbps();
+        if (isLiveStream && got > 0 && need > 0) {
+            // المباشر: السيرفر يبعت قد ما تحتاج القناة بس، فنوروا الاثنين: الواصل والمطلوب
+            text = "● " + ConnectionHealth.label(v) + " · يوصل ⁦" + ConnectionHealth.num(got) + "⁩ من ⁦"
+                    + ConnectionHealth.num(need) + " Mbps⁩";
+        } else {
+            String speed = ConnectionHealth.mbpsText(connHealth.mbps());
+            text = "● " + ConnectionHealth.label(v) + (speed != null ? " · ⁦" + speed + "⁩" : "");
+        }
         android.text.SpannableString s = new android.text.SpannableString(text);
         s.setSpan(new android.text.style.ForegroundColorSpan(ConnectionHealth.color(v)), 0, 1, 0);
         tvConnHealth.setText(s);
@@ -331,6 +437,14 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // مشغل واحد بس في نفس الوقت: لو فيه مشغل قديم شغال في النافذة الصغيرة (صورة داخل صورة) والمشترك
+        // فتح قناة ثانية، نسكّروا القديم ونقطعوا اتصاله قبل ما يفتح الجديد (اتصالين باللوحة = حظر)
+        PlayerActivity prev = current != null ? current.get() : null;
+        if (prev != null && prev != this && !prev.isDestroyed()) {
+            prev.closeForNewPlayer();
+            replacedOldPlayer = true;
+        }
+        current = new java.lang.ref.WeakReference<>(this);
 
         // Crash guard to prevent app exits (يُعاد المعالج الأصلي عند إغلاق المشغل حتى لا يبقى
         // مرتبطاً بهذه الشاشة ويلتقط أخطاء بقية التطبيق بعدها)
@@ -375,6 +489,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             isTvDevice = checkIsTvDevice();
+            usingRemote = isTvDevice;
 
             enableImmersiveFullscreen();
             optimizeDisplayRefreshRate();
@@ -389,29 +504,16 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * نمط التلفاز في المشغل = نفس «نمط الجهاز» الذي اختاره المستخدم في التطبيق (لمس أو ريموت)،
+     * وإلا الكشف التلقائي نفسه المستعمل في بقية الشاشات. كان المشغل يكشف بقائمة مختلفة، فيفتح
+     * التطبيق بنمط والمشغل بنمط آخر على بعض الأجهزة.
+     */
     private boolean checkIsTvDevice() {
         try {
-            if (getIntent().hasExtra("isTv")) {
-                return getIntent().getBooleanExtra("isTv", false);
-            }
-            android.app.UiModeManager uiModeManager = (android.app.UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
-            if (uiModeManager != null && uiModeManager.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-                return true;
-            }
-            android.content.pm.PackageManager pm = getPackageManager();
-            if (pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-                    || pm.hasSystemFeature("android.hardware.type.television")) {
-                return true;
-            }
-            if (!pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
-                return true;
-            }
-            String model = (Build.MODEL + " " + Build.DEVICE + " " + Build.PRODUCT + " " + Build.HARDWARE).toLowerCase(Locale.ROOT);
-            if (model.contains("tv") || model.contains("box") || model.contains("atv") || model.contains("shield")
-                    || model.contains("firetv") || model.contains("mibox") || model.contains("chromecast")
-                    || model.contains("amlogic") || model.contains("allwinner") || model.contains("rockchip")) {
-                return true;
-            }
+            if (Store.hasChosenDeviceMode(this)) return Store.isTvMode(this);
+            if (getIntent().hasExtra("isTv")) return getIntent().getBooleanExtra("isTv", false);
+            return com.almezo.servers.nat.BaseActivity.isTvDevice(this);
         } catch (Throwable ignored) { }
         return false;
     }
@@ -490,6 +592,7 @@ public class PlayerActivity extends AppCompatActivity {
         btnBack = findViewById(R.id.btn_back);
         btnCast = findViewById(R.id.btn_cast);
         btnLock = findViewById(R.id.btn_lock);
+        btnPip = findViewById(R.id.btn_pip);
         btnMoment = findViewById(R.id.btn_moment);
         btnMatchCenter = findViewById(R.id.btn_match_center);
         btnUnlockScreen = findViewById(R.id.btn_unlock_screen);
@@ -497,6 +600,18 @@ public class PlayerActivity extends AppCompatActivity {
         btnCloseSettings = findViewById(R.id.btn_close_settings);
         tvTitle = findViewById(R.id.tv_title);
         tvConnHealth = findViewById(R.id.tv_conn_health);
+        tvBufferNote = findViewById(R.id.tv_buffer_note);
+        if (tvConnHealth != null) {
+            // شرح الأرقام: علاش رقم المشغل غير رقم قياس السرعة في الرئيسية
+            tvConnHealth.setOnClickListener(v -> {
+                chipIsFailureReport = false;
+                showActionChip(isLiveStream
+                                ? "ℹ️  الرقم الأول: قداش توصل القناة في الثانية، والثاني: قداش تحتاج. في المباشر السيرفر يبعت قد ما تحتاج القناة بس، فالرقم ما يطلعش قد قياس السرعة في الرئيسية (هذاك يقيس أقصى سرعة نتك). لو الأول أقل من الثاني ويقطّع = نتك ما يكفيش القناة هذي."
+                                : "ℹ️  هذي سرعة وصول الفيلم من السيرفر. قياس السرعة في الرئيسية يقيس نتك مع سيرفر قياس قريب وبأكثر من اتصال، فرقمه عادة أعلى.",
+                        new int[]{0xF21F2937, 0xF2111827}, () -> { });
+                resetControlsHideTimer();
+            });
+        }
         tvPosition = findViewById(R.id.tv_position);
         tvDuration = findViewById(R.id.tv_duration);
         seekBar = findViewById(R.id.seek_bar);
@@ -612,6 +727,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (btnLock != null) {
             btnLock.setOnClickListener(v -> lockControls());
         }
+        if (btnPip != null) {
+            btnPip.setVisibility(pipSupported() ? View.VISIBLE : View.GONE);
+            btnPip.setOnClickListener(v -> enterPip());
+        }
         if (btnMoment != null) btnMoment.setOnClickListener(v -> saveMoment());
         if (btnMatchCenter != null) btnMatchCenter.setOnClickListener(v -> {
             if (matchCenterId != null) com.almezo.servers.nat.MatchesDialog.showCenter(this, matchCenterId);
@@ -683,6 +802,7 @@ public class PlayerActivity extends AppCompatActivity {
                 try {
                     currentSpeedIndex = (currentSpeedIndex + 1) % playbackSpeeds.length;
                     float speed = playbackSpeeds[currentSpeedIndex];
+                    autoSlow = false; // اختيار المستخدم يغلب الإبطاء التلقائي
                     if (player != null) {
                         player.setPlaybackParameters(new PlaybackParameters(speed));
                     }
@@ -1345,13 +1465,50 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    /*
+     * وضع النت الضعيف لهذي المشاهدة بس: ما يتحفظش. كل فتحة جديدة للمشغل تبدا بالوضع العادي (تبديل
+     * القنوات والحلقات داخل نفس المشغل يحافظ عليه)، باش المشترك ما يبقاش طول عمره متأخر عن المباشر
+     * لأنه فعّله مرة وحدة في يوم النت فيه ضعيف. وكمان لو النت استقر 10 دقائق كاملة (بلا تقطيع وبلا
+     * تبطيء) نرجعوه للعادي وحدنا ونقولوله، مرة وحدة في الجلسة، وبزر يرجّعه لو يبي.
+     */
+    private boolean weakSession;
+    private long weakSince;
+    private long weakLastTroubleAt;
+    private boolean weakAutoRevertDone;
+    private static final long WEAK_AUTO_REVERT_MS = 10 * 60_000L;
+
     private boolean isWeakMode() {
-        return store != null && "weak".equals(store.getString("player_watch_mode", "normal"));
+        return weakSession;
     }
 
     private void setWeakMode(boolean on) {
-        if (store != null) store.putString("player_watch_mode", on ? "weak" : "normal");
+        weakSession = on;
+        long now = android.os.SystemClock.elapsedRealtime();
+        weakSince = on ? now : 0L;
+        weakLastTroubleAt = on ? now : 0L;
         if (loadControl != null) loadControl.setWeak(on);
+        if (rgWatchMode != null && settingsDrawerOverlay != null && settingsDrawerOverlay.getVisibility() == View.VISIBLE) {
+            try { populateWatchMode(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** النت استقر 10 دقائق في الوضع الضعيف: نرجعوا للعادي (مرة وحدة في الجلسة). */
+    private void maybeAutoRevertWeak(boolean playingReady) {
+        if (!weakSession || weakAutoRevertDone) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        // آخر لحظة مشكلة فعلية (تقطيع أو تبطيء): العشر دقائق تُحسب منها هي. كان أي تقطيع داخل آخر
+        // عشر دقائق يعيد العدّ كل ثانية، فيصير الانتظار الفعلي حتى عشرين دقيقة. ويُسجَّل قبل شرط
+        // «التشغيل جاهز» لأن التقطيع نفسه يحدث والمشغل غير جاهز.
+        if (autoSlow || connHealth.stallingNow()) weakLastTroubleAt = now;
+        if (!playingReady) return;
+        if (now - weakSince < WEAK_AUTO_REVERT_MS || now - weakLastTroubleAt < WEAK_AUTO_REVERT_MS) return;
+        weakAutoRevertDone = true;
+        setWeakMode(false);
+        android.util.Log.d("MZNET", "weak auto-revert");
+        if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) return;
+        chipIsFailureReport = false;
+        showActionChip("✅  النت استقر — رجعناك للوضع العادي. اضغط هنا لو تبي ترجع لوضع النت الضعيف",
+                new int[]{0xF216A34A, 0xF2166534}, () -> setWeakMode(true));
     }
 
     private void populateWatchMode() {
@@ -1368,19 +1525,100 @@ public class PlayerActivity extends AppCompatActivity {
         });
     }
 
-    /** يُفحص كل ثانية: لو تكرر التقطيع والمشترك على الوضع العادي، نقترح عليه (مرة وحدة، بدون فرض). */
+    /**
+     * يُفحص كل ثانية. وقفة وحدة أو نت ضعف شوية ورجع: ما نقولوش شي. تقطيع مستمر ومزعج (3 مرات في
+     * دقيقتين، أو وقفتين طولهم مع بعض 10 ثواني فأكثر): نقترح الوضع الضعيف، ولو استمر نرجع نقترحه
+     * بعد 3 ثم 6 ثم 10 دقائق (بدون فرض). ولو الوضع الضعيف شغال والقناة نفسها أكبر من النت على طول،
+     * نقولوها بصراحة: جرّب نسخة أقل جودة.
+     */
     private void maybeSuggestWeakMode() {
-        if (weakSuggested || isWeakMode() || !everReady || player == null) return;
+        if (!everReady || player == null) return;
         if (videoUrl == null || videoUrl.startsWith("file:")) return;
         if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) return;
-        if (connHealth.stallsWithin(120_000) < 3) return;
-        weakSuggested = true;
-        chipIsFailureReport = false;
-        showActionChip("📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف",
-                new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
-                    setWeakMode(true);
-                    com.almezo.servers.nat.Ui.toast(this, "تم تفعيل وضع النت الضعيف — ترجّعه من الإعدادات وقت ما تبي", true);
-                });
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!isWeakMode()) {
+            int stalls = connHealth.stallsWithin(120_000);
+            boolean bad = stalls >= 3 || (stalls >= 2 && connHealth.stalledMsWithin(120_000) >= 10_000);
+            if (!bad) return;
+            long cool = SUGGEST_COOLDOWN_MS[Math.min(weakSuggestCount, SUGGEST_COOLDOWN_MS.length - 1)];
+            if (weakSuggestCount > 0 && now - weakSuggestAt < cool) return;
+            weakSuggestAt = now;
+            weakSuggestCount++;
+            android.util.Log.d("MZNET", "suggest weak #" + weakSuggestCount);
+            chipIsFailureReport = false;
+            showActionChip("📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف",
+                    new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
+                        setWeakMode(true);
+                        com.almezo.servers.nat.Ui.toast(this, "تم تفعيل وضع النت الضعيف لهذي المشاهدة — يرجع عادي وحده لما تطلع من المشغل", true);
+                    });
+        } else if (isLiveStream) {
+            float r = connHealth.arrivalRatio();
+            boolean slowerThanChannel = connHealth.stallsWithin(5 * 60_000L) >= 3 && r >= 0 && r < 0.95f;
+            if (!slowerThanChannel || (slowNetHintAt > 0 && now - slowNetHintAt < 10 * 60_000L)) return;
+            slowNetHintAt = now;
+            android.util.Log.d("MZNET", "hint slower than channel");
+            chipIsFailureReport = false;
+            showActionChip("📶  نتك أبطأ من اللي تحتاجه القناة هذي — لو تقدر، جرّب نسخة أقل جودة منها (HD أو SD)",
+                    new int[]{0xF2F59E0B, 0xF2B45309}, () -> { });
+        }
+    }
+
+    /** عدد الإطارات اللي انعرضت فعلاً (لكشف الصورة الواقفة)، أو -1 لو ما فيش فيديو. */
+    private long renderedFrames() {
+        try {
+            if (player == null || player.getVideoFormat() == null) return -1;
+            androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
+            if (c == null) return -1;
+            c.ensureUpdated();
+            return c.renderedOutputBufferCount;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /**
+     * كل ثانية: (1) الاحتياطي بعد التقطيع يكبر مع تكرار التقطيع ويرجع ينزل لما النت يتحسن.
+     * (2) في المباشر على الوضع الضعيف، لو القناة توصل أبطأ مما تنعرض والاحتياطي قليل، نبطّأ
+     * العرض شوية (0.93x، الصوت بنفس طبقته) فالاحتياطي يعيش أطول وما يقطعش؛ يرجع عادي لما النت يلحق.
+     * (3) ملاحظة "نجمعوا احتياطي" مع النسبة أثناء الانتظار.
+     */
+    private void manageWeakMode() {
+        if (player == null || loadControl == null) return;
+        boolean weak = isWeakMode();
+        loadControl.setRebufferLevel(connHealth.stallsWithin(15 * 60_000L) - 1);
+
+        float userSpeed = playbackSpeeds[currentSpeedIndex];
+        boolean playingReady = player.getPlaybackState() == Player.STATE_READY && player.getPlayWhenReady();
+        long buf = player.getTotalBufferedDuration();
+        float r = connHealth.arrivalRatio();
+        if (!weak || !isLiveStream || userSpeed != 1f) {
+            setAutoSlow(false);
+        } else if (!autoSlow) {
+            if (playingReady && r >= 0 && r < 0.97f && buf < 15_000) setAutoSlow(true);
+        } else if ((r >= 1.03f && buf >= 6_000) || buf >= 20_000) {
+            setAutoSlow(false);
+        }
+        maybeAutoRevertWeak(playingReady);
+
+        if (tvBufferNote != null) {
+            boolean show = weak && player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady()
+                    && connHealth.stallingNow();
+            if (show) {
+                long target = loadControl.rebufferTargetMs();
+                int pct = (int) Math.max(0, Math.min(99, buf * 100 / Math.max(1, target)));
+                tvBufferNote.setText("⏳ نجمّعوا احتياطي باش ما يقطّعش تاني · ⁦" + pct + "%⁩");
+                tvBufferNote.setVisibility(View.VISIBLE);
+            } else if (tvBufferNote.getVisibility() != View.GONE) {
+                tvBufferNote.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void setAutoSlow(boolean on) {
+        if (autoSlow == on || player == null) return;
+        autoSlow = on;
+        player.setPlaybackParameters(new PlaybackParameters(on ? WEAK_SLOW_SPEED : playbackSpeeds[currentSpeedIndex]));
+        android.util.Log.d("MZNET", on ? "slow on" : "slow off");
     }
 
     private void addRadioButton(RadioGroup group, String text, boolean isChecked, RadioButton.OnCheckedChangeListener listener) {
@@ -1400,6 +1638,12 @@ public class PlayerActivity extends AppCompatActivity {
         group.addView(rb);
     }
 
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN && usingRemote && !isTvDevice) usingRemote = false;
+        return super.dispatchTouchEvent(ev);
+    }
+
     // ==========================================
     // D-PAD & ANDROID TV REMOTE SUPPORT
     // ==========================================
@@ -1410,7 +1654,9 @@ public class PlayerActivity extends AppCompatActivity {
             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_ENTER ||
             keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_CHANNEL_UP ||
             keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN || keyCode == KeyEvent.KEYCODE_MENU) {
-            isTvDevice = true;
+            // كان يقلب الجهاز لنمط التلفاز نهائياً بأول ضغطة (تلفون بلوحة مفاتيح أو ريموت بلوتوث)
+            // فتختفي أشرطة الإضاءة والصوت والقفل وزر صورة داخل صورة حتى الخروج. الآن مؤقت حتى أول لمسة.
+            usingRemote = true;
             if (layoutBrightnessSlider != null) layoutBrightnessSlider.setVisibility(View.GONE);
             if (layoutVolumeSlider != null) layoutVolumeSlider.setVisibility(View.GONE);
         }
@@ -1702,8 +1948,20 @@ public class PlayerActivity extends AppCompatActivity {
             } catch (Throwable ignored) { }
 
             player.setMediaItem(buildMediaItem(videoUrl));
-            player.prepare();
-            player.setPlayWhenReady(true);
+            if (replacedOldPlayer && !videoUrl.startsWith("file:")) {
+                // مشغل قديم كان شغال في النافذة الصغيرة وتسكّر توّا: نستنوا مهلة الإغلاق (نفس تبديل الحلقات)
+                // قبل ما نفتحوا الاتصال الجديد، باش اللوحة ما تشوفش اتصالين في نفس اللحظة
+                replacedOldPlayer = false;
+                if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+                handler.postDelayed(() -> {
+                    if (player == null || isFinishing()) return;
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                }, SWITCH_GAP_MS);
+            } else {
+                player.prepare();
+                player.setPlayWhenReady(true);
+            }
 
             player.addListener(new Player.Listener() {
                 @Override
@@ -1718,6 +1976,7 @@ public class PlayerActivity extends AppCompatActivity {
                             if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) renderConnHealth();
                         }
                         if (pbBuffering != null) pbBuffering.setVisibility(buffering ? View.VISIBLE : View.GONE);
+                        if (!buffering && tvBufferNote != null) tvBufferNote.setVisibility(View.GONE);
                         if (btnPlayPause != null) btnPlayPause.setVisibility(buffering ? View.INVISIBLE : View.VISIBLE);
 
                         if (playbackState == Player.STATE_READY && player != null) {
@@ -1890,13 +2149,13 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void showControls(View focusTarget) {
-        if (isScreenLocked) return;
+        if (isScreenLocked || isInPipNow()) return;
         try {
             if (controlsOverlay != null) {
                 controlsOverlay.setVisibility(View.VISIBLE);
             }
             try { renderConnHealth(); } catch (Throwable ignored) { }
-            if (!isTvDevice) {
+            if (!isTvDevice && !usingRemote) {
                 if (btnLock != null) btnLock.setVisibility(View.VISIBLE);
                 if (layoutBrightnessSlider != null) {
                     layoutBrightnessSlider.setVisibility(View.VISIBLE);
@@ -1932,7 +2191,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             resetControlsHideTimer();
-            if (isTvDevice) {
+            if (isTvDevice || usingRemote) {
                 View preferred = focusTarget != null ? focusTarget : lastFocusedControl;
                 View target = preferred != null && preferred.getVisibility() == View.VISIBLE ? preferred : btnPlayPause;
                 // وجهة صريحة (شريط التقديم مثلاً) تُحترم دائماً، وإلا لا ننقل التركيز إن كان داخل الطبقة أصلاً
@@ -1966,7 +2225,7 @@ public class PlayerActivity extends AppCompatActivity {
             handler.removeCallbacks(hideControlsRunnable);
             // على التلفاز التنقل بالريموت أبطأ من اللمس (زر لكل خطوة)، و4.5 ثانية كانت تُخفي
             // الطبقة في منتصف تنقل المستخدم بين الأزرار.
-            handler.postDelayed(hideControlsRunnable, isTvDevice ? 8000 : 4500);
+            handler.postDelayed(hideControlsRunnable, (isTvDevice || usingRemote) ? 8000 : 4500);
         } catch (Throwable ignored) { }
     }
 
@@ -1993,7 +2252,7 @@ public class PlayerActivity extends AppCompatActivity {
     /** زر صغير أعلى الشاشة (يصله الريموت بسهم أعلى): بلاغ عن مشكلة، أو اقتراح وضع النت الضعيف. يختفي وحده بعد 20 ثانية. */
     private void showActionChip(String text, int[] colors, Runnable action) {
         try {
-            if (isFinishing()) return;
+            if (isFinishing() || isInPipNow()) return;
             if (reportChip == null) {
                 float d = getResources().getDisplayMetrics().density;
                 android.widget.TextView chip = new android.widget.TextView(this);
@@ -2163,6 +2422,8 @@ public class PlayerActivity extends AppCompatActivity {
         cancelReconnect();
         everReady = false;
         lastGoodUrl = null;
+        lastPlayingAt = 0L; // محتوى جديد: ما اشتغلش بعد
+        lastPlayingKey = "";
         PlayQueue.setIndex(i);
         PlayQueue.Entry e = PlayQueue.current();
         if (e == null) return;
@@ -2276,6 +2537,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     /** اسم القناة/الحلقة المعروضة الآن (تتغير بالتنقل داخل المشغل)، لا اسم ما فُتح أولاً. */
+    /** هوية المحتوى الحالي للحضور: رابطه الأصلي (ثابت مع إعادة الاتصال) + اسمه. */
+    private String playingContentKey() {
+        return String.valueOf(originalUrl) + "|" + currentTitle();
+    }
+
     private String currentTitle() {
         CharSequence shown = tvTitle != null ? tvTitle.getText() : null;
         if (shown != null && shown.length() > 0) return shown.toString();
@@ -2534,6 +2800,188 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    // ==========================================
+    // صورة داخل صورة (Picture in Picture): زر في المشغل يصغّره لنافذة عائمة، والمشترك يتصفح
+    // فيسبوك أو فايبر وهو يتفرج، بلا ما يسكّر القناة ويرجع يفتحها. اختياري بالزر بس.
+    // ==========================================
+    private ImageButton btnPip;
+    private static java.lang.ref.WeakReference<PlayerActivity> current;
+    /** دخلنا النافذة الصغيرة ومازلنا ما رجعناش لملء الشاشة. */
+    private boolean pipUsed;
+    /** استعملها مرة في هذي الجلسة (عشان الرجوع للتطبيق بعد الإغلاق). */
+    private boolean pipEverUsed;
+    /** المشترك سكّر النافذة الصغيرة بنفسه: ما نرجعوش نفتحوا التطبيق فوق شغله. */
+    private boolean pipDismissed;
+    private boolean pausedByPipStop;
+    /** انفتح هذا المشغل وقديم لسه شغال (في النافذة الصغيرة) فسكّرناه: نأخروا أول اتصال شوية. */
+    private boolean replacedOldPlayer;
+    private Boolean pipShownPlaying;
+    private android.content.BroadcastReceiver pipReceiver;
+    private static final String ACTION_PIP_TOGGLE = "com.almezo.servers.PIP_TOGGLE";
+
+    private boolean pipSupported() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isTvDevice) return false;
+        try {
+            return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean isInPipNow() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+    }
+
+    private void enterPip() {
+        if (!pipSupported() || player == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            if (settingsDrawerOverlay != null && settingsDrawerOverlay.getVisibility() == View.VISIBLE) closeSettingsDrawer();
+            if (pipReceiver == null) {
+                pipReceiver = new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, android.content.Intent i) {
+                        if (player == null) return;
+                        if (player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_IDLE) {
+                            player.pause();
+                            isUserPaused = true;
+                        } else {
+                            togglePlayPause();
+                            isUserPaused = false;
+                        }
+                        updatePipActions(true);
+                    }
+                };
+                androidx.core.content.ContextCompat.registerReceiver(this, pipReceiver,
+                        new android.content.IntentFilter(ACTION_PIP_TOGGLE), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+            }
+            pipUsed = true;
+            pipShownPlaying = null;
+            if (!enterPictureInPictureMode(buildPipParams())) {
+                pipUsed = false;
+                com.almezo.servers.nat.Ui.toast(this, "النافذة الصغيرة مقفولة في إعدادات جهازك لهذا التطبيق");
+            } else {
+                pipEverUsed = true;
+                pipDismissed = false;
+            }
+        } catch (Throwable t) {
+            pipUsed = false;
+            Log.w(TAG, "enter PiP failed", t);
+            com.almezo.servers.nat.Ui.toast(this, "جهازك ما يدعمش النافذة الصغيرة");
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    private android.app.PictureInPictureParams buildPipParams() {
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder();
+        int w = 16, h = 9;
+        try {
+            androidx.media3.common.VideoSize vs = player != null ? player.getVideoSize() : null;
+            if (vs != null && vs.width > 0 && vs.height > 0) {
+                w = Math.max(1, Math.round(vs.width * (vs.pixelWidthHeightRatio > 0 ? vs.pixelWidthHeightRatio : 1f)));
+                h = vs.height;
+            }
+        } catch (Throwable ignored) { }
+        float ar = (float) w / h; // أندرويد يرفض أعرض من 2.39 أو أطول من 1/2.39
+        if (ar > 2.39f) { w = 239; h = 100; } else if (ar < 0.42f) { w = 100; h = 239; }
+        b.setAspectRatio(new android.util.Rational(w, h));
+        boolean playing = player != null && player.getPlayWhenReady();
+        pipShownPlaying = playing;
+        android.content.Intent i = new android.content.Intent(ACTION_PIP_TOGGLE).setPackage(getPackageName());
+        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, 7301, i,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        String label = playing ? "إيقاف مؤقت" : "تشغيل";
+        android.app.RemoteAction a = new android.app.RemoteAction(
+                android.graphics.drawable.Icon.createWithResource(this, playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play),
+                label, label, pi);
+        b.setActions(java.util.Collections.singletonList(a));
+        try {
+            if (playerView != null) {
+                android.graphics.Rect r = new android.graphics.Rect();
+                if (playerView.getGlobalVisibleRect(r)) b.setSourceRectHint(r);
+            }
+        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            b.setAutoEnterEnabled(false);
+            b.setSeamlessResizeEnabled(true);
+        }
+        return b.build();
+    }
+
+    /** يحدّث زر تشغيل/إيقاف في النافذة الصغيرة لما تتغير الحالة. */
+    private void updatePipActions(boolean force) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || player == null) return;
+        boolean playing = player.getPlayWhenReady();
+        if (!force && pipShownPlaying != null && pipShownPlaying == playing) return;
+        try { setPictureInPictureParams(buildPipParams()); } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inPip, newConfig);
+        try {
+            if (inPip) {
+                handler.removeCallbacks(hideControlsRunnable);
+                if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+                hideReportChip();
+                for (View v : new View[]{tvBufferNote, osdChannel, resumeChip, nextPanel, tvSeekFeedback,
+                        layoutBrightnessSlider, layoutVolumeSlider, btnUnlockScreen}) {
+                    if (v != null) v.setVisibility(View.GONE);
+                }
+                if (playerView != null) playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            } else {
+                // سكّر النافذة الصغيرة (✕ أو سحبها لبرا): في بعض نسخ أندرويد الخبر هذا يجي بعد onStop،
+                // والشاشة متوقفة؛ نسكّروا المشغل ونقطعوا الاتصال بدل ما يقعد يبث مخفي
+                if (pipUsed && !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    pipDismissed = true;
+                    finish();
+                    return;
+                }
+                if (playerView != null) {
+                    playerView.setResizeMode(currentAspectIndex == 3 ? AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            : currentAspectIndex == 4 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                }
+                if (isScreenLocked && btnUnlockScreen != null) btnUnlockScreen.setVisibility(View.VISIBLE);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "PiP ui error", t);
+        }
+    }
+
+    /** مشغل جديد انفتح وهذا لسه شغال (في النافذة الصغيرة): نقطعوا اتصاله فوراً ونسكّروه. */
+    private void closeForNewPlayer() {
+        pipDismissed = true;
+        try {
+            handler.removeCallbacksAndMessages(null);
+            cancelReconnect();
+            savePosition();
+            if (player != null) {
+                player.stop();
+                player.release();
+                player = null;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "closeForNewPlayer", t);
+        }
+        if (!isFinishing()) finish();
+    }
+
+    @Override
+    public void finish() {
+        // بعد النافذة الصغيرة صار المشغل في مهمة لحاله، فالرجوع منه كان يطلّع المشترك للشاشة الرئيسية
+        // للجهاز. نرجّعوه لقائمة القنوات/الأفلام اللي جا منها، إلا لو هو اللي سكّر النافذة الصغيرة.
+        boolean backToApp = pipEverUsed && !pipDismissed && isTaskRoot();
+        super.finish();
+        if (backToApp) {
+            try {
+                android.content.Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (i != null) {
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    startActivity(i);
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
     /**
      * أثناء البث من السيرفر يتوقف التنزيل حتى لا يصبح للعميل اتصالان باللوحة (تحظر الـIP)،
      * ويكمل بعد إغلاق المشغل. تشغيل ملف منزّل لا يتصل بالسيرفر فلا يوقف شيئاً.
@@ -2553,6 +3001,10 @@ public class PlayerActivity extends AppCompatActivity {
         super.onStart();
         playerVisible = true;
         syncDownloadPause();
+        if (pausedByPipStop) {
+            pausedByPipStop = false;
+            if (player != null && !isUserPaused) try { player.play(); } catch (Throwable ignored) { }
+        }
     }
 
     @Override
@@ -2560,12 +3012,28 @@ public class PlayerActivity extends AppCompatActivity {
         // لا نستأنف التنزيل هنا: اتصال المشغل بالسيرفر يبقى مفتوحاً حتى release() في onDestroy،
         // والاستئناف قبله يجعل للعميل اتصالين في نفس اللحظة
         super.onStop();
+        if (pipUsed && !isInPipNow()) {
+            // المشترك سكّر النافذة الصغيرة (سحبها لبرا أو ضغط ✕): نسكّروا المشغل ونقطعوا الاتصال
+            pipDismissed = true;
+            finish();
+            return;
+        }
+        if (isInPipNow() && player != null && player.getPlayWhenReady()) {
+            // الشاشة طفت والنافذة الصغيرة ظاهرة: نوقفوا مؤقتاً ونكملوا لما ترجع
+            try { player.pause(); } catch (Throwable ignored) { }
+            pausedByPipStop = true;
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         com.almezo.servers.nat.InAppBanner.detach(this);
+        if (pipUsed || isInPipNow()) {
+            // صورة داخل صورة: الفيديو يكمل في النافذة الصغيرة والمشترك يتصفح تطبيقات ثانية
+            savePosition();
+            return;
+        }
         // إعادة الاتصال المؤجلة لا تشتغل والمشغل في الخلفية؛ تُعاد عند الرجوع
         boolean hadReconnect = reconnectPending;
         handler.removeCallbacks(reconnectRunnable);
@@ -2586,6 +3054,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        pipUsed = false; // رجع لملء الشاشة
         com.almezo.servers.nat.InAppBanner.attach(this);
         // مؤقت النوم يستمر عبر القنوات والحلقات؛ إن انتهى والمشغل مغلق لا يُغلق المشغل عند فتحه من جديد
         handler.removeCallbacks(sleepTick);
@@ -2595,7 +3064,11 @@ public class PlayerActivity extends AppCompatActivity {
         }
         try {
             String t = currentTitle();
-            com.almezo.servers.nat.PlayerPresence.ping(this, true, t);
+            // عند الدخول: «في المشغل» فقط؛ «يشاهد + الاسم» يُرسل أول ما يشتغل الفيديو فعلاً (presenceAndBanTick)
+            presenceWatchKey = "";
+            com.almezo.servers.nat.PlayerPresence.ping(this, true, "");
+            // الحظر الإداري للجهاز كان يُفحص في شاشات التطبيق فقط، لا داخل المشغل
+            com.almezo.servers.nat.DeviceBan.checkAsync(this);
             com.almezo.servers.nat.FeedbackDialog.noteWatching(isLiveStream, videoUrl != null && videoUrl.contains("/series/"), t);
         } catch (Throwable ignored) { }
         if (reconnectPending) {
@@ -2612,6 +3085,11 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (current != null && current.get() == this) current = null;
+        if (pipReceiver != null) {
+            try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) { }
+            pipReceiver = null;
+        }
         handler.removeCallbacks(sleepTick);
         cancelReconnect();
         if (previousCrashHandler != null) Thread.setDefaultUncaughtExceptionHandler(previousCrashHandler);

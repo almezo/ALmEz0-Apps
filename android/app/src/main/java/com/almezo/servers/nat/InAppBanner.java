@@ -38,8 +38,12 @@ public final class InAppBanner {
     private static volatile ContentLink nextLink = null;
     public static void setNextLink(ContentLink l) { nextLink = l; }
 
+    /** معرّف إشعار المدير للمربع القادم: يُحسب «ظهر» في لوحة المدير فقط بعد ما يظهر المربع فعلاً. */
+    private static volatile String nextId = null;
+    public static void setNextId(String id) { nextId = id; }
+
     /** إشعار وصل أثناء تبديل الشاشات (أو والمشغل في الخلفية): يُعرض فور ظهور الشاشة التالية، خلال دقيقتين. */
-    private static String pendingTitle, pendingMessage, pendingImage;
+    private static String pendingTitle, pendingMessage, pendingImage, pendingId;
     private static ContentLink pendingLink;
     private static long pendingAt;
 
@@ -55,6 +59,7 @@ public final class InAppBanner {
             pendingTitle = null;
             nextImage = img == null ? "" : img;
             nextLink = pendingLink;
+            nextId = pendingId;
             // بعد اكتمال رسم الشاشة الجديدة
             UI.postDelayed(() -> show(t, m), 600);
         } else {
@@ -77,6 +82,8 @@ public final class InAppBanner {
         nextImage = "";
         final ContentLink link = nextLink;
         nextLink = null;
+        final String notifId = nextId;
+        nextId = null;
         // مهلة قصيرة: الإشعار قد يصل وشاشة عابرة (الافتتاحية/الدخول) على وشك الإغلاق، فيُعرض على الشاشة الباقية
         UI.postDelayed(() -> {
             if (title == null || title.trim().isEmpty()) return;
@@ -86,11 +93,13 @@ public final class InAppBanner {
                 pendingMessage = message;
                 pendingImage = image;
                 pendingLink = link;
+                pendingId = notifId;
                 pendingAt = android.os.SystemClock.uptimeMillis();
                 return;
             }
             try {
                 display(a, title, message, image, link);
+                if (notifId != null) NotifTracker.seen(a, notifId); // ظهر فعلاً قدام العميل
                 playSound(a);
                 if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
             } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }

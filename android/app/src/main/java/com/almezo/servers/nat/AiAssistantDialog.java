@@ -682,7 +682,7 @@ public final class AiAssistantDialog {
             if (opener != null && !a.isFinishing()) opener.post(opener::requestFocus);
         });
         d.show();
-        if (BaseActivity.isTvDevice(a)) {
+        if (Store.isTvMode(a)) {
             chipMovie.requestFocus();
         } else {
             if (input != null) input.clearFocus();
@@ -1016,7 +1016,7 @@ public final class AiAssistantDialog {
                 i.putExtra("title", it.safeName());
                 i.putExtra("posterUrl", it.icon == null ? "" : it.icon);
                 i.putExtra("isLive", true);
-                i.putExtra("isTv", BaseActivity.isTvDevice(activity));
+                i.putExtra("isTv", Store.isTvMode(activity));
             } else if ("series".equals(c.type)) {
                 i = new Intent(activity, SeriesDetailsActivity.class);
                 i.putExtra("id", it.id);

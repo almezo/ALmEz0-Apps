@@ -1306,7 +1306,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.1.10';
+    const CURRENT_APP_VERSION = '2.1.11';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -2483,12 +2483,12 @@
     }
 
     function showBroadcastPushBanner(notif) {
-        if (!notif || !notif.title) return;
+        if (!notif || !notif.title) return false; // false = لم يظهر (لا يُحسب مشاهدة)
 
         // الإشعارات محجوبة تماماً عن الزوار غير المسجلين دخولهم
         try {
-            if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) return;
-            if (window.firebase && firebase.auth && !firebase.auth().currentUser) return;
+            if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) return false;
+            if (window.firebase && firebase.auth && !firebase.auth().currentUser) return false;
         } catch (e) { }
 
         // للضغط على إشعار ويندوز لاحقاً (يصل بالمعرّف فقط)
@@ -2794,8 +2794,9 @@
         // الطابور والتأجيل أثناء المشاهدة وتسجيل من رآه: في firebase-config.js (مشترك مع الموقع)
         // مع كل إشعار جديد: المربع المنبثق 5 ثوانٍ، ورقم الجرس يُحدَّث فوراً (كان ينتظر الفحص الدوري كل 5 دقائق)
         if (window.mzSubscribeBroadcasts) window.mzSubscribeBroadcasts(function (n) {
-            showBroadcastPushBanner(n);
+            var shown = showBroadcastPushBanner(n);
             try { if (window.MizoNotifCenter && typeof window.MizoNotifCenter.refresh === 'function') window.MizoNotifCenter.refresh(); } catch (e) { }
+            return shown; // false = ما ظهرش، فلا يُحسب مشاهدة
         });
     }
 

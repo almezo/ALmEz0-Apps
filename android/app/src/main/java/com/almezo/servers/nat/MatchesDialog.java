@@ -993,7 +993,7 @@ public final class MatchesDialog {
                     i.putExtra("title", c.safeName());
                     i.putExtra("posterUrl", c.icon == null ? "" : c.icon);
                     i.putExtra("isLive", true);
-                    i.putExtra("isTv", BaseActivity.isTvDevice(a));
+                    i.putExtra("isTv", Store.isTvMode(a));
                     i.putExtra("queue", true);
                     a.startActivity(i);
                     return;

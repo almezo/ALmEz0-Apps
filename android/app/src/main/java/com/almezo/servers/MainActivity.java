@@ -309,6 +309,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean isTvDevice() {
             try {
+                // «نمط الجهاز» الذي اختاره المستخدم يغلب الكشف التلقائي (نفس قاعدة المشغل وبقية الشاشات)
+                if (com.almezo.servers.nat.Store.hasChosenDeviceMode(MainActivity.this)) {
+                    return com.almezo.servers.nat.Store.isTvMode(MainActivity.this);
+                }
+            } catch (Throwable ignored) {}
+            try {
                 android.app.UiModeManager uiModeManager = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
                 if (uiModeManager != null && uiModeManager.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
                     return true;

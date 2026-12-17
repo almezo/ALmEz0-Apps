@@ -116,7 +116,7 @@ public final class DownloadViews {
         in.putExtra("title", i.title);
         in.putExtra("posterUrl", i.poster == null ? "" : i.poster);
         in.putExtra("isLive", false);
-        in.putExtra("isTv", BaseActivity.isTvDevice(a));
+        in.putExtra("isTv", Store.isTvMode(a));
         a.startActivity(in);
     }
 }

@@ -1653,7 +1653,7 @@
                 <span>الرادار الأمني المباشر (Cloud SOC)</span>
             </div>
             <div class="radar-sync-box">
-                <span>آخر تحديث: <strong id="lastSyncTime" class="radar-sync-time">--:--:--</strong></span>
+                <span>آخر تحديث: <strong id="lastSyncTime" class="radar-sync-time">--:--:--</strong> <span id="socConnState" style="font-size:0.78rem; margin-right:6px;"></span></span>
                 <button type="button" class="soc-action-btn btn-refresh-feed" id="btnRefreshFeed" title="تحديث مباشر فوري">
                     <i class="fas fa-sync-alt" id="refreshFeedIcon"></i>
                     <span>تحديث فوري</span>
@@ -1730,6 +1730,14 @@
                     <input type="text" id="logSearchInput" placeholder="بحث بالاسم، الهاتف، نوع الحركة، الجهاز...">
                 </div>
 
+                <select id="socActorFilter" title="من قام بالحركة (يُجمع مع التبويب المختار)" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:9px 12px; font-family:inherit; outline:none; font-size:0.85rem; cursor:pointer;">
+                    <option value="all" style="background:#0d121d;">👥 كل الفاعلين</option>
+                    <option value="visitor" style="background:#0d121d;">👤 زوار غير مسجلين</option>
+                    <option value="customer" style="background:#0d121d;">🙋 عملاء</option>
+                    <option value="staff" style="background:#0d121d;">💼 مناديب</option>
+                    <option value="admin" style="background:#0d121d;">🛡️ المدير</option>
+                </select>
+
                 <div class="soc-date-filter soc-date-filter-row">
                     <input type="text" id="socDatePicker" placeholder="📅 التاريخ (الكل)">
                     <button type="button" id="btnResetDate" class="soc-action-btn btn-reset-date" title="مسح فلتر التاريخ (عرض الكل)">
@@ -1743,8 +1751,8 @@
 
                 <!-- تحذير: هذا الزر يحذف كل السجلات بلا استثناء. التلميح القديم كان يقول
                      "الأقدم من 7 أيام" وهو موروث من تنظيف قديم في المتصفح أُلغي؛ التنظيف
-                     التلقائي الآن في السيرفر (cleanupActivityLogs) ويحتفظ بـ60 يوماً. -->
-                <button type="button" class="soc-action-btn btn-clear-logs" id="btnClearLogs" title="حذف كل سجلات الرصد نهائياً من قاعدة البيانات (بما فيها سجلات اليوم) — التنظيف التلقائي للسجلات الأقدم من 60 يوماً يعمل في السيرفر تلقائياً">
+                     التلقائي الآن في السيرفر (cleanupActivityLogs) حسب نوع الحركة: 30 / 60 / 90 / 180 يوماً. -->
+                <button type="button" class="soc-action-btn btn-clear-logs" id="btnClearLogs" title="حذف كل سجلات الرصد نهائياً من قاعدة البيانات (بما فيها سجلات اليوم) — التنظيف التلقائي في السيرفر حسب النوع: التصفح والمشاهدة 30 يوماً، الدخول 90، الأمن والمال وعمليات المدير 180، والباقي 60">
                     <i class="fas fa-trash-alt"></i> حذف كل السجلات
                 </button>
             </div>
@@ -1872,10 +1880,10 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/ar.js" integrity="sha384-yZqNNZeGVo7J+Bv4HgUkz1jHmDHbupbt4fBAWj+MJyFAsVQqQ/VpRncxzdCgVPn4" crossorigin="anonymous"></script>
 
     <!-- Scripts -->
-    <script src="firebase-config.js?v=4104.0"></script>
+    <script src="firebase-config.js?v=4105.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4106.0"></script>
-    <script src="security-monitor.js?v=4094.2"></script>
+    <script src="ui.js?v=4107.0"></script>
+    <script src="security-monitor.js?v=4094.3"></script>
 </body>
 
 </html>

@@ -515,7 +515,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         i.putExtra("title", title);
         i.putExtra("posterUrl", cover == null ? "" : cover);
         i.putExtra("isLive", false);
-        i.putExtra("isTv", isTvDevice(this));
+        i.putExtra("isTv", Store.isTvMode(this));
         startActivity(i);
     }
 

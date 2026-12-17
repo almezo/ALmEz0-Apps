@@ -1614,6 +1614,12 @@ let usersIntelSubsCache = [];
 let usersIntelActiveTab = 'customers'; // 'customers' | 'player'
 let usersIntelCustomersUnsub = null;
 let usersIntelLogsUnsub = null;
+// الرتبة الفعلية: المدير يُعرف من مجموعة admins (والمالك الثابت)، والمحظور من banned_accounts
+// (الحظر الحقيقي من السيرفر)، لا من حقل role في وثيقة العميل الذي كان مجرد شكل
+let usersIntelAdminIds = new Set();
+let usersIntelAdminDocs = {}; // معرّف المدير ← بيانات وثيقته (للمدير الذي لا وثيقة عميل له)
+let usersIntelBannedIds = new Set();
+let usersIntelRoleUnsubs = [];
 // بيانات تُقرأ مرة (اشتراكات محفوظة + سجلات قديمة): كانت تُعاد قراءتها كاملة (4500 وثيقة) مع كل فتح للنافذة
 let usersIntelOneShotAt = 0;
 const USERS_INTEL_ONESHOT_TTL_MS = 10 * 60 * 1000;
@@ -1624,6 +1630,28 @@ let usersIntelPlayerFilter = 'all'; // all | active | expired | soon
 let usersIntelSearchTimer = null;
 
 /** وقت التسجيل بالمللي ثانية (Timestamp أو رقم أو نص) */
+/** الرتبة الفعلية لعميل: admin | blocked | staff | customer */
+function intelEffectiveRole(c) {
+    const id = c && c.id;
+    if (id && (id === ADMIN_UID || usersIntelAdminIds.has(id))) return 'admin';
+    if (id && usersIntelBannedIds.has(id)) return 'blocked';
+    if (c && c.role === 'staff') return 'staff';
+    return 'customer';
+}
+
+/** بداية اليوم بتوقيت ليبيا (طرابلس، UTC+2 بلا توقيت صيفي) مهما كانت ساعة جهاز المدير */
+function intelLibyaDayStartMs(daysAgo) {
+    const LY = 2 * 60 * 60 * 1000;
+    const d = new Date(Date.now() + LY);
+    d.setUTCHours(0, 0, 0, 0);
+    return d.getTime() - LY - (daysAgo || 0) * 86400000;
+}
+function intelLibyaMonthStartMs() {
+    const LY = 2 * 60 * 60 * 1000;
+    const d = new Date(Date.now() + LY);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - LY;
+}
+
 function intelRegMsOf(c) {
     const r = c && c.registeredAt;
     if (!r) return 0;
@@ -1713,6 +1741,9 @@ window.openUsersIntelModal = function () {
                     <button type="button" class="intel-tab-btn" id="tabBtnHosts" onclick="openServerHostsTab()">
                         <i class="fas fa-server"></i> هوستات السيرفرات
                     </button>
+                    <button type="button" class="intel-tab-btn" id="tabBtnHealth" onclick="openDataHealthTab()">
+                        <i class="fas fa-heartbeat"></i> سلامة البيانات
+                    </button>
                 </div>
 
                 <div class="users-intel-toolbar">
@@ -1726,7 +1757,7 @@ window.openUsersIntelModal = function () {
                             <option value="customer">عملاء فقط</option>
                             <option value="staff">مناديب فقط</option>
                             <option value="admin">مدراء فقط</option>
-                            <option value="blocked">محظورين فقط</option>
+                            <option value="blocked">الحسابات الموقوفة</option>
                         </select>
                         <select id="intelPlayerFilter" title="تصفية مستخدمي المشغل" style="display:none; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:9px 14px; font-family:inherit; outline:none; font-size:0.85rem; cursor:pointer;">
                             <option value="all">كل المستخدمين</option>
@@ -1763,7 +1794,7 @@ window.openUsersIntelModal = function () {
             clearTimeout(usersIntelSearchTimer);
             usersIntelSearchTimer = setTimeout(() => {
                 usersIntelShowLimit = USERS_INTEL_PAGE;
-                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts') switchUsersIntelTab('customers');
+                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health') switchUsersIntelTab('customers');
                 else renderUsersIntelContent();
             }, 200);
         });
@@ -1804,6 +1835,7 @@ window.openUsersIntelModal = function () {
     if (usersIntelCustomersCache.length || usersIntelPlayerDocsCache.length) {
         if (usersIntelActiveTab === 'notifs') openNotificationsReport();
         else if (usersIntelActiveTab === 'hosts') openServerHostsTab();
+        else if (usersIntelActiveTab === 'health') openDataHealthTab();
         else renderUsersIntelContent();
     }
 
@@ -1822,6 +1854,8 @@ window.closeUsersIntelModal = function () {
     try { if (usersIntelLogsUnsub) usersIntelLogsUnsub(); } catch (e) { }
     usersIntelCustomersUnsub = null;
     usersIntelLogsUnsub = null;
+    usersIntelRoleUnsubs.forEach(function (u) { try { u(); } catch (e) { } });
+    usersIntelRoleUnsubs = [];
 };
 
 /**
@@ -1841,7 +1875,7 @@ window.deleteCustomerAccount = async function (uid, name, phone) {
         'لا يمكن التراجع عن هذه العملية.\n\nهل أنت متأكد؟',
         { title: 'حذف حساب عميل', okText: 'نعم، احذف نهائياً', danger: true }
     );
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
     try {
         if (typeof functions === 'undefined' || !functions) throw new Error('خدمة الحذف غير متاحة في هذه الصفحة');
@@ -1853,14 +1887,21 @@ window.deleteCustomerAccount = async function (uid, name, phone) {
         // إزالة الصف فوراً بدل انتظار تحديث القائمة
         usersIntelCustomersCache = usersIntelCustomersCache.filter(function (c) { return c.id !== uid; });
         renderUsersIntelContent();
-        showToast('تم حذف حساب ' + (data.name || label) + ' نهائياً', 'success', 4000);
+        if (data.subsError) {
+            showToast('تم حذف الحساب، لكن تعذر حذف بعض اشتراكاته المحفوظة: ' + data.subsError, 'error', 8000);
+        } else {
+            showToast('تم حذف حساب ' + (data.name || label) + ' نهائياً', 'success', 4000);
+        }
+        return true;
     } catch (e) {
         console.error('delete customer failed', e);
         showToast('تعذر الحذف: ' + ((e && e.message) || 'خطأ في الاتصال'), 'error', 6000);
+        return false;
     }
 };
 
-window.openNotificationsReport = async function () {
+window.openNotificationsReport = async function (limitN) {
+    const lim = Math.min(Math.max(Number(limitN) || 20, 20), 200);
     const box = document.getElementById('usersIntelBody');
     const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
     if (!box || !firestore) return;
@@ -1873,7 +1914,7 @@ window.openNotificationsReport = async function () {
     if (toolbar) toolbar.style.display = 'none';
     box.innerHTML = '<div class="intel-loading">جاري جلب تقرير الإشعارات...</div>';
     try {
-        const snap = await firestore.collection('broadcast_notifications').orderBy('timestamp', 'desc').limit(20).get();
+        const snap = await firestore.collection('broadcast_notifications').orderBy('timestamp', 'desc').limit(lim).get();
         if (snap.empty) {
             box.innerHTML = '<div class="intel-empty">لا توجد إشعارات مرسلة بعد</div>';
             return;
@@ -1896,10 +1937,11 @@ window.openNotificationsReport = async function () {
         box.innerHTML = `
             <div class="intel-notifs-report">
                 <table class="intel-table">
-                    <thead><tr><th>الإشعار</th><th>التاريخ</th><th>الحالة</th><th>شاهدوه</th><th>ضغطوا</th><th></th></tr></thead>
+                    <thead><tr><th>الإشعار</th><th>التاريخ</th><th>الحالة</th><th title="عدد الأجهزة (تلفون، كمبيوتر، متصفح) اللي ظهر عليها الإشعار، مسجلة أو لا">ظهر على أجهزة</th><th title="عدد الأجهزة اللي ضغطت على الإشعار">ضغطوا (أجهزة)</th><th></th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
-                <p class="intel-note">تُحتسب المشاهدة لكل عميل مسجّل دخوله ظهر له الإشعار في الموقع أو البرنامج. زوار الموقع غير المسجّلين لا تُسجَّل أسماؤهم.</p>
+                ${snap.size >= lim && lim < 200 ? `<div style="text-align:center; padding:10px;"><button type="button" class="intel-btn-export" style="margin:0 auto;" onclick="openNotificationsReport(${lim + 20})"><i class="fas fa-chevron-down"></i> عرض إشعارات أقدم</button></div>` : ''}
+                <p class="intel-note">«ظهر على أجهزة» يعدّ كل جهاز ظهر عليه الإشعار (حتى بلا تسجيل دخول، والعميل بجهازين يُعدّ مرتين). «عرض الأسماء» يبين الحسابات المسجّلة اللي ظهر لها ومن ضغط منها، فرقمها أقل عادة.</p>
                 <div id="notifViewersBox"></div>
             </div>`;
     } catch (e) {
@@ -1908,7 +1950,33 @@ window.openNotificationsReport = async function () {
     }
 };
 
-window.openNotificationViewers = async function (notifId) {
+/** يجلب كل وثائق استعلام على صفحات (500) حتى سقف معقول، بدل حد ثابت كان يقصّ النتائج */
+async function intelFetchAllPaged(query, maxDocs) {
+    const FieldPath = firebase.firestore.FieldPath;
+    const out = [];
+    let last = null;
+    while (out.length < maxDocs) {
+        let q = query.orderBy(FieldPath.documentId()).limit(500);
+        if (last) q = q.startAfter(last);
+        const snap = await q.get();
+        snap.forEach(d => out.push(d));
+        if (snap.size < 500) break;
+        last = snap.docs[snap.docs.length - 1];
+    }
+    return out;
+}
+const NOTIF_VIEWERS_PAGE = 300;
+// زر «عرض المزيد» يعيد الرسم من نفس الجلب (دقيقتان) بدل قراءة كل الوثائق من جديد
+const intelPagedCache = {};
+async function intelCachedPaged(key, query) {
+    const c = intelPagedCache[key];
+    if (c && Date.now() - c.at < 2 * 60 * 1000) return c.docs;
+    const docs = await intelFetchAllPaged(query, 20000);
+    intelPagedCache[key] = { at: Date.now(), docs: docs };
+    return docs;
+}
+
+window.openNotificationViewers = async function (notifId, showN) {
     const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
     if (!firestore || !notifId) return;
     let target = document.getElementById('notifViewersBox');
@@ -1927,13 +1995,20 @@ window.openNotificationViewers = async function (notifId) {
         // كل الأجهزة (أندرويد والكمبيوتر والموقع) من عدّاد السيرفر، حسب المنصة
         let devicesLine = '';
         try {
-            const dev = await firestore.collection('notification_devices').where('notificationId', '==', notifId).limit(2000).get();
+            const devDocs = await intelCachedPaged('dev_' + notifId, firestore.collection('notification_devices').where('notificationId', '==', notifId));
             const per = {}; let clicks = 0;
-            dev.forEach(d => { const x = d.data() || {}; const k = x.platform || 'other'; per[k] = (per[k] || 0) + 1; if (x.clicked) clicks++; });
+            const devUids = new Set();
+            devDocs.forEach(d => { const x = d.data() || {}; const k = x.platform || 'other'; per[k] = (per[k] || 0) + 1; if (x.clicked) clicks++; if (x.uid) devUids.add(x.uid); });
+            // الحسابات = المعرّفات الفريدة من الأجهزة (كل المنصات) ومن سجل الأسماء معاً
+            try {
+                const vd = await intelCachedPaged('view_' + notifId, firestore.collection('notification_views').where('notificationId', '==', notifId));
+                vd.forEach(d => { const u = (d.data() || {}).uid; if (u) devUids.add(u); });
+            } catch (e) { }
             const names = { android: '📱 تطبيق أندرويد', 'android-web': '📱 أندرويد (الموقع)', windows: '💻 ويندوز', web: '🌐 متصفح', other: 'أخرى' };
-            if (dev.size) devicesLine = '<div class="intel-note" style="margin:6px 0 10px;">' + Object.keys(per).map(k => (names[k] || escNotifH(k)) + ': <b>' + per[k] + '</b>').join(' · ') + ` · ضغطوا: <b>${clicks}</b></div>`;
+            if (devDocs.length) devicesLine = '<div class="intel-note" style="margin:6px 0 10px;">📟 ظهر على <b>' + devDocs.length + '</b> جهاز (' + Object.keys(per).map(k => (names[k] || escNotifH(k)) + ': <b>' + per[k] + '</b>').join(' · ') + `) · 👤 حسابات مسجّلة ظهر لها: <b>${devUids.size}</b> · 👆 أجهزة ضغطت عليه: <b>${clicks}</b></div>`;
         } catch (e) { }
-        const snap = await firestore.collection('notification_views').where('notificationId', '==', notifId).limit(300).get();
+        const viewDocs = await intelCachedPaged('view_' + notifId, firestore.collection('notification_views').where('notificationId', '==', notifId));
+        const snap = { empty: !viewDocs.length, forEach: (fn) => viewDocs.forEach(fn) };
         if (snap.empty) {
             target.innerHTML = devicesLine + '<div class="intel-empty">لم يرَ هذا الإشعار أي عميل مسجّل الدخول بعد (أسماء الأشخاص تظهر لمن سجّل دخوله في الموقع)</div>';
             return;
@@ -1941,8 +2016,26 @@ window.openNotificationViewers = async function (notifId) {
         const list = [];
         snap.forEach(doc => list.push(doc.data() || {}));
         list.sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
+        // نسخ سابقة كانت تحفظ المشاهدة بلا اسم: نكمّله من بيانات العملاء (المحمّلة أو بقراءة بالمعرّفات)
+        try {
+            const byId = new Map((usersIntelCustomersCache || []).map(c => [c.id, c]));
+            const missing = [...new Set(list.filter(v => !v.name && v.uid && !byId.has(v.uid)).map(v => v.uid))];
+            for (let i = 0; i < missing.length; i += 30) {
+                const part = missing.slice(i, i + 30);
+                const q = await firestore.collection('customers')
+                    .where(firebase.firestore.FieldPath.documentId(), 'in', part).get();
+                q.forEach(d => byId.set(d.id, { id: d.id, ...d.data() }));
+            }
+            list.forEach(v => {
+                const c = v.uid && byId.get(v.uid);
+                if (!c) return;
+                if (!v.name) v.name = [c.firstName, c.lastName].filter(Boolean).join(' ');
+                if (c.phone) v.phone = c.phone;
+            });
+        } catch (e) { console.warn('viewer names fill notice:', e); }
+        const limitShow = Math.max(Number(showN) || NOTIF_VIEWERS_PAGE, NOTIF_VIEWERS_PAGE);
         let rows = '';
-        list.forEach(v => {
+        list.slice(0, limitShow).forEach(v => {
             rows += `<tr>
                 <td>${escNotifH(v.name || 'عميل')}</td>
                 <td dir="ltr">${escNotifH(v.phone || '')}</td>
@@ -1953,15 +2046,170 @@ window.openNotificationViewers = async function (notifId) {
         });
         if (usersIntelActiveTab !== 'notifs') return;
         target.innerHTML = devicesLine + `
-            <h4 class="intel-sub-title">من رأى هذا الإشعار (${list.length})${list.length >= 300 ? ' — أول 300' : ''}</h4>
+            <h4 class="intel-sub-title">حسابات مسجّلة ظهر لها الإشعار (${list.length}) · ضغطوا عليه: ${list.filter(v => v.clicked).length}${list.length > limitShow ? ' — معروض ' + limitShow : ''}</h4>
             <table class="intel-table">
                 <thead><tr><th>الاسم</th><th>الهاتف</th><th>الجهاز</th><th>وقت الظهور</th><th>الضغط</th></tr></thead>
                 <tbody>${rows}</tbody>
-            </table>`;
+            </table>
+            ${list.length > limitShow ? `<div style="text-align:center; padding:10px;"><button type="button" class="intel-btn-export" style="margin:0 auto;" onclick="openNotificationViewers(${intelJsArg(notifId)}, ${limitShow + NOTIF_VIEWERS_PAGE})"><i class="fas fa-chevron-down"></i> عرض المزيد (${limitShow} من ${list.length})</button></div>` : ''}`;
         try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
     } catch (e) {
         console.error('viewers failed', e);
         target.innerHTML = '<div class="intel-empty">تعذر جلب الأسماء</div>';
+    }
+};
+
+// ==========================================
+// مركز سلامة البيانات: فحص عند الطلب من السيرفر (adminDataHealth)
+// ==========================================
+let mzHealthLast = null;
+window.openDataHealthTab = async function (opts) {
+    const box = document.getElementById('usersIntelBody');
+    if (!box) return;
+    usersIntelActiveTab = 'health';
+    document.querySelectorAll('.intel-tab-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('tabBtnHealth');
+    if (btn) btn.classList.add('active');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
+    box.scrollTop = 0;
+    if (mzHealthLast && !(opts && opts.refresh)) { renderDataHealth(mzHealthLast); return; }
+    box.innerHTML = '<div class="intel-loading">جاري فحص قاعدة البيانات كاملة (قد يأخذ دقيقة)...</div>';
+    try {
+        if (typeof functions === 'undefined' || !functions) throw new Error('خدمة السيرفر غير متاحة في هذه الصفحة');
+        const res = await functions.httpsCallable('adminDataHealth', { timeout: 300000 })({});
+        mzHealthLast = (res && res.data) || {};
+        if (usersIntelActiveTab === 'health') renderDataHealth(mzHealthLast);
+    } catch (e) {
+        console.error('data health failed', e);
+        if (usersIntelActiveTab === 'health') box.innerHTML = `<div class="intel-empty">تعذر الفحص: ${safeIntelEsc((e && e.message) || 'خطأ')}<br><span style="font-size:0.8rem;">تأكد من نشر الدالة adminDataHealth</span></div>`;
+    }
+};
+
+function renderDataHealth(r) {
+    const box = document.getElementById('usersIntelBody');
+    if (!box || usersIntelActiveTab !== 'health') return;
+    const esc = safeIntelEsc;
+    const c = r.counts || {};
+    const sec = (ok, icon, title, count, body, action) => `
+        <div style="border:1px solid ${ok ? 'rgba(34,197,94,0.3)' : 'rgba(251,191,36,0.4)'}; background:${ok ? 'rgba(34,197,94,0.06)' : 'rgba(251,191,36,0.06)'}; border-radius:12px; padding:12px 14px; margin-bottom:10px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div style="font-weight:800; color:#fff;">${ok ? '✅' : '⚠️'} ${icon} ${title} <span style="color:${ok ? '#4ade80' : '#fbbf24'};">(${count})</span></div>
+                ${action || ''}
+            </div>
+            ${body ? `<div style="margin-top:8px; font-size:0.8rem; color:#cbd5e1;">${body}</div>` : ''}
+        </div>`;
+    const table = (head, rows) => rows.length ? `<div class="intel-table-responsive" style="max-height:260px; overflow:auto;"><table class="intel-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '';
+    const fmtD = (v) => { const t = new Date(v).getTime(); return isNaN(t) || !t ? '-' : new Date(t).toLocaleDateString('ar-LY'); };
+    const delBtn = (uid, label, phone) => `<button type="button" class="intel-btn-delete" title="حذف نهائي (حساب الدخول والملف)" onclick="mzHealthDelete(${intelJsArg(uid)}, ${intelJsArg(label)}, ${intelJsArg(phone)})"><i class="fas fa-trash-alt"></i></button>`;
+
+    const oa = r.orphanAuth || { count: 0, items: [] };
+    const na = r.noAuth || { count: 0, items: [] };
+    const mf = r.missingFields || { count: 0, items: [] };
+    const dp = r.dupPhones || { count: 0, items: [] };
+    const bg = r.bannedGone || { count: 0, items: [] };
+    const lr = r.legacyRoles || { count: 0, items: [] };
+    const bn = r.banNotApplied || { count: 0, items: [] };
+    const dn = r.disabledNoBan || { count: 0, items: [] };
+    const lg = r.logs || {};
+    const ret = r.retentionDays || {};
+    const oldestDays = lg.oldestMs ? Math.floor((Date.now() - lg.oldestMs) / 86400000) : 0;
+
+    let html = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div style="color:#94a3b8; font-size:0.8rem;">آخر فحص: ${esc(new Date(r.at || Date.now()).toLocaleString('ar-LY'))} · ملفات العملاء ${c.customers || 0} · حسابات الدخول ${c.authUsers || 0} · المدراء ${c.admins || 0} · الموقوفون ${c.banned || 0} · الاشتراكات المحفوظة ${c.subscriptions || 0}</div>
+            <button type="button" class="intel-btn-export" onclick="openDataHealthTab({refresh:true})"><i class="fas fa-sync"></i> فحص من جديد</button>
+        </div>`;
+    html += sec(!oa.count, '👻', 'حسابات دخول بلا ملف عميل (تظهر بلا اسم)', oa.count,
+        oa.count ? 'سجّلوا ولم يكتمل ملفهم. يُطلب منهم إكمال بياناتهم عند الدخول، أو احذفهم لو قديمة.' + table(['الهاتف', 'أُنشئ', 'آخر دخول', ''], oa.items.map(x => `<tr><td dir="ltr">${esc(x.phone)}</td><td>${esc(fmtD(x.created))}</td><td>${esc(fmtD(x.lastLogin))}</td><td>${delBtn(x.uid, 'حساب بلا ملف', x.phone)}</td></tr>`)) : '');
+    html += sec(!na.count, '📄', 'ملفات عملاء بلا حساب دخول (لا يقدرون يدخلون)', na.count,
+        na.count ? table(['الاسم', 'الهاتف', ''], na.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone)}</td><td>${delBtn(x.uid, x.name || 'ملف بلا حساب', x.phone)}</td></tr>`)) : '');
+    html += sec(!bn.count, '🔓', 'إيقافات غير مكتملة (موقوف في اللوحة لكن الحساب مفعّل أو الجلسات ما انتهتش)', bn.count,
+        bn.count ? table(['الاسم', 'الهاتف', 'المشكلة', ''], bn.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '')}</td><td>${esc(x.problem)}</td><td><button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'ban')">إعادة تطبيق الإيقاف</button></td></tr>`)) : '');
+    html += sec(!dn.count, '🧊', 'حسابات دخول معطّلة بلا تسجيل إيقاف (لا تظهر في الموقوفين)', dn.count,
+        dn.count ? 'صاحبها ما يقدرش يدخل، وما فيش لها سجل إيقاف تقدر ترفعه منه. اختار: تسجيلها كإيقاف، أو إعادة تفعيلها.' + table(['الاسم', 'الهاتف', ''], dn.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '')}</td><td style="white-space:nowrap;"><button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'ban')">تسجيل كإيقاف</button> <button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'unban')">إعادة تفعيل</button></td></tr>`)) : '');
+    html += sec(!dp.count, '📞', 'أرقام هاتف مكررة في أكثر من ملف', dp.count,
+        dp.count ? table(['الرقم', 'الحسابات'], dp.items.map(x => `<tr><td dir="ltr">${esc(x.phone)}</td><td>${x.accounts.map(a => `<a href="#" onclick="openCustomerDetailNotes(${intelJsArg(a.uid)}, ${intelJsArg(a.name)}, ${intelJsArg(x.phone)}); return false;" style="color:#38bdf8;">${esc(a.name || a.uid.slice(0, 8))}</a>`).join(' · ')}</td></tr>`)) : '');
+    html += sec(!mf.count, '✏️', 'ملفات ناقصة (بلا اسم أو هاتف)', mf.count,
+        mf.count ? table(['الاسم', 'الهاتف', 'الناقص', ''], mf.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '-')}</td><td>${esc(x.missing)}</td><td><button type="button" class="intel-btn-copy" onclick="openCustomerDetailNotes(${intelJsArg(x.uid)}, ${intelJsArg(x.name)}, ${intelJsArg(x.phone)})"><i class="fas fa-id-card"></i></button></td></tr>`)) : '');
+    html += sec(!lr.count, '🏷️', 'رتب قديمة شكلية («مدير» أو «محظور» بلا صلاحية أو إيقاف حقيقي)', lr.count,
+        lr.count ? 'هذي الرتب ما كان لها أي أثر. صحّحها لعميل، ولو تبي توقف واحد استعمل «إيقاف الحساب».' + table(['الاسم', 'الرتبة المكتوبة', ''], lr.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td>${esc(x.role)}</td><td><button type="button" class="intel-mini-btn" onclick="mzHealthFixRole(${intelJsArg(x.uid)})">تصحيح لعميل</button></td></tr>`)) : '');
+    html += sec(!(r.orphanSubs && r.orphanSubs.count), '🗂️', 'اشتراكات محفوظة لحسابات محذوفة', (r.orphanSubs && r.orphanSubs.count) || 0,
+        [r.subsNoUid ? `و ${r.subsNoUid} اشتراك محفوظ بلا حساب (من زوار قدامى) — تُترك.` : '',
+         (r.orphanSubs && r.orphanSubs.keptForAuth) ? `و ${r.orphanSubs.keptForAuth} اشتراك لحسابات دخول موجودة ملفها ناقص — محمية من الحذف.` : ''].filter(Boolean).join(' '),
+        (r.orphanSubs && r.orphanSubs.count) ? `<button type="button" class="intel-mini-btn" onclick="mzHealthFix('orphan_subs')">حذفها</button>` : '');
+    html += sec(!(r.stalePlayer && r.stalePlayer.count), '💤', `حضور مشغل لم يُستعمل منذ أكثر من ${(r.stalePlayer && r.stalePlayer.days) || 180} يوماً`, (r.stalePlayer && r.stalePlayer.count) || 0,
+        '', (r.stalePlayer && r.stalePlayer.count) ? `<button type="button" class="intel-mini-btn" onclick="mzHealthFix('stale_player_users')">تنظيفها</button>` : '');
+    html += sec(!bg.count, '🚫', 'إيقافات لحسابات لم تعد موجودة', bg.count,
+        bg.count ? table(['الاسم', 'المعرّف'], bg.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td style="font-family:monospace;">${esc(x.uid.slice(0, 12))}…</td></tr>`)) + 'تبقى لتظهر شاشة الإيقاف لأي جلسة قديمة؛ لا ضرر منها.' : '');
+    const hi = r.hostIssues || [];
+    html += sec(!hi.length, '🌐', 'هوستات غير صالحة', hi.length, hi.length ? table(['السيرفر', 'الهوست'], hi.map(x => `<tr><td>${esc(x.code)}</td><td dir="ltr">${esc(x.host)}</td></tr>`)) : '');
+    html += sec(!lg.error && oldestDays <= (ret.long || 180) + 2, '🗄️', 'سجل الحركات', lg.total != null ? lg.total : '-',
+        lg.error ? 'تعذر قراءة السجل: ' + esc(lg.error) :
+            `أقدم حركة عمرها ${oldestDays} يوم. مدد الحفظ حسب النوع: التصفح والمشاهدة ${ret.routine || 30} يوم، العادي ${ret.normal || 60}، الدخول ${ret.auth || 90}، الأمن والمال وعمليات المدير ${ret.long || 180}. ` +
+            (lg.viewsWithoutName ? `و ${lg.viewsWithoutName} مشاهدة إشعار محفوظة بلا اسم (قديمة، تتكمل وحدها في التقرير).` : ''));
+    box.innerHTML = html;
+}
+
+window.mzHealthDelete = async function (uid, label, phone) {
+    const done = await window.deleteCustomerAccount(uid, label, phone);
+    if (done && mzHealthLast) {
+        ['orphanAuth', 'noAuth', 'missingFields'].forEach(k => {
+            const g = mzHealthLast[k];
+            if (!g || !g.items) return;
+            const before = g.items.length;
+            g.items = g.items.filter(x => x.uid !== uid);
+            g.count -= (before - g.items.length);
+        });
+        renderDataHealth(mzHealthLast);
+    }
+};
+
+window.mzHealthBan = async function (uid, what) {
+    const ok = await showConfirm(what === 'ban' ? 'تطبيق إيقاف الحساب كاملاً (تعطيل الدخول وإنهاء الجلسات وتسجيله في الموقوفين)؟' : 'إعادة تفعيل حساب الدخول هذا؟', { title: 'سلامة البيانات', okText: 'نعم', danger: what === 'ban' });
+    if (!ok) return;
+    try {
+        if (what === 'ban') {
+            const res = await window.adminBanAccount(uid);
+            const m = window.mzBanResultMessage ? window.mzBanResultMessage(res, '') : { text: 'تم ✅', type: 'success' };
+            showToast(m.text, m.type, m.type === 'success' ? 4000 : 10000);
+        } else {
+            await window.adminUnbanAccount(uid);
+            showToast('تم إعادة تفعيل الحساب ✅', 'success', 3000);
+        }
+        openDataHealthTab({ refresh: true });
+    } catch (e) {
+        showToast('تعذر التنفيذ: ' + ((e && e.message) || ''), 'error', 6000);
+    }
+};
+
+window.mzHealthFixRole = async function (uid) {
+    const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
+    if (!firestore) return;
+    try {
+        await firestore.collection('customers').doc(uid).update({ role: 'customer' });
+        if (mzHealthLast && mzHealthLast.legacyRoles) {
+            mzHealthLast.legacyRoles.items = mzHealthLast.legacyRoles.items.filter(x => x.uid !== uid);
+            mzHealthLast.legacyRoles.count = mzHealthLast.legacyRoles.items.length;
+            renderDataHealth(mzHealthLast);
+        }
+        showToast('تم التصحيح لعميل', 'success', 2500);
+    } catch (e) {
+        showToast('تعذر التصحيح: ' + ((e && e.message) || ''), 'error', 5000);
+    }
+};
+
+window.mzHealthFix = async function (fix) {
+    const label = fix === 'orphan_subs' ? 'حذف الاشتراكات المحفوظة لحسابات محذوفة' : 'حذف حضور المشغل القديم جداً';
+    const ok = await showConfirm(label + '؟\nهذا الحذف نهائي ويُسجَّل في سجل الحركات.', { title: 'سلامة البيانات', okText: 'نعم، نفّذ', danger: true });
+    if (!ok) return;
+    try {
+        const res = await functions.httpsCallable('adminDataHealth', { timeout: 300000 })({ fix: fix });
+        const d = (res && res.data) || {};
+        showToast('تم: حُذف ' + (d.deleted || 0), 'success', 4000);
+        openDataHealthTab({ refresh: true });
+    } catch (e) {
+        showToast('تعذر التنفيذ: ' + ((e && e.message) || ''), 'error', 6000);
     }
 };
 
@@ -1992,7 +2240,11 @@ function mzNormalizeAdminHost(v) {
     // مسافة داخل الهوست خطأ كتابة: يُرفض وينبَّه المدير، لا نحذفها بصمت فنحفظ هوستاً لم يقصده
     let h = String(v == null ? '' : v).trim().replace(/\/+$/, '');
     if (h && !/^https?:\/\//i.test(h)) h = 'http://' + h;
-    return /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(h) ? h.replace(/^HTTP/i, m => m.toLowerCase()) : '';
+    const m = h.match(/^https?:\/\/[a-z0-9.-]+(?::(\d{1,5}))?$/i);
+    if (!m) return '';
+    // منفذ خارج 1..65535 (مثل 99999) كان يُقبل ويُحفظ فيفشل الاتصال عند كل العملاء
+    if (m[1] != null && (Number(m[1]) < 1 || Number(m[1]) > 65535)) return '';
+    return h.replace(/^HTTP/i, x => x.toLowerCase());
 }
 
 function mzServerHostsDb() {
@@ -2045,7 +2297,7 @@ function renderServerHostsTab() {
                     style="width:100%; box-sizing:border-box; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.14); color:#fff; border-radius:9px; padding:9px 12px; font-family:monospace; font-size:0.9rem; outline:none;">
                 ${isDefault ? '' : `<div style="font-size:0.72rem; color:#64748b; margin-top:4px;">الأصلي: <span dir="ltr">${escNotifH(s.host)}</span></div>`}
             </td>
-            <td><button type="button" class="intel-mini-btn" onclick="testServerHost(${intelJsArg(s.code)})" title="يفتح الهوست في نافذة جديدة بطلب واحد فقط">فحص</button></td>
+            <td><button type="button" class="intel-mini-btn" onclick="testServerHost(${intelJsArg(s.code)}, this)" title="فحص حقيقي من السيرفر بطلب واحد هادئ">فحص</button></td>
         </tr>`;
     });
 
@@ -2092,11 +2344,26 @@ function renderServerHostsTab() {
 }
 window.renderServerHostsTab = renderServerHostsTab;
 
-window.testServerHost = function (code) {
+window.testServerHost = async function (code, btn) {
     const input = document.querySelector(`.mz-host-input[data-code="${code}"]`);
     const h = mzNormalizeAdminHost(input ? input.value : mzCurrentHostOf(code));
     if (!h) return showToast('الهوست المكتوب غير صحيح. مثال: http://example.com:80', 'error', 5000);
-    window.open(h + '/player_api.php', '_blank', 'noopener');
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>'; }
+    try {
+        if (typeof functions === 'undefined' || !functions) throw new Error('no-functions');
+        const res = await functions.httpsCallable('adminTestServerHost', { timeout: 30000 })({ host: h });
+        const r = (res && res.data) || {};
+        const msg = (r.message || '') + (r.ms ? ` — ${r.ms} ملي ثانية` : '');
+        showToast((r.ok ? '✅ ' : (r.kind === 'wait' ? '⏳ ' : '⚠️ ')) + 'سيرفر ' + code + ': ' + msg, r.ok ? 'success' : (r.kind === 'wait' ? 'info' : 'error'), 8000);
+    } catch (e) {
+        // الدالة غير منشورة بعد أو خطأ اتصال: الطريقة القديمة (فتح الرابط)
+        console.warn('host test fallback', e);
+        window.open(h + '/player_api.php', '_blank', 'noopener');
+        showToast('تعذر الفحص من السيرفر' + (e && e.message && e.message !== 'no-functions' ? ' (' + e.message + ')' : '') + '، فتحنا الرابط بدله: لو ظهر نص (JSON) فالهوست شغال', 'info', 8000);
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+    }
 };
 
 /** يكتب القائمة كاملة مع سطر في السجل لكل تغيير. changes: [{code, from, to}] */
@@ -2104,22 +2371,33 @@ async function mzWriteServerHosts(changes, title) {
     const firestore = mzServerHostsDb();
     if (!firestore) throw new Error('قاعدة البيانات غير متاحة في هذه الصفحة');
     const ref = firestore.collection('server_hosts').doc('current');
-    // آخر نسخة من السحابة قبل الكتابة: لا نمسح تغييراً حفظه مدير آخر قبل لحظات
-    const snap = await ref.get();
-    const latest = snap.exists ? (snap.data() || {}) : {};
-    const hosts = {};
-    MZ_ADMIN_SERVERS.forEach(s => { hosts[s.code] = mzNormalizeAdminHost((latest.hosts || {})[s.code]) || s.host; });
-    const now = Date.now();
-    const entries = [];
-    changes.forEach(c => {
-        if (hosts[c.code] === c.to) return;
-        entries.push({ at: now, code: c.code, from: hosts[c.code], to: c.to });
-        hosts[c.code] = c.to;
+    // قراءة وكتابة في معاملة واحدة: لو حفظ مدير آخر في نفس اللحظة تُعاد المحاولة على أحدث نسخة
+    // بدل أن يمسح أحدهما تغيير الآخر. ورموز سيرفرات لا تعرفها هذه النسخة (سيرفر جديد) تبقى كما هي.
+    let entries = [];
+    let written = null;
+    await firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const latest = snap.exists ? (snap.data() || {}) : {};
+        const hosts = {};
+        Object.keys(latest.hosts || {}).forEach(code => {
+            const v = mzNormalizeAdminHost(latest.hosts[code]);
+            if (v) hosts[code] = v;
+        });
+        MZ_ADMIN_SERVERS.forEach(s => { if (!hosts[s.code]) hosts[s.code] = s.host; });
+        const now = Date.now();
+        entries = [];
+        changes.forEach(c => {
+            if (hosts[c.code] === c.to) return;
+            entries.push({ at: now, code: c.code, from: hosts[c.code] || '', to: c.to });
+            hosts[c.code] = c.to;
+        });
+        if (!entries.length) { written = null; return; }
+        const oldLog = Array.isArray(latest.log) ? latest.log : [];
+        written = { hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) };
+        tx.set(ref, written);
     });
-    if (!entries.length) return 0;
-    const oldLog = Array.isArray(latest.log) ? latest.log : [];
-    await ref.set({ hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) });
-    mzHostsDoc = { hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) };
+    if (!entries.length || !written) return 0;
+    mzHostsDoc = written;
     if (typeof logActivity === 'function') {
         try {
             logActivity({
@@ -2152,7 +2430,11 @@ window.saveServerHosts = async function () {
     if (!changes.length) return showToast('لا توجد تغييرات للحفظ', 'info', 3000);
 
     const lines = changes.map(c => `${c.name}\nمن: ${c.from}\nإلى: ${c.to}`).join('\n\n');
-    const ok = await showConfirm(`سيتغيّر هوست ${changes.length === 1 ? 'سيرفر واحد' : changes.length + ' سيرفرات'} عند كل العملاء:\n\n${lines}\n\nهل أنت متأكد؟`,
+    // أول حفظ (لا توجد وثيقة server_hosts/current بعد): باقي السيرفرات تُكتب بالهوستات الافتراضية
+    // المعروضة في الجدول، فننبّه المدير يراجعها كلها قبل الحفظ لا السيرفر الذي عدّله فقط
+    const firstSave = !(mzHostsDoc && mzHostsDoc.updatedAt);
+    const firstNote = firstSave ? '\n\n⚠️ هذا أول حفظ للهوستات: باقي السيرفرات ستُحفظ بالهوستات الظاهرة في الجدول الآن وتصل لكل البرامج. راجعها كلها قبل الموافقة.' : '';
+    const ok = await showConfirm(`سيتغيّر هوست ${changes.length === 1 ? 'سيرفر واحد' : changes.length + ' سيرفرات'} عند كل العملاء:\n\n${lines}${firstNote}\n\nهل أنت متأكد؟`,
         { title: 'تغيير هوستات السيرفرات', okText: 'نعم، احفظ', danger: true });
     if (!ok) return;
 
@@ -2203,6 +2485,8 @@ window.switchUsersIntelTab = function (tab) {
     if (btnNotifs) btnNotifs.classList.remove('active');
     const btnHosts = document.getElementById('tabBtnHosts');
     if (btnHosts) btnHosts.classList.remove('active');
+    const btnHealth = document.getElementById('tabBtnHealth');
+    if (btnHealth) btnHealth.classList.remove('active');
     if (filterPlayer) filterPlayer.style.display = tab === 'player' ? 'inline-block' : 'none';
     const bodyEl = document.getElementById('usersIntelBody');
     if (bodyEl) bodyEl.scrollTop = 0;
@@ -2224,6 +2508,29 @@ window.switchUsersIntelTab = function (tab) {
 function subscribeUsersIntelData() {
     const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
     if (!firestore) return;
+
+    // 0. من هو المدير ومن هو المحظور فعلاً (معرّفات فقط)
+    if (!usersIntelRoleUnsubs.length) {
+        const rerender = () => {
+            if (usersIntelModalOpen && usersIntelActiveTab === 'customers') renderUsersIntelContent({ keepScroll: true });
+        };
+        try {
+            usersIntelRoleUnsubs.push(firestore.collection('admins').onSnapshot((snap) => {
+                const ids = new Set();
+                const docs = {};
+                snap.forEach((d) => { ids.add(d.id); docs[d.id] = d.data() || {}; });
+                usersIntelAdminIds = ids;
+                usersIntelAdminDocs = docs;
+                rerender();
+            }, (err) => console.warn('admins listener notice:', err)));
+            usersIntelRoleUnsubs.push(firestore.collection('banned_accounts').onSnapshot((snap) => {
+                const ids = new Set();
+                snap.forEach((d) => ids.add(d.id));
+                usersIntelBannedIds = ids;
+                rerender();
+            }, (err) => console.warn('banned_accounts listener notice:', err)));
+        } catch (e) { console.warn('role listeners notice:', e); }
+    }
 
     // 1. الاستماع الحي لبيانات العملاء في مجموعة customers
     if (!usersIntelCustomersUnsub) {
@@ -2344,10 +2651,28 @@ function formatPlayerExpMs(expMs) {
  * مع آخر استخدام، اسم السيرفر، تاريخ انتهاء الاشتراك، وحالة النشاط اللحظية.
  */
 const INTEL_EXP_UNKNOWN = 'غير معروف';
+// أسماء سيرفرات عرفنا رمزها من وثائق الحضور (اسم + رمز معاً)، فالاشتراكات المحفوظة والسجلات
+// القديمة اللي فيها الاسم بس (حتى لو اسم قديم) تلتحق بنفس الرمز
+const intelLearnedServerCodes = new Map();
+function intelLearnServerCodes(docs) {
+    (docs || []).forEach(p => {
+        const code = String(p.serverCode || '').trim();
+        const name = String(p.server || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (code && name && name !== code.toLowerCase()) intelLearnedServerCodes.set(name, code);
+    });
+}
 function intelServerKey(name) {
     const k = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
     // أسماء احتياطية لا تدل على سيرفر بعينه
     if (!k || k === 'سيرفر iptv' || k === 'الميزو') return '';
+    // نفس السيرفر قد يصل باسمه أو برمزه (001...)، فنوحّدهما على الرمز حتى لا يتكرر العميل
+    try {
+        const hit = MZ_ADMIN_SERVERS.find(s => s.code === k || s.name.toLowerCase() === k);
+        if (hit) return 'code:' + hit.code;
+    } catch (e) { }
+    const learned = intelLearnedServerCodes.get(k);
+    if (learned) return 'code:' + learned;
+    if (/^\d{3}$/.test(k)) return 'code:' + k; // رمز سيرفر جديد غير موجود في القائمة
     return k;
 }
 function intelHasExp(txt) {
@@ -2358,10 +2683,12 @@ function buildUniquePlayerUsersList(logs) {
     const ACTIVE_WINDOW_MS = 5 * 60 * 1000; // نشط إذا تفاعل خلال آخر 5 دقائق ولم يسجل خروج
     const UNKNOWN_EXP_KEEP_MS = 60 * 24 * 60 * 60 * 1000; // سجل قديم بلا انتهاء: يُعرض لو استُعمل خلال 60 يوماً
     const now = Date.now();
+    intelLearnServerCodes(usersIntelPlayerDocsCache);
     const byUser = new Map(); // يوزرنيم صغير ← Map(مفتاح السيرفر ← بطاقة)
 
     // يرجع البطاقة الموجودة لهذا اليوزرنيم والسيرفر (أو null)، وينقل بطاقة "سيرفر غير معروف" لسيرفرها لما يبان
-    const findEntry = (userKey, srvName) => {
+    // srvName: ما يُبنى عليه المفتاح (رمز السيرفر الثابت إن وُجد، وإلا اسمه)؛ display: الاسم المعروض
+    const findEntry = (userKey, srvName, display) => {
         const bucket = byUser.get(userKey);
         if (!bucket) return null;
         const sk = intelServerKey(srvName);
@@ -2371,7 +2698,7 @@ function buildUniquePlayerUsersList(logs) {
                 const e = bucket.get('');
                 bucket.delete('');
                 bucket.set(sk, e);
-                e.server = String(srvName).trim();
+                e.server = String(display || srvName).trim();
                 return e;
             }
             return null;
@@ -2381,9 +2708,9 @@ function buildUniquePlayerUsersList(logs) {
         bucket.forEach(e => { if (!best || (e.lastUsedMs || 0) > (best.lastUsedMs || 0)) best = e; });
         return best;
     };
-    const addEntry = (userKey, entry) => {
+    const addEntry = (userKey, entry, keySrc) => {
         if (!byUser.has(userKey)) byUser.set(userKey, new Map());
-        byUser.get(userKey).set(intelServerKey(entry.server), entry);
+        byUser.get(userKey).set(intelServerKey(keySrc != null ? keySrc : entry.server), entry);
         return entry;
     };
 
@@ -2421,9 +2748,11 @@ function buildUniquePlayerUsersList(logs) {
         if (!rawUser) return;
         const key = rawUser.toLowerCase();
         const ms = Number(p.lastSeenMs) || 0;
+        // رمز السيرفر (001...) ثابت ولا يتغير لو تغيّر الاسم التجاري، فهو الأولى بالتجميع
         const srv = String(p.server || p.serverCode || '').trim();
+        const srvKeySrc = String(p.serverCode || p.server || '').trim();
         const platformLabel = p.platform === 'android' ? 'أندرويد' : (p.platform === 'windows' ? 'ويندوز' : 'ويب');
-        const prev = findEntry(key, srv);
+        const prev = findEntry(key, srvKeySrc, srv);
         const expTxt = formatPlayerExpMs(p.expMs);
         const fresh = {
             username: rawUser,
@@ -2434,12 +2763,15 @@ function buildUniquePlayerUsersList(logs) {
             lastUsedMs: ms,
             lastAction: p.active === false ? 'player_server_logout' : 'player_ping',
             isActiveNow: p.active !== false && ms > 0 && (now - ms) <= PRESENCE_WINDOW_MS,
+            // يشاهد الآن (نسخ 2.1.11+ ترسل نبضة أثناء المشاهدة)؛ الوثائق القديمة بلا الحقل = يتصفح
+            watching: p.active !== false && p.watching === true && ms > 0 && (now - ms) <= PRESENCE_WINDOW_MS,
+            content: p.watching === true ? String(p.lastContent || '') : '',
             fromPresence: true
         };
         if (prev) {
             if (prev.fromPresence && (prev.lastUsedMs || 0) > ms) return; // وثيقة أحدث سبقتها
             Object.assign(prev, fresh);
-        } else addEntry(key, fresh);
+        } else addEntry(key, fresh, srvKeySrc);
     });
 
     const getMs = (log) => {
@@ -2516,11 +2848,47 @@ function formatIntelRelativeTime(ms) {
     return `منذ ${Math.floor(diffSec / 86400)} يوم`;
 }
 
-/** بطاقة "المسجلون الجدد اليوم": تعرض/تخفي من سجّل خلال آخر 24 ساعة (الأحدث أولاً). */
+/** بطاقة "المسجلون الجدد اليوم": تعرض/تخفي من سجّل منذ منتصف الليل بتوقيت ليبيا (الأحدث أولاً). */
 window.intelToggleNewToday = function () {
     window.intelNewTodayOnly = !window.intelNewTodayOnly;
     renderUsersIntelContent();
 };
+
+/** العملاء المعروضون حالياً بنفس البحث والفلاتر (للجدول والتصدير) */
+function intelFilteredCustomers() {
+    const searchInputEl = document.getElementById('intelSearchInput');
+    const query = (searchInputEl && searchInputEl.value ? searchInputEl.value : '').trim().toLowerCase();
+    const roleFilterEl = document.getElementById('intelRoleFilter');
+    const roleFilter = (roleFilterEl && roleFilterEl.value) ? roleFilterEl.value : 'all';
+    const todayStart = intelLibyaDayStartMs(0);
+    let base = usersIntelCustomersCache;
+    // فلتر المدراء: المالك ومن لا وثيقة عميل له يظهرون أيضاً، فيطابق الجدول رقم البطاقة
+    if (roleFilter === 'admin' && !window.intelNewTodayOnly) {
+        const have = new Set(base.map(c => c.id));
+        const extra = [];
+        const all = new Set(usersIntelAdminIds); all.add(ADMIN_UID);
+        all.forEach(id => {
+            if (have.has(id)) return;
+            const a = usersIntelAdminDocs[id] || {};
+            const nm = a.name || [a.firstName, a.lastName].filter(Boolean).join(' ') || (id === ADMIN_UID ? 'المدير العام (المالك)' : 'مدير');
+            extra.push({ id: id, firstName: nm, lastName: '', phone: a.phone || '', city: a.city || '', _adminOnly: true,
+                _search: (nm + ' ' + (a.phone || '') + ' ' + id).toLowerCase() });
+        });
+        base = extra.concat(base);
+    }
+    return base.filter(c => {
+        if (window.intelNewTodayOnly) {
+            const t = c._regMs != null ? c._regMs : intelRegMsOf(c);
+            if (!t || t < todayStart) return false;
+        }
+        if (roleFilter !== 'all' && intelEffectiveRole(c) !== roleFilter) return false;
+        if (query) {
+            const hay = c._search != null ? c._search : `${c.firstName || ''} ${c.lastName || ''} ${c.phone || ''} ${c.city || ''} ${c.id || ''}`.toLowerCase();
+            return hay.includes(query);
+        }
+        return true;
+    });
+}
 
 /** زر "عرض المزيد" وسطر عدد النتائج أسفل الجدول */
 function intelMoreFooter(shown, total) {
@@ -2534,8 +2902,30 @@ function intelMoreFooter(shown, total) {
     </div>`;
 }
 
+/** نفس فلترة جدول مستخدمي المشغل (للجدول والتصدير) */
+function intelPlayerMatcher(query, nowMs) {
+    const soonMs = 7 * 24 * 60 * 60 * 1000;
+    return (u) => {
+        const exp = Number(u.expMs) || 0;
+        if (usersIntelPlayerFilter === 'active' && !u.isActiveNow) return false;
+        if (usersIntelPlayerFilter === 'expired' && !(exp > 0 && exp < nowMs)) return false;
+        if (usersIntelPlayerFilter === 'soon' && !(exp > nowMs && exp - nowMs <= soonMs)) return false;
+        if (query) {
+            const statusText = u.isActiveNow ? (u.watching ? 'يشاهد نشط' : 'يتصفح نشط') : 'غير نشط';
+            return (
+                u.username.toLowerCase().includes(query) ||
+                String(u.server || '').toLowerCase().includes(query) ||
+                String(u.platform || '').toLowerCase().includes(query) ||
+                String(u.expDate || '').toLowerCase().includes(query) ||
+                statusText.includes(query)
+            );
+        }
+        return true;
+    };
+}
+
 function renderUsersIntelContent(opts) {
-    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts') return; // التقرير وجدول الهوستات يرسمان نفسيهما
+    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health') return; // التقرير والهوستات وسلامة البيانات ترسم نفسها
     const keepScroll = !!(opts && opts.keepScroll);
     const statsGrid = document.getElementById('usersIntelStatsGrid');
     const searchInputEl = document.getElementById('intelSearchInput');
@@ -2557,30 +2947,40 @@ function renderUsersIntelContent(opts) {
     if (usersIntelActiveTab === 'customers') {
         // حساب إحصائيات العملاء
         const totalCustomers = usersIntelCustomersCache.length;
-        const now = Date.now();
-        const oneDayMs = 24 * 60 * 60 * 1000;
-        let countToday = 0;
+        const todayStart = intelLibyaDayStartMs(0);
+        const yesterdayStart = intelLibyaDayStartMs(1);
+        const weekStart = intelLibyaDayStartMs(6);
+        const monthStart = intelLibyaMonthStartMs();
+        let countToday = 0, countYesterday = 0, countWeek = 0, countMonth = 0;
         let countStaff = 0;
         let countAdmins = 0;
         let countBlocked = 0;
 
         usersIntelCustomersCache.forEach(c => {
-            if (c.role === 'staff') countStaff++;
-            else if (c.role === 'admin') countAdmins++;
-            else if (c.role === 'blocked') countBlocked++;
+            const er = intelEffectiveRole(c);
+            if (er === 'staff') countStaff++;
+            else if (er === 'admin') countAdmins++;
+            else if (er === 'blocked') countBlocked++;
 
             const regTime = c._regMs != null ? c._regMs : intelRegMsOf(c);
-            if (regTime && (now - regTime) < oneDayMs) {
-                countToday++;
+            if (regTime) {
+                if (regTime >= todayStart) countToday++;
+                else if (regTime >= yesterdayStart) countYesterday++;
+                if (regTime >= weekStart) countWeek++;
+                if (regTime >= monthStart) countMonth++;
             }
         });
+        // المالك قد لا تكون له وثيقة في customers؛ نعدّ كل المدراء من مجموعة admins نفسها
+        const adminIdsAll = new Set(usersIntelAdminIds);
+        adminIdsAll.add(ADMIN_UID);
+        countAdmins = adminIdsAll.size;
 
         statsGrid.innerHTML = `
             <div class="intel-stat-card">
                 <div class="intel-stat-icon intel-stat-purple"><i class="fas fa-users"></i></div>
                 <div class="intel-stat-info">
-                    <h5>إجمالي العملاء المسجلين</h5>
-                    <div class="intel-stat-value">${totalCustomers}</div>
+                    <h5>إجمالي الحسابات المسجلة</h5>
+                    <div class="intel-stat-value">${totalCustomers}${countBlocked ? ` <span style="font-size:0.75rem; color:#f87171; font-weight:normal;">(${countBlocked} موقوف)</span>` : ''}</div>
                 </div>
             </div>
             <div class="intel-stat-card">
@@ -2590,33 +2990,19 @@ function renderUsersIntelContent(opts) {
                     <div class="intel-stat-value">${countStaff + countAdmins} <span style="font-size:0.75rem; color:#94a3b8; font-weight:normal;">(${countStaff} مندوب / ${countAdmins} مدير)</span></div>
                 </div>
             </div>
-            <div class="intel-stat-card" onclick="intelToggleNewToday()" title="اضغط لعرض من سجّل خلال آخر 24 ساعة"
+            <div class="intel-stat-card" onclick="intelToggleNewToday()" title="اليوم = منذ منتصف الليل بتوقيت ليبيا. اضغط لعرضهم"
                  style="cursor:pointer;${window.intelNewTodayOnly ? ' outline:2px solid #38bdf8; box-shadow:0 0 18px rgba(56,189,248,0.35);' : ''}">
                 <div class="intel-stat-icon intel-stat-blue"><i class="fas fa-user-plus"></i></div>
                 <div class="intel-stat-info">
                     <h5>المسجلون الجدد اليوم ${window.intelNewTodayOnly ? '<span style="color:#38bdf8; font-size:0.72rem;">(معروضون الآن — اضغط للكل)</span>' : '<span style="color:#64748b; font-size:0.72rem;">(اضغط للعرض)</span>'}</h5>
                     <div class="intel-stat-value">${countToday}</div>
+                    <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">أمس ${countYesterday} · 7 أيام ${countWeek} · هذا الشهر ${countMonth}</div>
                 </div>
             </div>
         `;
 
         // فلترة العملاء
-        const intelRegMs = (c) => (c._regMs != null ? c._regMs : intelRegMsOf(c));
-        let filtered = usersIntelCustomersCache.filter(c => {
-            if (window.intelNewTodayOnly) {
-                const t = intelRegMs(c);
-                if (!t || (now - t) >= oneDayMs) return false;
-            }
-            if (roleFilter !== 'all') {
-                const r = c.role || 'customer';
-                if (r !== roleFilter) return false;
-            }
-            if (query) {
-                const hay = c._search != null ? c._search : `${c.firstName || ''} ${c.lastName || ''} ${c.phone || ''} ${c.city || ''} ${c.id || ''}`.toLowerCase();
-                return hay.includes(query);
-            }
-            return true;
-        });
+        let filtered = intelFilteredCustomers();
 
         if (filtered.length === 0) {
             setBody(`
@@ -2657,7 +3043,7 @@ function renderUsersIntelContent(opts) {
             else if (waPhone.startsWith('9') && waPhone.length === 9) waPhone = '218' + waPhone;
             const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent('السلام عليكم ' + fullName + '، معك إدارة سيرفرات الميزو ALmEz0')}` : '#';
 
-            const role = c.role || 'customer';
+            const role = intelEffectiveRole(c);
             let roleBadgeClass = 'intel-role-customer';
             let roleBadgeText = 'عميل';
             if (role === 'staff') { roleBadgeClass = 'intel-role-staff'; roleBadgeText = 'مندوب'; }
@@ -2697,12 +3083,12 @@ function renderUsersIntelContent(opts) {
                     </td>
                     <td style="padding:6px 6px;"><span style="color:#94a3b8; font-size:0.74rem; white-space:nowrap;">${safeIntelEsc(c.city || 'ليبيا')}</span></td>
                     <td style="padding:6px 6px;">
-                        <select onchange="changeIntelCustomerRole(${intelJsArg(c.id)}, ${intelJsArg(fullName)}, this.value)" style="background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; padding:3px 5px; font-family:inherit; font-size:0.72rem; outline:none; cursor:pointer;">
+                        ${role === 'admin' ? `<span class="intel-role-badge intel-role-admin" title="المدراء يُدارون من مجموعة المدراء، لا من هنا">مدير</span>` : `
+                        <select onchange="changeIntelCustomerRole(${intelJsArg(c.id)}, ${intelJsArg(fullName)}, this.value, ${intelJsArg(role)})" style="background: rgba(255,255,255,0.06); border: 1px solid ${role === 'blocked' ? 'rgba(248,113,113,0.6)' : 'rgba(255,255,255,0.15)'}; color:${role === 'blocked' ? '#f87171' : '#fff'}; border-radius:6px; padding:3px 5px; font-family:inherit; font-size:0.72rem; outline:none; cursor:pointer;">
                             <option value="customer" ${role === 'customer' ? 'selected' : ''}>عميل</option>
                             <option value="staff" ${role === 'staff' ? 'selected' : ''}>مندوب</option>
-                            <option value="admin" ${role === 'admin' ? 'selected' : ''}>مدير</option>
-                            <option value="blocked" ${role === 'blocked' ? 'selected' : ''}>محظور</option>
-                        </select>
+                            <option value="blocked" ${role === 'blocked' ? 'selected' : ''}>${role === 'blocked' ? 'موقوف' : 'إيقاف الحساب…'}</option>
+                        </select>`}
                     </td>
                     <td style="padding:6px 6px;"><span style="color:#94a3b8; font-size:0.72rem; white-space:nowrap;">${safeIntelEsc(regDateText)}</span></td>
                     <td style="padding:6px 4px; text-align:center;">
@@ -2711,9 +3097,9 @@ function renderUsersIntelContent(opts) {
                         </button>
                     </td>
                     <td style="padding:6px 4px; text-align:center;">
-                        <button type="button" class="intel-btn-delete" onclick="deleteCustomerAccount(${intelJsArg(c.id)}, ${intelJsArg(fullName)}, ${intelJsArg(phone)})" title="حذف الحساب نهائياً">
+                        ${role === 'admin' ? '<span title="حساب مدير: لا يُحذف من هنا" style="color:#64748b;">—</span>' : `<button type="button" class="intel-btn-delete" onclick="deleteCustomerAccount(${intelJsArg(c.id)}, ${intelJsArg(fullName)}, ${intelJsArg(phone)})" title="حذف الحساب نهائياً">
                             <i class="fas fa-trash-alt"></i>
-                        </button>
+                        </button>`}
                     </td>
                 </tr>
             `;
@@ -2730,6 +3116,7 @@ function renderUsersIntelContent(opts) {
         // تبويب المشغل وسيرفرات IPTV (مستخدم فريد لكل يوزرنيم)
         const uniqueUsers = buildUniquePlayerUsersList(usersIntelIptvLogsCache);
         const activeNowCount = uniqueUsers.filter(u => u.isActiveNow).length;
+        const watchingNowCount = uniqueUsers.filter(u => u.isActiveNow && u.watching).length;
         const uniqueServers = new Set(uniqueUsers.map(u => u.server).filter(Boolean));
 
         const countEl = document.getElementById('intelCountPlayer');
@@ -2747,7 +3134,7 @@ function renderUsersIntelContent(opts) {
                 <div class="intel-stat-icon intel-stat-green"><i class="fas fa-broadcast-tower"></i></div>
                 <div class="intel-stat-info">
                     <h5>نشطون الآن في المشغل</h5>
-                    <div class="intel-stat-value">${activeNowCount.toLocaleString('ar-LY')}</div>
+                    <div class="intel-stat-value">${activeNowCount.toLocaleString('ar-LY')} <span style="font-size:0.75rem; color:#94a3b8; font-weight:normal;">(${watchingNowCount.toLocaleString('ar-LY')} يشاهد / ${(activeNowCount - watchingNowCount).toLocaleString('ar-LY')} يتصفح)</span></div>
                 </div>
             </div>
             <div class="intel-stat-card">
@@ -2762,23 +3149,7 @@ function renderUsersIntelContent(opts) {
         // فلترة مستخدمي المشغل
         const nowMs = Date.now();
         const soonMs = 7 * 24 * 60 * 60 * 1000;
-        let filtered = uniqueUsers.filter(u => {
-            const exp = Number(u.expMs) || 0;
-            if (usersIntelPlayerFilter === 'active' && !u.isActiveNow) return false;
-            if (usersIntelPlayerFilter === 'expired' && !(exp > 0 && exp < nowMs)) return false;
-            if (usersIntelPlayerFilter === 'soon' && !(exp > nowMs && exp - nowMs <= soonMs)) return false;
-            if (query) {
-                const statusText = u.isActiveNow ? 'نشط' : 'غير نشط';
-                return (
-                    u.username.toLowerCase().includes(query) ||
-                    String(u.server || '').toLowerCase().includes(query) ||
-                    String(u.platform || '').toLowerCase().includes(query) ||
-                    String(u.expDate || '').toLowerCase().includes(query) ||
-                    statusText.includes(query)
-                );
-            }
-            return true;
-        });
+        let filtered = uniqueUsers.filter(intelPlayerMatcher(query, nowMs));
 
         if (filtered.length === 0) {
             setBody(`
@@ -2815,9 +3186,15 @@ function renderUsersIntelContent(opts) {
             }
             const relTime = formatIntelRelativeTime(u.lastUsedMs);
 
-            const statusBadge = u.isActiveNow
-                ? '<span class="intel-role-badge" style="background:rgba(34,197,94,0.18); color:#4ade80; border:1px solid rgba(34,197,94,0.45);"><i class="fas fa-circle" style="font-size:0.55rem;"></i> نشط الآن</span>'
-                : '<span class="intel-role-badge" style="background:rgba(148,163,184,0.12); color:#94a3b8; border:1px solid rgba(148,163,184,0.25);"><i class="far fa-circle" style="font-size:0.55rem;"></i> غير نشط</span>';
+            // 🟢 يشاهد الآن · 🔵 فاتح المشغل يتصفح · 🟡 كان نشطاً خلال 24 ساعة · ⚪ غير متصل
+            const recent = u.lastUsedMs && (nowMs - u.lastUsedMs) < 24 * 60 * 60 * 1000;
+            const statusBadge = (u.isActiveNow && u.watching)
+                ? `<span class="intel-role-badge" style="background:rgba(34,197,94,0.18); color:#4ade80; border:1px solid rgba(34,197,94,0.45);" title="${safeIntelEsc(u.content || '')}"><i class="fas fa-circle" style="font-size:0.55rem;"></i> يشاهد الآن</span>${u.content ? `<div style="color:#86efac; font-size:0.66rem; margin-top:2px; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeIntelEsc(u.content)}</div>` : ''}`
+                : u.isActiveNow
+                    ? '<span class="intel-role-badge" style="background:rgba(56,189,248,0.15); color:#38bdf8; border:1px solid rgba(56,189,248,0.45);"><i class="fas fa-circle" style="font-size:0.55rem;"></i> في المشغل يتصفح</span>'
+                    : recent
+                        ? '<span class="intel-role-badge" style="background:rgba(251,191,36,0.12); color:#fbbf24; border:1px solid rgba(251,191,36,0.35);"><i class="far fa-clock" style="font-size:0.6rem;"></i> آخر نشاط ' + safeIntelEsc(formatIntelRelativeTime(u.lastUsedMs)) + '</span>'
+                        : '<span class="intel-role-badge" style="background:rgba(148,163,184,0.12); color:#94a3b8; border:1px solid rgba(148,163,184,0.25);"><i class="far fa-circle" style="font-size:0.55rem;"></i> غير متصل</span>';
 
             tableHtml += `
                 <tr>
@@ -2876,21 +3253,35 @@ window.copyIntelText = function (text, btn) {
     }
 };
 
-window.changeIntelCustomerRole = async function (customerId, customerName, newRole) {
-    const roleNames = { customer: 'عميل عادي', staff: 'مندوب مبيعات', blocked: 'محظور', admin: 'مدير نظام' };
+window.changeIntelCustomerRole = async function (customerId, customerName, newRole, oldRole) {
+    const roleNames = { customer: 'عميل عادي', staff: 'مندوب مبيعات', blocked: 'موقوف', admin: 'مدير نظام' };
     const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
     if (!firestore) return;
+    // المدير لا يُعيَّن من هنا (صلاحيته من مجموعة admins والقواعد)، فكانت كتابة role=admin شكلية بلا أثر
+    if (newRole !== 'customer' && newRole !== 'staff' && newRole !== 'blocked') { renderUsersIntelContent(); return; }
+    const wasBanned = usersIntelBannedIds.has(customerId);
+    if (newRole === oldRole && !(newRole === 'blocked' && !wasBanned)) return;
 
     if (window.ensureSweetAlert) await window.ensureSweetAlert().catch(() => {});
+    const esc = safeIntelEsc;
+    let html;
+    if (newRole === 'blocked') {
+        html = `سيتم <strong style="color:#f87171;">إيقاف حساب</strong> <strong>${esc(customerName)}</strong> فعلياً من السيرفر: لا يقدر يسجّل دخول من أي جهاز، وتُقفل جلساته المفتوحة فوراً.` +
+            `<div style="margin-top:10px; font-size:0.8rem; color:#fbbf24;">ملاحظة: هذا لا يوقف اشتراك IPTV نفسه؛ لإيقافه أوقفه من لوحة السيرفر.</div>`;
+    } else if (wasBanned) {
+        html = `سيتم <strong style="color:#4ade80;">رفع الإيقاف</strong> عن <strong>${esc(customerName)}</strong> وإرجاعه <strong>${esc(roleNames[newRole])}</strong>.`;
+    } else {
+        html = `هل أنت متأكد من تغيير رتبة <strong>${esc(customerName)}</strong> إلى <strong>${esc(roleNames[newRole] || newRole)}</strong>؟`;
+    }
 
     if (typeof Swal !== 'undefined') {
         const res = await Swal.fire({
-            title: 'تغيير رتبة المستخدم',
+            title: newRole === 'blocked' ? 'إيقاف الحساب' : 'تغيير رتبة المستخدم',
             // الاسم يكتبه العميل عند التسجيل (القواعد تحدّ طوله فقط)، فوسم HTML فيه كان يُنفَّذ بصلاحيات المدير
-            html: `هل أنت متأكد من تغيير رتبة <strong>${safeIntelEsc(customerName)}</strong> إلى <strong>${safeIntelEsc(roleNames[newRole] || newRole)}</strong>؟`,
-            icon: 'question',
+            html: html,
+            icon: newRole === 'blocked' ? 'warning' : 'question',
             showCancelButton: true,
-            confirmButtonText: 'نعم، حفظ التغيير',
+            confirmButtonText: newRole === 'blocked' ? 'نعم، أوقف الحساب' : 'نعم، حفظ التغيير',
             cancelButtonText: 'إلغاء',
             background: '#0d121d',
             color: '#fff',
@@ -2900,23 +3291,43 @@ window.changeIntelCustomerRole = async function (customerId, customerName, newRo
             renderUsersIntelContent();
             return;
         }
+    } else if (!confirm(html.replace(/<[^>]+>/g, ''))) {
+        renderUsersIntelContent();
+        return;
     }
 
     try {
-        await firestore.collection('customers').doc(customerId).update({ role: newRole });
+        let banMsg = null;
+        if (newRole === 'blocked') {
+            if (typeof window.adminBanAccount !== 'function') throw new Error('دالة إيقاف الحساب غير محمّلة');
+            const res = await window.adminBanAccount(customerId);
+            banMsg = window.mzBanResultMessage ? window.mzBanResultMessage(res, customerName) : null;
+        } else {
+            if (wasBanned) {
+                if (typeof window.adminUnbanAccount !== 'function') throw new Error('دالة رفع الإيقاف غير محمّلة');
+                await window.adminUnbanAccount(customerId);
+            }
+            // حقل role يقرأه التطبيق للمناديب؛ القيم القديمة "blocked/admin" الشكلية تُصحَّح هنا
+            await firestore.collection('customers').doc(customerId).update({ role: newRole });
+        }
         if (typeof logActivity === 'function') {
             logActivity({
-                action: 'customer_role_updated',
+                action: newRole === 'blocked' ? 'customer_account_banned' : 'customer_role_updated',
                 category: 'admin',
                 severity: 'warning',
-                title: `تعديل رتبة العميل: ${customerName}`,
-                details: { customerId, newRole }
+                title: newRole === 'blocked' ? `إيقاف حساب العميل: ${customerName}` : `تعديل رتبة العميل: ${customerName}`,
+                details: { customerId, newRole, unbanned: wasBanned && newRole !== 'blocked' }
             });
         }
-        if (typeof Swal !== 'undefined') {
+        if (newRole === 'blocked') usersIntelBannedIds.add(customerId);
+        else usersIntelBannedIds.delete(customerId);
+        renderUsersIntelContent({ keepScroll: true });
+        if (banMsg && banMsg.type !== 'success') {
+            showToast(banMsg.text, banMsg.type, 10000);
+        } else if (typeof Swal !== 'undefined') {
             Swal.fire({
                 title: 'تم التحديث بنجاح',
-                text: `تم تعيين رتبة ${customerName} بنجاح إلى: ${roleNames[newRole] || newRole}`,
+                text: newRole === 'blocked' ? `تم إيقاف حساب ${customerName}` : `تم تعيين ${customerName} إلى: ${roleNames[newRole] || newRole}`,
                 icon: 'success',
                 timer: 1800,
                 showConfirmButton: false,
@@ -2927,7 +3338,7 @@ window.changeIntelCustomerRole = async function (customerId, customerName, newRo
         }
     } catch (err) {
         console.error('Error updating role:', err);
-        showAlert('تعذر تحديث الرتبة: ' + err.message, 'error');
+        showAlert('تعذر التحديث: ' + (err && err.message ? err.message : err), 'error');
         renderUsersIntelContent();
     }
 };
@@ -2940,13 +3351,13 @@ window.openCustomerDetailNotes = async function (customerId, name, phone) {
     const fullName = [cust.firstName, cust.lastName].filter(Boolean).join(' ') || name || 'عميل';
     const cleanPhone = cust.phone || phone || 'غير محدد';
     const city = cust.city || 'ليبيا';
-    const role = cust.role || 'customer';
+    const role = intelEffectiveRole({ id: customerId, role: cust.role });
 
     const roleLabels = {
         admin: '<span class="intel-role-badge intel-role-admin"><i class="fas fa-shield-alt"></i> مدير نظام</span>',
         staff: '<span class="intel-role-badge intel-role-staff"><i class="fas fa-user-tie"></i> مندوب مبيعات</span>',
         customer: '<span class="intel-role-badge intel-role-customer"><i class="fas fa-user-check"></i> عميل معتمد</span>',
-        blocked: '<span class="intel-role-badge intel-role-blocked"><i class="fas fa-ban"></i> محظور</span>'
+        blocked: '<span class="intel-role-badge intel-role-blocked"><i class="fas fa-ban"></i> الحساب موقوف</span>'
     };
     const roleBadge = roleLabels[role] || `<span class="intel-role-badge intel-role-customer">${safeIntelEsc(role)}</span>`;
 
@@ -2999,7 +3410,14 @@ window.openCustomerDetailNotes = async function (customerId, name, phone) {
                 <div style="font-family:monospace; font-size:0.75rem; color:#94a3b8; word-break:break-all; margin-top:4px; direction:ltr; text-align:left;">${safeIntelEsc(customerId)}</div>
             </div>
 
+            <div id="mzCardExtra" data-uid="${safeIntelEsc(customerId)}" style="margin-bottom:6px;">
+                <div style="color:#94a3b8; font-size:0.8rem; text-align:center; padding:8px;"><i class="fas fa-spinner fa-spin"></i> جاري جلب حسابات المشغل وآخر الحركات...</div>
+            </div>
+
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; border-top:1px solid rgba(255,255,255,0.1); padding-top:14px;">
+                ${role !== 'admin' ? (role === 'blocked'
+                    ? `<button type="button" onclick="if (window.Swal) Swal.close(); changeIntelCustomerRole(${intelJsArg(customerId)}, ${intelJsArg(fullName)}, ${intelJsArg(cust.role === 'staff' ? 'staff' : 'customer')}, 'blocked')" style="flex:1; min-width:120px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(34,197,94,0.15); border:1px solid rgba(34,197,94,0.4); color:#4ade80; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;"><i class="fas fa-unlock"></i> رفع الإيقاف</button>`
+                    : `<button type="button" onclick="if (window.Swal) Swal.close(); changeIntelCustomerRole(${intelJsArg(customerId)}, ${intelJsArg(fullName)}, 'blocked', ${intelJsArg(role)})" style="flex:1; min-width:120px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:rgba(251,146,60,0.12); border:1px solid rgba(251,146,60,0.4); color:#fb923c; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700; cursor:pointer;"><i class="fas fa-user-lock"></i> إيقاف الحساب</button>`) : ''}
                 ${waUrl ? `
                     <a href="${waUrl}" target="_blank" rel="noopener" style="flex:1; min-width:110px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:#22c55e; color:#fff; text-decoration:none; padding:8px 12px; border-radius:8px; font-size:0.82rem; font-weight:700;">
                         <i class="fab fa-whatsapp"></i> واتساب
@@ -3023,32 +3441,124 @@ window.openCustomerDetailNotes = async function (customerId, name, phone) {
             showCloseButton: true,
             background: '#0d121d',
             color: '#fff',
-            width: 520,
+            width: 560,
             customClass: { popup: 'almezo-swal-popup' }
         });
+        mzFillCustomerCard(customerId);
     } else {
         alert(`بطاقة العميل: ${fullName}\nالهاتف: ${cleanPhone}\nالرتبة: ${role}\nالمدينة: ${city}\nUID: ${customerId}`);
     }
 };
 
+/**
+ * البطاقة الموحدة: كل ما يخص العميل في مكان واحد — حالة الإيقاف وسببه، حسابات المشغل المحفوظة
+ * وتاريخ انتهائها، حالته الآن في المشغل، وآخر حركاته في الرادار.
+ */
+let mzCardReq = 0;
+async function mzFillCustomerCard(uid) {
+    const firestore = window.db || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore() : null);
+    // كل طلب له رقم: لو أُغلقت البطاقة وفُتحت بطاقة عميل آخر قبل وصول النتائج، النتائج المتأخرة
+    // لا تُكتب أبداً في بطاقة غير بطاقتها (كانت تظهر اشتراكات وحركات عميل تحت اسم عميل آخر)
+    const myReq = ++mzCardReq;
+    const box = () => {
+        const el = document.getElementById('mzCardExtra');
+        return (el && el.getAttribute('data-uid') === uid && myReq === mzCardReq) ? el : null;
+    };
+    if (!firestore || !box()) return;
+    const esc = safeIntelEsc;
+    const tile = (icon, title, inner) => `
+        <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:10px; padding:8px 12px; margin-bottom:10px;">
+            <div style="color:#94a3b8; font-size:0.75rem; margin-bottom:4px;">${icon} ${title}</div>${inner}</div>`;
+    const getMs = (l) => (l.timestamp && l.timestamp.toMillis ? l.timestamp.toMillis() : (l.timestamp && l.timestamp.seconds ? l.timestamp.seconds * 1000 : (l.createdAt || 0)));
+
+    const [ban, subs, pres, logs] = await Promise.all([
+        firestore.collection('banned_accounts').doc(uid).get().then(d => d.exists ? d.data() : null).catch(() => null),
+        firestore.collection('user_subscriptions').where('uid', '==', uid).limit(30).get().then(q => q.docs.map(d => d.data())).catch(() => []),
+        firestore.collection('player_users').where('lastUid', '==', uid).limit(20).get().then(q => q.docs.map(d => d.data())).catch(() => []),
+        firestore.collection('activity_logs').where('user.uid', '==', uid).orderBy('timestamp', 'desc').limit(15).get()
+            .then(q => q.docs.map(d => d.data()))
+            // بلا الفهرس المركّب (لم يُنشر بعد): جلب بلا ترتيب ثم ترتيب هنا
+            .catch(() => firestore.collection('activity_logs').where('user.uid', '==', uid).limit(300).get()
+                .then(q => q.docs.map(d => d.data()).sort((a, b) => getMs(b) - getMs(a)).slice(0, 15)).catch(() => null))
+    ]);
+    if (!box()) return; // أُغلقت البطاقة أثناء الجلب
+    let html = '';
+    if (ban) {
+        html += tile('🚫', 'الحساب موقوف', `<div style="color:#f87171; font-weight:700; font-size:0.8rem;">${esc(ban.reason || 'بقرار من الإدارة')}</div>
+            <div style="color:#94a3b8; font-size:0.72rem;">منذ ${esc(ban.bannedAtMillis ? new Date(ban.bannedAtMillis).toLocaleString('ar-LY') : '-')}${ban.authDisabled === false ? ' · حساب الدخول غير معطّل!' : ''}</div>`);
+    }
+    // حسابات المشغل: المحفوظة + الحضور (نفس اليوزرنيم يُدمج)
+    intelLearnServerCodes(usersIntelPlayerDocsCache);
+    intelLearnServerCodes(pres);
+    const accs = new Map();
+    subs.forEach(x => {
+        const k = String(x.username || '').toLowerCase() + '|' + intelServerKey(x.serverName);
+        accs.set(k, { username: x.username || '-', server: x.serverName || '-', expMs: Number(x.expiresAt) || 0, lastMs: Number(x.updatedAt) || 0 });
+    });
+    pres.forEach(p => {
+        const k = String(p.username || '').toLowerCase() + '|' + intelServerKey(p.serverCode || p.server);
+        const prev = accs.get(k) || { username: p.username || '-', server: p.server || p.serverCode || '-', expMs: 0, lastMs: 0 };
+        const ms = Number(p.lastSeenMs) || 0;
+        const active = p.active !== false && ms && (Date.now() - ms) <= 7 * 60 * 1000;
+        accs.set(k, Object.assign(prev, {
+            expMs: Number(p.expMs) || prev.expMs, lastMs: Math.max(ms, prev.lastMs),
+            platform: p.platform === 'android' ? 'أندرويد' : (p.platform === 'windows' ? 'ويندوز' : 'ويب'),
+            status: active ? (p.watching ? '🟢 يشاهد: ' + (p.lastContent || '') : '🔵 في المشغل') : ''
+        }));
+    });
+    if (accs.size) {
+        const rows = [...accs.values()].sort((a, b) => b.lastMs - a.lastMs).map(a => `
+            <div style="display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px dashed rgba(255,255,255,0.06); font-size:0.78rem;">
+                <div><b style="font-family:monospace; color:#fff;">${esc(a.username)}</b> <span style="color:#c084fc;">${esc(a.server)}</span>${a.platform ? ` <span style="color:#64748b;">(${esc(a.platform)})</span>` : ''}
+                    ${a.status ? `<div style="color:#86efac; font-size:0.72rem;">${esc(a.status)}</div>` : ''}</div>
+                <div style="text-align:left; white-space:nowrap;">
+                    <div style="color:${a.expMs === -1 ? '#4ade80' : (a.expMs && a.expMs < Date.now() ? '#f87171' : '#fbbf24')};">${esc(formatPlayerExpMs(a.expMs) || 'انتهاء غير معروف')}</div>
+                    <div style="color:#64748b; font-size:0.7rem;">${a.lastMs ? esc(formatIntelRelativeTime(a.lastMs)) : ''}</div>
+                </div>
+            </div>`).join('');
+        html += tile('📺', `حسابات المشغل (${accs.size})`, rows);
+    } else {
+        html += tile('📺', 'حسابات المشغل', '<div style="color:#64748b; font-size:0.78rem;">لا توجد حسابات مشغل محفوظة لهذا العميل</div>');
+    }
+    if (logs === null) {
+        html += tile('🛰️', 'آخر الحركات', '<div style="color:#f87171; font-size:0.78rem;">تعذر جلب الحركات</div>');
+    } else if (logs.length) {
+        html += tile('🛰️', `آخر الحركات (${logs.length})`, `<div style="max-height:190px; overflow:auto;">` + logs.map(l => {
+            const ms = getMs(l);
+            const color = l.severity === 'danger' ? '#f87171' : (l.severity === 'warning' ? '#fbbf24' : '#cbd5e1');
+            const dev = (l.device && (l.device.type || l.device.browser)) || '';
+            return `<div style="padding:3px 0; border-bottom:1px dashed rgba(255,255,255,0.06); font-size:0.75rem;">
+                <span style="color:${color};">${esc(l.title || l.action || '')}</span>
+                <div style="color:#64748b; font-size:0.68rem;">${esc(ms ? new Date(ms).toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli' }) : '')}${dev ? ' · ' + esc(dev) : ''}${l.publicIp ? ' · ' + esc(l.publicIp) : ''}</div></div>`;
+        }).join('') + `</div>`);
+    } else {
+        html += tile('🛰️', 'آخر الحركات', '<div style="color:#64748b; font-size:0.78rem;">لا حركات مسجلة لهذا الحساب (الحركات تُحفظ 30 إلى 180 يوماً حسب نوعها)</div>');
+    }
+    const el = box();
+    if (el) el.innerHTML = html;
+}
+
 function exportUsersIntelData() {
     let csvContent = '\uFEFF'; // UTF-8 BOM لضمان فتح اللغة العربية بسلاسة في Excel
     if (usersIntelActiveTab === 'customers') {
         csvContent += 'الرقم,الاسم الكامل,رقم الهاتف,المدينة,الرتبة,تاريخ التسجيل,معرف الحساب\n';
-        usersIntelCustomersCache.forEach((c, idx) => {
+        // نفس ما يظهر في الجدول (البحث والفلاتر)، لا كل القاعدة
+        intelFilteredCustomers().forEach((c, idx) => {
             const roleNames = { customer: 'عميل', staff: 'مندوب', admin: 'مدير', blocked: 'محظور' };
             const regMs = c._regMs != null ? c._regMs : intelRegMsOf(c);
             const date = regMs ? new Date(regMs).toLocaleString('ar-LY') : 'غير محدد';
             csvContent += [idx + 1, ((c.firstName || '') + ' ' + (c.lastName || '')).trim(), c.phone || '', c.city || '',
-                roleNames[c.role || 'customer'] || c.role, date, c.id].map(intelCsvCell).join(',') + '\n';
+                roleNames[intelEffectiveRole(c)], date, c.id].map(intelCsvCell).join(',') + '\n';
         });
         downloadIntelCsv(csvContent, `almezo_customers_${Date.now()}.csv`);
     } else {
         csvContent += 'الرقم,اسم المستخدم بالسيرفر,اسم السيرفر,الجهاز,الحالة الآن,آخر استخدام للمشغل,انتهاء الصلاحية\n';
-        const uniqueUsers = buildUniquePlayerUsersList(usersIntelIptvLogsCache);
+        const searchEl = document.getElementById('intelSearchInput');
+        const q = (searchEl && searchEl.value ? searchEl.value : '').trim().toLowerCase();
+        const uniqueUsers = buildUniquePlayerUsersList(usersIntelIptvLogsCache).filter(intelPlayerMatcher(q, Date.now()));
         uniqueUsers.forEach((u, idx) => {
             const time = u.lastUsedMs ? new Date(u.lastUsedMs).toLocaleString('ar-LY') : 'غير محدد';
-            const status = u.isActiveNow ? 'نشط الآن' : 'غير نشط';
+            const status = u.isActiveNow ? (u.watching ? ('يشاهد الآن' + (u.content ? ': ' + u.content : '')) : 'في المشغل يتصفح') : 'غير نشط';
             csvContent += [idx + 1, u.username, u.server, u.platform || '', status, time, u.expDate].map(intelCsvCell).join(',') + '\n';
         });
         downloadIntelCsv(csvContent, `almezo_player_users_${Date.now()}.csv`);
@@ -3072,12 +3582,12 @@ function downloadIntelCsv(content, fileName) {
 // نظام استقبال وبث الإشعارات لجميع زوار وعملاء الموقع والتطبيقات
 // =========================================================
 window.showGlobalBroadcastBanner = function (notif) {
-    if (!notif || !notif.title) return;
+    if (!notif || !notif.title) return false; // false = لم يظهر (لا يُحسب مشاهدة)
 
     // الإشعارات محجوبة تماماً عن الزوار غير المسجلين دخولهم
     try {
-        if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) return;
-        if (window.firebase && firebase.auth && !firebase.auth().currentUser) return;
+        if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) return false;
+        if (window.firebase && firebase.auth && !firebase.auth().currentUser) return false;
     } catch (e) { }
 
     function safeEsc(s) {
@@ -3347,7 +3857,7 @@ window.initBroadcastNotificationListener = function () {
 
     // الطابور والتأجيل أثناء المشاهدة وتسجيل من رآه: في firebase-config.js (مشترك مع المشغل)
     window.mzSubscribeBroadcasts(function (notif) {
-        window.showGlobalBroadcastBanner(notif);
+        return window.showGlobalBroadcastBanner(notif); // false = ما ظهرش، فلا يُحسب مشاهدة
     });
 };
 
@@ -3413,7 +3923,23 @@ const HOME_CARD_LINKS = {
     player: 'player.html'
 };
 
-let homeCardsData = Object.assign({}, DEFAULT_HOME_CARDS); // عرض فوري بالقيم الافتراضية قبل وصول بيانات فايربيز
+// عرض فوري بآخر إعدادات وصلت من فايربيز (محفوظة في المتصفح)، وإلا القيم الافتراضية. كان يرسم
+// الافتراضي دائماً (الاسم القديم «تطبيقات شاشات السمارت» وحجم 78) لين توصل الإعدادات من النت.
+const HOME_CARDS_CACHE_KEY = 'almezo_home_cards_cache';
+function mergeHomeCards(saved) {
+    const merged = {};
+    Object.keys(DEFAULT_HOME_CARDS).forEach((key) => {
+        merged[key] = Object.assign({}, DEFAULT_HOME_CARDS[key], (saved && saved[key]) || {});
+    });
+    return merged;
+}
+let homeCardsData = (function () {
+    try {
+        const cached = JSON.parse(localStorage.getItem(HOME_CARDS_CACHE_KEY) || 'null');
+        if (cached && typeof cached === 'object') return mergeHomeCards(cached);
+    } catch (e) { }
+    return Object.assign({}, DEFAULT_HOME_CARDS);
+})();
 
 // ترتيب البطاقات الذي يختاره المدير (حقل _order في siteConfig/homeCards، مقروء للجميع)،
 // مع نسخة محلية حتى لا تظهر البطاقات بالترتيب الافتراضي لحظة ثم تتبدّل.
@@ -3455,11 +3981,14 @@ window.moveHomeCard = async function (key, dir) {
 if (typeof db !== 'undefined') {
     db.collection('siteConfig').doc('homeCards').onSnapshot((doc) => {
         const saved = doc.exists ? (doc.data() || {}) : {};
-        const merged = {};
-        Object.keys(DEFAULT_HOME_CARDS).forEach((key) => {
-            merged[key] = Object.assign({}, DEFAULT_HOME_CARDS[key], saved[key] || {});
-        });
-        homeCardsData = merged;
+        if (!doc.metadata || !doc.metadata.fromCache) {
+            try {
+                const keep = {};
+                Object.keys(DEFAULT_HOME_CARDS).forEach((key) => { if (saved[key]) keep[key] = saved[key]; });
+                localStorage.setItem(HOME_CARDS_CACHE_KEY, JSON.stringify(keep));
+            } catch (e) { }
+        }
+        homeCardsData = mergeHomeCards(saved);
         if (Array.isArray(saved._order)) {
             homeCardsOrder = saved._order;
             try { localStorage.setItem('almezo_home_cards_order', JSON.stringify(saved._order)); } catch (e) { }
@@ -3551,12 +4080,18 @@ function renderHomeCards() {
         }
     });
 
-    if (html === lastHomeCardsHtml) return; // لا تغيير فعلي: نترك البطاقات كما هي
+    if (html === lastHomeCardsHtml) { homeCardsReveal(); return; } // لا تغيير فعلي: نترك البطاقات كما هي
     var isRepeatRender = lastHomeCardsHtml !== '';
     lastHomeCardsHtml = html;
     renderKeepingEdits(container, html);
     if (isRepeatRender) container.classList.add('cards-no-entrance');
     if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
+    homeCardsReveal();
+}
+
+/** البطاقات اترسمت بإعداداتها: بوابة «home» في سكربت mz-studio-wait (رأس index.html). */
+function homeCardsReveal() {
+    try { if (typeof window.mzStudioReveal === 'function') window.mzStudioReveal('home'); } catch (e) { }
 }
 
 // تشغيل فوري لكروت الصفحة الرئيسية لضمان ظهورها حتى لو تأخر فايربيز أو في بيئات TV Box الضعيفة
@@ -4476,7 +5011,7 @@ function openLogoutModal() {
     var user = getCurrentUser();
     var nameEl = document.getElementById('logoutUserName');
     if (nameEl && user) {
-        nameEl.innerText = user.firstName ? (user.firstName + ' ' + (user.lastName || '')).trim() : (user.name || 'المستخدم');
+        nameEl.innerText = window.mzDisplayName ? window.mzDisplayName(user, 'المستخدم') : (user.firstName ? (user.firstName + ' ' + (user.lastName || '')).trim() : (user.name || 'المستخدم'));
     }
     var phoneEl = document.getElementById('accountUserPhone');
     var phoneWrap = document.getElementById('accountUserPhoneWrap');
@@ -5018,12 +5553,22 @@ function updateHeaderLoginState() {
     // 1. إذا كان المستخدم مسجلاً ومؤكداً من فايربيز
     if (isUserLoggedIn()) {
         var user = getCurrentUser();
-        var displayName = user.firstName ? (user.firstName + ' ' + (user.lastName || '')).trim() : (user.name || 'حسابي');
-        btn.innerHTML = '<i class="fas fa-user-check"></i> ' + displayName;
+        var displayName = window.mzDisplayName ? window.mzDisplayName(user, 'حسابي') : (user.firstName ? (user.firstName + ' ' + (user.lastName || '')).trim() : (user.name || 'حسابي'));
+        // ملف الحساب ما وصلش بعد ({uid} فقط): نعرض الاسم المحفوظ من آخر جلسة لنفس الحساب بدل «حسابي»
+        var profileReady = !!(user.firstName || user.name);
+        if (!profileReady) {
+            try {
+                var prev = JSON.parse(localStorage.getItem('almezo_cached_user') || 'null');
+                var prevName = prev && prev.uid === user.uid && window.mzDisplayName ? window.mzDisplayName(prev) : '';
+                if (prevName) displayName = prevName;
+            } catch (e) { }
+        }
+        btn.innerHTML = '<i class="fas fa-user-check"></i> ';
+        btn.appendChild(document.createTextNode(displayName));
         btn.classList.add('logged-in');
         btn.onclick = function () { openLogoutModal(); };
 
-        try {
+        if (profileReady) try {
             var cacheData = JSON.stringify({ name: displayName, uid: user.uid, role: user.role, firstName: user.firstName, lastName: user.lastName || '', phone: user.phone || '' });
             localStorage.setItem('almezo_cached_user', cacheData);
             sessionStorage.setItem('almezo_cached_user', cacheData);
@@ -5055,10 +5600,11 @@ function updateHeaderLoginState() {
             try {
                 var cachedUser = JSON.parse(cachedStr);
                 if (cachedUser && (cachedUser.name || cachedUser.firstName)) {
-                    var displayName = cachedUser.firstName
+                    var displayName = window.mzDisplayName ? window.mzDisplayName(cachedUser) : (cachedUser.firstName
                         ? (cachedUser.firstName + ' ' + (cachedUser.lastName || '')).trim()
-                        : cachedUser.name;
-                    btn.innerHTML = '<i class="fas fa-user-check"></i> ' + displayName;
+                        : cachedUser.name);
+                    btn.innerHTML = '<i class="fas fa-user-check"></i> ';
+                    btn.appendChild(document.createTextNode(displayName));
                     btn.classList.add('logged-in');
                     btn.onclick = function () { openLogoutModal(); };
                     checkFABMode();

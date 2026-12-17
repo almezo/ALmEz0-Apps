@@ -46,7 +46,12 @@ public final class DeviceBan {
 
     private DeviceBan() { }
 
-    /** يُنادى من BaseActivity.onResume لكل شاشات المشغل الأصلي. */
+    /** حظر مؤكد من السيرفر في هذه الجلسة (المشغل يوقف التشغيل عنده). */
+    public static boolean isBanned() {
+        return banned;
+    }
+
+    /** يُنادى من BaseActivity.onResume لكل شاشات المشغل الأصلي، ومن المشغل نفسه دورياً. */
     public static void checkAsync(Activity a) {
         if (a == null || a.isFinishing()) return;
         // حظر مكتشف سابقاً في هذه الجلسة: يُعرض فوراً في أي شاشة تُفتح بعده

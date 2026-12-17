@@ -466,7 +466,7 @@ public class BrowseActivity extends BaseActivity {
             i.putExtra("title", it.safeName());
             i.putExtra("posterUrl", it.icon == null ? "" : it.icon);
             i.putExtra("isLive", true);
-            i.putExtra("isTv", isTvDevice(this));
+            i.putExtra("isTv", Store.isTvMode(this));
             i.putExtra("queue", true);
             startActivity(i);
         } else if (Models.VOD.equals(type)) {

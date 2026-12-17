@@ -35,6 +35,24 @@ public final class PlayerPresence {
         return URL;
     }
 
+    private static int send(JSONObject body, String token) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) URI.create(presenceUrl()).toURL().openConnection();
+        try {
+            h.setConnectTimeout(8000);
+            h.setReadTimeout(10000);
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            if (token != null && !token.isEmpty()) h.setRequestProperty("Authorization", "Bearer " + token);
+            try (OutputStream os = h.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            return h.getResponseCode();
+        } finally {
+            h.disconnect();
+        }
+    }
+
     public static void ping(Context ctx, boolean active, String content) {
         if (ctx == null) return;
         final Context app = ctx.getApplicationContext();
@@ -47,7 +65,8 @@ public final class PlayerPresence {
         if (acc == null || acc.username == null || acc.username.isEmpty()) return;
 
         String c = content == null ? "" : content;
-        String key = acc.username + "|" + active + "|" + c;
+        // رمز السيرفر ضمن المفتاح: نفس اليوزرنيم على سيرفر ثاني يُبلَّغ فوراً لا بعد 3 دقائق
+        String key = acc.username + "|" + acc.serverCode + "|" + active + "|" + c;
         long now = SystemClock.elapsedRealtime();
         if (active && key.equals(lastKey) && lastAt != 0L && now - lastAt < MIN_INTERVAL_MS) return;
         lastKey = key;
@@ -76,20 +95,12 @@ public final class PlayerPresence {
                 JSONObject body = new JSONObject();
                 body.put("data", data);
 
-                HttpURLConnection h = (HttpURLConnection) URI.create(presenceUrl()).toURL().openConnection();
-                try {
-                    h.setConnectTimeout(8000);
-                    h.setReadTimeout(10000);
-                    h.setRequestMethod("POST");
-                    h.setDoOutput(true);
-                    h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                    try (OutputStream os = h.getOutputStream()) {
-                        os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-                    }
-                    h.getResponseCode();
-                } finally {
-                    h.disconnect();
-                }
+                // رمز دخول العميل (إن كان مسجلاً): يربط حساب المشغل بحسابه، فيظهر في بطاقته عند المدير.
+                // رمز منتهي أو مرفوض لا يُفشل الحضور: نعيد الإرسال بدونه.
+                String token = "";
+                try { token = new AiClient(app).tokenOrEmpty(); } catch (Throwable ignored) { }
+                int code = send(body, token);
+                if ((code == 401 || code == 403) && token != null && !token.isEmpty()) send(body, "");
             } catch (Throwable ignored) {
                 // بلا إنترنت: لا شيء، تُعاد المحاولة عند الظهور التالي
             }

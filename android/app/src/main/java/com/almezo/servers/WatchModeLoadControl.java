@@ -14,17 +14,24 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator;
  * - عادي: نفس أرقام المشغل القديمة بالضبط (يتولاها DefaultLoadControl نفسه).
  * - نت ضعيف: يجمع أكثر قبل أن يبدأ، وينتظر أطول بعد كل تقطيع، ويحتفظ باحتياطي أكبر.
  *   في البث المباشر هذا معناه أن المشاهد يتأخر ثواني عن البث، وهذا مكتوب له في الإعدادات.
+ *   الاحتياطي بعد التقطيع يكبر مع تكرار التقطيع (8 ← 14 ← 20 ← 28 ث): لما النت أبطأ من القناة
+ *   نفسها ما فيش احتياطي ثابت يكفي، فنخلي الوقفات أقل بكثير (وأطول شوية) بدل وقفة كل ربع دقيقة.
+ *   المستوى يحدده المشغل من تاريخ التقطيع (setRebufferLevel) ويرجع ينزل وحده لما النت يتحسن.
  */
 final class WatchModeLoadControl extends DefaultLoadControl {
 
     // نت ضعيف: بالمللي ثانية
-    private static final int LIVE_MIN = 20_000, LIVE_MAX = 35_000, LIVE_START = 4_000, LIVE_REBUF = 8_000;
-    private static final int VOD_MIN = 25_000, VOD_MAX = 60_000, VOD_START = 3_000, VOD_REBUF = 8_000;
+    private static final int LIVE_MIN = 20_000, LIVE_MAX = 35_000, LIVE_START = 4_000;
+    private static final int VOD_MIN = 25_000, VOD_MAX = 60_000, VOD_START = 3_000;
     /** سقف الذاكرة في الوضع الضعيف بعد تجاوز الحد الأدنى (أجهزة التي في بوكس ذاكرتها قليلة). */
     private static final long WEAK_MAX_BYTES = 96L * 1024 * 1024;
 
-    private final long wMinUs, wMaxUs, wStartUs, wRebufUs;
+    /** الانتظار بعد التقطيع حسب عدد مرات التقطيع الأخيرة (المستوى 0..3). */
+    private static final int[] REBUF_STEPS_MS = {8_000, 14_000, 20_000, 28_000};
+
+    private final long wMinUs, wMaxUs, wStartUs;
     private volatile boolean weak;
+    private volatile int rebufLevel;
     private boolean weakLoading;
 
     WatchModeLoadControl(boolean live, boolean weak) {
@@ -41,10 +48,14 @@ final class WatchModeLoadControl extends DefaultLoadControl {
         wMinUs = (live ? LIVE_MIN : VOD_MIN) * 1000L;
         wMaxUs = (live ? LIVE_MAX : VOD_MAX) * 1000L;
         wStartUs = (live ? LIVE_START : VOD_START) * 1000L;
-        wRebufUs = (live ? LIVE_REBUF : VOD_REBUF) * 1000L;
     }
 
     void setWeak(boolean on) { weak = on; }
+
+    void setRebufferLevel(int level) { rebufLevel = Math.max(0, Math.min(REBUF_STEPS_MS.length - 1, level)); }
+
+    /** الاحتياطي المطلوب بعد التقطيع حالياً (للعرض على الشاشة). */
+    long rebufferTargetMs() { return REBUF_STEPS_MS[rebufLevel]; }
 
     boolean isWeak() { return weak; }
 
@@ -80,7 +91,7 @@ final class WatchModeLoadControl extends DefaultLoadControl {
         if (!weak) {
             return super.shouldStartPlayback(timeline, mediaPeriodId, bufferedDurationUs, playbackSpeed, rebuffering, targetLiveOffsetUs);
         }
-        long need = rebuffering ? wRebufUs : wStartUs;
+        long need = rebuffering ? REBUF_STEPS_MS[rebufLevel] * 1000L : wStartUs;
         // روابط m3u8 المباشرة: ما نطلبش أكثر من نصف المسافة المسموحة عن البث (نفس قاعدة الأصل)،
         // وإلا قد ننتظر شيئاً لن يصل أبداً
         if (targetLiveOffsetUs != C.TIME_UNSET) need = Math.min(targetLiveOffsetUs / 2, need);

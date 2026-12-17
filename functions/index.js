@@ -439,6 +439,7 @@ exports.logTransactionDeleted = onDocumentDeletedWithAuthContext("transactions/{
     const amount = data.price || data.amount || "";
     await fs().collection("activity_logs").add({
         action: "transaction_deleted",
+        purgeAt: logPurgeAt({ action: "transaction_deleted", category: "security" }),
         category: "security",
         severity: "warning",
         title: "حذف عملية: " + String(what).slice(0, 120) + (amount ? " (" + amount + " د.ل)" : ""),
@@ -669,6 +670,30 @@ function logTrimDetails(value, depth) {
     return "";
 }
 
+/**
+ * مدة حفظ السجل حسب نوعه (بالأيام). كان كل شيء يُحذف بعد 60 يوماً بالتساوي، فتضيع أدلة
+ * الحظر والمال بنفس سرعة زيارات الصفحات العادية، ويمتلئ السجل بالتصفح.
+ * - 180 يوماً: الأمن والحظر والخطير، وعمليات المدير والمناديب والمبيعات والأرصدة.
+ * - 90 يوماً: الدخول والخروج والتسجيل وكلمات المرور.
+ * - 30 يوماً: الحركات الروتينية (تصفح الصفحات، المشاهدة، الضغطات، البحث).
+ * - 60 يوماً: كل ما عدا ذلك.
+ */
+const LOG_RETENTION_DAYS = { long: 180, auth: 90, routine: 30, normal: 60 };
+function logRetentionClass(p) {
+    const a = String((p && p.action) || "");
+    const c = String((p && p.category) || "");
+    const sev = String((p && p.severity) || "");
+    if (sev === "danger" || ["security", "admin", "staff", "sales", "order"].includes(c) ||
+        /ban|lockout|evict|fraud|suspicious|delete|balance|sale|code|transaction|admin_|staff_|temp_password/i.test(a)) return "long";
+    if (c === "auth" || /login|logout|register|password|session/i.test(a)) return "auth";
+    if (c === "visitor" || c === "iptv" || /page_view|home_view|browse|view|click|search|play|ping|open/i.test(a)) return "routine";
+    return "normal";
+}
+function logPurgeAt(p) {
+    const { Timestamp } = require("firebase-admin/firestore");
+    return Timestamp.fromMillis(Date.now() + LOG_RETENTION_DAYS[logRetentionClass(p)] * 86400000);
+}
+
 function logSanitizeDevice(device, ip) {
     const d = device && typeof device === "object" ? device : {};
     const pick = (v, n) => String(v == null ? "" : v).slice(0, n);
@@ -860,6 +885,7 @@ exports.logEvent = onCall(async (request) => {
         purgeLegacySecurityAlerts(fs()).catch(() => { });
     }
 
+    payload.purgeAt = logPurgeAt(payload);
     const ref = await fs().collection("activity_logs").add(payload);
 
     // تنبيه فوري للمدير للأحداث الخطيرة فقط.
@@ -916,10 +942,15 @@ exports.playerPing = onCall(async (request) => {
     if (isFinite(expRaw) && expRaw > 0) expMs = expRaw < 1e12 ? expRaw * 1000 : expRaw;
     const unlimited = d.expDate === null || d.expDate === "unlimited";
 
+    // يشاهد الآن = نبضة نشطة معها اسم محتوى؛ بلا محتوى = فاتح المشغل يتصفح
+    const content = pick(d.content, 120);
+    const watching = active && !!content;
+
     const snap = await ref.get();
     const prev = snap.exists ? snap.data() : null;
     if (prev && active && prev.active && (now - (prev.lastSeenMs || 0)) < PLAYER_PING_MIN_GAP_MS &&
-        pick(d.server, 80) === (prev.server || "")) {
+        pick(d.server, 80) === (prev.server || "") && !!prev.watching === watching &&
+        (!watching || content === (prev.lastContent || ""))) {
         return { ok: true, skipped: true };
     }
 
@@ -933,7 +964,8 @@ exports.playerPing = onCall(async (request) => {
         active: active,
         lastIp: ip,
         lastUid: request.auth ? request.auth.uid : "",
-        lastContent: pick(d.content, 120) || (prev && prev.lastContent) || "",
+        lastContent: content || (prev && prev.lastContent) || "",
+        watching: watching,
         pings: FieldValue.increment(1)
     };
     if (expMs) doc.expMs = expMs;
@@ -988,10 +1020,11 @@ exports.cleanupActivityLogs = onSchedule({ schedule: "30 2 * * *", timeZone: "Af
     const { getFirestore: fs, Timestamp } = require("firebase-admin/firestore");
     const db = fs();
     await purgeLegacySecurityAlerts(db);
-    const cutoff = Timestamp.fromMillis(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    // 1) السجلات الجديدة تحمل موعد حذفها (purgeAt) حسب نوعها: نحذف ما حلّ موعده
     let removed = 0;
+    const nowTs = Timestamp.now();
     for (let round = 0; round < 40; round++) {
-        const snap = await db.collection("activity_logs").where("timestamp", "<", cutoff).limit(450).get();
+        const snap = await db.collection("activity_logs").where("purgeAt", "<", nowTs).limit(450).get();
         if (snap.empty) break;
         const batch = db.batch();
         snap.docs.forEach((doc) => batch.delete(doc.ref));
@@ -999,6 +1032,34 @@ exports.cleanupActivityLogs = onSchedule({ schedule: "30 2 * * *", timeZone: "Af
         removed += snap.size;
         if (snap.size < 450) break;
     }
+    // 2) السجلات القديمة بلا موعد حذف: تُصنَّف بنفس القاعدة ويُحذف ما تجاوز مدته. نمشي من الأقدم
+    //    ونتوقف عند أول سجل جديد (يحمل purgeAt) لأن ما بعده كله يتكفّل به البند 1.
+    let legacyRemoved = 0;
+    try {
+        const minCut = Timestamp.fromMillis(Date.now() - LOG_RETENTION_DAYS.routine * 86400000);
+        let cursor = null;
+        let reachedNew = false;
+        for (let round = 0; round < 40 && !reachedNew; round++) {
+            let q = db.collection("activity_logs").where("timestamp", "<", minCut).orderBy("timestamp", "asc").limit(450);
+            if (cursor) q = q.startAfter(cursor);
+            const snap = await q.get();
+            if (snap.empty) break;
+            const batch = db.batch();
+            let n = 0;
+            for (const doc of snap.docs) {
+                const d = doc.data() || {};
+                if (d.purgeAt) { reachedNew = true; break; }
+                const ts = d.timestamp && typeof d.timestamp.toMillis === "function" ? d.timestamp.toMillis() : 0;
+                const keepMs = LOG_RETENTION_DAYS[logRetentionClass(d)] * 86400000;
+                if (ts && Date.now() - ts > keepMs) { batch.delete(doc.ref); n++; }
+            }
+            if (n) await batch.commit();
+            legacyRemoved += n;
+            cursor = snap.docs[snap.docs.length - 1];
+            if (snap.size < 450) break;
+        }
+    } catch (e) { logger.warn("legacy log cleanup failed", { error: e.message }); }
+    removed += legacyRemoved;
     // عدّادات الحدّ اليومي القديمة (السجل، المساعد، واتساب المدير، التسجيل): لا يقرأها إلا يومها،
     // وكانت ثلاثة منها تتراكم بلا حذف أبداً (مستند لكل عميل في كل يوم)
     const usageCutoff = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
@@ -1292,19 +1353,12 @@ exports.adminBanAccount = onCall(async (request) => {
     const who = await logResolveUser(target);
     const reason = String((request.data && request.data.reason) || "تم إيقاف هذا الحساب بقرار من الإدارة").slice(0, 200);
 
-    let authDisabled = false;
-    try {
-        await getAuth().updateUser(target, { disabled: true });
-        await getAuth().revokeRefreshTokens(target);
-        authDisabled = true;
-    } catch (err) {
-        // حساب محذوف من Auth: يبقى المستند لتظهر الشاشة لأي جلسة قديمة
-        if (!(err && err.code === "auth/user-not-found")) {
-            throw new HttpsError("internal", "تعذر إيقاف حساب الدخول: " + err.message);
-        }
-    }
-
-    await db.collection("banned_accounts").doc(target).set({
+    // الترتيب: مستند الإيقاف أولاً (فتُقفل أي جلسة مفتوحة فوراً عبر المستمع)، ثم تعطيل حساب الدخول.
+    // كان العكس: لو فشلت كتابة المستند بعد التعطيل يبقى الحساب معطلاً بلا أي أثر في لوحة المدير
+    // ولا زر لرفعه. ولو فشل التعطيل الآن نحذف المستند فلا يبقى إيقاف نصفي.
+    const banRef = db.collection("banned_accounts").doc(target);
+    const wasBanned = (await banRef.get()).exists;
+    await banRef.set({
         uid: target,
         userName: String(who.name || "").slice(0, 80),
         phone: String(who.phone || "").slice(0, 20),
@@ -1313,9 +1367,45 @@ exports.adminBanAccount = onCall(async (request) => {
         bannedAt: FieldValue.serverTimestamp(),
         bannedAtMillis: Date.now(),
         bannedBy: adminUid,
-        authDisabled: authDisabled
+        authDisabled: false,
+        pending: true
     });
-    return { ok: true, authDisabled: authDisabled };
+
+    let authDisabled = false;
+    try {
+        await getAuth().updateUser(target, { disabled: true });
+        authDisabled = true;
+    } catch (err) {
+        // حساب محذوف من Auth: يبقى المستند لتظهر الشاشة لأي جلسة قديمة
+        if (!(err && err.code === "auth/user-not-found")) {
+            if (!wasBanned) {
+                try { await banRef.delete(); } catch (e) { console.error("ban rollback failed", target, e); }
+            }
+            throw new HttpsError("internal", "تعذر إيقاف حساب الدخول: " + err.message);
+        }
+    }
+
+    // تعطيل الحساب نجح: من هنا لا نحذف مستند الإيقاف أبداً، وإلا يبقى حساب معطّل لا يظهر في
+    // المحظورين ولا زر لرفعه. فشل إنهاء الجلسات يُسجَّل ويُعاد مرة، والحساب المعطّل لا يقدر يجدد
+    // جلسته أصلاً (أقصى حد ساعة واحدة حتى تنتهي صلاحية الرمز الحالي).
+    let tokensRevoked = !authDisabled;
+    if (authDisabled) {
+        for (let attempt = 0; attempt < 2 && !tokensRevoked; attempt++) {
+            try {
+                await getAuth().revokeRefreshTokens(target);
+                tokensRevoked = true;
+            } catch (err) {
+                logger.warn("revoke tokens failed", { target: target, attempt: attempt, error: err && err.message });
+            }
+        }
+    }
+
+    await banRef.update({
+        authDisabled: authDisabled,
+        tokensRevoked: tokensRevoked,
+        pending: FieldValue.delete()
+    });
+    return { ok: true, authDisabled: authDisabled, tokensRevoked: tokensRevoked };
 });
 
 exports.adminUnbanAccount = onCall(async (request) => {
@@ -1572,22 +1662,33 @@ exports.deleteCustomer = onCall(async (request) => {
 
     // 2) بيانات العميل وما يتعلق به
     await db.collection("customers").doc(target).delete();
+    // كل الاشتراكات المحفوظة على دفعات (كانت أول 50 فقط، والفشل يُبلع بصمت فيقول "تم" وهي باقية)
+    let subsDeleted = 0;
+    let subsError = "";
     try {
-        const subs = await db.collection("user_subscriptions").where("uid", "==", target).limit(50).get();
-        if (!subs.empty) {
+        for (let round = 0; round < 40; round++) {
+            const subs = await db.collection("user_subscriptions").where("uid", "==", target).limit(400).get();
+            if (subs.empty) break;
             const b = db.batch();
             subs.docs.forEach((d) => b.delete(d.ref));
             await b.commit();
+            subsDeleted += subs.size;
+            if (subs.size < 400) break;
         }
-    } catch (e) { }
+    } catch (e) {
+        subsError = String((e && e.message) || e).slice(0, 200);
+        logger.error("delete customer subscriptions failed", { target: target, error: subsError });
+    }
 
     // 3) سجل الحركة
     await db.collection("activity_logs").add({
         action: "admin_delete_customer",
+        purgeAt: logPurgeAt({ action: "admin_delete_customer", category: "security" }),
         category: "admin",
         severity: "danger",
         title: "حذف حساب عميل نهائياً: " + name + (phone ? " (" + phone + ")" : ""),
-        details: { targetUid: target, name: name, phone: phone, city: String(data.city || ""), authDeleted: authDeleted },
+        details: { targetUid: target, name: name, phone: phone, city: String(data.city || ""), authDeleted: authDeleted,
+            subsDeleted: subsDeleted, subsError: subsError },
         user: { uid: uid, name: "المدير", phone: "", role: "admin" },
         device: {},
         publicIp: logClientIp(request),
@@ -1599,7 +1700,7 @@ exports.deleteCustomer = onCall(async (request) => {
         clientTime: ""
     });
 
-    return { ok: true, name: name, authDeleted: authDeleted };
+    return { ok: true, name: name, authDeleted: authDeleted, subsDeleted: subsDeleted, subsError: subsError };
 });
 
 // =============================================
@@ -1756,6 +1857,7 @@ exports.adminSetTempPassword = onCall(async (request) => {
     const name = [c.firstName, c.lastName].filter(Boolean).join(" ") || ("عميل (" + phone + ")");
     await db.collection("activity_logs").add({
         action: "admin_temp_password",
+        purgeAt: logPurgeAt({ action: "admin_temp_password", category: "security" }),
         category: "security",
         severity: "warning",
         title: "تعيين رقم سري مؤقت من المدير لحساب " + name,
@@ -1795,3 +1897,255 @@ Object.assign(exports, feedback.functions);
 // =============================================
 const companyCodes = require("./codes")({ AI_ADMIN_UID, logger });
 Object.assign(exports, companyCodes.functions);
+
+// =============================================
+// اختبار هوست سيرفر IPTV من السيرفر (زر «اختبار» في جدول الهوستات)
+// =============================================
+// كان الزر يفتح الرابط في المتصفح فقط. هنا طلب واحد هادئ لصفحة player_api.php بلا بيانات دخول
+// (لا يُحسب محاولة دخول فاشلة عند السيرفر)، مع مهلة 8 ثوانٍ، وحد طلب واحد لكل هوست كل 30 ثانية
+// حتى لا نزعج سيرفرات تحظر الـ IP بسرعة. للمدير وحده، ويرفض العناوين الداخلية.
+const hostTestLastAt = new Map();
+exports.adminTestServerHost = onCall({ timeoutSeconds: 30 }, async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "غير مصرح.");
+    const { getFirestore: fs } = require("firebase-admin/firestore");
+    const db = fs();
+    const uid = request.auth.uid;
+    const isAdmin = uid === AI_ADMIN_UID || (await db.collection("admins").doc(uid).get()).exists;
+    if (!isAdmin) throw new HttpsError("permission-denied", "هذه العملية للمدير فقط.");
+
+    let host = String((request.data && request.data.host) || "").trim().replace(/\/+$/, "");
+    if (host && !/^https?:\/\//i.test(host)) host = "http://" + host;
+    const m = host.match(/^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?$/i);
+    if (!m) throw new HttpsError("invalid-argument", "الهوست غير صحيح. مثال: http://example.com:80");
+    const port = m[3] ? Number(m[3]) : (m[1].toLowerCase() === "https" ? 443 : 80);
+    if (port < 1 || port > 65535) throw new HttpsError("invalid-argument", "رقم المنفذ غير صحيح.");
+    const hostname = m[2].toLowerCase();
+
+    // لا نسمح بعناوين داخلية (الشبكة الداخلية لـ Google أو الجهاز نفسه)
+    const isPrivate = (ip) => /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) ||
+        ip === "::1" || /^f[cd]/i.test(ip) || /^fe80/i.test(ip) || hostname === "localhost" || hostname.endsWith(".internal");
+    let addrs = [];
+    try {
+        addrs = await require("dns").promises.lookup(hostname, { all: true });
+    } catch (e) {
+        return { ok: false, kind: "dns", message: "اسم الهوست غير موجود (DNS) — غالباً الهوست تغيّر أو انتهى", ms: 0 };
+    }
+    if (!addrs.length || addrs.some((a) => isPrivate(a.address))) {
+        throw new HttpsError("invalid-argument", "هذا العنوان غير مسموح باختباره.");
+    }
+
+    const key = hostname + ":" + port;
+    const last = hostTestLastAt.get(key) || 0;
+    if (Date.now() - last < 30000) {
+        return { ok: false, kind: "wait", message: "اختبرناه قبل لحظات — استنى نص دقيقة قبل ما تعاود (حتى ما يحظرنا السيرفر)", ms: 0 };
+    }
+    hostTestLastAt.set(key, Date.now());
+
+    const url = m[1].toLowerCase() + "://" + hostname + ":" + port + "/player_api.php";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const t0 = Date.now();
+    try {
+        const res = await fetch(url, { signal: controller.signal, redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 ALmEz0-HostCheck" } });
+        const ms = Date.now() - t0;
+        let text = "";
+        try { text = (await res.text()).slice(0, 2000); } catch (e) { }
+        const looksXtream = /user_info|server_info|"auth"\s*:/i.test(text);
+        if (looksXtream) return { ok: true, kind: "xtream", status: res.status, ms: ms, message: "الهوست شغال ويرد كسيرفر IPTV ✅" };
+        if (res.status >= 300 && res.status < 400) {
+            return { ok: false, kind: "redirect", status: res.status, ms: ms, message: "الهوست يحوّل لعنوان ثاني (" + String(res.headers.get("location") || "").slice(0, 120) + ")" };
+        }
+        if (res.status === 403 || res.status === 401) {
+            return { ok: false, kind: "blocked", status: res.status, ms: ms, message: "السيرفر رد بالرفض (" + res.status + ") — ممكن حاجب عناوين خارجية، جرّبه من البرنامج" };
+        }
+        return { ok: false, kind: "http", status: res.status, ms: ms, message: "الهوست يرد (" + res.status + ") لكن مش كسيرفر IPTV" };
+    } catch (e) {
+        const ms = Date.now() - t0;
+        const aborted = e && (e.name === "AbortError" || /abort/i.test(String(e.message)));
+        return { ok: false, kind: aborted ? "timeout" : "down", ms: ms, message: aborted ? "ما ردّش خلال 8 ثواني — واقف أو بطيء جداً" : "تعذر الاتصال: " + String((e && e.cause && e.cause.code) || (e && e.message) || "").slice(0, 80) };
+    } finally {
+        clearTimeout(timer);
+    }
+});
+
+// =============================================
+// مركز سلامة البيانات (مركز العملاء ← تبويب «سلامة البيانات»)
+// =============================================
+// فحص واحد عند الطلب يكشف ما لا يظهر في الجداول: حسابات دخول بلا ملف، ملفات بلا حساب دخول،
+// أرقام مكررة، ملفات ناقصة، اشتراكات محفوظة لحسابات محذوفة، حضور مشغل قديم جداً، حظر لحساب
+// لم يعد موجوداً، هوستات غير صالحة، وعمر السجل. ومعه إصلاحان آمنان بتأكيد المدير.
+const DATA_HEALTH_STALE_PLAYER_DAYS = 180;
+exports.adminDataHealth = onCall({ timeoutSeconds: 300, memory: "512MiB" }, async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "غير مصرح.");
+    const { getAuth } = require("firebase-admin/auth");
+    const { getFirestore: fs, Timestamp } = require("firebase-admin/firestore");
+    const db = fs();
+    const adminUid = request.auth.uid;
+    const isAdmin = adminUid === AI_ADMIN_UID || (await db.collection("admins").doc(adminUid).get()).exists;
+    if (!isAdmin) throw new HttpsError("permission-denied", "هذه العملية للمدير فقط.");
+    const fix = String((request.data && request.data.fix) || "");
+
+    const [custSnap, subsSnap, adminsSnap, bannedSnap] = await Promise.all([
+        db.collection("customers").get(),
+        db.collection("user_subscriptions").get(),
+        db.collection("admins").get(),
+        db.collection("banned_accounts").get()
+    ]);
+    const customers = new Map();
+    custSnap.forEach((d) => customers.set(d.id, d.data() || {}));
+    const admins = new Set(adminsSnap.docs.map((d) => d.id));
+    admins.add(AI_ADMIN_UID);
+
+    // حسابات الدخول (تُقرأ دائماً، حتى عند الإصلاح: التحقق يكون لحظة التنفيذ نفسها)
+    const authUsers = new Map();
+    let token;
+    do {
+        const page = await getAuth().listUsers(1000, token);
+        page.users.forEach((u) => authUsers.set(u.uid, u));
+        token = page.pageToken;
+    } while (token);
+
+    // اشتراكات محفوظة لحساب محذوف فعلاً: لا ملف عميل، ولا مدير، ولا حساب دخول. لو حساب الدخول
+    // موجود والملف مفقود فهو حساب يحتاج استعادة (يظهر في «حسابات بلا ملف»)، واشتراكاته لا تُمس.
+    const orphanSubs = [];
+    let subsNoUid = 0;
+    let subsKeptForAuth = 0;
+    subsSnap.forEach((d) => {
+        const s = d.data() || {};
+        if (!s.uid) { subsNoUid++; return; }
+        if (customers.has(s.uid) || admins.has(s.uid)) return;
+        if (authUsers.has(s.uid)) { subsKeptForAuth++; return; }
+        orphanSubs.push(d.ref);
+    });
+
+    // حضور مشغل لم يُستعمل منذ مدة طويلة جداً
+    const staleCut = Date.now() - DATA_HEALTH_STALE_PLAYER_DAYS * 86400000;
+    const staleSnap = await db.collection("player_users").where("lastSeenMs", "<", staleCut).get();
+
+    if (fix === "orphan_subs" || fix === "stale_player_users") {
+        const refs = fix === "orphan_subs" ? orphanSubs : staleSnap.docs.map((d) => d.ref);
+        let done = 0;
+        for (let i = 0; i < refs.length; i += 400) {
+            const b = db.batch();
+            refs.slice(i, i + 400).forEach((r) => b.delete(r));
+            await b.commit();
+            done += Math.min(400, refs.length - i);
+        }
+        await db.collection("activity_logs").add({
+            action: "admin_data_health_fix",
+            purgeAt: logPurgeAt({ action: "admin_data_health_fix", category: "admin" }),
+            category: "admin",
+            severity: "warning",
+            title: (fix === "orphan_subs" ? "سلامة البيانات: حذف اشتراكات محفوظة لحسابات محذوفة" : "سلامة البيانات: حذف حضور مشغل قديم") + " (" + done + ")",
+            details: { fix: fix, deleted: done },
+            user: { uid: adminUid, name: "المدير", phone: "", role: "admin" },
+            device: {}, publicIp: logClientIp(request), hardwareFingerprint: "", page: "admin", url: "",
+            createdAt: Date.now(), timestamp: require("firebase-admin/firestore").FieldValue.serverTimestamp(), clientTime: ""
+        });
+        return { ok: true, fixed: fix, deleted: done };
+    }
+
+    const LIST_MAX = 300;
+    const phoneOf = (u) => String((u && u.email) || "").split("@")[0];
+    const orphanAuth = [];
+    authUsers.forEach((u, id) => {
+        if (customers.has(id) || admins.has(id)) return;
+        orphanAuth.push({ uid: id, phone: phoneOf(u), created: (u.metadata && u.metadata.creationTime) || "",
+            lastLogin: (u.metadata && u.metadata.lastSignInTime) || "", disabled: !!u.disabled });
+    });
+    const noAuth = [];
+    const missingFields = [];
+    const byPhone = new Map();
+    customers.forEach((c, id) => {
+        const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+        const phone = String(c.phone || "").replace(/[^0-9]/g, "");
+        if (!authUsers.has(id)) noAuth.push({ uid: id, name: name, phone: c.phone || "" });
+        if (!name || !phone) missingFields.push({ uid: id, name: name, phone: c.phone || "", missing: [!name ? "الاسم" : "", !phone ? "الهاتف" : ""].filter(Boolean).join(" و ") });
+        if (phone) {
+            const k = phone.replace(/^(00218|218)/, "0");
+            if (!byPhone.has(k)) byPhone.set(k, []);
+            byPhone.get(k).push({ uid: id, name: name });
+        }
+    });
+    const dupPhones = [];
+    byPhone.forEach((list, phone) => { if (list.length > 1) dupPhones.push({ phone: phone, accounts: list }); });
+
+    const bannedGone = [];
+    const banNotApplied = []; // مستند إيقاف وحساب الدخول ما زال مفعّلاً (أو إنهاء الجلسات لم يكتمل)
+    const bannedIds = new Set();
+    bannedSnap.forEach((d) => {
+        const b = d.data() || {};
+        bannedIds.add(d.id);
+        const u = authUsers.get(d.id);
+        if (!u) { bannedGone.push({ uid: d.id, name: b.userName || "" }); return; }
+        if (!u.disabled || b.pending || b.tokensRevoked === false) {
+            banNotApplied.push({ uid: d.id, name: b.userName || "", phone: phoneOf(u),
+                problem: !u.disabled ? "حساب الدخول ما زال مفعّلاً" : (b.pending ? "الإيقاف لم يكتمل" : "إنهاء الجلسات لم يكتمل") });
+        }
+    });
+    // حساب دخول معطّل بلا مستند إيقاف: لا يظهر في المحظورين ولا زر لرفعه
+    const disabledNoBan = [];
+    authUsers.forEach((u, id) => {
+        if (u.disabled && !bannedIds.has(id)) {
+            const c = customers.get(id) || {};
+            disabledNoBan.push({ uid: id, phone: phoneOf(u), name: [c.firstName, c.lastName].filter(Boolean).join(" ") });
+        }
+    });
+    const legacyRoles = [];
+    customers.forEach((c, id) => {
+        if ((c.role === "admin" && !admins.has(id)) || (c.role === "blocked" && !bannedSnap.docs.some((b) => b.id === id))) {
+            legacyRoles.push({ uid: id, name: [c.firstName, c.lastName].filter(Boolean).join(" "), role: c.role });
+        }
+    });
+
+    // الهوستات
+    const hostIssues = [];
+    try {
+        const h = await db.collection("server_hosts").doc("current").get();
+        const hosts = (h.exists && h.data().hosts) || {};
+        Object.keys(hosts).forEach((code) => {
+            const v = String(hosts[code] || "");
+            const mm = v.match(/^https?:\/\/[a-z0-9.-]+(?::(\d{1,5}))?$/i);
+            if (!mm || (mm[1] && (Number(mm[1]) < 1 || Number(mm[1]) > 65535))) hostIssues.push({ code: code, host: v });
+        });
+        if (!h.exists) hostIssues.push({ code: "-", host: "لا توجد وثيقة هوستات (البرامج تستعمل الهوستات الافتراضية)" });
+    } catch (e) { }
+
+    // السجل
+    let logs = {};
+    try {
+        const oldest = await db.collection("activity_logs").orderBy("timestamp", "asc").limit(1).get();
+        const total = await db.collection("activity_logs").count().get();
+        const noName = await db.collection("notification_views").where("name", "==", "").count().get();
+        const ts = oldest.empty ? null : oldest.docs[0].data().timestamp;
+        logs = {
+            total: total.data().count,
+            oldestMs: ts && ts.toMillis ? ts.toMillis() : 0,
+            viewsWithoutName: noName.data().count
+        };
+    } catch (e) { logs = { error: String(e.message || e).slice(0, 120) }; }
+
+    const cut = (arr) => arr.slice(0, LIST_MAX);
+    return {
+        ok: true,
+        at: Date.now(),
+        counts: {
+            customers: customers.size, authUsers: authUsers.size, admins: admins.size, banned: bannedSnap.size,
+            subscriptions: subsSnap.size, playerStale: staleSnap.size
+        },
+        orphanAuth: { count: orphanAuth.length, items: cut(orphanAuth) },
+        noAuth: { count: noAuth.length, items: cut(noAuth) },
+        missingFields: { count: missingFields.length, items: cut(missingFields) },
+        dupPhones: { count: dupPhones.length, items: cut(dupPhones) },
+        orphanSubs: { count: orphanSubs.length, keptForAuth: subsKeptForAuth },
+        banNotApplied: { count: banNotApplied.length, items: cut(banNotApplied) },
+        disabledNoBan: { count: disabledNoBan.length, items: cut(disabledNoBan) },
+        subsNoUid: subsNoUid,
+        stalePlayer: { count: staleSnap.size, days: DATA_HEALTH_STALE_PLAYER_DAYS },
+        bannedGone: { count: bannedGone.length, items: cut(bannedGone) },
+        legacyRoles: { count: legacyRoles.length, items: cut(legacyRoles) },
+        hostIssues: hostIssues,
+        logs: logs,
+        retentionDays: LOG_RETENTION_DAYS
+    };
+});

@@ -1,5 +1,7 @@
 (() => {
 'use strict'
+// يظهر الصفحة المخفية مؤقتاً (سكربت mz-studio-wait في رأس الصفحة) بعد تطبيق التعديلات
+const reveal=()=>{try{if(typeof window.mzStudioReveal==='function')window.mzStudioReveal('studio')}catch(e){}}
 // Old Android TV boxes (WebView < 86) lack replaceChildren; keep this file free of ?. and ?? too.
 if(typeof Element!=='undefined'&&!Element.prototype.replaceChildren){
  Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)}
@@ -387,21 +389,26 @@ if(!cloudPublishingEnabled && window.db && window.firebase && document.getElemen
  window.addEventListener('pageshow',event=>{if(event.persisted)renderOwnerDevices()})
  window.addEventListener('storage',event=>{if(event.key==='studio.212.ownerpublished')renderOwnerDevices()})
 }
-if(!cloudPublishingEnabled||!window.db||document.getElementById('studio'))return
+// الصفحة تحمّل هذا الملف قبل مكتبات Firebase: التعديلات المحفوظة في المتصفح تتطبق فوراً قبل ما
+// الصفحة تظهر (كانت تستنى Firebase فتطلع الأسماء والأحجام القديمة لحظة الريفرش)، والاتصال بالسحابة
+// (نسخة أحدث + حالة الدخول) يتربط أول ما Firebase يجهز.
+if(!cloudPublishingEnabled||document.getElementById('studio')){reveal();return}
 let current,version
 const query=new URLSearchParams(location.search)
 const path=location.pathname.split('/').pop().split('.')[0]||'index'
+const loggedIn=()=>{try{return !!(window.firebase&&firebase.apps&&firebase.apps.length&&firebase.auth().currentUser)}catch(e){return false}}
 const refresh=()=>{
  if(!current)return
  const custom=query.get('studioPage')
  const page=path==='index'&&/^custom-\w+$/.test(custom)&&(current.pages||{})[custom]&&!current.pages[custom].hide?custom:path
  const catalog=typeof siteData==='undefined'?[]:Object.values(siteData).flat()
- apply(document,page,current,catalog,query.get('id'),!!firebase.auth().currentUser)
+ apply(document,page,current,catalog,query.get('id'),loggedIn())
 }
 window.MZContent.refresh=refresh
 let clock
 function loadPublished(data){
- version=data.version;current=data.content;refresh()
+ version=data.version;current=data.content
+ try{refresh()}finally{reveal()}
  clearInterval(clock)
  clock=setInterval(()=>tick(document),1000)
 }
@@ -409,20 +416,37 @@ try{
  const cached=JSON.parse(localStorage.getItem('mz.public.studio')||'null')
  if(cached&&cached.version&&cached.content)loadPublished(cached)
 }catch{current=null;version=undefined}
-db.collection('studioPublished').doc('current').onSnapshot(s=>{
- if(!s.exists||s.data().version===version)return
- if(s.metadata.fromCache&&version>s.data().version)return
- let cached=false
- try{localStorage.setItem('mz.public.studio',JSON.stringify(s.data()));cached=true}catch{}
- if(version&&cached){
-  const timer=setInterval(()=>{
-   if(document.querySelector('input:focus,textarea:focus,.modal.active'))return
-   clearInterval(timer);location.reload()
-  },1500)
-  return
- }
- loadPublished(s.data())
-},()=>{})
-firebase.auth().onAuthStateChanged(refresh)
+let wired=false
+function wire(){
+ if(wired)return true
+ if(!window.db||!window.firebase||!firebase.apps||!firebase.apps.length)return false
+ wired=true
+ window.db.collection('studioPublished').doc('current').onSnapshot(s=>{
+  if(!s.exists){
+   // ما فيش نشر استوديو: علامة في المتصفح حتى الصفحات الجاية ما تستناش الاستوديو أصلاً
+   if(!s.metadata.fromCache)try{if(!version)localStorage.setItem('mz.public.studio',JSON.stringify({none:true}))}catch(e){}
+   reveal();return
+  }
+  if(s.data().version===version){reveal();return}
+  if(s.metadata.fromCache&&version>s.data().version){reveal();return}
+  let cached=false
+  try{localStorage.setItem('mz.public.studio',JSON.stringify(s.data()));cached=true}catch{}
+  if(version&&cached){
+   const timer=setInterval(()=>{
+    if(document.querySelector('input:focus,textarea:focus,.modal.active'))return
+    clearInterval(timer);location.reload()
+   },1500)
+   return
+  }
+  loadPublished(s.data())
+ },reveal)
+ firebase.auth().onAuthStateChanged(refresh)
+ return true
+}
+if(!wire()){
+ // Firebase ما جهزش بعد (أو ما تحمّلش: بلا نت). نحاول لين 30 ثانية، وبعدها نظهر الصفحة كيف ما هي
+ let tries=0
+ const wait=setInterval(()=>{if(wire()||++tries>=120){clearInterval(wait);if(!wired)reveal()}},250)
+ document.addEventListener('DOMContentLoaded',()=>{if(wire())clearInterval(wait)})
+}
 })()
-

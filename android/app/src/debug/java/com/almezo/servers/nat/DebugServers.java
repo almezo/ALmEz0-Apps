@@ -27,6 +27,11 @@ public final class DebugServers {
         return "http://10.0.2.2:8765/playerPing";
     }
 
+    /** حركات المشغل الأصلي (الرادار) إلى سيرفر الاختبار بدل logEvent الحقيقي. */
+    public static String logEventUrl() {
+        return "http://10.0.2.2:8765/logEvent";
+    }
+
     /** ملاحظات العملاء (رأيك يهمنا) إلى سيرفر الاختبار بدل submitFeedback الحقيقي (فلا يصل شيء للمدير). */
     public static String feedbackUrl() {
         return "http://10.0.2.2:8765/submitFeedback";

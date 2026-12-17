@@ -293,8 +293,8 @@ public final class BroadcastNotifier {
                             final String actionUrl, final String type, final String image, final ContentLink link) {
         // مربع داخل المشغل لمدة 5 ثوانٍ إن كانت إحدى شاشاته ظاهرة (إضافة لإشعار شريط الحالة)
         InAppBanner.setNextLink(link);
-        InAppBanner.show(title, message);
-        NotifTracker.seen(context, id);
+        InAppBanner.setNextId(id);
+        InAppBanner.show(title, message); // يُحسب «ظهر» داخل المربع نفسه بعد ما يظهر فعلاً
         if (appForeground) {
             // المستخدم داخل التطبيق بالفعل والواجهة تعرض البانر الداخلي: لا داعي لتكرار الإشعار في شريط الحالة
             return;
@@ -354,8 +354,23 @@ public final class BroadcastNotifier {
                 b.setCustomBigContentView(big);
             }
             manager.notify(code, b.build());
+            // «ظهر» في شريط الهاتف: فقط لو الإشعارات مسموحة للتطبيق ولقناة هذا النوع (وإلا ما يظهرش شي)
+            if (id != null && systemNotifVisible(context, manager, channelFor(type))) NotifTracker.seen(context, id);
         } catch (Throwable t) {
             Log.w(TAG, "show failed", t);
+        }
+    }
+
+    private static boolean systemNotifVisible(Context context, NotificationManager manager, String channelId) {
+        try {
+            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = manager.getNotificationChannel(channelId);
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            return true;
         }
     }
 

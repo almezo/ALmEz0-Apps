@@ -554,7 +554,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         i.putExtra("title", name);
         i.putExtra("posterUrl", cover == null ? "" : cover);
         i.putExtra("isLive", false);
-        i.putExtra("isTv", isTvDevice(this));
+        i.putExtra("isTv", Store.isTvMode(this));
         startActivity(i);
     }
 

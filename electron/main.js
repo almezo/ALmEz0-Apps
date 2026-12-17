@@ -241,6 +241,14 @@ if (!gotTheLock) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
     });
 
+    // الرجوع من نافذة الفيديو الصغيرة (صورة داخل صورة): نرجّعوا البرنامج قدّام المشترك
+    ipcMain.on('window-focus', () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+    });
+
     ipcMain.on('window-maximize', () => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
         if (mainWindow.isFullScreen()) {

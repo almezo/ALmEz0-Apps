@@ -162,7 +162,7 @@ public final class Moments {
         i.putExtra("title", m.title);
         i.putExtra("posterUrl", m.poster == null ? "" : m.poster);
         i.putExtra("isLive", false);
-        i.putExtra("isTv", BaseActivity.isTvDevice(a));
+        i.putExtra("isTv", Store.isTvMode(a));
         i.putExtra("momentMs", Math.max(0, m.posMs - 2000));
         a.startActivity(i);
     }
@@ -245,7 +245,7 @@ public final class Moments {
         Fx.setFocusScale(cancel, 1.06f);
         d.show();
         // على التلفاز: التركيز على «حفظ» (الكتابة بالريموت متعبة)؛ على التلفون: خانة الملاحظة
-        (BaseActivity.isTvDevice(a) ? save : note).requestFocus();
+        (Store.isTvMode(a) ? save : note).requestFocus();
     }
 
     // ------------------------------------------------------------------ القائمة (قسم «⭐ لحظاتي» في الأفلام والمسلسلات)

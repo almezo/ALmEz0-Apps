@@ -24,6 +24,49 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css?v=4101.0">
 <link rel="stylesheet" href="studio-blocks.css?v=217">
+    <script>
+        // تعديلات الاستوديو (الأسماء والصور والألوان) تتطبق بعد تحميل Firebase، فكانت الصفحة تطلع
+        // بالكلام القديم لجزء من الثانية. نخفيها لين تتطبق التعديلات (studio-render.js ينادي
+        // mzStudioReveal)، وبحد أقصى ثانية ونص (الرئيسية 2.5، وأول زيارة 3 ثوانٍ) حتى ما تقعدش فاضية لو النت ضعيف.
+        (function () {
+            try {
+                var c = null;
+                try { c = JSON.parse(localStorage.getItem('mz.public.studio') || 'null'); } catch (e) { }
+                var has = !!(c && c.version && c.content);
+                var none = !!(c && c.none); // ما فيش تعديلات استوديو منشورة أصلاً
+                // البوابات: الاستوديو، وفي الرئيسية بطاقات الأقسام (ui.js يرسمها بإعدادات المحرر القديم)
+                var gates = { studio: !none };
+                if (/(^|\/)(index\.html)?$/.test(location.pathname) && !/[?&]studioPage=/.test(location.search)) gates.home = true;
+                if (!gates.studio && !gates.home) return;
+                var css = has ? '' : 'main{visibility:hidden!important}';
+                if (!gates.studio) css = '#homeCategoriesGrid{visibility:hidden!important}';
+                if (has) {
+                    css = 'header,main,footer{visibility:hidden!important}';
+                    if (gates.home) css += '#homeCategoriesGrid{visibility:hidden!important}';
+                    var t = (c.content && c.content.theme) || {};
+                    if (/^#[0-9a-f]{6}$/i.test(t[0] || '')) css += 'html,body{background-color:' + t[0] + '!important}';
+                }
+                var st = document.createElement('style');
+                st.id = 'mz-studio-wait';
+                st.textContent = css;
+                document.head.appendChild(st);
+                var done = false;
+                var open = function () {
+                    if (done) return;
+                    done = true;
+                    var e = document.getElementById('mz-studio-wait');
+                    if (e && e.parentNode) e.parentNode.removeChild(e);
+                };
+                // mzStudioReveal('studio' | 'home'): تظهر الصفحة لما كل البوابات تكمل (أو بلا اسم = الكل)
+                window.mzStudioReveal = function (gate) {
+                    if (gate) gates[gate] = false; else gates = {};
+                    for (var k in gates) if (gates[k]) return;
+                    open();
+                };
+                setTimeout(open, !has ? 3000 : (gates.home ? 2500 : 1500)); // أول زيارة: البطاقات بس مخفية، الرأس ظاهر
+            } catch (e) { }
+        })();
+    </script>
 </head>
 
 <body>
@@ -43,11 +86,15 @@
                             var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
                             if (cached) {
                                 var u = JSON.parse(cached);
-                                if (u && u.name) {
+                                var fn = String(u && u.firstName || '').trim(), ln = String(u && u.lastName || '').trim(), nn = String(u && u.name || '').trim();
+                                var full = fn ? (fn + (ln ? ' ' + ln : '')) : nn;
+                                if (nn && nn.length > full.length && nn.indexOf(full) === 0) full = nn; // نفس قاعدة mzDisplayName
+                                if (full) {
                                     var b = document.getElementById('headerLoginBtn') || document.querySelector('.header-login-btn');
                                     if (b) {
                                         b.className = 'header-login-btn logged-in';
-                                        b.innerHTML = '<i class="fas fa-user-check"></i> ' + u.name;
+                                        b.innerHTML = '<i class="fas fa-user-check"></i> ';
+                                        b.appendChild(document.createTextNode(full));
                                         b.onclick = function () { if (typeof openLogoutModal === 'function') openLogoutModal(); };
                                     }
                                 }
@@ -98,15 +145,16 @@
     </footer>
 
     <!-- Firebase SDK -->
+    <!-- قبل Firebase: تعديلات الاستوديو المحفوظة تتطبق قبل ما الصفحة تظهر (منع وميض الأسماء القديمة) -->
+    <script src="studio-render.js?v=218"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
     <!-- سكربتات الموقع -->
-    <script src="firebase-config.js?v=4104.0"></script>
+    <script src="firebase-config.js?v=4105.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="studio-render.js?v=217"></script>
-    <script src="ui.js?v=4106.0"></script>
+    <script src="ui.js?v=4107.0"></script>
     <script src="whatsapp.js?v=4037.0"></script>
 
     <script>

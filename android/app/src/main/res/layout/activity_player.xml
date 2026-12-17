@@ -184,6 +184,20 @@
                     android:tint="#FFFBBF24"
                     android:visibility="gone" />
 
+                <!-- صورة داخل صورة: يصغّر المشغل لنافذة عائمة (يختفي لو الجهاز ما يدعمهاش) -->
+                <ImageButton
+                    android:id="@+id/btn_pip"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="18dp"
+                    android:background="@drawable/bg_circle_button"
+                    android:focusable="true"
+                    android:contentDescription="تصغير المشغل"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_player_pip"
+                    android:visibility="gone" />
+
                 <ImageButton
                     android:id="@+id/btn_lock"
                     android:layout_width="38dp"
@@ -543,6 +557,23 @@
         android:layout_height="72dp"
         android:layout_gravity="center"
         android:indeterminateTint="#FFE50914"
+        android:visibility="gone" />
+
+    <!-- وضع النت الضعيف: علاش الانتظار أطول شوية (نجمعوا احتياطي) مع النسبة -->
+    <TextView
+        android:id="@+id/tv_buffer_note"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="84dp"
+        android:background="@drawable/nat_osd_bg"
+        android:fontFamily="@font/tajawal_bold"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
         android:visibility="gone" />
 
     <!-- بطاقة القناة عند التنقل بين القنوات: الشعار والرقم والاسم وبرنامج الآن/التالي -->

@@ -9129,6 +9129,8 @@ body.screen-is-dashboard #dashboard-nav {
 .video-js .mz-watch-btn { cursor: pointer; width: auto !important; padding: 0 10px; font-size: 1.1em; display: inline-flex; align-items: center; gap: 4px; }
 .video-js .mz-watch-btn.active { color: #38bdf8; }
 .video-js .mz-watch-btn .mz-watch-label { font-size: 0.8em; font-weight: 700; }
+.video-js .mz-pip-btn { cursor: pointer; width: auto !important; padding: 0 10px; display: inline-flex; align-items: center; }
+.video-js .mz-pip-btn:hover { color: #38bdf8; }
 
 /* الشريط السفلي في الشاشة الرئيسية للمشغل: نفس ضبابية الشريط العلوي حتى تبقى الأزرار واضحة */
 body.screen-is-dashboard .dash-footer {

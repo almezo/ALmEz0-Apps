@@ -19,6 +19,16 @@
     // يتغيّر كلما استُبدلت مجموعة السجلات، ليعرف فهرس البصمات متى يُعاد بناؤه
     let allLogsStamp = 0;
     let currentFilterCategory = 'all';
+    let currentActorFilter = 'all'; // من قام بالحركة: يُجمع مع تبويب النوع
+
+    /** الفاعل: admin | staff | customer | visitor */
+    function actorOf(log) {
+        const u = log.user || {};
+        if (u.uid === ADMIN_TARGET_UID || u.role === 'admin') return 'admin';
+        if (!u.uid || u.role === 'visitor') return 'visitor';
+        if (u.role === 'staff') return 'staff';
+        return 'customer';
+    }
     let currentSearchQuery = '';
     let currentSelectedDate = null;
     let logsUnsubscribe = null;
@@ -36,6 +46,22 @@
     const dayLogsCache = {};
     const DAY_LOGS_LIMIT = 5000;
     const dayLogsTruncated = {}; // أيام وصلت حد الجلب: المعروض أحدث 5000 حركة فقط
+    const dayLogsFetchedAt = {}; // متى جُلب اليوم كاملاً (لكشف فجوة لو تجاوزت الحركات الجديدة نافذة البث الحي)
+
+    /** حالة الاتصال بجانب "آخر تحديث": متصل / بيانات محفوظة بلا اتصال / خطأ */
+    function setConnState(state, msg) {
+        const el = document.getElementById('socConnState');
+        if (!el) return;
+        if (state === 'live') { el.textContent = '🟢 متصل'; el.style.color = '#4ade80'; el.title = 'البث الحي متصل بالسيرفر'; }
+        else if (state === 'cache') { el.textContent = '🟡 بيانات محفوظة — بلا اتصال'; el.style.color = '#fbbf24'; el.title = 'المعروض من ذاكرة المتصفح؛ ينتظر رجوع الاتصال'; }
+        else { el.textContent = '🔴 خطأ في الاتصال'; el.style.color = '#f87171'; el.title = msg || ''; }
+    }
+
+    /** اليوم الحالي جُلب كاملاً ثم جاءت حركات جديدة أكثر من نافذة البث الحي: بينهما فجوة لا يغطيها أي منهما */
+    function todayCacheHasGap(key) {
+        if (!dayLogsCache[key] || !dayLogsFetchedAt[key] || !allLogs.length) return false;
+        return getLogMillis(allLogs[allLogs.length - 1]) > dayLogsFetchedAt[key];
+    }
     let dayLogsLoading = null;
 
     // =============================================
@@ -285,6 +311,7 @@
         logsUnsubscribe = logsRef.onSnapshot(function (snapshot) {
             const rulesAlertEl = document.getElementById('socRulesAlert');
             if (rulesAlertEl) rulesAlertEl.style.display = 'none';
+            setConnState(snapshot.metadata && snapshot.metadata.fromCache ? 'cache' : 'live');
 
             allLogs = [];
             snapshot.forEach(doc => {
@@ -306,6 +333,7 @@
             scheduleRenderTable();
         }, function (error) {
             console.warn('⚠️ Error on activity_logs stream:', error);
+            setConnState('error', error && error.message);
 
             if (useOrderBy && error && error.code !== 'permission-denied') {
                 console.warn('⚠️ Retrying activity_logs without orderBy...');
@@ -471,6 +499,13 @@
     function kpiSourceLogs() {
         const n = new Date();
         const todayKey = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
+        if (todayCacheHasGap(todayKey)) {
+            // أكثر من 500 حركة جديدة منذ جلب اليوم: نعيد جلبه بدل أن تنقص البطاقات بصمت
+            delete dayLogsCache[todayKey];
+            delete dayLogsFetchedAt[todayKey];
+            if (currentSelectedDate === todayKey) setTimeout(loadSelectedDay, 0);
+            return allLogs;
+        }
         const full = dayLogsCache[todayKey];
         if (!full) return allLogs;
         const oldestLive = allLogs.length ? getLogMillis(allLogs[allLogs.length - 1]) : Infinity;
@@ -498,11 +533,16 @@
         return allLogs;
     }
 
-    async function loadSelectedDay() {
-        if (!currentSelectedDate || dayLogsCache[currentSelectedDate]) return;
+    /** يرجع true عند نجاح الجلب أو عدم الحاجة إليه، وfalse عند الفشل (حتى لا يُعلن زر التحديث نجاحاً وهمياً) */
+    async function loadSelectedDay(opts) {
+        // التحديث اليدوي: قراءة مؤكدة من السيرفر (لا من ذاكرة المتصفح)، ورسالة الخطأ يعرضها الزر وحده
+        const fromServer = !!(opts && opts.fromServer);
+        const quiet = !!(opts && opts.quiet);
+        if (!currentSelectedDate || dayLogsCache[currentSelectedDate]) return true;
         // اليوم الحالي لا يحتاج جلباً إلا إن تجاوز نافذة البث الحي (تنبيه الاقتطاع يدل عليه)
-        if (isTodaySelected() && !isLiveTruncatedToday()) return;
-        if (typeof db === 'undefined' || !db) return;
+        if (isTodaySelected() && !isLiveTruncatedToday()) return true;
+        if (typeof db === 'undefined' || !db) return false;
+        let ok = false;
         const key = currentSelectedDate;
         const start = selectedDayStart();
         const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
@@ -514,20 +554,24 @@
                 .where('timestamp', '<', end)
                 .orderBy('timestamp', 'desc')
                 .limit(DAY_LOGS_LIMIT)
-                .get();
+                .get(fromServer ? { source: 'server' } : undefined);
+            if (fromServer && snap.metadata && snap.metadata.fromCache) throw new Error('النتيجة من ذاكرة المتصفح لا من السيرفر');
             const list = [];
             snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));
             dayLogsCache[key] = list;
             dayLogsTruncated[key] = list.length >= DAY_LOGS_LIMIT;
+            dayLogsFetchedAt[key] = Date.now();
+            ok = true;
         } catch (e) {
             console.warn('تعذر جلب سجلات اليوم المحدد:', e);
-            if (typeof showToast === 'function') showToast('تعذر جلب سجلات هذا اليوم: ' + e.message, 'error');
+            if (!quiet && typeof showToast === 'function') showToast('تعذر جلب سجلات هذا اليوم: ' + e.message, 'error');
         } finally {
             if (dayLogsLoading === key) dayLogsLoading = null;
             // جلب اليوم الحالي كاملاً يغيّر أرقام البطاقات أيضاً
             updateKpiMetrics();
             renderLogsTable();
         }
+        return ok;
     }
 
     /**
@@ -541,7 +585,7 @@
         if (ua) {
             const isApp = d.appPlatform === 'android_app' || /ALmEz0-Android|Capacitor/i.test(ua);
             const isPc = d.appPlatform === 'windows_app' || /Electron|ALmEz0-PC/i.test(ua);
-            const isTv = /tv|smart-tv|smarttv|googletv|crkey|bravia|aft|mibox|tx9|box|webos|tizen/i.test(ua);
+            const isTv = /tv|smart-tv|smarttv|googletv|crkey|bravia|aft|mibox|tx9|box|webos|tizen|stb|receiver/i.test(ua) || /TV Box|شاشة/.test(d.type || '');
             if (unknown(d.os)) {
                 if (/android/i.test(ua)) d.os = 'Android';
                 else if (/iphone/i.test(ua)) d.os = 'iOS (iPhone)';
@@ -594,6 +638,7 @@
 
     function getFilteredLogs() {
         return sourceLogs().filter(log => {
+            if (currentActorFilter !== 'all' && actorOf(log) !== currentActorFilter) return false;
             // 1. فلترة التبويبات
             if (currentFilterCategory === 'security') {
                 if (!isSecurityThreat(log)) return false;
@@ -616,10 +661,9 @@
                     log.category === 'customer' || log.category === 'account';
                 if (!isCustomerLog) return false;
             } else if (currentFilterCategory === 'visitor') {
-                // يشمل الزوار غير المسجلين وجميع حركات التصفح العامة والزيارات
-                const isVisitorLog = log.category === 'visitor' ||
-                    !log.user || log.user.role === 'visitor' ||
-                    (log.action && /home_view|browse|view|click|download|page_view/i.test(log.action));
+                // الزوار = من لم يسجّل دخوله فقط. كان يشمل أي حركة تصفح أو ضغط حتى من العملاء
+                // والمدير، فيختلط الفاعلون. تصفح العميل المسجّل يظهر في تبويب العملاء.
+                const isVisitorLog = !log.user || !log.user.uid || log.user.role === 'visitor';
                 if (!isVisitorLog) return false;
             } else if (currentFilterCategory === 'sales') {
                 // المبيعات والطلبات وعمليات الشراء وفتح السلة وطلبات التجربة
@@ -1581,9 +1625,8 @@
             closeLogDetailsModal();
             renderLogsTable();
             renderBannedModalContent();
-            showToast(res && res.authDisabled === false
-                ? '⚠️ سُجّل الإيقاف، لكن حساب الدخول غير موجود في Firebase Auth (ربما حُذف سابقاً)'
-                : '⛔ تم إيقاف الحساب ' + (userName || '') + ' وإنهاء جلساته', res && res.authDisabled === false ? 'info' : 'success', 6000);
+            const m = window.mzBanResultMessage ? window.mzBanResultMessage(res, userName) : { text: '⛔ تم إيقاف الحساب', type: 'success' };
+            showToast(m.text, m.type, m.type === 'success' ? 6000 : 10000);
         } catch (err) {
             console.error('فشل إيقاف الحساب:', err);
             showToast('❌ تعذر إيقاف الحساب: ' + (err && err.message ? err.message : 'خطأ غير معروف'), 'error', 7000);
@@ -2145,7 +2188,7 @@
         const isConfirmed = await showConfirm(
             'سيتم حذف كل سجلات الرصد نهائياً من قاعدة البيانات.' +
             '\n\nالظاهر حالياً في الصفحة: ' + known.toLocaleString() + ' حركة، والحذف يشمل كل ما في قاعدة البيانات وليس المعروض فقط.' +
-            '\n\nالتنظيف التلقائي في السيرفر يحذف ما هو أقدم من 60 يوماً وحده، فلا حاجة لهذا الزر إلا لمحو السجل بالكامل.',
+            '\n\nالتنظيف التلقائي في السيرفر يحذف وحده حسب نوع الحركة (التصفح 30 يوماً، الدخول 90، الأمن والمال 180، والباقي 60)، فلا حاجة لهذا الزر إلا لمحو السجل بالكامل.',
             { title: 'حذف كل سجلات الرصد' }
         );
         if (!isConfirmed) return;
@@ -2170,6 +2213,9 @@
             const totalDeleted = (res && res.data && res.data.deleted) || 0;
             allLogs = [];
             allLogsStamp++;
+            // الأيام المجلوبة من التقويم كانت تبقى في الذاكرة فتظهر سجلات محذوفة وأرقام قديمة
+            Object.keys(dayLogsCache).forEach(k => { delete dayLogsCache[k]; delete dayLogsTruncated[k]; delete dayLogsFetchedAt[k]; });
+            updateKpiMetrics();
             renderLogsTable();
 
             if (totalDeleted === 0) {
@@ -2220,13 +2266,25 @@
         try {
             // 1. إذا كان المدير يتصفح يوماً محدداً من التقويم
             if (currentSelectedDate && (!isTodaySelected() || dayLogsCache[currentSelectedDate])) {
+                const keepOld = dayLogsCache[currentSelectedDate];
                 delete dayLogsCache[currentSelectedDate];
-                await loadSelectedDay();
+                if (!(await loadSelectedDay({ fromServer: true, quiet: true }))) {
+                    // فشل الجلب: نرجّع المعروض السابق بدل جدول فارغ، ولا نغيّر وقت آخر تحديث
+                    if (keepOld && !dayLogsCache[currentSelectedDate]) dayLogsCache[currentSelectedDate] = keepOld;
+                    renderLogsTable();
+                    throw new Error('تعذر جلب سجلات هذا اليوم من السيرفر');
+                }
             } else {
-                // 2. البث المباشر لحظي أصلاً: لا نعيد جلب السجلات (كان كل ضغط يكلّف ~3000 قراءة)،
-                //    ونعيد تشغيل المستمع فقط إن كان متوقفاً (بعد خطأ أو حذف).
-                if (!logsUnsubscribe) startRealtimeLogsFeed();
+                // 2. البث المباشر لحظي أصلاً، فلا نعيد جلب 500 سجل. لكن نتحقق فعلاً من السيرفر بقراءة
+                //    واحدة (أحدث حركة): لو لا تطابق ما عندنا فالمستمع متأخر أو منقطع فنعيد تشغيله.
+                //    كان الزر يقول "تم التحديث" دون أي اتصال بالسيرفر.
+                if (typeof db === 'undefined' || !db) throw new Error('قاعدة البيانات غير متاحة');
+                const latest = await db.collection('activity_logs').orderBy('timestamp', 'desc').limit(1).get({ source: 'server' });
+                const latestId = latest.empty ? null : latest.docs[0].id;
+                const haveId = allLogs.length ? allLogs[0].id : null;
+                if (!logsUnsubscribe || latestId !== haveId) startRealtimeLogsFeed();
                 if (!lockoutsUnsubscribe) startLockoutsFeed();
+                setConnState('live');
                 updateKpiMetrics();
             }
 
@@ -2244,6 +2302,7 @@
             }
         } catch (err) {
             console.error('Error during manual feed refresh:', err);
+            setConnState('error', err && err.message);
             if (typeof showToast === 'function') {
                 showToast('⚠️ تعذر تحديث السجلات: ' + (err.message || 'خطأ غير معروف'), 'error', 4000);
             }
@@ -2266,6 +2325,15 @@
                 renderLogsTable();
             });
         });
+
+        const actorSel = document.getElementById('socActorFilter');
+        if (actorSel) {
+            actorSel.addEventListener('change', function () {
+                currentActorFilter = this.value || 'all';
+                currentPage = 1;
+                renderLogsTable();
+            });
+        }
 
         // البحث النصي
         const searchInput = document.getElementById('logSearchInput');

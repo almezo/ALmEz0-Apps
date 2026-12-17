@@ -252,6 +252,20 @@ public final class Store {
      * نمط الجهاز ("touch" أو "tv"). يُقرأ من السياق المُمرَّر مباشرة (وليس من سياق التطبيق)
      * لأنه يُستدعى داخل attachBaseContext قبل اكتمال تهيئة الشاشة.
      */
+    /** هل اختار المستخدم نمط الجهاز بنفسه (لمس أو ريموت)، أم ما زال على الكشف التلقائي؟ */
+    public static boolean hasChosenDeviceMode(Context ctx) {
+        try {
+            return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains("device_mode");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** نمط التلفاز/الريموت كما اختاره المستخدم (وإلا الكشف التلقائي). مصدر واحد لكل الشاشات والمشغل. */
+    public static boolean isTvMode(Context ctx) {
+        return "tv".equals(deviceMode(ctx));
+    }
+
     public static String deviceMode(Context ctx) {
         String def = BaseActivity.isTvDevice(ctx) ? "tv" : "touch";
         try {

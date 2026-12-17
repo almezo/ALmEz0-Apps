@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openExternal: (url) => ipcRenderer.send('open-external', url),
     // أزرار التحكم بالنافذة في الصفحة (ملء الشاشة يخفي شريط عنوان ويندوز)
     minimizeWindow: () => ipcRenderer.send('window-minimize'),
+    focusWindow: () => ipcRenderer.send('window-focus'),
     maximizeWindow: () => ipcRenderer.send('window-maximize'),
     toggleFullScreen: () => ipcRenderer.send('window-toggle-fullscreen'),
     isMaximized: () => ipcRenderer.invoke('is-maximized'),
