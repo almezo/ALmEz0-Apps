@@ -1,0 +1,218 @@
+/**
+ * أرقام جودة البث الحقيقية (مركز العملاء ← «جودة البث»).
+ *
+ * - playerStats: المشغل (أندرويد وكمبيوتر) يبعت ملخص كل مشاهدة بعد ما تخلص: النوع (مباشر/فيلم/مسلسل)،
+ *   الوضع (عادي/نت ضعيف)، قداش اتفرج، كم مرة قطّع وقداش وقف، وقت الفتح، فشل التشغيل، وكم ثانية كان
+ *   البث يوصل أبطأ من القناة. بلا يوزرنيم ولا رقم ولا IP محفوظ: السيرفر يجمّعها في عدّادات يومية لكل
+ *   سيرفر (وثيقة واحدة لكل يوم وسيرفر في player_stats)، والـ IP يُستعمل لحد الاستخدام فقط.
+ * - adminStreamStats: للمدير وحده، يقرأ عدّادات آخر أيام ويرجّع الملخص جاهز للعرض.
+ *
+ * player_stats مغلقة أمام الأجهزة (لا قراءة ولا كتابة في firestore.rules): الكتابة والقراءة من هنا فقط.
+ */
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+
+const KINDS = ["live", "movie", "series"];
+const DEVICES = ["phone", "tv", "desktop", "web"];
+const NETS = ["wifi", "eth", "cell", "other"];
+const MAX_SESSIONS = 20;
+const IP_DAILY_LIMIT = 400;
+/** أقل من كذا ثانية مشاهدة = تقليب قنوات، ما ينحسبش (إلا لو فشل التشغيل) */
+const MIN_PLAY_SEC = 20;
+
+function libyaDay(ms) {
+    return new Date(ms + 2 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function num(v, max) {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0) return 0;
+    return Math.min(Math.round(n), max);
+}
+
+/** مفتاح ثابت لاسم القناة/الفيلم داخل الوثيقة (FNV-1a) */
+function titleKey(t) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) {
+        h ^= t.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return "c" + h.toString(36);
+}
+
+/** ملخص مشاهدة واحدة بعد التنظيف، أو null لو ما تنحسبش */
+function cleanSession(s) {
+    if (!s || typeof s !== "object") return null;
+    const kind = KINDS.includes(s.kind) ? s.kind : null;
+    if (!kind) return null;
+    const play = num(s.play, 6 * 3600);
+    const failed = s.failed === true && play < MIN_PLAY_SEC;
+    if (play < MIN_PLAY_SEC && !failed) return null;
+    const title = String(s.title == null ? "" : s.title).replace(/\s+/g, " ").trim().slice(0, 80);
+    const stallMs = num(s.stallMs, play * 1000 + 10 * 60 * 1000);
+    return {
+        kind,
+        mode: s.mode === "weak" ? "weak" : "normal",
+        title,
+        play,
+        failed,
+        busy: s.busy === true,
+        // مستحيل أكثر من تقطيعة كل 3 ثواني: سقف يحمي الأرقام من جهاز خربان أو عابث
+        stalls: num(s.stalls, Math.min(2000, Math.floor(play / 3) + 5)),
+        stallSec: Math.round(stallMs / 1000),
+        startMs: s.startMs > 0 ? num(s.startMs, 120000) : 0,
+        lowArr: num(s.lowArr, play + 600),
+        arrSec: num(s.arrSec, play + 600),
+        reconn: num(s.reconn, 200),
+        weakSec: num(s.weakSec, play + 600),
+        ts: s.ts === true
+    };
+}
+
+module.exports = function (deps) {
+    const { AI_ADMIN_UID, logger, logClientIp, logEnforceQuota } = deps;
+
+    const playerStats = onCall(async (request) => {
+        const d = request.data || {};
+        const list = Array.isArray(d.sessions) ? d.sessions.slice(0, MAX_SESSIONS) : [];
+        const sessions = list.map(cleanSession).filter(Boolean);
+        if (!sessions.length) return { ok: true, kept: 0 };
+
+        const ip = logClientIp(request);
+        if (ip && !(await logEnforceQuota("ps_" + ip.replace(/[.:]/g, "_"), IP_DAILY_LIMIT))) {
+            return { ok: false, reason: "quota" };
+        }
+
+        const srvCode = String(d.serverCode || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) || "unknown";
+        const srvName = String(d.server || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        const device = DEVICES.includes(d.device) ? d.device : "web";
+        const net = NETS.includes(d.net) ? d.net : "other";
+        const ver = String(d.appVersion || "").replace(/[^0-9.]/g, "").slice(0, 12).replace(/\./g, "_") || "0";
+        const day = libyaDay(Date.now());
+        const inc = FieldValue.increment;
+
+        // نجمّعوا الدفعة كاملة في الذاكرة، ثم كتابة وحدة بزيادات (بلا قراءة)
+        const b = {}, ch = {}, nets = {}, vers = {};
+        const add = (o, k, v) => { if (v) o[k] = (o[k] || 0) + v; };
+        for (const s of sessions) {
+            const bk = s.kind + "_" + s.mode + "_" + device;
+            const t = b[bk] || (b[bk] = {});
+            add(t, "n", 1);
+            add(t, "play", s.play);
+            add(t, "stalls", s.stalls);
+            add(t, "stallSec", s.stallSec);
+            add(t, "failed", s.failed ? 1 : 0);
+            add(t, "busy", s.busy ? 1 : 0);
+            if (s.startMs) { add(t, "startN", 1); add(t, "startSum", s.startMs); }
+            add(t, "lowArr", s.lowArr);
+            add(t, "arrSec", s.arrSec);
+            add(t, "reconn", s.reconn);
+            add(t, "weakSec", s.weakSec);
+            add(t, "ts", s.ts ? 1 : 0);
+
+            if (s.title) {
+                const ck = titleKey(s.kind + ":" + s.title.toLowerCase());
+                const c = ch[ck] || (ch[ck] = { name: s.title, kind: s.kind });
+                add(c, "n", 1);
+                add(c, "play", s.play);
+                add(c, "stalls", s.stalls);
+                add(c, "stallSec", s.stallSec);
+                add(c, "failed", s.failed ? 1 : 0);
+                add(c, "lowArr", s.lowArr);
+                add(c, "arrSec", s.arrSec);
+            }
+            const nt = nets[net] || (nets[net] = {});
+            add(nt, "n", 1);
+            add(nt, "play", s.play);
+            add(nt, "stalls", s.stalls);
+            add(vers, ver, 1);
+        }
+
+        const toInc = (o) => {
+            const r = {};
+            for (const k of Object.keys(o)) r[k] = typeof o[k] === "number" ? inc(o[k]) : o[k];
+            return r;
+        };
+        const doc = {
+            day, serverCode: srvCode, updatedAt: FieldValue.serverTimestamp(),
+            b: {}, ch: {}, net: {}, ver: {}
+        };
+        if (srvName) doc.server = srvName;
+        for (const k of Object.keys(b)) doc.b[k] = toInc(b[k]);
+        for (const k of Object.keys(ch)) doc.ch[k] = toInc(ch[k]);
+        for (const k of Object.keys(nets)) doc.net[k] = toInc(nets[k]);
+        for (const k of Object.keys(vers)) doc.ver[k] = inc(vers[k]);
+
+        const ref = getFirestore().collection("player_stats").doc(day + "__" + srvCode + "__" + device);
+        try {
+            await ref.set(doc, { merge: true });
+        } catch (e) {
+            // الوثيقة اليومية وصلت حدها (1 ميجا) من كثرة أسماء القنوات: العدّادات العامة أهم من القائمة
+            logger.warn("playerStats write failed, retrying without channels", { err: String(e && e.message || e) });
+            delete doc.ch;
+            await ref.set(doc, { merge: true });
+        }
+        return { ok: true, kept: sessions.length };
+    });
+
+    const adminStreamStats = onCall({ timeoutSeconds: 60 }, async (request) => {
+        if (!request.auth) throw new HttpsError("unauthenticated", "غير مصرح.");
+        const db = getFirestore();
+        const uid = request.auth.uid;
+        const isAdmin = uid === AI_ADMIN_UID || (await db.collection("admins").doc(uid).get()).exists;
+        if (!isAdmin) throw new HttpsError("permission-denied", "هذه الصفحة للمدير فقط.");
+
+        const days = Math.max(1, Math.min(30, Number((request.data || {}).days) || 7));
+        const from = libyaDay(Date.now() - (days - 1) * 86400000);
+        const snap = await db.collection("player_stats").where("day", ">=", from).get();
+
+        const FIELDS = ["n", "play", "stalls", "stallSec", "failed", "busy", "startN", "startSum", "lowArr", "arrSec", "reconn", "weakSec", "ts"];
+        const zero = () => { const z = {}; for (const k of FIELDS) z[k] = 0; return z; };
+        // الأرقام بس (code/name/kind... نصوص ما تنجمعش)
+        const sum = (into, o) => { for (const k of FIELDS) into[k] += Number(o && o[k]) || 0; };
+        const total = zero();
+        const servers = {}, buckets = {}, channels = {}, nets = {}, vers = {}, perDay = {};
+        snap.forEach((docSnap) => {
+            const v = docSnap.data() || {};
+            const sk = v.serverCode || "unknown";
+            const srv = servers[sk] || (servers[sk] = Object.assign({ code: sk, name: v.server || "", normal: zero(), weak: zero() }, zero()));
+            if (v.server) srv.name = v.server;
+            const dayRow = perDay[v.day] || (perDay[v.day] = zero());
+            for (const [bk, t] of Object.entries(v.b || {})) {
+                const [kind, mode, device] = bk.split("_");
+                sum(total, t);
+                sum(srv, t);
+                sum(mode === "weak" ? srv.weak : srv.normal, t);
+                sum(dayRow, t);
+                const key = kind + "_" + mode + "_" + device;
+                sum(buckets[key] || (buckets[key] = Object.assign({ kind, mode, device }, zero())), t);
+            }
+            for (const [ck, c] of Object.entries(v.ch || {})) {
+                const row = channels[ck] || (channels[ck] = { name: c.name || "", kind: c.kind || "", servers: {}, n: 0, play: 0, stalls: 0, stallSec: 0, failed: 0, lowArr: 0, arrSec: 0 });
+                if (c.name) row.name = c.name;
+                row.servers[sk] = 1;
+                for (const k of ["n", "play", "stalls", "stallSec", "failed", "lowArr", "arrSec"]) row[k] += Number(c[k]) || 0;
+            }
+            for (const [nk, t] of Object.entries(v.net || {})) {
+                const row = nets[nk] || (nets[nk] = { n: 0, play: 0, stalls: 0 });
+                for (const k of ["n", "play", "stalls"]) row[k] += Number(t[k]) || 0;
+            }
+            for (const [vk, n] of Object.entries(v.ver || {})) vers[vk.replace(/_/g, ".")] = (vers[vk.replace(/_/g, ".")] || 0) + (Number(n) || 0);
+        });
+
+        // أسوأ القنوات/الأفلام: اللي اتفرج عليها 10 دقائق على الأقل، مرتبة بالتقطيع في الساعة
+        const chList = Object.values(channels).map((c) => Object.assign(c, { servers: Object.keys(c.servers) }));
+        const worst = chList.filter((c) => c.play >= 600)
+            .sort((a, b) => (b.stalls / b.play) - (a.stalls / a.play)).slice(0, 25);
+        const failing = chList.filter((c) => c.failed > 0)
+            .sort((a, b) => b.failed - a.failed).slice(0, 25);
+        logger.info("adminStreamStats", { uid, days, docs: snap.size });
+        return {
+            days, from, docs: snap.size, total,
+            servers: Object.values(servers), buckets: Object.values(buckets),
+            perDay, nets, vers, worst, failing
+        };
+    });
+
+    return { functions: { playerStats, adminStreamStats } };
+};

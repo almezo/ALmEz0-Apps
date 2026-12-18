@@ -27,6 +27,11 @@ public final class DebugServers {
         return "http://10.0.2.2:8765/playerPing";
     }
 
+    /** أرقام جودة البث إلى سيرفر الاختبار بدل playerStats الحقيقي. */
+    public static String statsUrl() {
+        return "http://127.0.0.1:8765/playerStats";
+    }
+
     /** حركات المشغل الأصلي (الرادار) إلى سيرفر الاختبار بدل logEvent الحقيقي. */
     public static String logEventUrl() {
         return "http://10.0.2.2:8765/logEvent";

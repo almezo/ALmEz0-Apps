@@ -24,7 +24,7 @@ function run(userAgent, maxTouchPoints, options = {}) {
     };
     vm.runInNewContext(source, {
         window, document, screen: window.screen,
-        location: {pathname:'/player.html'}, Date: {now: () => now},
+        location: {pathname: options.website ? '/index.html' : '/player.html'}, Date: {now: () => now},
         navigator: Object.assign({userAgent,maxTouchPoints}, options.nav || {}),
         getComputedStyle: el => el.style,
         localStorage: {
@@ -36,9 +36,11 @@ function run(userAgent, maxTouchPoints, options = {}) {
     if (!options.blocked) assert.equal(storage.has('mz.site.performance'), false);
     return {
         api: window.MizoDisplay, mode: () => props['data-site-performance'],
-        sample(step) {
+        economy: () => 'data-site-economy' in props,
+        key: key => events.keydown[0]({key}),
+        sample(step, type = 'scroll') {
             now += 7000;
-            events.scroll[0]();
+            events[type][0]();
             while (frames.length) frames.shift()(now += step);
         }
     };
@@ -83,6 +85,37 @@ assert.equal(slow.mode(),'lite');
 for (let i=0;i<6;i++) video.sample(60);
 assert.equal(video.mode(),'full');
 console.log('PASS detection, old settings, optional storage, input independence and repeated slow frames');
+
+const browser = (ua, nav = {}, options = {}) => run(ua, 0, {website:true, media:mouse, nav, ...options});
+const masked = browser('Linux x86_64', {userAgentData:{platform:'Android'}});
+assert.equal(masked.mode(),'lite');
+assert.equal(masked.api.mayUseScreenKeyboard(),true);
+assert.equal(browser('Linux x86_64',{deviceMemory:2}).mode(),'lite');
+assert.equal(browser('Linux x86_64',{hardwareConcurrency:2}).mode(),'lite');
+assert.equal(browser('Android Mobile',{}, {screen:{width:1280,height:720,orientation:{angle:90}}}).mode(),'lite');
+assert.equal(browser('Linux x86_64',{deviceMemory:1},{blocked:true}).economy(),true);
+assert.equal(browser('Linux x86_64',{hardwareConcurrency:1}).economy(),true);
+assert.equal(browser('Windows NT 10.0',{deviceMemory:2}).api.mayUseScreenKeyboard(),false);
+assert.equal(run('Android 14',5,{website:true,media:finger,nav:{deviceMemory:8,hardwareConcurrency:8}}).mode(),'full');
+assert.equal(browser('Electron/44.0',{deviceMemory:1}).mode(),'full');
+assert.equal(browser('Android TV',{deviceMemory:1},{bridge:{isPhysicalTv:()=>true}}).economy(),false);
+const arm = browser('Linux armv8l');
+assert.equal(arm.mode(),'full');
+for(const key of ['ArrowDown','ArrowDown','ArrowRight','Enter']) arm.key(key);
+assert.equal(arm.mode(),'lite');
+assert.equal(arm.api.mayUseScreenKeyboard(),true);
+const pc = browser('Windows NT 10.0');
+for(const key of ['ArrowDown','ArrowDown','ArrowRight','Enter']) pc.key(key);
+assert.equal(pc.mode(),'full');
+for(let i=0;i<3;i++) pc.sample(60,'input');
+assert.equal(pc.mode(),'lite');
+assert.equal(pc.economy(),false);
+for(let i=0;i<3;i++) pc.sample(60);
+assert.equal(pc.economy(),true);
+const activeVideo = browser('Android TV',{}, {playing:true});
+for(let i=0;i<6;i++) activeVideo.sample(60);
+assert.equal(activeVideo.economy(),false);
+console.log('PASS browser resources, masked TVs, remote, typing delays, economy and app isolation');
 
 function box(x,y,cls='',w=50,h=50) {
     return {

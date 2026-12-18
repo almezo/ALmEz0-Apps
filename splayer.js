@@ -2954,6 +2954,7 @@ function playStream(id, type, extension, name, icon) {
                 playerEl.insertAdjacentHTML('beforeend', topBarHtml);
                 if (window.MizoMoments && type !== 'live') window.MizoMoments.attach(player, playerEl, currentStreamInfo || { id, type, extension, name, icon });
                 if (window.MizoMatches && window.MizoMatches.attachPlayer && type === 'live') window.MizoMatches.attachPlayer(playerEl, name);
+                if (window.MizoStreamStats) window.MizoStreamStats.content(type, name, playUrl);
                 if (window.MizoConnHealth) window.MizoConnHealth.attach(player, playUrl, type === 'live');
                 if (window.MizoWatchMode) window.MizoWatchMode.attach(player, playUrl, type === 'live');
 
@@ -3286,6 +3287,7 @@ function playStream(id, type, extension, name, icon) {
                     if (seekRecoveryCount < SEEK_RECOVERY_DELAYS.length) {
                         const wait = SEEK_RECOVERY_DELAYS[seekRecoveryCount++];
                         console.warn(`[SeekRecovery] Attempt #${seekRecoveryCount} after ${wait}ms`);
+                        try { if (window.MizoStreamStats) window.MizoStreamStats.reconnect(); } catch (e) { }
 
                         if (typeof showToast === 'function') {
                             showToast(midSeek ? 'جاري استكمال البث وتجاوز انقطاع التقديم...' : 'انقطع الاتصال، جاري إعادة الاتصال تلقائياً...', 'info', 2000);
@@ -3402,6 +3404,7 @@ function playStream(id, type, extension, name, icon) {
                 initSelectedPlayer(urlQueue[currentTryIndex]);
             } else {
                 console.error("تم استنفاد جميع المحاولات والروابط.");
+                try { if (window.MizoStreamStats) window.MizoStreamStats.failed(busyRetries > 0); } catch (e) { }
                 if (window.hlsInstance) {
                     try { window.hlsInstance.destroy(); } catch (e) { }
                     window.hlsInstance = null;
@@ -4989,6 +4992,7 @@ function mzNoteStoppedWatching() {
 
 function closeFullscreenPlayer(isFromPopState = false) {
     try { mzNoteStoppedWatching(); } catch (e) { }
+    try { if (window.MizoStreamStats) window.MizoStreamStats.end(true); } catch (e) { }
     try { if (window.MizoPip) window.MizoPip.close(); } catch (e) { }
     try { if (window.MizoWatchMode) window.MizoWatchMode.endSession(); } catch (e) { }
     if (typeof mzCancelNextCountdown === 'function') mzCancelNextCountdown();
@@ -5075,6 +5079,7 @@ document.addEventListener('webkitfullscreenchange', () => {
 
 function closeLivePlayer(clearSaved = true) {
     try { mzNoteStoppedWatching(); } catch (e) { }
+    try { if (window.MizoStreamStats) window.MizoStreamStats.end(true); } catch (e) { }
     try { if (window.MizoPip) window.MizoPip.close(); } catch (e) { }
     try { if (window.MizoWatchMode) window.MizoWatchMode.endSession(); } catch (e) { }
     clearTimeout(mizoPlayAdjacent.pending);
@@ -7669,7 +7674,10 @@ window.MizoConnHealth = (function () {
     }
     function closeEp(now) {
         const l = episodes[episodes.length - 1];
-        if (l && !l.end) l.end = Math.max(now, l.start + 1);
+        if (l && !l.end) {
+            l.end = Math.max(now, l.start + 1);
+            try { if (window.MizoStreamStats) window.MizoStreamStats.stall(l.end - l.start); } catch (e) { }
+        }
     }
     function stallingNow() {
         const l = episodes[episodes.length - 1];
@@ -7787,6 +7795,7 @@ window.MizoConnHealth = (function () {
         }
         // تحرك فعلي (مش دفعات hls.js الصغيرة 0.1 ثانية اللي يحاول بيها يفك التعليق)
         if (t - st.lastT >= 0.2) {
+            if (!st.played) { try { if (window.MizoStreamStats) window.MizoStreamStats.firstFrame(); } catch (e) { } }
             st.played = true;
             st.lastT = t; st.lastAdvanceAt = now;
             st.waitingSince = 0;
@@ -7861,6 +7870,10 @@ window.MizoConnHealth = (function () {
         st.mbps = measureMbps(player, v);
         const k = verdict(v);
         const r = arrivalRatio();
+        try {
+            if (window.MizoStreamStats) window.MizoStreamStats.tick(st.played && !v.paused && !v.ended && !stallingNow(),
+                !!(window.MizoWatchMode && window.MizoWatchMode.isWeak()), !!window.mpegtsInstance, st.live ? r : -1);
+        } catch (e) { }
         // لسه يفتح: علامة رمادية «جاري الفتح» بدل «متذبذب»/«ممتاز» قبل ما تطلع أول صورة
         // (وبعد 12 ثانية من غير تشغيل نرجعوا للحكم العادي)
         const opening = k !== 2 && !st.played
@@ -7916,6 +7929,156 @@ window.MizoConnHealth = (function () {
         attach, detach, stallsWithin, stalledMsWithin, stallingNow, arrivalRatio,
         isLive: () => !!(st && st.live)
     };
+})();
+
+// =========================================================================
+// أرقام جودة البث الحقيقية (نفس StreamStats في مشغل أندرويد)
+// =========================================================================
+/*
+ * ملخص كل مشاهدة: النوع، الوضع (عادي/نت ضعيف)، قداش اتفرج، كم مرة قطّع وقداش وقف، وقت الفتح،
+ * فشل التشغيل، وكم ثانية كان البث يوصل أبطأ من القناة. بلا يوزرنيم: يتجمع في قائمة محلية ويتبعت
+ * دفعة وحدة لـ playerStats (عند 8 مشاهدات أو عند إغلاق المشغل)، والسيرفر يحوّله لعدّادات يومية.
+ */
+window.MizoStreamStats = (function () {
+    const QKEY = 'mz_stream_stats_q';
+    const MAX_Q = 40;
+    let cur = null;
+    let sending = false;
+    let lastSendAt = 0;
+
+    function readQ() {
+        try { const q = JSON.parse(localStorage.getItem(QKEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; }
+    }
+    function writeQ(q) {
+        try { localStorage.setItem(QKEY, JSON.stringify(q.slice(-MAX_Q))); } catch (e) { }
+    }
+    function serverNow() {
+        let name = '';
+        try { name = (JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}')).name || ''; } catch (e) { }
+        const code = (typeof state !== 'undefined' && state && state.serverCode) || '';
+        return { code: String(code), name: String(name || code) };
+    }
+    function deviceNow() {
+        if (window.electronAPI || /Electron/i.test(navigator.userAgent)) return 'desktop';
+        if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return 'phone';
+        return 'web';
+    }
+    function netNow() {
+        const c = navigator.connection;
+        const t = c && c.type;
+        if (t === 'wifi') return 'wifi';
+        if (t === 'ethernet') return 'eth';
+        if (t === 'cellular') return 'cell';
+        return 'other';
+    }
+
+    /** بداية مشاهدة جديدة (يُستدعى عند فتح أي رابط في المشغل) */
+    function content(kind, title, url) {
+        if (/^(file|blob):/i.test(String(url || ''))) { end(false); return; }
+        const k = kind === 'live' ? 'live' : (kind === 'series' ? 'series' : 'movie');
+        const t = String(title || '').slice(0, 80);
+        if (cur && cur.kind === k && cur.title === t) { cur.openAt = Date.now(); cur.lastTick = 0; return; } // رابط بديل لنفس المحتوى
+        end(false);
+        const srv = serverNow();
+        cur = {
+            kind: k, title: t, srv: srv.code, srvName: srv.name, openAt: Date.now(), lastTick: 0,
+            play: 0, stalls: 0, stallMs: 0, startMs: 0, first: false, lowArr: 0, arrSec: 0,
+            reconn: 0, weakSec: 0, tsSec: 0, failed: false, busy: false
+        };
+    }
+    /** كل نص ثانية من عدّاد حالة الاتصال */
+    function tick(playing, weak, ts, ratio) {
+        if (!cur) return;
+        const now = Date.now();
+        const dt = cur.lastTick ? Math.min(2000, now - cur.lastTick) / 1000 : 0;
+        cur.lastTick = now;
+        if (!dt || !playing) return;
+        cur.play += dt;
+        if (weak) cur.weakSec += dt;
+        if (ts) cur.tsSec += dt;
+        if (ratio >= 0) {
+            cur.arrSec += dt;
+            if (ratio < 0.9) cur.lowArr += dt;
+        }
+    }
+    function firstFrame() {
+        if (!cur || cur.first) return;
+        cur.first = true;
+        cur.startMs = Math.max(1, Date.now() - cur.openAt);
+    }
+    function stall(ms) {
+        if (!cur || !(ms > 0)) return;
+        cur.stalls++;
+        cur.stallMs += ms;
+    }
+    function reconnect() { if (cur) cur.reconn++; }
+    function failed(busy) {
+        if (!cur) return;
+        if (!cur.first) cur.failed = true;
+        if (busy) cur.busy = true;
+    }
+
+    /** نهاية المشاهدة الحالية: تدخل القائمة، وflushNow يبعت القائمة الآن */
+    function end(flushNow) {
+        const c = cur;
+        cur = null;
+        if (c) {
+            if (!c.first && Date.now() - c.openAt >= 15000) c.failed = true;
+            const play = Math.round(c.play);
+            if (play >= 20 || c.failed) {
+                const q = readQ();
+                q.push({
+                    srv: c.srv, srvName: c.srvName, dev: deviceNow(), net: netNow(),
+                    s: {
+                        kind: c.kind, mode: c.weakSec >= c.play / 2 && c.weakSec > 0 ? 'weak' : 'normal', title: c.title,
+                        play: play, stalls: c.stalls, stallMs: Math.round(c.stallMs), startMs: c.startMs,
+                        failed: c.failed, busy: c.busy, lowArr: Math.round(c.lowArr), arrSec: Math.round(c.arrSec),
+                        reconn: c.reconn, weakSec: Math.round(c.weakSec), ts: c.tsSec >= c.play / 2 && c.tsSec > 0
+                    }
+                });
+                writeQ(q);
+            }
+        }
+        if (flushNow || readQ().length >= 8) flush();
+    }
+
+    /** دفعة وحدة لكل سيرفر وجهاز (السيرفر يحفظ وثيقة يومية لكل سيرفر وجهاز) */
+    function flush() {
+        if (sending || typeof functions === 'undefined' || !functions || !navigator.onLine) return;
+        if (Date.now() - lastSendAt < 20000) return;
+        const q = readQ();
+        if (!q.length) return;
+        const head = q[0];
+        const batch = q.filter(x => x.srv === head.srv && x.dev === head.dev && x.net === head.net).slice(0, 20);
+        sending = true;
+        lastSendAt = Date.now();
+        let ver = '';
+        try { ver = window.MZ_APP_VERSION || (typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : ''); } catch (e) { }
+        const done = (drop) => {
+            sending = false;
+            if (!drop) return;
+            const sent = batch.map(x => JSON.stringify(x));
+            const left = readQ().filter(x => { const i = sent.indexOf(JSON.stringify(x)); if (i < 0) return true; sent.splice(i, 1); return false; });
+            writeQ(left);
+            if (left.length) setTimeout(() => { lastSendAt = 0; flush(); }, 3000);
+        };
+        try {
+            functions.httpsCallable('playerStats')({
+                serverCode: head.srv, server: head.srvName, device: head.dev, net: head.net,
+                appVersion: ver, sessions: batch.map(x => x.s)
+            }).then(() => done(true)).catch((e) => {
+                // انقطاع النت: نخلوها للمرة الجاية؛ رفض من السيرفر (بيانات/حد): نرميوها
+                const code = String((e && e.code) || '');
+                done(!/unavailable|internal|deadline|network/i.test(code));
+            });
+        } catch (e) { sending = false; }
+    }
+
+    // ما تبعتش لحظة الخروج (الطلب يموت مع الصفحة): القائمة محفوظة وتتبعت في الفتح الجاي
+    window.addEventListener('pagehide', () => { try { end(false); } catch (e) { } });
+    setTimeout(flush, 30000);
+
+    return { content, tick, firstFrame, stall, reconnect, failed, end, flush };
 })();
 
 // =========================================================================

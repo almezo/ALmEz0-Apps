@@ -235,25 +235,14 @@ public class MainActivity extends BridgeActivity {
     private void optimizeDisplayRefreshRate() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.view.Display display = getDisplay();
-                if (display != null) {
-                    android.view.Display.Mode[] modes = display.getSupportedModes();
-                    android.view.Display.Mode maxMode = null;
-                    for (android.view.Display.Mode mode : modes) {
-                        if (maxMode == null || mode.getRefreshRate() > maxMode.getRefreshRate()) {
-                            maxMode = mode;
-                        }
-                    }
-                    if (maxMode != null && maxMode.getRefreshRate() >= 60.0f) {
-                        WindowManager.LayoutParams params = getWindow().getAttributes();
-                        params.preferredDisplayModeId = maxMode.getModeId();
-                        getWindow().setAttributes(params);
-                    }
-                }
+                // نفس دقة الشاشة دايماً، التردد بس: كان يختار أول وضع 60Hz (غالباً 480p) فتنزل
+                // شاشة البوكس لـ 480p أول ما تفتح قناة (Mi Box S على شاشة سامسونج)
+                com.almezo.servers.nat.DisplayModes.preferHighRefreshSameResolution(this);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                boolean isTv = new NativePlayerBridge().isTvDevice();
+                // التلفاز/البوكس: وضع الشاشة يقرره النظام والمستخدم، ما نطلبوش تردد
+                if (com.almezo.servers.nat.BaseActivity.isTvDevice(this)) return;
                 WindowManager.LayoutParams params = getWindow().getAttributes();
-                params.preferredRefreshRate = isTv ? 60.0f : 120.0f;
+                params.preferredRefreshRate = 120.0f;
                 getWindow().setAttributes(params);
             }
         } catch (Throwable t) {

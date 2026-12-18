@@ -76,32 +76,66 @@
     }
 
     var device = identify();
-    // أي جهاز ضعيف (ذاكرة 2 جيجا أو أقل، أو معالج بنواتين) يشتغل خفيف مهما كان نوعه.
-    // تطبيق الكمبيوتر مستثنى: له إعدادات المشغل الخاصة.
-    var lowEnd = device[0] !== 'desktop' && (
-        (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
-        (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2));
+    // A desktop user agent can be a receiver with an air mouse. Never use the
+    // inferred control mode as an exemption from browser resource checks.
+    var website = !/(^|\/)player\.html$/i.test(location.pathname) &&
+        !window.AndroidNativeBridge && !window.electronAPI && !/\bElectron\//i.test(navigator.userAgent || '') &&
+        !(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    var memory = Number(navigator.deviceMemory) || 0;
+    var cores = Number(navigator.hardwareConcurrency) || 0;
+    var lowEnd = (website || device[0] !== 'desktop') &&
+        ((memory > 0 && memory <= 2) || (cores > 0 && cores <= 2));
+    var veryLow = website && ((memory > 0 && memory <= 1) || cores === 1);
+    var screenInfo = window.screen || {};
+    var wide = screenInfo.width > screenInfo.height && screenInfo.height >= 450;
+    var ua = navigator.userAgent || '';
+    var finger = media('(pointer: coarse)');
+    var fine = media('(any-pointer: fine)');
+    var androidClaim = /android/i.test(ua) || /android/i.test(navigator.platform || '') ||
+        (navigator.userAgentData && /android/i.test(navigator.userAgentData.platform || ''));
+    var modelHint = /\b(x96\w*|h96\w*|mxq\w*|t95\w*|s905\w*|rk3\d{2,3}|tvbox|amlogic|receiver)\b/i.test(ua);
+    var ambiguous = website && (device[0] === 'unknown' ||
+        (device[0] === 'desktop' && (androidClaim || modelHint || (wide && fine && !media('(any-hover: hover)')))) ||
+        (wide && androidClaim && !finger && !navigator.maxTouchPoints));
+    var remote = false, arrows = 0, lastArrow = 0, usedTouch = false;
+    var economyKey = 'mz.site.economy.until';
+    var economyUntil = website ? Number(read(economyKey)) || 0 : 0;
+    var economy = false;
     function readOverride() {
         var value = read(overrideKey);
         return value === 'lite' || value === 'full' ? value : null;
     }
     var forced = readOverride();
+    if (website) slowKey = 'mz.site.slow.until';
     var slowUntil = Number(read(slowKey)) || 0;
     var isPlayer = /\/player\.html$/i.test(location.pathname);
     var mode, reason;
     function apply() {
         reason = device[1];
+        economy = false;
         if (forced === 'lite' || forced === 'full') {
             mode = forced;
             reason = 'اختيار محلي من الدعم';
+        } else if (veryLow || economyUntil > Date.now()) {
+            economy = true;
+            mode = 'lite';
+            reason = veryLow ? 'موارد منخفضة جداً' : 'استمرار البطء بعد التخفيف';
         } else if (device[0] === 'tv') mode = 'lite';
         else if (lowEnd) {
             mode = 'lite';
-            reason = 'جهاز بذاكرة أو معالج محدود';
+            reason = 'ذاكرة أو معالج محدود حتى عند استخدام وضع الكمبيوتر';
+        } else if (remote || ambiguous) {
+            mode = 'lite';
+            reason = remote ? 'تنقل بالريموت مع مؤشرات جهاز شاشة' : 'معلومات الجهاز غير حاسمة';
         } else if (slowUntil > Date.now()) {
             mode = 'lite';
             reason = 'تكرّر بطء حركة الواجهة';
         } else mode = device[0] === 'unknown' ? 'balanced' : 'full';
+        if (website) {
+            root.setAttribute('data-site-browser', '');
+            if (economy) root.setAttribute('data-site-economy', '');
+            else root.removeAttribute('data-site-economy');
+        }
         root.setAttribute('data-site-performance', mode);
         if (mode === 'lite') root.setAttribute('data-skip-intro', '');
         else root.removeAttribute('data-skip-intro');
@@ -117,36 +151,64 @@
         return !document.querySelector('#livePlayerWrapper.is-playing, #fullscreenVideoModal:not(.hidden)');
     }
     function sample() {
-        if (sampling || forced || mode === 'lite' || document.hidden || Date.now() - lastSample < 6000 ||
+        if (sampling || forced || economy || (!website && mode === 'lite') || document.hidden || Date.now() - lastSample < 6000 ||
             !window.requestAnimationFrame || !idleVideo()) return;
         lastSample = Date.now();
         sampling = true;
+        var sampledMode = mode;
         var previous = 0, total = 0, late = 0;
         function frame(now) {
-            if (document.hidden || forced || (previous && now - previous > 250)) {
+            if (document.hidden || forced || mode !== sampledMode || (previous && now - previous > (website ? 1000 : 250))) {
                 sampling = false;
                 return;
             }
-            if (previous && now - previous > 48) late++;
+            if (previous && now - previous > 48) late += website && now - previous > 200 ? 3 : 1;
             previous = now;
             if (++total < 16) return requestAnimationFrame(frame);
             sampling = false;
             if (!idleVideo()) return;
             failures = late >= 6 ? failures + 1 : 0;
             if (failures >= 3) {
-                slowUntil = Date.now() + 86400000;
-                save(slowKey, String(slowUntil));
+                failures = 0;
+                if (website && mode === 'lite') {
+                    economyUntil = Date.now() + 86400000;
+                    save(economyKey, String(economyUntil));
+                } else {
+                    slowUntil = Date.now() + 86400000;
+                    save(slowKey, String(slowUntil));
+                }
                 apply();
             }
         }
         requestAnimationFrame(frame);
     }
     window.addEventListener('scroll', sample, {capture:true, passive:true});
+    if (website) {
+        // Measure timing only. Do not read typed text, field names or passwords.
+        window.addEventListener('input', sample, true);
+        window.addEventListener('touchstart', function () { usedTouch = true; }, {passive:true});
+    }
     window.addEventListener('keydown', function (e) {
-        if (/^Arrow/.test(e.key) || (e.keyCode >= 37 && e.keyCode <= 40)) sample();
+        var arrow = /^Arrow/.test(e.key) || (e.keyCode >= 37 && e.keyCode <= 40);
+        if (website && !usedTouch && !remote && !forced && wide && !e.repeat) {
+            var now = Date.now();
+            if (arrow) {
+                arrows = now - lastArrow < 3000 ? arrows + 1 : 1;
+                lastArrow = now;
+            }
+            var select = e.key === 'Select' || e.keyCode === 23;
+            var boxHints = androidClaim || modelHint || !fine || lowEnd || /Linux (?:arm|aarch)/i.test(ua);
+            if (select || (boxHints && arrows >= 3 && now - lastArrow < 3000 &&
+                (e.key === 'Enter' || e.keyCode === 13 || arrows >= 5))) {
+                remote = true;
+                apply();
+            }
+        }
+        if (arrow) sample();
     }, true);
     window.addEventListener('storage', function (e) {
-        if (e.key === overrideKey || e.key === slowKey || e.key === null) {
+        if (e.key === overrideKey || e.key === slowKey || (website && e.key === economyKey) || e.key === null) {
+            if (website) economyUntil = Number(read(economyKey)) || 0;
             forced = readOverride();
             slowUntil = Number(read(slowKey)) || 0;
             apply();
@@ -171,7 +233,7 @@
         var info = document.createElement('div');
         info.style.cssText = 'white-space:pre-line;line-height:1.7;margin-bottom:10px';
         info.textContent = 'تشخيص الواجهة\nالجهاز — ' + labels[device[0]] +
-            '\nالمؤثرات — ' + effects[mode] + '\nالسبب — ' + reason;
+            '\nالمؤثرات — ' + (economy ? 'اقتصادية جداً' : effects[mode]) + '\nالسبب — ' + reason;
         panel.appendChild(info);
         overlay.appendChild(panel);
         var buttons = [];
@@ -203,6 +265,11 @@
             button.onclick = function () {
                 if (i === 3) return close();
                 forced = [null, 'lite', 'full'][i];
+                if (website) {
+                    economyUntil = arrows = 0;
+                    remote = false;
+                    save(economyKey, null);
+                }
                 slowUntil = failures = 0;
                 save(slowKey, null);
                 var saved = save(overrideKey, forced);
@@ -296,6 +363,9 @@
         catch (_) { el.scrollIntoView(false); }
     }
     window.MizoDisplay = {
+        mayUseScreenKeyboard: function () {
+            return device[0] === 'tv' || remote || (wide && (ambiguous || (lowEnd && !finger && (!fine || /Linux (?:arm|aarch)/i.test(ua)))));
+        },
         isTV: function () { return device[0] === 'tv'; },
         isLite: function () { return mode === 'lite'; },
         usable: usable, neighbor: neighbor, focus: focus

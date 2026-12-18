@@ -175,6 +175,8 @@
 
     <!-- Permissions & TV Hardware Support -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- نوع الشبكة (واي فاي/كيبل/بيانات) لأرقام جودة البث: إذن عادي بلا نافذة -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

@@ -2744,6 +2744,7 @@ window.MizoLedger = (function () {
 // VirtualKeyboard API إن توفرت، وإلا نرفع الخانة للثلث العلوي عند الضغط عليها باللمس.
 // هنا ننقل الخانة للمساحة الظاهرة عبر كل حاويات التمرير، مثل شاشة رقم السيرفر في المشغل.
 (function () {
+    if (window.MizoKeyboardFit && window.MizoKeyboardFit.managesSite) return;
     var TEXT_TYPES = ['', 'text', 'search', 'email', 'tel', 'password', 'number', 'url'];
     var padded = null, padOld = '';
     var shifted = null, shiftOld = '', shiftTransition = '';

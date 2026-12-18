@@ -1744,6 +1744,9 @@ window.openUsersIntelModal = function () {
                     <button type="button" class="intel-tab-btn" id="tabBtnHealth" onclick="openDataHealthTab()">
                         <i class="fas fa-heartbeat"></i> سلامة البيانات
                     </button>
+                    <button type="button" class="intel-tab-btn" id="tabBtnStream" onclick="openStreamStatsTab()">
+                        <i class="fas fa-signal"></i> جودة البث
+                    </button>
                 </div>
 
                 <div class="users-intel-toolbar">
@@ -1794,7 +1797,7 @@ window.openUsersIntelModal = function () {
             clearTimeout(usersIntelSearchTimer);
             usersIntelSearchTimer = setTimeout(() => {
                 usersIntelShowLimit = USERS_INTEL_PAGE;
-                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health') switchUsersIntelTab('customers');
+                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health' || usersIntelActiveTab === 'stream') switchUsersIntelTab('customers');
                 else renderUsersIntelContent();
             }, 200);
         });
@@ -1836,6 +1839,7 @@ window.openUsersIntelModal = function () {
         if (usersIntelActiveTab === 'notifs') openNotificationsReport();
         else if (usersIntelActiveTab === 'hosts') openServerHostsTab();
         else if (usersIntelActiveTab === 'health') openDataHealthTab();
+        else if (usersIntelActiveTab === 'stream') openStreamStatsTab();
         else renderUsersIntelContent();
     }
 
@@ -2471,6 +2475,148 @@ window.revertServerHost = async function (index) {
     if (usersIntelActiveTab === 'hosts') renderServerHostsTab();
 };
 
+// ==========================================
+// جودة البث: أرقام حقيقية من مشغلات العملاء (adminStreamStats)
+// ==========================================
+let mzStreamStatsLast = null;
+let mzStreamStatsDays = 7;
+window.openStreamStatsTab = async function (opts) {
+    const box = document.getElementById('usersIntelBody');
+    if (!box) return;
+    usersIntelActiveTab = 'stream';
+    document.querySelectorAll('.intel-tab-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('tabBtnStream');
+    if (btn) btn.classList.add('active');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
+    box.scrollTop = 0;
+    if (opts && opts.days) mzStreamStatsDays = opts.days;
+    if (mzStreamStatsLast && mzStreamStatsLast.days === mzStreamStatsDays && !(opts && opts.refresh)) { renderStreamStats(mzStreamStatsLast); return; }
+    box.innerHTML = '<div class="intel-loading">جاري جلب أرقام جودة البث...</div>';
+    try {
+        if (typeof functions === 'undefined' || !functions) throw new Error('خدمة السيرفر غير متاحة في هذه الصفحة');
+        const res = await functions.httpsCallable('adminStreamStats', { timeout: 90000 })({ days: mzStreamStatsDays });
+        mzStreamStatsLast = (res && res.data) || {};
+        if (usersIntelActiveTab === 'stream') renderStreamStats(mzStreamStatsLast);
+    } catch (e) {
+        console.error('stream stats failed', e);
+        if (usersIntelActiveTab === 'stream') box.innerHTML = `<div class="intel-empty">تعذر جلب الأرقام: ${safeIntelEsc((e && e.message) || 'خطأ')}<br><span style="font-size:0.8rem;">تأكد من نشر الدالتين playerStats و adminStreamStats</span></div>`;
+    }
+};
+
+function renderStreamStats(r) {
+    const box = document.getElementById('usersIntelBody');
+    if (!box || usersIntelActiveTab !== 'stream') return;
+    const esc = safeIntelEsc;
+    const T = r.total || {};
+    const hours = (t) => (Number(t.play) || 0) / 3600;
+    const perHour = (t) => hours(t) >= 0.05 ? (t.stalls || 0) / hours(t) : null;
+    const stallPct = (t) => (t.play || t.stallSec) ? 100 * (t.stallSec || 0) / ((t.play || 0) + (t.stallSec || 0)) : null;
+    const failPct = (t) => t.n ? 100 * (t.failed || 0) / t.n : null;
+    const startSec = (t) => t.startN ? (t.startSum || 0) / t.startN / 1000 : null;
+    const lowPct = (t) => (t.arrSec || 0) >= 60 ? 100 * (t.lowArr || 0) / t.arrSec : null;
+    const f1 = (v) => v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString('en-US');
+    const fh = (t) => { const h = hours(t); return h >= 10 ? Math.round(h).toLocaleString('en-US') : f1(h); };
+    // ألوان: أخضر كويس، أصفر متوسط، أحمر سيئ
+    const col = (v, ok, bad) => v == null ? '#94a3b8' : (v <= ok ? '#4ade80' : (v <= bad ? '#fbbf24' : '#f87171'));
+    const cell = (v, ok, bad, suf) => `<td style="color:${col(v, ok, bad)}; font-weight:700;">${f1(v)}${v == null ? '' : (suf || '')}</td>`;
+    const table = (head, rows) => rows.length ? `<div class="intel-table-responsive" style="max-height:320px; overflow:auto;"><table class="intel-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<div style="color:#94a3b8; font-size:0.8rem;">لا توجد بيانات بعد</div>';
+    const sec = (title, body, note) => `
+        <div style="border:1px solid rgba(148,163,184,0.25); background:rgba(15,23,42,0.35); border-radius:12px; padding:12px 14px; margin-bottom:10px;">
+            <div style="font-weight:800; color:#fff; margin-bottom:6px;">${title}</div>
+            ${note ? `<div style="font-size:0.75rem; color:#94a3b8; margin-bottom:8px;">${note}</div>` : ''}
+            ${body}
+        </div>`;
+    const card = (label, val, color, hint) => `
+        <div style="flex:1 1 130px; min-width:130px; border:1px solid rgba(148,163,184,0.25); border-radius:12px; padding:10px 12px; background:rgba(15,23,42,0.45);">
+            <div style="font-size:0.72rem; color:#94a3b8;">${label}</div>
+            <div style="font-size:1.35rem; font-weight:900; color:${color || '#fff'};">${val}</div>
+            ${hint ? `<div style="font-size:0.68rem; color:#64748b;">${hint}</div>` : ''}
+        </div>`;
+    const DEV = { phone: 'أندرويد (موبايل)', tv: 'أندرويد (شاشة/بوكس)', desktop: 'برنامج الكمبيوتر', web: 'الموقع في المتصفح' };
+    const KIND = { live: 'مباشر', movie: 'أفلام', series: 'مسلسلات' };
+    const NET = { wifi: 'واي فاي', eth: 'كابل', cell: 'بيانات الهاتف', other: 'غير معروف' };
+    const dayBtn = (d, label) => `<button type="button" class="intel-mini-btn" style="${mzStreamStatsDays === d ? 'background:#f4c242; color:#111;' : ''}" onclick="openStreamStatsTab({days:${d}})">${label}</button>`;
+
+    let html = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">${dayBtn(1, 'اليوم')}${dayBtn(7, 'آخر 7 أيام')}${dayBtn(30, 'آخر 30 يوم')}</div>
+            <button type="button" class="intel-btn-export" onclick="openStreamStatsTab({refresh:true})"><i class="fas fa-sync"></i> تحديث</button>
+        </div>
+        <div style="color:#94a3b8; font-size:0.75rem; margin-bottom:10px;">من ${esc(r.from || '')} · كل مشاهدة أكثر من 20 ثانية تنحسب (تقليب القنوات ما ينحسبش) · بدون أسماء عملاء</div>`;
+
+    if (!T.n) {
+        box.innerHTML = html + '<div class="intel-empty">ما فيش أرقام بعد في هذي الفترة.<br><span style="font-size:0.8rem;">الأرقام تبدأ توصل بعد ما العملاء يحدّثوا للنسخة الجديدة ويتفرجوا.</span></div>';
+        return;
+    }
+
+    const ph = perHour(T), sp = stallPct(T), fp = failPct(T), ss = startSec(T), lp = lowPct(T);
+    html += `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        ${card('ساعات المشاهدة', fh(T), '#fff', `${(T.n || 0).toLocaleString('en-US')} مشاهدة`)}
+        ${card('تقطيع في الساعة', f1(ph), col(ph, 2, 6), 'كم مرة توقف الصورة كل ساعة')}
+        ${card('وقت الوقوف', sp == null ? '—' : f1(sp) + '%', col(sp, 1, 4), 'من وقت المشاهدة')}
+        ${card('فشل التشغيل', fp == null ? '—' : f1(fp) + '%', col(fp, 3, 10), `${T.failed || 0} مرة ما اشتغلش`)}
+        ${card('وقت الفتح', ss == null ? '—' : f1(ss) + ' ث', col(ss, 4, 8), 'متوسط لين تطلع الصورة')}
+        ${card('البث يوصل أبطأ', lp == null ? '—' : f1(lp) + '%', col(lp, 10, 30), 'في المباشر: وقت النت أبطأ من القناة')}
+    </div>`;
+
+    // التشخيص: هل التقطيع من وصول البث (السيرفر/النت) ولا من الجهاز؟
+    let diag = '';
+    if (ph != null && ph > 2) {
+        if (lp != null && lp >= 30) diag = '🔴 أغلب التقطيع سببه إن البث <b>يوصل أبطأ من القناة</b>: يا السيرفر بطيء يا نت العملاء ضعيف. قارن السيرفرات تحت: لو سيرفر واحد بس سيئ فالمشكلة منه.';
+        else if (lp != null && lp < 10) diag = '🟠 البث <b>يوصل بسرعة كافية</b> لكن الصورة تقطّع: غالباً من الجهاز نفسه (بوكس ضعيف) أو من المشغل. شوف جدول الأجهزة تحت.';
+        else diag = '🟡 التقطيع مختلط: جزء من بطء الوصول وجزء من الأجهزة. قارن السيرفرات والأجهزة تحت.';
+    } else if (ph != null) diag = '🟢 التقطيع قليل بشكل عام.';
+    if (diag) html += sec('التشخيص', `<div style="font-size:0.85rem; color:#e2e8f0; line-height:1.7;">${diag}</div>`);
+
+    // السيرفرات
+    const servers = (r.servers || []).slice().sort((a, b) => (b.play || 0) - (a.play || 0));
+    html += sec('🖥️ حسب السيرفر', table(
+        ['السيرفر', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %', 'الفتح (ث)', 'يوصل أبطأ %', 'عادي: تقطيع/ساعة', 'نت ضعيف: تقطيع/ساعة'],
+        servers.map(s => `<tr><td>${esc(s.name || s.code)}${s.name && s.name !== s.code ? ` <span style="color:#64748b; font-size:0.7rem;" dir="ltr">${esc(s.code)}</span>` : ''}</td><td>${fh(s)}</td>${cell(perHour(s), 2, 6)}${cell(stallPct(s), 1, 4, '%')}${cell(failPct(s), 3, 10, '%')}${cell(startSec(s), 4, 8)}${cell(lowPct(s), 10, 30, '%')}${cell(perHour(s.normal || {}), 2, 6)}${cell(perHour(s.weak || {}), 2, 6)}</tr>`)),
+        'السيرفر اللي أرقامه حمراء والباقي خضراء = المشكلة من السيرفر نفسه. «نت ضعيف» = المشاهدات اللي كان فيها وضع النت الضعيف شغّال.');
+
+    // الأجهزة والأنواع والوضع
+    const group = (keyFn) => {
+        const out = {};
+        for (const b of (r.buckets || [])) {
+            const k = keyFn(b);
+            const g = out[k] || (out[k] = { n: 0, play: 0, stalls: 0, stallSec: 0, failed: 0, startN: 0, startSum: 0, lowArr: 0, arrSec: 0 });
+            for (const f of Object.keys(g)) g[f] += Number(b[f]) || 0;
+        }
+        return Object.entries(out).sort((a, b) => b[1].play - a[1].play);
+    };
+    const rowsOf = (entries, names) => entries.map(([k, t]) => `<tr><td>${esc(names[k] || k)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}${cell(stallPct(t), 1, 4, '%')}${cell(failPct(t), 3, 10, '%')}${cell(startSec(t), 4, 8)}${cell(lowPct(t), 10, 30, '%')}</tr>`);
+    const head = ['', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %', 'الفتح (ث)', 'يوصل أبطأ %'];
+    html += sec('📱 حسب الجهاز', table(head, rowsOf(group(b => b.device), DEV)),
+        'لو جهاز واحد تقطيعه عالي و«يوصل أبطأ» عنده قليل = الجهاز نفسه ضعيف، مش السيرفر.');
+    html += sec('🎬 حسب النوع', table(head, rowsOf(group(b => b.kind), KIND)));
+    html += sec('🐢 عادي مقابل نت ضعيف', table(head, rowsOf(group(b => b.mode), { normal: 'الوضع العادي', weak: 'وضع النت الضعيف' })),
+        'هل وضع النت الضعيف فعلاً يقلل التقطيع؟ قارن «تقطيع/ساعة» بين الصفين.');
+
+    // الشبكة
+    const nets = Object.entries(r.nets || {}).sort((a, b) => (b[1].play || 0) - (a[1].play || 0));
+    html += sec('📶 حسب نوع النت', table(['', 'ساعات', 'تقطيع/ساعة'], nets.map(([k, t]) => `<tr><td>${esc(NET[k] || k)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}</tr>`)),
+        'الكمبيوتر غالباً ما يعرفش نوع النت فيظهر «غير معروف».');
+
+    // أسوأ القنوات وأكثرها فشلاً
+    html += sec('📺 أكثر القنوات والأفلام تقطيعاً', table(['الاسم', 'النوع', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'يوصل أبطأ %', 'السيرفرات'],
+        (r.worst || []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(KIND[c.kind] || c.kind)}</td><td>${fh(c)}</td>${cell(perHour(c), 2, 6)}${cell(stallPct(c), 1, 4, '%')}${cell(lowPct(c), 10, 30, '%')}<td dir="ltr" style="font-size:0.72rem;">${esc((c.servers || []).join(', '))}</td></tr>`)),
+        'تظهر هنا اللي اتفرج عليها 10 دقائق على الأقل.');
+    html += sec('⛔ أكثر اللي فشل تشغيله', table(['الاسم', 'النوع', 'مرات الفشل', 'من', 'السيرفرات'],
+        (r.failing || []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(KIND[c.kind] || c.kind)}</td><td style="color:#f87171; font-weight:700;">${c.failed}</td><td>${c.n}</td><td dir="ltr" style="font-size:0.72rem;">${esc((c.servers || []).join(', '))}</td></tr>`)));
+
+    // كل يوم
+    const days = Object.entries(r.perDay || {}).sort((a, b) => b[0].localeCompare(a[0]));
+    if (days.length > 1) html += sec('📅 كل يوم', table(['اليوم', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %'],
+        days.map(([d, t]) => `<tr><td dir="ltr">${esc(d)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}${cell(stallPct(t), 1, 4, '%')}${cell(failPct(t), 3, 10, '%')}</tr>`)));
+
+    const vers = Object.entries(r.vers || {}).sort((a, b) => b[1] - a[1]);
+    if (vers.length) html += sec('🔢 نسخ البرنامج اللي بعتت أرقام', `<div style="font-size:0.8rem; color:#cbd5e1;">${vers.map(([v, n]) => `<span dir="ltr">${esc(v)}</span>: ${n}`).join(' · ')}</div>`);
+
+    box.innerHTML = html;
+}
+
 window.switchUsersIntelTab = function (tab) {
     usersIntelActiveTab = tab;
     usersIntelShowLimit = USERS_INTEL_PAGE;
@@ -2487,6 +2633,8 @@ window.switchUsersIntelTab = function (tab) {
     if (btnHosts) btnHosts.classList.remove('active');
     const btnHealth = document.getElementById('tabBtnHealth');
     if (btnHealth) btnHealth.classList.remove('active');
+    const btnStream = document.getElementById('tabBtnStream');
+    if (btnStream) btnStream.classList.remove('active');
     if (filterPlayer) filterPlayer.style.display = tab === 'player' ? 'inline-block' : 'none';
     const bodyEl = document.getElementById('usersIntelBody');
     if (bodyEl) bodyEl.scrollTop = 0;
@@ -2925,7 +3073,7 @@ function intelPlayerMatcher(query, nowMs) {
 }
 
 function renderUsersIntelContent(opts) {
-    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health') return; // التقرير والهوستات وسلامة البيانات ترسم نفسها
+    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health' || usersIntelActiveTab === 'stream') return; // التقرير والهوستات وسلامة البيانات ترسم نفسها
     const keepScroll = !!(opts && opts.keepScroll);
     const statsGrid = document.getElementById('usersIntelStatsGrid');
     const searchInputEl = document.getElementById('intelSearchInput');

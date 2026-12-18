@@ -63,8 +63,8 @@
 
     // النافذة الثابتة اللي فيها الصندوق: لو تغطي أغلب الشاشة (نافذة دخول/طلب) نخلّوها قد المساحة الظاهرة
     // وتتمرّر. لو شريط صغير لاصق تحت (خانة شات مثلاً) نطلّعوه فوق الكيبورد.
-    function fitFixed(box, kb) {
-        var vis = visibleBox();
+    function fitFixed(box, area) {
+        var vis = area || visibleBox();
         if (!fitted || fitted.el !== box) {
             restoreFitted();
             var s = box.style;
@@ -98,14 +98,130 @@
         }
     }
 
+    // The website has a single viewport owner. The app and player keep their own handlers.
+    var website = !/(^|\/)player\.html$/i.test(location.pathname) &&
+        !window.AndroidNativeBridge && !window.electronAPI && !/\bElectron\//i.test(navigator.userAgent || '') &&
+        !(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    var layoutHeight = window.innerHeight, layoutWidth = window.innerWidth;
+    var intent = null, guessed = false, measured = false, dismissed = false;
+    var lastFit = '', frame = 0;
+    var vk = website && navigator.virtualKeyboard;
+    var remoteInput = false;
+    function screenKeyboard() {
+        if (remoteInput) return true;
+        var display = window.MizoDisplay;
+        if (display && display.mayUseScreenKeyboard && display.mayUseScreenKeyboard()) return true;
+        // Staff pages don't all load the storefront's detection script.
+        var ua = navigator.userAgent || '';
+        return /android[ _-]?tv|tv[ _-]?box|smart[ _-]?tv|tizen|web[o0]s|hbbtv|\bstb\b/i.test(ua) ||
+            (/android/i.test(ua) && !navigator.maxTouchPoints && window.innerWidth > window.innerHeight);
+    }
+    function clearFit() {
+        restoreFitted();
+        lastFit = '';
+        guessed = false;
+        root.classList.remove('mz-kb-open');
+        root.style.removeProperty('--mz-kb');
+        root.style.removeProperty('--mz-kb-visible');
+    }
+    function fitSite(el) {
+        var vis = visibleBox();
+        if (vv && vv.scale > 1.05) { clearFit(); return; }
+        var rect = el.getBoundingClientRect();
+        var keyboard = vk && vk.boundingRect;
+        if (keyboard && keyboard.height > 0 && keyboard.top > vis.top &&
+            keyboard.left < rect.right && keyboard.right > rect.left) {
+            vis.bottom = Math.min(vis.bottom, keyboard.top);
+            vis.height = vis.bottom - vis.top;
+        }
+        var known = layoutHeight - vis.height > 60 || window.innerHeight - vis.height > 60;
+        if (measured && !known) dismissed = true;
+        measured = known;
+        // Some TV keyboards overlay the page without changing either viewport.
+        // Only reserve space after activating the field, never on D-pad focus alone.
+        // A directly adjacent field can be locked again by the remote handler.
+        // Keep an existing estimate during that handoff, never start one on focus.
+        var handoff = guessed && fitted && fitted.el.contains(el) && el.hasAttribute('data-kbd-locked');
+        var fallback = !known && !dismissed && (handoff || (intent === el && !el.readOnly && screenKeyboard()));
+        if (fallback) {
+            vis.height = Math.round(window.innerHeight * 0.40);
+            vis.bottom = vis.top + vis.height;
+        }
+        if (!known && !fallback) { if (lastFit) clearFit(); return; }
+        if (vis.height < 60) return;
+        var box = fixedAncestor(el);
+        var key = [vis.top, vis.height, window.innerHeight, fallback].join('/');
+        if (lastFit !== key || (fitted && fitted.el !== box) || (!fitted && box)) {
+            if (fitted && fitted.el !== box) restoreFitted();
+            guessed = fallback;
+            lastFit = key;
+            root.style.setProperty('--mz-kb-visible', Math.floor(vis.height) + 'px');
+            root.style.setProperty('--mz-kb', (box ? 0 : Math.max(0, window.innerHeight - vis.bottom)) + 'px');
+            root.classList.add('mz-kb-open');
+            if (box) fitFixed(box, vis);
+        }
+        // Work from the nearest scrolling panel outward, never move the page behind a modal.
+        var margin = Math.min(20, vis.height * .08);
+        for (var node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+            if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll|overlay/.test(getComputedStyle(node).overflowY)) {
+                var bounds = node.getBoundingClientRect();
+                var top = Math.max(vis.top, bounds.top);
+                var bottom = Math.min(vis.bottom, bounds.bottom);
+                rect = el.getBoundingClientRect();
+                if (bottom > top && (rect.top < top + margin || rect.bottom > bottom - margin)) {
+                    node.scrollTop += Math.round((rect.top + rect.bottom - top - bottom) / 2);
+                }
+            }
+            if (node === box) break;
+        }
+        rect = el.getBoundingClientRect();
+        if (!box && (rect.top < vis.top + margin || rect.bottom > vis.bottom - margin)) {
+            window.scrollBy(0, Math.round((rect.top + rect.bottom - vis.top - vis.bottom) / 2));
+        }
+    }
+    function queueReveal() {
+        if (frame) return;
+        var run = function () { frame = 0; reveal(); };
+        frame = window.requestAnimationFrame ? window.requestAnimationFrame(run) : setTimeout(run, 16);
+    }
+    function activate(el) {
+        if (!editable(el)) return;
+        intent = el;
+        dismissed = false;
+        if (el === document.activeElement) {
+            active = el;
+            schedule();
+        }
+    }
+    if (website) {
+        document.addEventListener('pointerdown', function (e) { activate(e.target); }, true);
+        document.addEventListener('touchstart', function (e) { activate(e.target); }, {capture:true, passive:true});
+        document.addEventListener('click', function (e) { activate(e.target); }, true);
+        document.addEventListener('input', function (e) {
+            if (e.target === active && intent !== active && !dismissed) activate(active);
+        }, true);
+        window.addEventListener('keydown', function (e) {
+            if (e.key === 'Select' || e.keyCode === 23) remoteInput = true;
+            if (e.key === 'Enter' || e.key === 'Select' || e.keyCode === 13 || e.keyCode === 23 || e.keyCode === 66) {
+                activate(document.activeElement);
+            }
+            if (guessed && (e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 4 || e.keyCode === 27)) {
+                dismissed = true;
+                clearFit();
+            }
+        }, true);
+        if (vk && vk.addEventListener) vk.addEventListener('geometrychange', queueReveal);
+    }
+
     function reveal() {
         var el = active;
         if (!el || document.activeElement !== el) return;
+        if (website) { fitSite(el); return; }
         var kb = keyboardHeight();
         root.style.setProperty('--mz-kb', kb + 'px');
         root.classList.toggle('mz-kb-open', kb > 60);
         var box = fixedAncestor(el);
-        if (box && kb > 60) fitFixed(box, kb);
+        if (box && kb > 60) fitFixed(box);
         else if (kb <= 60) restoreFitted();
 
         var vis = visibleBox();
@@ -131,11 +247,20 @@
     function schedule() {
         for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
         // الكيبورد يطلع بحركة (100 إلى 600 مللي ثانية حسب الجهاز): نعاودوا القياس كم مرة
+        if (website) {
+            queueReveal();
+            timers = [setTimeout(queueReveal, 180), setTimeout(queueReveal, 550)];
+            return;
+        }
         timers = [setTimeout(reveal, 60), setTimeout(reveal, 300), setTimeout(reveal, 650), setTimeout(reveal, 1100)];
     }
 
     document.addEventListener('focusin', function (e) {
-        if (!editable(e.target)) return;
+        if (!editable(e.target) && !(website && e.target.hasAttribute && e.target.hasAttribute('data-kbd-locked'))) return;
+        if (website && active !== e.target) {
+            if (intent !== e.target) intent = null;
+            dismissed = false;
+        }
         active = e.target;
         schedule();
     }, true);
@@ -143,8 +268,15 @@
     document.addEventListener('focusout', function (e) {
         if (e.target !== active) return;
         setTimeout(function () {
+            if (website && active && document.activeElement === active && active.hasAttribute('data-kbd-locked')) return;
             if (editable(document.activeElement)) return; // انتقل لصندوق ثاني: focusin يتولاه
             active = null;
+            if (website) {
+                intent = null;
+                measured = false;
+                clearFit();
+                return;
+            }
             restoreFitted();
             root.classList.remove('mz-kb-open');
             root.style.setProperty('--mz-kb', '0px');
@@ -153,10 +285,20 @@
 
     // لما المستخدم يضغط على صندوق هو أصلاً فيه (الكيبورد كان مسكّر): نعاودوا
     document.addEventListener('click', function (e) {
-        if (e.target === active) schedule();
+        if (!website && e.target === active) schedule();
     }, true);
 
     function onViewport() {
+        if (website) {
+            if (Math.abs(layoutWidth - window.innerWidth) > 80) {
+                layoutWidth = window.innerWidth;
+                layoutHeight = window.innerHeight;
+                measured = false;
+            } else if (!active || window.innerHeight > layoutHeight) layoutHeight = window.innerHeight;
+            if (active) queueReveal();
+            else if (lastFit) clearFit();
+            return;
+        }
         if (active) { reveal(); return; }
         if (keyboardHeight() <= 60) { restoreFitted(); root.classList.remove('mz-kb-open'); }
     }
@@ -180,8 +322,11 @@
     try {
         var css = document.createElement('style');
         css.textContent = 'html.mz-kb-open body{padding-bottom:var(--mz-kb,0px)!important}';
+        if (website) css.textContent +=
+            'html.mz-kb-open,html.mz-kb-open .modal,html.mz-kb-open .modal-content{scroll-behavior:auto!important}' +
+            'html.mz-kb-open .modal-content{max-height:calc(var(--mz-kb-visible) - 42px)!important;overflow-y:auto!important}';
         (document.head || root).appendChild(css);
     } catch (e) { }
 
-    window.MizoKeyboardFit = { reveal: reveal };
+    window.MizoKeyboardFit = { reveal: reveal, managesSite: website };
 })();

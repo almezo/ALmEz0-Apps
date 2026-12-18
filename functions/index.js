@@ -1952,6 +1952,12 @@ const companyCodes = require("./codes")({ AI_ADMIN_UID, logger });
 Object.assign(exports, companyCodes.functions);
 
 // =============================================
+// أرقام جودة البث الحقيقية من المشغلات (مركز العملاء ← «جودة البث») — streamstats.js
+// =============================================
+const streamStats = require("./streamstats")({ AI_ADMIN_UID, logger, logClientIp, logEnforceQuota });
+Object.assign(exports, streamStats.functions);
+
+// =============================================
 // اختبار هوست سيرفر IPTV من السيرفر (زر «اختبار» في جدول الهوستات)
 // =============================================
 // كان الزر يفتح الرابط في المتصفح فقط. هنا طلب واحد هادئ لصفحة player_api.php بلا بيانات دخول

@@ -55,11 +55,11 @@
 .modal-content,
 .inapp-center-card,
 .dash-card {
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
-    -webkit-backface-visibility: hidden;
-    backface-visibility: hidden;
-    will-change: transform;
+    -webkit-transform: var(--mz-layer-transform, translateZ(0));
+    transform: var(--mz-layer-transform, translateZ(0));
+    -webkit-backface-visibility: var(--mz-layer-backface, hidden);
+    backface-visibility: var(--mz-layer-backface, hidden);
+    will-change: var(--mz-layer-change, transform);
 }
 
 *,
@@ -10211,6 +10211,38 @@ html[data-site-performance="lite"] .main-category-card::before,
 html[data-site-performance="lite"] .modal-content { filter:none !important; animation:none !important; }
 html[data-site-performance="lite"] .main-category-card:focus,
 html[data-site-performance="lite"] .tv-focused { outline:3px solid #83ffcd !important; outline-offset:3px; }
+
+/* في المتصفح فقط. تجنب تخصيص طبقة رسومية دائمة لكل بطاقة أو للخلفية. */
+html[data-site-browser][data-site-performance="lite"] {
+    scroll-behavior:auto;
+    --mz-layer-transform:none;
+    --mz-layer-backface:visible;
+    --mz-layer-change:auto;
+}
+html[data-site-browser][data-site-performance="lite"] body::before {
+    position:absolute;
+    -webkit-transform:none;
+    transform:none;
+    will-change:auto;
+}
+/* احتفظ بألوان البطاقات وحدود التركيز ومؤشرات التحميل. */
+html[data-site-economy] body::before { content:none; background-image:none; }
+html[data-site-economy] .main-category-card,
+html[data-site-economy] .server-card,
+html[data-site-economy] .price-card,
+html[data-site-economy] .modal-content,
+html[data-site-economy] .pwa-install-box-wrapper {
+    box-shadow:none !important;
+    animation:none !important;
+}
+html[data-site-economy] .main-category-card img,
+html[data-site-economy] .main-category-card i,
+html[data-site-economy] .main-category-card h2,
+html[data-site-economy] .main-category-card h3 {
+    filter:none !important;
+    text-shadow:none !important;
+    transform:none !important;
+}
 
 .lockout-notice { border:1px solid #b8584c; background:#311f24; border-radius:12px; padding:12px; text-align:center; color:#ffe8e3; line-height:1.6; }
 .lockout-explanation, .lockout-code, .lockout-result { font-size:.85rem; }

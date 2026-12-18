@@ -230,6 +230,7 @@ final class ConnectionHealth implements TransferListener {
         if (last != null && last[1] == 0) {
             last[1] = Math.max(at, last[0] + 1);
             lastStallEnd = at;
+            com.almezo.servers.nat.StreamStats.stall(last[1] - last[0]);
             Log.d(TAG, why + " ms=" + (last[1] - last[0]));
         }
     }

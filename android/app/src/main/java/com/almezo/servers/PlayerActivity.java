@@ -248,6 +248,10 @@ public class PlayerActivity extends AppCompatActivity {
                     connHealth.sample(player.getTotalBufferedDuration(), playingReady,
                             player.getPlaybackParameters().speed, player.isLoading());
                     connHealth.onFrames(renderedFrames(), playingReady);
+                    // أرقام جودة البث الحقيقية (مركز العملاء ← جودة البث)
+                    com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
+                    com.almezo.servers.nat.StreamStats.tick(playingReady, isWeakMode(),
+                            isLiveStream && videoUrl != null && videoUrl.endsWith(".ts"), connHealth.arrivalRatio());
                     manageWeakMode();
                     if (isInPipNow()) updatePipActions(false);
                     presenceAndBanTick(playingReady);
@@ -538,26 +542,15 @@ public class PlayerActivity extends AppCompatActivity {
         return false;
     }
 
-    /** أعلى معدل تحديث متاح للشاشة، لكل الأجهزة بلا تفرقة. */
+    /** أعلى معدل تحديث متاح بنفس دقة الشاشة الحالية (الدقة ما تتغيرش أبداً). */
     private void optimizeDisplayRefreshRate() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.view.Display display = getDisplay();
-                if (display != null) {
-                    android.view.Display.Mode[] modes = display.getSupportedModes();
-                    android.view.Display.Mode maxMode = null;
-                    for (android.view.Display.Mode mode : modes) {
-                        if (maxMode == null || mode.getRefreshRate() > maxMode.getRefreshRate()) {
-                            maxMode = mode;
-                        }
-                    }
-                    if (maxMode != null && maxMode.getRefreshRate() >= 60.0f) {
-                        WindowManager.LayoutParams params = getWindow().getAttributes();
-                        params.preferredDisplayModeId = maxMode.getModeId();
-                        getWindow().setAttributes(params);
-                    }
-                }
+                // نفس دقة الشاشة دايماً، التردد بس: كان يختار أول وضع 60Hz (غالباً 480p) فتنزل
+                // شاشة البوكس لـ 480p أول ما تفتح قناة (Mi Box S على شاشة سامسونج)
+                com.almezo.servers.nat.DisplayModes.preferHighRefreshSameResolution(this);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                if (com.almezo.servers.nat.BaseActivity.isTvDevice(this)) return;  // التلفاز: ما نلمسوش وضع الشاشة
                 WindowManager.LayoutParams params = getWindow().getAttributes();
                 params.preferredRefreshRate = 120.0f;
                 getWindow().setAttributes(params);
@@ -2057,6 +2050,8 @@ public class PlayerActivity extends AppCompatActivity {
                 }
             } catch (Throwable ignored) { }
 
+            // بداية المشاهدة من لحظة فتح الرابط (وقت الفتح الحقيقي لين أول صورة)
+            com.almezo.servers.nat.StreamStats.content(this, statsKind(), currentTitle());
             player.setMediaItem(buildMediaItem(videoUrl));
             if (replacedOldPlayer && !videoUrl.startsWith("file:")) {
                 // مشغل قديم كان شغال في النافذة الصغيرة وتسكّر توّا: نستنوا مهلة الإغلاق (نفس تبديل الحلقات)
@@ -2092,6 +2087,8 @@ public class PlayerActivity extends AppCompatActivity {
                         if (playbackState == Player.STATE_READY && player != null) {
                             reconnectAttempts = 0;
                             everReady = true;
+                            com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
+                            com.almezo.servers.nat.StreamStats.firstFrame();
                             lastGoodUrl = videoUrl;
                             long dur = player.getDuration();
                             if (dur > 0 && tvDuration != null) {
@@ -2242,6 +2239,7 @@ public class PlayerActivity extends AppCompatActivity {
                             if (everReady) videoUrl = lastGoodUrl != null ? lastGoodUrl : videoUrl;
                             savePosition(); // لو أغلق المشغل أثناء الانتظار يستأنف من نفس الدقيقة
                             long delay = RECONNECT_DELAYS_MS[reconnectAttempts++];
+                            com.almezo.servers.nat.StreamStats.reconnect();
                             com.almezo.servers.nat.Ui.toast(PlayerActivity.this, "انقطع الاتصال، جاري إعادة الاتصال تلقائياً...");
                             if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
                             handler.removeCallbacks(reconnectRunnable);
@@ -2256,6 +2254,8 @@ public class PlayerActivity extends AppCompatActivity {
                             if (lastGoodUrl != null) videoUrl = lastGoodUrl;
                             else if (originalUrl != null) videoUrl = originalUrl;
                         }
+                        com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
+                        com.almezo.servers.nat.StreamStats.failed(busy);
                         // فشل حقيقي (لا "مشغول"): زر "أبلغنا بالمشكلة" والاسم والنوع جاهزان في رأيك يهمنا
                         if (!busy) showReportChip();
                         com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
@@ -2622,6 +2622,7 @@ public class PlayerActivity extends AppCompatActivity {
         try {
             videoUrl = liveUrlForMode(videoUrl);
             syncTsLive();
+            com.almezo.servers.nat.StreamStats.content(this, statsKind(), currentTitle());
             player.setMediaItem(buildMediaItem(videoUrl));
             player.prepare();
             player.setPlayWhenReady(true);
@@ -2688,6 +2689,13 @@ public class PlayerActivity extends AppCompatActivity {
     /** هوية المحتوى الحالي للحضور: رابطه الأصلي (ثابت مع إعادة الاتصال) + اسمه. */
     private String playingContentKey() {
         return String.valueOf(originalUrl) + "|" + currentTitle();
+    }
+
+    /** نوع المحتوى لأرقام جودة البث: live/movie/series، وفارغ للملفات المنزّلة (ما تنحسبش). */
+    private String statsKind() {
+        if (videoUrl == null || videoUrl.startsWith("file:")) return "";
+        if (isLiveStream) return "live";
+        return videoUrl.contains("/series/") ? "series" : "movie";
     }
 
     private String currentTitle() {
@@ -3278,6 +3286,8 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        // ملخص آخر مشاهدة + إرسال المتجمّع (بخيط خلفي)
+        com.almezo.servers.nat.StreamStats.end(this, true);
         if (current != null && current.get() == this) current = null;
         if (pipReceiver != null) {
             try { unregisterReceiver(pipReceiver); } catch (Throwable ignored) { }
