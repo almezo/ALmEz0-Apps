@@ -3856,6 +3856,8 @@ window.initBroadcastNotificationListener = function () {
     }
 
     // الطابور والتأجيل أثناء المشاهدة وتسجيل من رآه: في firebase-config.js (مشترك مع المشغل)
+    // (بلا مكتبة Firebase ما تكونش موجودة، فنتخطّوا الإشعارات بدل ما يطيح السكربت)
+    if (typeof window.mzSubscribeBroadcasts !== 'function') return;
     window.mzSubscribeBroadcasts(function (notif) {
         return window.showGlobalBroadcastBanner(notif); // false = ما ظهرش، فلا يُحسب مشاهدة
     });

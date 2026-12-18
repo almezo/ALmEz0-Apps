@@ -291,11 +291,11 @@ public final class AiAssistantDialog {
             int w, h;
             if (AppScale.isTouchMode(a)) {
                 // الهاتف: نافذة تملأ معظم الشاشة حتى تبدو المحادثة مريحة وواضحة
-                w = Math.min((int) (dm.widthPixels * 0.94f), Math.round(1080 * dm.density));
-                h = (int) (dm.heightPixels * 0.95f);
+                w = Math.min((int) (Ui.screenW(a) * 0.94f), Math.round(1080 * dm.density));
+                h = (int) (Ui.screenH(a) * 0.95f);
             } else {
-                w = Math.min((int) (dm.widthPixels * 0.90f), Math.round(860 * dm.density));
-                h = Math.min((int) (dm.heightPixels * 0.90f), Math.round(620 * dm.density));
+                w = Math.min((int) (Ui.screenW(a) * 0.90f), Math.round(860 * dm.density));
+                h = Math.min((int) (Ui.screenH(a) * 0.90f), Math.round(620 * dm.density));
             }
             d.getWindow().setLayout(w, h);
         }
@@ -352,7 +352,7 @@ public final class AiAssistantDialog {
         if (historyDrawer != null) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) historyDrawer.getLayoutParams();
             DisplayMetrics dm = a.getResources().getDisplayMetrics();
-            lp.width = Math.min((int) (dm.widthPixels * 0.78f), Math.round(300 * dm.density));
+            lp.width = Math.min((int) (Ui.screenW(a) * 0.78f), Math.round(300 * dm.density));
             lp.gravity = Gravity.START | Gravity.TOP;
             historyDrawer.setLayoutParams(lp);
         }

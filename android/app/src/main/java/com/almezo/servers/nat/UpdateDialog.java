@@ -119,13 +119,13 @@ public final class UpdateDialog {
         FrameLayout frame = new FrameLayout(a) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
-                int cap = a.getResources().getDisplayMetrics().heightPixels - Math.round(28 * dp);
+                int cap = Ui.screenH(a) - Math.round(28 * dp);
                 int size = View.MeasureSpec.getSize(heightSpec);
                 int lim = View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap);
                 super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(Math.max(lim, Math.round(200 * dp)), View.MeasureSpec.AT_MOST));
             }
         };
-        final boolean shortScreen = a.getResources().getDisplayMetrics().heightPixels / dp < 600;
+        final boolean shortScreen = Ui.screenH(a) / dp < 600;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -374,7 +374,7 @@ public final class UpdateDialog {
 
         d.setContentView(frame);
         if (d.getWindow() != null) {
-            int maxW = a.getResources().getDisplayMetrics().widthPixels - Math.round(24 * dp);
+            int maxW = Ui.screenW(a) - Math.round(24 * dp);
             d.getWindow().setLayout(Math.min(Math.round(520 * dp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         d.setOnDismissListener(x -> { if (showing == d) showing = null; });

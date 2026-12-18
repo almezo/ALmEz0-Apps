@@ -650,15 +650,17 @@ public class PlayerActivity extends AppCompatActivity {
         badgeLiveIndicator = findViewById(R.id.badge_live_indicator);
 
         // Pre-fill initial slider levels so they are immediately accurate on launch
+        // الأبعاد الافتراضية في كل الأجهزة: الصورة تعبّي الشاشة كاملة (تمديد) بلا فراغات سوداء
+        // (طلب المالك 18/12/2026). لو العميل اختار أبعاد بنفسه تنحفظ وترجع (player_aspect تحت).
+        if (playerView != null) {
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
+            currentAspectIndex = 3;
+            if (tvAspectText != null) tvAspectText.setText("تمديد");
+        }
         if (isTvDevice) {
             if (btnLock != null) btnLock.setVisibility(View.GONE);
             if (layoutBrightnessSlider != null) layoutBrightnessSlider.setVisibility(View.GONE);
             if (layoutVolumeSlider != null) layoutVolumeSlider.setVisibility(View.GONE);
-            if (playerView != null) {
-                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
-                currentAspectIndex = 3;
-                if (tvAspectText != null) tvAspectText.setText("تمديد");
-            }
         } else {
             updateVerticalSlider(layoutBrightnessSlider, barBrightnessFill, currentBrightness);
             updateVerticalSlider(layoutVolumeSlider, barVolumeFill, currentVolumePercent);

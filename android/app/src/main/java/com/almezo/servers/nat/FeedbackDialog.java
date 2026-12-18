@@ -250,8 +250,8 @@ public final class FeedbackDialog {
         st.d = d;
         d.setContentView(R.layout.nat_dialog_feedback);
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
-        int w = Math.min(dm.widthPixels - dp(a, 28), dp(a, 820));
-        int h = Math.min(dm.heightPixels - dp(a, 24), dp(a, 720));
+        int w = Math.min(Ui.screenW(a) - dp(a, 28), dp(a, 820));
+        int h = Math.min(Ui.screenH(a) - dp(a, 24), dp(a, 720));
         if (d.getWindow() != null) {
             d.getWindow().setLayout(w, h);
             // لوحة المفاتيح تُصغّر النافذة بدل أن تغطي خانة الكتابة

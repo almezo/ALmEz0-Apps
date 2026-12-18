@@ -228,11 +228,31 @@ public final class Ui {
      * في نمط الهاتف تُعرض النوافذ المنبثقة (تسجيل الخروج، نمط الجهاز، السيرفرات) بعرض أكبر من
      * عرضها على التلفاز، حتى لا تبدو صغيرة وسط شاشة الهاتف. لا تتجاوز عرض الشاشة أبداً.
      */
+    /**
+     * عرض الشاشة الفعلي بالبكسل. على أندرويد 7 (صندوق TX9 Pro ومحاكي التلفزيون) DisplayMetrics.widthPixels
+     * في سياق الكثافة المعدّلة (AppScale) يرجع أكبر من الشاشة (2488 بدل 1920)، فالنوافذ والبطاقات المحسوبة
+     * منه تطلع برا الشاشة. screenWidthDp مضبوط في AppScale من المقاس الحقيقي، فنعتمدوا عليه.
+     */
+    public static int screenW(Context ctx) {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int dp = ctx.getResources().getConfiguration().screenWidthDp;
+        if (dp <= 0) return dm.widthPixels;
+        return Math.min(dm.widthPixels, Math.round(dp * dm.density));
+    }
+
+    /** طول الشاشة الفعلي بالبكسل (نفس مشكلة widthPixels على أندرويد 7). */
+    public static int screenH(Context ctx) {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        int dp = ctx.getResources().getConfiguration().screenHeightDp;
+        if (dp <= 0) return dm.heightPixels;
+        return Math.min(dm.heightPixels, Math.round(dp * dm.density));
+    }
+
     public static void widenDialogCard(Dialog d, int cardId, int touchWidthDp) {
         View card = d.findViewById(cardId);
         if (card == null || !AppScale.isTouchMode(card.getContext())) return;
         DisplayMetrics dm = card.getResources().getDisplayMetrics();
-        int max = dm.widthPixels - Math.round(64 * dm.density);
+        int max = screenW(card.getContext()) - Math.round(64 * dm.density);
         ViewGroup.LayoutParams lp = card.getLayoutParams();
         lp.width = Math.min(max, Math.round(touchWidthDp * dm.density));
         card.setLayoutParams(lp);
@@ -304,7 +324,7 @@ public final class Ui {
             tv.setTextColor(0xFFFFFFFF);
             tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
             tv.setGravity(android.view.Gravity.CENTER);
-            tv.setMaxWidth(Math.round(ctx.getResources().getDisplayMetrics().widthPixels * 0.8f));
+            tv.setMaxWidth(Math.round(screenW(ctx) * 0.8f));
             try {
                 tv.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.tajawal_extrabold));
             } catch (Throwable ignored) { }

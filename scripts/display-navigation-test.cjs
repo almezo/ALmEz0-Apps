@@ -12,7 +12,7 @@ function run(userAgent, maxTouchPoints, options = {}) {
     const storage = new Map([['mz.site.performance', 'lite']]);
     const window = {
         screen: {width: 1920, height: 1080},
-        matchMedia: () => ({matches: !!options.noPointer}),
+        matchMedia: q => ({matches: options.media ? options.media(q) : !!options.noPointer}),
         addEventListener: (key, listener) => (events[key] ||= []).push(listener),
         AndroidNativeBridge: options.bridge
     };
@@ -55,7 +55,14 @@ assert.equal(run('Android TV',0,{blocked:true}).mode(),'lite');
 assert.equal(run('Android 14',5,{bridge:{isPhysicalTv:()=>true,isTvDevice:()=>false}}).mode(),'lite');
 assert.equal(run('Android 14',5,{bridge:{isPhysicalTv:()=>false,isTvDevice:()=>true}}).mode(),'full');
 assert.equal(run('Unknown',0).mode(),'balanced');
-const slow = run('Android',5), video = run('Android',5,{playing:true});
+// Boxes often claim touch points; the primary pointer decides. A real desktop has a mouse.
+const finger = q => /coarse/.test(q), mouse = q => /fine|hover: hover/.test(q);
+assert.equal(run('Linux; Android 9; X96Max',1).mode(),'lite','box with fake touch');
+assert.equal(run('Linux; Android 9; X96Max',1,{media:finger}).mode(),'full','tablet');
+assert.equal(run('Mozilla/5.0 (Web0S; Linux/SmartTV)',0).mode(),'lite','LG');
+assert.equal(run('Windows NT 10.0; Win64',0).mode(),'lite','TV browser in desktop mode');
+assert.equal(run('Windows NT 10.0; Win64',0,{media:mouse}).mode(),'full','real desktop');
+const slow = run('Android',5,{media:finger}), video = run('Android',5,{playing:true,media:finger});
 slow.sample(55); slow.sample(16); slow.sample(55); slow.sample(55);
 assert.equal(slow.mode(),'full');
 slow.sample(55);

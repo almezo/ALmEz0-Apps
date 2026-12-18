@@ -163,20 +163,24 @@ public class DashboardActivity extends BaseActivity {
      */
     private void fitCardsWidth() {
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        float canvasWidth = dm.widthPixels / dm.density;
         View wrapper = findViewById(R.id.dash_cards);
-        ViewGroup.LayoutParams lp = wrapper.getLayoutParams();
-        lp.width = canvasWidth > 1540 ? Math.round(1540 * dm.density) : ViewGroup.LayoutParams.MATCH_PARENT;
-        wrapper.setLayoutParams(lp);
+        // العرض يتحسب من عرض المساحة الفعلي بعد الرسم، مش من DisplayMetrics: على أندرويد 7 (صندوق TX9
+        // ومحاكي التلفزيون) widthPixels في سياق الكثافة المعدّلة كان يرجع أكبر من الشاشة، فيطلع الصف
+        // بعرض 1540 كامل (2377 بكسل على شاشة 1920) والبطاقات الثلاثة مقصوصة من اليمين واليسار.
         wrapper.post(() -> {
             View area = (View) wrapper.getParent();
+            ViewGroup.LayoutParams p = wrapper.getLayoutParams();
+            boolean changed = false;
+            int maxWidth = Math.round(1540 * dm.density);
+            int targetWidth = area.getWidth() > maxWidth ? maxWidth : ViewGroup.LayoutParams.MATCH_PARENT;
+            if (p.width != targetWidth) { p.width = targetWidth; changed = true; }
             int maxCard = Math.round(445 * dm.density);
             int pads = wrapper.getPaddingTop() + wrapper.getPaddingBottom();
             if (area.getHeight() - pads > maxCard) {
-                ViewGroup.LayoutParams p = wrapper.getLayoutParams();
                 p.height = maxCard + pads;
-                wrapper.setLayoutParams(p);
+                changed = true;
             }
+            if (changed) wrapper.setLayoutParams(p);
         });
     }
 

@@ -18,6 +18,9 @@
     // Old visible controls must not override automatic detection after the update.
     if (read('mz.site.performance') !== null) save('mz.site.performance', null);
 
+    function media(q) {
+        try { return !!(window.matchMedia && window.matchMedia(q).matches); } catch (_) { return false; }
+    }
     function identify() {
         var ua = navigator.userAgent || '';
         var touch = navigator.maxTouchPoints > 0;
@@ -28,17 +31,27 @@
             if (bridge && typeof bridge.isPhysicalTv === 'function')
                 return bridge.isPhysicalTv() ? ['tv', 'نظام التلفزيون'] : ['mobile', 'جهاز أندرويد يعمل باللمس'];
         } catch (_) {}
-        if (/android[ _-]?tv|google[ _-]?tv|smart[ _-]?tv|fire[ _-]?tv|tv[ _-]?box|mi[ _-]?box|shield[ _-]?(android )?tv|\baft[a-z0-9]+\b|hbbtv|tizen.+tv|webos|bravia|crkey|appletv|pov_tv|netcast\.tv|viera|boxee|roku|\b(dtv|stb|aft|atv)\b/i.test(ua))
+        if (/android[ _-]?tv|google[ _-]?tv|smart[ _-]?tv|fire[ _-]?tv|tv[ _-]?box|mi[ _-]?box|shield[ _-]?(android )?tv|\baft[a-z0-9]+\b|hbbtv|tizen|web[o0]s|bravia|crkey|appletv|pov_tv|netcast|viera|boxee|roku|vidaa|hisense|philipstv|nettv|opera tv|\bomi\/|vewd|espial|zeasn|titanos|whaletv|qtembedded|stbapp|\bmag\d{3}\b|enigma|\b(dtv|stb|aft|atv)\b/i.test(ua))
             return ['tv', 'المتصفح يعرّف الجهاز كشاشة أو رسيفر'];
-        if (/iphone|ipad|ipod/i.test(ua) || (/Macintosh/i.test(ua) && touch) || android && touch)
+        // اللمس الحقيقي من نوع المؤشر الأساسي: النقال والتابلت «coarse» (إصبع). صناديق كثيرة تعلن لمس وهمي
+        // (maxTouchPoints) لكن مؤشرها ريموت أو ماوس هوائي، فما نعتمدوش على maxTouchPoints وحده.
+        var finger = media('(pointer: coarse)');
+        if (/iphone|ipad|ipod/i.test(ua) || (/Macintosh/i.test(ua) && touch))
             return ['mobile', 'هاتف أو تابلت'];
-        if (/windows nt|macintosh|cros|linux (x86_64|i686)/i.test(ua) && !android)
+        if (android) {
+            // «Mobile» في المعرّف = نقال. بدونها: تابلت (فيه إصبع) أو رسيفر/بوكس/شاشة (ما فيهش)
+            if (/mobile/i.test(ua) || finger) return ['mobile', 'هاتف أو تابلت'];
+            return ['tv', 'أندرويد بدون شاشة لمس (رسيفر أو بوكس أو شاشة)'];
+        }
+        if (/windows nt|macintosh|cros|linux/i.test(ua)) {
+            // متصفحات الشاشات والبوكسات كثير منها تتخفّى بمعرّف كمبيوتر («وضع سطح المكتب»):
+            // الكمبيوتر الحقيقي فيه ماوس (pointer: fine + hover)، والشاشة بالريموت ما فيهاش.
+            if (!media('(any-pointer: fine)') && !media('(any-hover: hover)') && !finger)
+                return ['tv', 'متصفح بمعرّف كمبيوتر بدون ماوس (شاشة أو بوكس)'];
             return ['desktop', 'متصفح كمبيوتر'];
-        var noPointer = window.matchMedia && window.matchMedia('(hover: none) and (pointer: none)').matches;
+        }
         var landscape = window.screen && screen.width >= 800 && screen.width > screen.height;
-        var box = /amlogic|rockchip|allwinner|receiver|large screen|\bbox\b|smartbox/i.test(ua);
-        if (navigator.maxTouchPoints === 0 && (android && (box || landscape) || noPointer && landscape))
-            return ['tv', 'شاشة بلا لمس مع مؤشرات جهاز تلفزيون'];
+        if (!touch && landscape && media('(hover: none)')) return ['tv', 'شاشة بلا لمس مع مؤشرات جهاز تلفزيون'];
         if (touch || /mobile|tablet/i.test(ua)) return ['mobile', 'جهاز لمس'];
         return ['unknown', 'لم تتوفر مؤشرات كافية'];
     }

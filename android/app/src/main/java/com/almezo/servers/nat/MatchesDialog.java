@@ -215,7 +215,7 @@ public final class MatchesDialog {
         Fx.install(d.getWindow());
         android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
         if (d.getWindow() != null) {
-            d.getWindow().setLayout(Math.min(dm.widthPixels - dp(a, 32), dp(a, 460)), ViewGroup.LayoutParams.WRAP_CONTENT);
+            d.getWindow().setLayout(Math.min(Ui.screenW(a) - dp(a, 32), dp(a, 460)), ViewGroup.LayoutParams.WRAP_CONTENT);
             d.getWindow().setDimAmount(0.35f);
         }
         d.show();
@@ -396,8 +396,8 @@ public final class MatchesDialog {
         d.setContentView(R.layout.nat_dialog_matches);
         // مقاس ثابت يملأ الشاشة تقريباً: قائمة أطول بدل بطاقتين فقط على الهاتف
         android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-        int w = Math.min(dm.widthPixels - dp(a, 28), dp(a, 1100));
-        int h = Math.min(dm.heightPixels - dp(a, 24), dp(a, 760));
+        int w = Math.min(Ui.screenW(a) - dp(a, 28), dp(a, 1100));
+        int h = Math.min(Ui.screenH(a) - dp(a, 24), dp(a, 760));
         if (d.getWindow() != null) d.getWindow().setLayout(w, h);
         final State st = new State();
         st.wide = w >= dp(a, 600);

@@ -1509,13 +1509,14 @@ function showAppAlert(text, icon = 'warning', title = '') {
     }
 }
 
-function showToast(title, icon = 'success') {
+function showToast(title, icon = 'success', opts) {
+    opts = opts || {};
     if (typeof Swal !== 'undefined' && typeof Swal.mixin === 'function') {
         const Toast = Swal.mixin({
             toast: true,
-            position: 'top-end',
+            position: opts.position || 'top-end',
             showConfirmButton: false,
-            timer: 2500,
+            timer: opts.timer || 2500,
             timerProgressBar: true,
             background: '#141820',
             color: '#fff',
@@ -1538,7 +1539,7 @@ function showToast(title, icon = 'success') {
         setTimeout(() => {
             t.classList.remove('visible');
             setTimeout(() => t.remove(), 250);
-        }, 2600);
+        }, opts.timer || 2600);
     }
 }
 
@@ -3113,65 +3114,79 @@ function playStream(id, type, extension, name, icon) {
                         { id: 'fill', label: 'ملء الشاشة (تمديد)' },
                         { id: 'zoom', label: 'تكبير وقص (Zoom)' }
                     ];
-                    let currentAspectIdx = 0;
+                    // الأبعاد تنحفظ بين القنوات والأفلام وبعد إغلاق البرنامج (زي الأندرويد player_aspect).
+                    // الافتراضي «ملء الشاشة» باش الصورة تعبّي المشغل بلا فراغات (طلب المالك 18/12/2026).
+                    const ASPECT_KEY = 'mz_player_aspect';
+                    let currentAspectIdx = 3;
+                    try {
+                        const savedAspect = aspectStates.findIndex(a => a.id === localStorage.getItem(ASPECT_KEY));
+                        if (savedAspect >= 0) currentAspectIdx = savedAspect;
+                    } catch (e) { }
 
+                    // الأبعاد: الكلاس يحدد طريقة التعبئة، والمقاس يتحسب بالبكسل حسب حجم المشغل الحالي
+                    // (16:9 و 4:3 بالـ CSS بروحه ما كانوش يتطبّقوا لأن الفيديو دايماً 100%×100%).
+                    const ASPECT_CLASSES = ['aspect-fit', 'aspect-16-9', 'aspect-4-3', 'aspect-fill', 'aspect-zoom'];
+                    const ASPECT_CLASS_OF = { 'fit': 'aspect-fit', '16:9': 'aspect-16-9', '4:3': 'aspect-4-3', 'fill': 'aspect-fill', 'zoom': 'aspect-zoom' };
+                    const layoutVideoBox = () => {
+                        const videoTag = playerEl.querySelector('video');
+                        if (!videoTag) return;
+                        const stateId = aspectStates[currentAspectIdx].id;
+                        const bw = playerEl.clientWidth, bh = playerEl.clientHeight;
+                        const set = (prop, val) => videoTag.style.setProperty(prop, val, 'important');
+                        let fit = 'contain', w = '100%', h = '100%', left = '0px', top = '0px';
+                        if ((stateId === '16:9' || stateId === '4:3') && bw > 0 && bh > 0) {
+                            const r = stateId === '16:9' ? 16 / 9 : 4 / 3;
+                            let vw = bw, vh = bw / r;
+                            if (vh > bh) { vh = bh; vw = bh * r; }
+                            fit = 'fill';
+                            w = Math.round(vw) + 'px'; h = Math.round(vh) + 'px';
+                            left = Math.round((bw - vw) / 2) + 'px'; top = Math.round((bh - vh) / 2) + 'px';
+                        } else if (stateId === 'fill') {
+                            // ملء الشاشة يمطّ الصورة لين تعبّي المشغل. لكن لو شكل المشغل بعيد واجد على شكل الفيديو
+                            // (المشغل الصغير في صفحة القنوات تقريباً مربع) المطّ يشوّه الوجوه، فنعرضوها كاملة بدون مطّ.
+                            const vr = videoTag.videoWidth && videoTag.videoHeight ? videoTag.videoWidth / videoTag.videoHeight : 16 / 9;
+                            const br = bw > 0 && bh > 0 ? bw / bh : vr;
+                            fit = Math.max(br / vr, vr / br) > 1.4 ? 'contain' : 'fill';
+                        } else if (stateId === 'zoom') {
+                            fit = 'cover';
+                        }
+                        ['max-width', 'max-height', 'aspect-ratio', 'margin'].forEach(prop => videoTag.style.removeProperty(prop));
+                        set('object-fit', fit); set('width', w); set('height', h); set('left', left); set('top', top);
+                    };
                     const applyAspectRatio = (stateId) => {
                         const videoTag = playerEl.querySelector('video');
                         if (!videoTag) return;
-                        ['aspect-fit', 'aspect-16-9', 'aspect-4-3', 'aspect-fill', 'aspect-zoom'].forEach(cls => {
+                        ASPECT_CLASSES.forEach(cls => {
                             playerEl.classList.remove(cls);
                             videoTag.classList.remove(cls);
                         });
-                        videoTag.style.maxWidth = '';
-                        videoTag.style.maxHeight = '';
-                        videoTag.style.aspectRatio = '';
-                        videoTag.style.margin = '';
-
-                        if (stateId === 'fit') {
-                            playerEl.classList.add('aspect-fit');
-                            videoTag.classList.add('aspect-fit');
-                            videoTag.style.setProperty('object-fit', 'contain', 'important');
-                            videoTag.style.setProperty('width', '100%', 'important');
-                            videoTag.style.setProperty('height', '100%', 'important');
-                        } else if (stateId === '16:9') {
-                            playerEl.classList.add('aspect-16-9');
-                            videoTag.classList.add('aspect-16-9');
-                            videoTag.style.setProperty('aspect-ratio', '16 / 9', 'important');
-                            videoTag.style.setProperty('object-fit', 'fill', 'important');
-                            videoTag.style.setProperty('max-width', '100%', 'important');
-                            videoTag.style.setProperty('max-height', '100%', 'important');
-                            videoTag.style.setProperty('margin', 'auto', 'important');
-                        } else if (stateId === '4:3') {
-                            playerEl.classList.add('aspect-4-3');
-                            videoTag.classList.add('aspect-4-3');
-                            videoTag.style.setProperty('aspect-ratio', '4 / 3', 'important');
-                            videoTag.style.setProperty('object-fit', 'fill', 'important');
-                            videoTag.style.setProperty('max-width', '100%', 'important');
-                            videoTag.style.setProperty('max-height', '100%', 'important');
-                            videoTag.style.setProperty('width', 'auto', 'important');
-                            videoTag.style.setProperty('height', '100%', 'important');
-                            videoTag.style.setProperty('margin', 'auto', 'important');
-                        } else if (stateId === 'fill') {
-                            playerEl.classList.add('aspect-fill');
-                            videoTag.classList.add('aspect-fill');
-                            videoTag.style.setProperty('object-fit', 'fill', 'important');
-                            videoTag.style.setProperty('width', '100%', 'important');
-                            videoTag.style.setProperty('height', '100%', 'important');
-                        } else if (stateId === 'zoom') {
-                            playerEl.classList.add('aspect-zoom');
-                            videoTag.classList.add('aspect-zoom');
-                            videoTag.style.setProperty('object-fit', 'cover', 'important');
-                            videoTag.style.setProperty('width', '100%', 'important');
-                            videoTag.style.setProperty('height', '100%', 'important');
-                        }
+                        const cls = ASPECT_CLASS_OF[stateId] || 'aspect-fit';
+                        playerEl.classList.add(cls);
+                        videoTag.classList.add(cls);
+                        layoutVideoBox();
                     };
+                    // تكبير/تصغير المشغل (ملء الشاشة، تغيير حجم النافذة) يعيد حساب المقاس
+                    if (typeof ResizeObserver === 'function') {
+                        try {
+                            const aspectRo = new ResizeObserver(() => layoutVideoBox());
+                            aspectRo.observe(playerEl);
+                            player.on('dispose', () => { try { aspectRo.disconnect(); } catch (e) { } });
+                        } catch (e) { }
+                    } else {
+                        window.addEventListener('resize', layoutVideoBox);
+                        player.on('dispose', () => window.removeEventListener('resize', layoutVideoBox));
+                    }
 
                     aspectBtn.onclick = () => {
                         currentAspectIdx = (currentAspectIdx + 1) % aspectStates.length;
                         const current = aspectStates[currentAspectIdx];
                         applyAspectRatio(current.id);
+                        try { localStorage.setItem(ASPECT_KEY, current.id); } catch (e) { }
                         showPlayerOsd(`الأبعاد: ${current.label}`, 'fas fa-expand-arrows-alt', playerEl);
                     };
+                    // نطبّقوا الأبعاد المحفوظة من أول صورة، ومع كل قناة/حلقة جديدة في نفس المشغل
+                    applyAspectRatio(aspectStates[currentAspectIdx].id);
+                    player.on('loadedmetadata', () => applyAspectRatio(aspectStates[currentAspectIdx].id));
 
                     // 3. زر ملء الشاشة المخصص (Fullscreen Button أقصى اليمين)
                     const customFsBtn = document.createElement('div');
@@ -4088,16 +4103,17 @@ async function manualRefreshCategory(type, event) {
 
         if (typeof showToast === 'function') {
             const count = Array.isArray(freshStreams) ? freshStreams.length : 0;
+            // في الوسط ولمدة أطول (زي رسالة الأندرويد): في الزاوية كانت أزرار البرنامج تغطيها وتختفي بسرعة
             showToast(count > 0
-                ? `تم تحديث باقة ${typeName} بنجاح (${count} عنصر)`
-                : `تم تحديث باقة ${typeName} بنجاح`, 'success');
+                ? `تم تحديث باقة ${typeName} بنجاح (${count.toLocaleString('en-US')} عنصر)`
+                : `تم تحديث باقة ${typeName} بنجاح`, 'success', { position: 'top', timer: 4500 });
         }
     } catch (e) {
         console.warn('Manual refresh failed', e);
         const now = Date.now();
         setCardSyncState(type, 'idle', now);
         if (typeof showToast === 'function') {
-            showToast(`تعذر تحديث باقة ${typeName}`, 'warning');
+            showToast(`تعذر تحديث باقة ${typeName}`, 'warning', { position: 'top', timer: 4500 });
         }
     }
 }
@@ -5749,7 +5765,7 @@ function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
         card.className = 'popular-card';
         card.innerHTML = `
             <div class="popular-card-poster-wrap">
-                <img src="${mzEsc(cover)}" class="popular-card-poster" loading="lazy" onerror="if(this.getAttribute('src')!=='photo/logo.ico')this.src='photo/logo.ico'" alt="${mzEsc(name)}">
+                <img src="${mzEsc(cover)}" class="popular-card-poster" loading="lazy" onerror="this.onerror=null;this.src='${OFFSCREEN_IMG_PLACEHOLDER}'" alt="${mzEsc(name)}">
                 ${rating ? `<div class="popular-card-badge"><i class="fas fa-star"></i> ${mzEsc(rating)}</div>` : ''}
             </div>
             <div class="popular-card-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
@@ -6440,7 +6456,7 @@ function buildCatalogCards(view, start, end, imageObserver) {
             const fetchPriorityAttr = isPriority ? 'fetchpriority="high"' : 'fetchpriority="low"';
 
             card.innerHTML = `
-                <img ${posterSource(cover, isPriority, imageObserver)} class="vod-poster" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='photo/logo.ico'">
+                <img ${posterSource(cover, isPriority, imageObserver)} class="vod-poster" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${OFFSCREEN_IMG_PLACEHOLDER}'">
                 <div class="vod-info">
                     <div class="vod-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
                 </div>
@@ -7782,6 +7798,12 @@ window.MizoConnHealth = (function () {
         const v = videoOf(player);
         if (!v) return;
         track(v);
+        // الصورة واقفة (تقطيع) والفيديو مش موقّف: علامة التحميل تدور دايماً، حتى لو المتصفح ما بعتش
+        // حدث «waiting» (يصير في المباشر لما المخزن يخلص من غير ما تتغير حالة الفيديو)
+        try {
+            const stalled = stallingNow() && !v.paused && !v.ended;
+            player.toggleClass('mz-stall', stalled);
+        } catch (e) { }
         st.need = neededMbps(v);
         st.mbps = measureMbps(player, v);
         const k = verdict(v);
@@ -7811,6 +7833,7 @@ window.MizoConnHealth = (function () {
     function detach() {
         if (timer) clearInterval(timer);
         timer = null;
+        try { if (st && st.player && !(st.player.isDisposed && st.player.isDisposed())) st.player.removeClass('mz-stall'); } catch (e) { }
         if (st) closeEp(Date.now());
         st = null;
     }

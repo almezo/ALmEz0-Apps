@@ -9,7 +9,7 @@
 // =============================================
 
 // إعدادات مشروع Firebase - AlMeZ0 Servers
-const firebaseConfig = {
+var firebaseConfig = {
     apiKey: "AIzaSyB5khMxwG1MfG8mJBg3hZYo5nBfbWBR9hE",
     authDomain: "almez0-servers.firebaseapp.com",
     projectId: "almez0-servers",
@@ -19,8 +19,15 @@ const firebaseConfig = {
 };
 
 // تهيئة تطبيق Firebase وخدماته
+// ملاحظة: متغيرات هذا الملف كلها var عن قصد. لو مكتبة Firebase ما تحمّلتش (بلا إنترنت، أو متصفح شاشة قديم
+// ما يقراش المكتبة) الملف يوقف هنا، ومع const/let كانت المتغيرات تقعد «محجوزة» وأي typeof db في باقي
+// الملفات يرمي خطأ ويوقّف ui.js كامل (لا نافذة دخول ولا أزرار). مع var تقعد undefined بس والموقع يكمل.
+if (typeof firebase === 'undefined') {
+    window.__mzFirebaseMissing = true;
+    throw new Error('Firebase SDK not loaded (offline or unsupported browser)');
+}
 firebase.initializeApp(firebaseConfig);
-const db = firebase.firestore();
+var db = firebase.firestore();
 window.db = db;
 
 var ADMIN_UID = "7Rfvdr6GpwPcY9uDQwX0fIuWeRv1";
@@ -46,7 +53,7 @@ db.enablePersistence({ synchronizeTabs: true }).catch(function (err) {
     }
 });
 
-const auth = firebase.auth();
+var auth = firebase.auth();
 window.auth = auth;
 
 // ضمان تثبيت الجلسة محلياً (LOCAL Persistence) ليعمل مع IndexedDB و LocalStorage كـ Fallback
@@ -60,7 +67,7 @@ try {
 } catch (e) { }
 
 // جعل الـ Functions اختيارية لتفادي توقف السكربت في الصفحات التي لا تحمله
-let functions = null;
+var functions = null;
 if (typeof firebase !== 'undefined' && typeof firebase.functions === 'function') {
     functions = firebase.functions();
 } else {
@@ -72,7 +79,7 @@ window.functions = functions;
 // نظام مركز التحكم الشامل في قوانين وعمولات المناديب
 // يُستخدم من صفحة المدير (admin-dashboard.js) وصفحة المندوب (staff.js) معاً
 // =============================================
-const DEFAULT_STAFF_RULES = {
+var DEFAULT_STAFF_RULES = {
     commissions: {
         iptv_3m: 9,
         iptv_6m: 12,
@@ -369,7 +376,7 @@ window.rolloverUnpaidWeeklyProfit = async function (staffId) {
  * الشكل: { uid, firstName, lastName, age, city, phone }
  * @type {Object|null}
  */
-let currentAuthUser = null;
+var currentAuthUser = null;
 
 // =============================================
 // مساعدة: تحويل رقم الهاتف إلى بريد إلكتروني اصطناعي
@@ -802,8 +809,8 @@ async function mzPromptCompleteProfile(firebaseUser) {
  * عند أول دخول به يُجبر العميل على اختيار رقم خاص به، فلا يبقى المؤقت معروفاً لغيره.
  * الرقم الذي كتبه للتو في نموذج الدخول يُحفظ في الذاكرة دقيقة واحدة فقط حتى لا يُسأل عنه مرة ثانية.
  */
-let _mzLoginPw = '';
-let _mzLoginPwTimer = null;
+var _mzLoginPw = '';
+var _mzLoginPwTimer = null;
 function mzNoteLoginPassword(pw) {
     _mzLoginPw = String(pw || '');
     if (_mzLoginPwTimer) clearTimeout(_mzLoginPwTimer);
@@ -867,8 +874,8 @@ function mzForceChangePassword(firebaseUser) {
     }
 }
 
-let authSessionUnsubscribe = null;
-let sessionCheckInterval = null; // فحص دوري لصلاحية الجلسة
+var authSessionUnsubscribe = null;
+var sessionCheckInterval = null; // فحص دوري لصلاحية الجلسة
 
 // =============================================
 // حماية التحميل الأولي: عند تنقل الصفحات (من المشغل للرئيسية وغيرها)
@@ -877,17 +884,17 @@ let sessionCheckInterval = null; // فحص دوري لصلاحية الجلسة
 // "انتهت الجلسة" فوراً عند onAuthStateChanged(null) في التحميل الأول.
 // على الشاشات الصينية وأجهزة التلفاز ونسخ WebView الضعيفة تكون القراءة أبطأ، فنمنحها وقتاً كافياً.
 // =============================================
-let __mzAuthInitialized = false;      // صار لدينا أول إجابة من Firebase (سواء مستخدم أو null)
-const __mzAuthInitTime = Date.now(); // وقت تحميل الصفحة
+var __mzAuthInitialized = false;      // صار لدينا أول إجابة من Firebase (سواء مستخدم أو null)
+var __mzAuthInitTime = Date.now(); // وقت تحميل الصفحة
 // منح مهلة أطول للأجهزة والشاشات (15 ثانية للشاشات والأجهزة الضعيفة، 8 ثوانٍ للأجهزة العادية)
-const __isSlowDeviceOrTv = (function () {
+var __isSlowDeviceOrTv = (function () {
     try {
         var ua = (navigator && navigator.userAgent) || '';
         return !!(window.AndroidNativeBridge || /Android|TV|Box|AFT|MiBOX|TX9/i.test(ua));
     } catch (e) { return false; }
 })();
-const __mzGracePeriodMs = __isSlowDeviceOrTv ? 15000 : 8000;
-let __mzEvictionTimer = null;        // مؤقت التحقق من الطرد عند التحميل الأولي
+var __mzGracePeriodMs = __isSlowDeviceOrTv ? 15000 : 8000;
+var __mzEvictionTimer = null;        // مؤقت التحقق من الطرد عند التحميل الأولي
 
 /**
  * لصفحات المدير والمندوبين: Firebase قد يُبلغ "لا مستخدم" في أول ثوانٍ من فتح الصفحة قبل أن يستعيد
@@ -1220,7 +1227,7 @@ auth.onAuthStateChanged(async function (firebaseUser) {
 // =============================================
 
 // ذاكرة تخزين مؤقتة للـ IP العام لمنع تكرار الطلبات وتسريع التتبع
-let cachedClientIpData = null;
+var cachedClientIpData = null;
 
 async function fetchClientPublicIp() {
     if (cachedClientIpData && cachedClientIpData.ip && cachedClientIpData.ip !== 'غير متوفر' && !cachedClientIpData.ip.includes('Offline')) {
@@ -1421,7 +1428,7 @@ function getVisitorId() {
 // سلم الحظر: 1 دقيقة -> 5 دقائق -> 30 دقيقة -> 60 دقيقة -> 24 ساعة
 // =============================================
 
-const LOCKOUT_TIERS_SECONDS = [
+var LOCKOUT_TIERS_SECONDS = [
     60,      // المستوى 1: دقيقة واحدة (60 ثانية)
     300,     // المستوى 2: 5 دقائق (300 ثانية)
     600,     // المستوى 3: 10 دقائق (600 ثانية)
@@ -1687,7 +1694,7 @@ function unlockUiImmediately(showBanner = true) {
 /**
  * مستمع لحظي دائم (Realtime Snapshot) على وثيقة الحظر الخاصة بالجهاز
  */
-let lockoutUnsubscribeRef = null;
+var lockoutUnsubscribeRef = null;
 
 /**
  * متابعة حالة الحظر: الجهاز لم يعد يقرأ سجل الحظر مباشرة (صار للمدير وحده حفاظاً على

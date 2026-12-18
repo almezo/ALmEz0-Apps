@@ -5,7 +5,7 @@ const types={html:'text/html',js:'text/javascript',css:'text/css',webp:'image/we
 http.createServer((req,res)=>{
  const file=req.url.split('?')[0].slice(1)||'studio.html'
  const site=/^(index|iptv|smart|vip|devices|server-details|app-details|vip-details)\.html$/.test(file)
- if(req.headers.host!=='127.0.0.1:4178'||!site&&!/^((studio(-[a-z]+)?\.(js|css|html)|data\.js|style\.css)|photo\/[\w.-]+\.(png|webp|jpeg|jpg|ico))$/.test(file)){
+ if(req.headers.host!=='127.0.0.1:4178'||!site&&!/^((studio(-[a-z]+)?\.(js|css|html)|data\.js|style\.css|keyboard-fit\.js)|photo\/[\w.-]+\.(png|webp|jpeg|jpg|ico))$/.test(file)){
   res.writeHead(403).end(); return
  }
  fs.readFile(path.join(root,file==='studio-site.js'?'scripts/studio-site.js':file),(err,data)=>{

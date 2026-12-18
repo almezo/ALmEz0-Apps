@@ -20,7 +20,9 @@ const ADMIN = "218945772649";
 // =============================================
 
 // 'functions' معرَّف في firebase-config.js عبر firebase.functions()
-const sendWhatsAppCallable = functions.httpsCallable('sendWhatsAppNotification');
+const sendWhatsAppCallable = (typeof functions !== 'undefined' && functions)
+    ? functions.httpsCallable('sendWhatsAppNotification')
+    : function () { return Promise.reject(new Error('خدمة السيرفر غير متاحة')); };
 
 // =============================================
 // دالة مشتركة: إرسال رسالة واتساب للمدير عبر Cloud Function

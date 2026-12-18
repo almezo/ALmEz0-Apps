@@ -3834,6 +3834,7 @@ input.search-input[placeholder*="المسلسلات"] {
 /* إخفاء زر الإيقاف/التشغيل وعلامة البوز تماماً أثناء التقديم أو التحميل لمنع الإزعاج */
 .video-js.vjs-seeking .vjs-big-play-button,
 .video-js.vjs-waiting .vjs-big-play-button,
+.video-js.mz-stall .vjs-big-play-button,
 .video-js.is-seeking-custom .vjs-big-play-button,
 .video-js.vjs-has-started.vjs-paused.is-seeking-custom .vjs-big-play-button,
 .video-js.vjs-has-started.vjs-seeking .vjs-big-play-button {
@@ -3846,6 +3847,7 @@ input.search-input[placeholder*="المسلسلات"] {
 /* إظهار علامة التحميل (Spinner) الفاخرة وتشغيل الدوران المستمر */
 .video-js.vjs-seeking .vjs-loading-spinner,
 .video-js.vjs-waiting .vjs-loading-spinner,
+.video-js.mz-stall .vjs-loading-spinner,
 .video-js.is-seeking-custom .vjs-loading-spinner {
     display: block !important;
     opacity: 1 !important;
@@ -9247,6 +9249,9 @@ body.screen-is-dashboard .dash-footer {
 /* أثناء تشغيل فيديو بملء الشاشة لا تظهر فوق الصورة */
 /* (برنامج الكمبيوتر وحده يرى هذه الأزرار، ومتصفحه حديث فيدعم :has) */
 body:has(#fullscreenVideoModal:not(.hidden)) .mz-window-controls { display: none; }
+/* وكذلك لما القناة المباشرة مكبّرة (ملء الشاشة): كانت أزرار البرنامج تقعد فوق الصورة وتلخبط العملاء */
+body.in-live-fullscreen .mz-window-controls,
+body:has(:fullscreen) .mz-window-controls { display: none !important; }
 .mz-window-controls.mz-in-player .mz-win-btn { height: 26px; }
 
 
@@ -9628,3 +9633,14 @@ html[data-site-performance="lite"] .tv-focused {
 .video-js .vjs-control-bar.mz-bar-fit6 .mz-watch-btn,
 .video-js .vjs-control-bar.mz-bar-fit6 .mz-pip-btn { display: none !important; }
 .video-js .vjs-control-bar.mz-bar-fit7 .custom-vjs-settings-btn { display: none !important; }
+
+/* بطاقات الأفلام والمسلسلات قبل ما توصل صورتها: شعار الميزو في الوسط بدل مربع رصاصي (زي الأندرويد).
+   الخلفية تبان من ورا الصورة الشفافة المؤقتة، وأول ما توصل صورة الفيلم (object-fit: cover) تغطيها كلها. */
+.vod-poster,
+.popular-card-poster {
+    background-color: #141a29 !important;
+    background-image: url('photo/logo-192.png') !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 42% auto !important;
+}

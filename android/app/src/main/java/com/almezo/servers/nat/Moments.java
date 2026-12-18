@@ -238,7 +238,7 @@ public final class Moments {
         Fx.install(d.getWindow());
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         if (d.getWindow() != null) {
-            d.getWindow().setLayout(Math.min(dm.widthPixels - dp(a, 32), dp(a, 440)), ViewGroup.LayoutParams.WRAP_CONTENT);
+            d.getWindow().setLayout(Math.min(Ui.screenW(a) - dp(a, 32), dp(a, 440)), ViewGroup.LayoutParams.WRAP_CONTENT);
             d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
         Fx.setFocusScale(save, 1.06f);
@@ -397,7 +397,7 @@ public final class Moments {
         Fx.install(d.getWindow());
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         if (d.getWindow() != null) {
-            d.getWindow().setLayout(Math.min(dm.widthPixels - dp(a, 28), dp(a, 720)), Math.min(dm.heightPixels - dp(a, 24), dp(a, 640)));
+            d.getWindow().setLayout(Math.min(Ui.screenW(a) - dp(a, 28), dp(a, 720)), Math.min(Ui.screenH(a) - dp(a, 24), dp(a, 640)));
         }
         Fx.setFocusScale(close, 1.1f);
         if (onClosed != null) d.setOnDismissListener(x -> onClosed.run());
