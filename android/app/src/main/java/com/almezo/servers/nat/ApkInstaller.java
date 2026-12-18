@@ -132,6 +132,38 @@ public final class ApkInstaller {
 
     private static volatile Context appCtx;
 
+    /**
+     * هل البرنامج يقدر يرجع يفتح وحده بعد التحديث؟ أندرويد 10+ يمنع أي برنامج يفتح نفسه من الخلفية،
+     * إلا لو عنده إذن «الظهور فوق التطبيقات الأخرى» (مثبت على المحاكي: «allowed because
+     * SYSTEM_ALERT_WINDOW permission is granted»). أندرويد 9 وأقدم ما فيه منع.
+     */
+    public static boolean canReopenItself(Context c) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true;
+        try { return android.provider.Settings.canDrawOverlays(c); } catch (Throwable t) { return false; }
+    }
+
+    /** نطلبوا من العميل يفعّل الإذن؟ لا لو مفعّل، أو الجهاز ما فيه شاشة الإذن (أجهزة Go وبعض الشاشات). */
+    public static boolean shouldAskReopenPermission(Context c) {
+        if (canReopenItself(c)) return false;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null && am.isLowRamDevice()) return false; // أندرويد Go: الإذن ممنوع أصلاً
+        } catch (Throwable ignored) { }
+        return reopenPermissionIntent(c) != null;
+    }
+
+    /** شاشة الإذن لبرنامجنا بالذات، أو القائمة العامة لو الجهاز ما يدعمش الفتح المباشر. */
+    public static Intent reopenPermissionIntent(Context c) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + c.getPackageName()));
+            if (i.resolveActivity(c.getPackageManager()) != null) return i;
+            Intent g = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+            if (g.resolveActivity(c.getPackageManager()) != null) return g;
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
     /** النسخة التي نثبّتها الآن: عند فتح البرنامج بعدها نعرف هل تم التحديث فعلاً (takeResult). */
     private static void recordTarget(Context c, File apk) {
         appCtx = c;
@@ -242,8 +274,8 @@ public final class ApkInstaller {
                 final int g = confirmGen;
                 confirmGen = -1;
                 final int seq = resultSeq;
-                // أندرويد 9 وأقدم (أغلب البوكسات): البرنامج يرجع يفتح وحده. 10+: النظام يمنع، فالإشعار
-                report(STATE_WORKING, Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                // يرجع يفتح وحده: أندرويد 9 وأقدم دايماً، و10+ لو إذن «الظهور فوق التطبيقات» مفعّل. غير هذا: الإشعار
+                report(STATE_WORKING, canReopenItself(activity)
                         ? "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني ويرجع يفتح بالنسخة الجديدة."
                         : "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني، وبعدها اضغط على إشعار «تم التحديث» اللي يطلع فوق باش يفتح.");
                 UI.postDelayed(() -> {
@@ -340,7 +372,7 @@ public final class ApkInstaller {
                         .setContentIntent(pi);
                 nm.notify(UPDATED_NOTICE_ID, b.build());
                 // التحديث بدأ من داخل البرنامج (العميل كان يستعمله): نرجّعوه مفتوح وحده.
-                // أندرويد 10+ ممكن يمنع الفتح من الخلفية، وساعتها يبقى الإشعار فوق (اضغط لفتح).
+                // أندرويد 10+ يسمح بهذا بس لو إذن «الظهور فوق التطبيقات» مفعّل؛ غير هذا يبقى الإشعار فوق (اضغط لفتح).
                 if (startedHere(ctx)) {
                     try { ctx.startActivity(open); } catch (Throwable t) { Log.w(TAG, "auto reopen blocked", t); }
                 }

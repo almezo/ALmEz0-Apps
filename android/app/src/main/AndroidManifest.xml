@@ -186,6 +186,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- أندرويد 10+: الإذن الوحيد اللي يخلّي البرنامج يرجع يفتح وحده بعد التحديث (العميل يفعّله مرة من صندوق التحديث) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- أندرويد 12+: تحديثات البرنامج لنفسه بلا نافذة تأكيد حين يسمح النظام (إذن عادي لا يُطلب من العميل) -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

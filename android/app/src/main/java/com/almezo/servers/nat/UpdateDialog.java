@@ -540,7 +540,7 @@ public final class UpdateDialog {
         };
 
         final String notesText = notes == null ? "" : notes;
-        start.setOnClickListener(v -> {
+        final Runnable beginDownload = () -> {
             // «ما الجديد» محفوظ لصندوق «تم التحديث بنجاح» بعد التثبيت (لو فُتح البرنامج بلا نت)
             a.getSharedPreferences(SEEN_PREFS, android.content.Context.MODE_PRIVATE).edit()
                     .putString("pend_ver", version).putString("pend_notes", notesText).apply();
@@ -551,6 +551,60 @@ public final class UpdateDialog {
             speedRef[0] = 0;
             download(a, apk, true, listener);
             pause.requestFocus();
+        };
+
+        // خطوة قبل التنزيل (أندرويد 10+ بلا الإذن): «باش البرنامج يرجع يفتح وحده بعد التحديث فعّل الإذن»
+        final LinearLayout ask = new LinearLayout(a);
+        ask.setOrientation(LinearLayout.VERTICAL);
+        ask.setVisibility(View.GONE);
+        int ap = Math.round(14 * dp);
+        ask.setPadding(ap, ap, ap, ap);
+        ask.setBackground(round(0x1438BDF8, 16 * dp, Math.round(1 * dp), 0x5538BDF8));
+        TextView askTitle = text(a, "🔄 خلّي البرنامج يرجع يفتح وحده بعد التحديث", 16, 0xFFFFFFFF, true);
+        ask.addView(askTitle);
+        TextView askText = text(a, "أندرويد يمنع أي برنامج يفتح وحده بعد ما يتحدّث، إلا لو فعّلت له «الظهور فوق التطبيقات الأخرى». "
+                + "اضغط «تفعيل»، اختار «مشغل الميزو» (ALmEz0 Player) وشغّل الزر، وبعدها ارجع بزر الرجوع — التحديث يبدا وحده. (مرة وحدة بس)", 13.5f, 0xFFCBD5E1, false);
+        askText.setPadding(0, Math.round(6 * dp), 0, 0);
+        ask.addView(askText);
+        final TextView askYes = button(a, "✅  تفعيل", 0xFF0EA5E9, dp);
+        ask.addView(askYes, btnLp(dp, 48, 12));
+        final TextView askSkip = button(a, "تخطي وكمّل التحديث", 0x14FFFFFF, dp);
+        ask.addView(askSkip, btnLp(dp, 42, 8));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = Math.round(14 * dp);
+        box.addView(ask, alp);
+        final boolean[] waitingPerm = {false};
+        // رجع من شاشة الإذن (فعّله ولا لا): نكمّلوا التحديث
+        frame.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+            if (!hasFocus || !waitingPerm[0]) return;
+            waitingPerm[0] = false;
+            ask.setVisibility(View.GONE);
+            if (ApkInstaller.canReopenItself(a)) Ui.toast(a, "✅ تمام! البرنامج حيرجع يفتح وحده بعد التحديث");
+            beginDownload.run();
+        });
+        askYes.setOnClickListener(v -> {
+            Intent pi = ApkInstaller.reopenPermissionIntent(a);
+            if (pi == null) { ask.setVisibility(View.GONE); beginDownload.run(); return; }
+            try {
+                waitingPerm[0] = true;
+                a.startActivity(pi);
+            } catch (Throwable t) {
+                waitingPerm[0] = false;
+                ask.setVisibility(View.GONE);
+                beginDownload.run();
+            }
+        });
+        askSkip.setOnClickListener(v -> { ask.setVisibility(View.GONE); beginDownload.run(); });
+
+        start.setOnClickListener(v -> {
+            if (ApkInstaller.shouldAskReopenPermission(a)) {
+                start.setVisibility(View.GONE);
+                later.setVisibility(View.GONE);
+                ask.setVisibility(View.VISIBLE);
+                askYes.requestFocus();
+                return;
+            }
+            beginDownload.run();
         });
         retry.setOnClickListener(v -> {
             err.setVisibility(View.GONE);
