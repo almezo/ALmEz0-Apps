@@ -11,7 +11,7 @@ function run(userAgent, maxTouchPoints, options = {}) {
     let now = 10000;
     const storage = new Map([['mz.site.performance', 'lite']]);
     const window = {
-        screen: {width: 1920, height: 1080},
+        screen: options.screen || {width: 1920, height: 1080},
         matchMedia: q => ({matches: options.media ? options.media(q) : !!options.noPointer}),
         addEventListener: (key, listener) => (events[key] ||= []).push(listener),
         AndroidNativeBridge: options.bridge
@@ -25,7 +25,7 @@ function run(userAgent, maxTouchPoints, options = {}) {
     vm.runInNewContext(source, {
         window, document, screen: window.screen,
         location: {pathname:'/player.html'}, Date: {now: () => now},
-        navigator: {userAgent,maxTouchPoints},
+        navigator: Object.assign({userAgent,maxTouchPoints}, options.nav || {}),
         getComputedStyle: el => el.style,
         localStorage: {
             getItem: key => { if (options.blocked) throw Error('blocked'); return storage.get(key) ?? null; },
@@ -49,7 +49,7 @@ for (const ua of ['Android TV', 'GoogleTV', 'Android TV Box', 'Android AFTMM',
 }
 for (const [ua,touch] of [['Windows NT 10.0',0],['Macintosh',5],['Android Rockchip',10],
     ['iPad',5],['iPhone',1],['Android 12 Mobile',1],['Electron/44.0',0]]) {
-    assert.equal(run(ua,touch,{noPointer:true}).mode(),'full',ua);
+    assert.equal(run(ua,touch,{noPointer:true,screen:/Mobile/.test(ua)?{width:412,height:915}:undefined}).mode(),'full',ua);
 }
 assert.equal(run('Android TV',0,{blocked:true}).mode(),'lite');
 assert.equal(run('Android 14',5,{bridge:{isPhysicalTv:()=>true,isTvDevice:()=>false}}).mode(),'lite');
@@ -58,7 +58,20 @@ assert.equal(run('Unknown',0).mode(),'balanced');
 // Boxes often claim touch points; the primary pointer decides. A real desktop has a mouse.
 const finger = q => /coarse/.test(q), mouse = q => /fine|hover: hover/.test(q);
 assert.equal(run('Linux; Android 9; X96Max',1).mode(),'lite','box with fake touch');
-assert.equal(run('Linux; Android 9; X96Max',1,{media:finger}).mode(),'full','tablet');
+// صناديق تعلن لمس «إصبع» وهمي: اسم الموديل يكشفها
+assert.equal(run('Linux; Android 9; X96Max',1,{media:finger}).mode(),'lite','box model with fake finger');
+assert.equal(run('Linux; Android 7.1.2; TX9 Pro Build/NHG47L) Chrome/99 Mobile Safari',1,{media:finger,screen:{width:1280,height:720}}).mode(),'lite','TX9 Pro Chrome');
+// موديل مجهول بمعرّف نقال لكن الشاشة بالعرض في وضعها الطبيعي = بوكس/رسيفر
+assert.equal(run('Linux; Android 9; XYZ-100 Mobile',1,{media:finger,screen:{width:1280,height:720,orientation:{angle:0}}}).mode(),'lite','unknown box, phone UA');
+// النقال المقلوب بالعرض (زاوية 90) يبقى نقال
+assert.equal(run('Linux; Android 14; Pixel 8 Mobile',5,{media:finger,screen:{width:915,height:412,orientation:{angle:90}}}).mode(),'full','phone rotated');
+assert.equal(run('Linux; Android 14; Pixel 8 Mobile',5,{media:finger,screen:{width:412,height:915,orientation:{angle:0}}}).mode(),'full','phone');
+// تابلت قوي بالعرض بلا «Mobile» يبقى كامل، والضعيف خفيف
+assert.equal(run('Linux; Android 13; SM-X200',5,{media:finger,screen:{width:1280,height:800},nav:{deviceMemory:8,hardwareConcurrency:8}}).mode(),'full','good tablet');
+assert.equal(run('Linux; Android 10; Box-Q',1,{media:finger,screen:{width:1920,height:1080},nav:{deviceMemory:2,hardwareConcurrency:4}}).mode(),'lite','weak landscape android');
+// أي جهاز ضعيف (ذاكرة 2 جيجا) خفيف، إلا تطبيق الكمبيوتر
+assert.equal(run('Linux; Android 11; Cheap Mobile',5,{media:finger,screen:{width:360,height:780},nav:{deviceMemory:2}}).mode(),'lite','low memory phone');
+assert.equal(run('Electron/44.0',0,{nav:{deviceMemory:2}}).mode(),'full','desktop app stays full');
 assert.equal(run('Mozilla/5.0 (Web0S; Linux/SmartTV)',0).mode(),'lite','LG');
 assert.equal(run('Windows NT 10.0; Win64',0).mode(),'lite','TV browser in desktop mode');
 assert.equal(run('Windows NT 10.0; Win64',0,{media:mouse}).mode(),'full','real desktop');

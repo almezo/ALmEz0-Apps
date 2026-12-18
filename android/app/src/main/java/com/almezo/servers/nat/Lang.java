@@ -203,6 +203,8 @@ public final class Lang {
         put("إعادة المحاولة", "Retry");
         put("إرسال", "Send");
         put("حذف", "Delete");
+        put("حذف من متابعة المشاهدة", "Remove from Continue watching");
+        put("تم الحذف من متابعة المشاهدة", "Removed from Continue watching");
         put("تحذير", "Warning");
         put("نعم، خروج", "Yes, sign out");
 

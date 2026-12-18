@@ -1323,7 +1323,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.1.18';
+    const CURRENT_APP_VERSION = '2.1.19';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -1631,6 +1631,11 @@
         }
         if (version) {
             writeUpdateTry(null);
+            // أندرويد: الصفحة مخفية خلف المشغل، والمشغل الأصلي يعرض نفس الصندوق عند فتح شاشته الرئيسية
+            try {
+                if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.showsUpdateNotice === 'function'
+                    && window.AndroidNativeBridge.showsUpdateNotice()) return;
+            } catch (e) { }
             renderUpdateResult(true, version, notes);
             return;
         }

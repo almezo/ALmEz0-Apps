@@ -66,6 +66,22 @@
             android:src="@drawable/fa_star"
             android:tint="@color/nat_gold"
             android:visibility="gone" />
+
+        <!-- «متابعة المشاهدة» فقط: ✕ يحذف العمل من القائمة (الريموت: ضغطة طويلة على OK أو زر القائمة) -->
+        <ImageView
+            android:id="@+id/poster_del"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="top|left"
+            android:layout_margin="6dp"
+            android:background="@drawable/nat_bg_cont_del"
+            android:clickable="true"
+            android:contentDescription="حذف من متابعة المشاهدة"
+            android:focusable="false"
+            android:padding="9dp"
+            android:src="@drawable/fa_xmark"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
     </com.almezo.servers.nat.RatioFrameLayout>
 
     <TextView

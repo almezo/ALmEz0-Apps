@@ -489,8 +489,8 @@ public class DashboardActivity extends BaseActivity {
         updateExpiryBar();
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
         refreshMatchesBadge();
-        // صندوق التحديث داخل المشغل (كان في صفحة الموقع الرئيسية فقط)
-        UpdateDialog.check(this);
+        // بعد تثبيت نسخة جديدة: «تم تحديث الميزو بنجاح» مرة واحدة، وإلا صندوق التحديث داخل المشغل
+        if (!UpdateDialog.showUpdatedIfNeeded(this)) UpdateDialog.check(this);
     }
 
     @Override

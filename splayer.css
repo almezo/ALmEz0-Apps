@@ -8966,6 +8966,8 @@ html.lang-en .auto-style-36 { direction: ltr; }
     right: auto !important;
 }
 .mz-player-fab-row .mz-notif-fab { width: 46px; height: 46px; flex: 0 0 auto; }
+/* الجرس داخل الصف: «relative» لا «static»، وإلا رقم الإشعارات (absolute) يتعلق بالصف كله ويطير لطرفه بعيد عن الجرس */
+.mz-player-fab-row .mz-notif-fab { position: relative !important; }
 body.in-live-fullscreen .mz-player-fab-row { display: none !important; }
 
 /* شريط قرب انتهاء الاشتراك في لوحة المشغل */
@@ -9643,4 +9645,34 @@ html[data-site-performance="lite"] .tv-focused {
     background-repeat: no-repeat !important;
     background-position: center !important;
     background-size: 42% auto !important;
+}
+
+/* زر حذف من «متابعة المشاهدة» على بطاقة الفيلم/المسلسل */
+.vod-card .mz-cont-del {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 3;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    background: rgba(220, 38, 38, 0.92);
+    color: #fff;
+    font-size: 15px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+.vod-card .mz-cont-del:hover,
+.vod-card .mz-cont-del:focus {
+    outline: none;
+    transform: scale(1.15);
+    background: #ef4444;
+    box-shadow: 0 0 0 3px #fff, 0 3px 12px rgba(0, 0, 0, 0.6);
 }

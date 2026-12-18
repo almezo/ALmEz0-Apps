@@ -211,6 +211,12 @@ public final class Store {
         writeIds(scoped("continue", type), ids);
     }
 
+    /** حذف عمل من «متابعة المشاهدة» برغبة العميل (نقطة الاستئناف تبقى). */
+    public void removeContinueWatching(String type, String id) {
+        List<String> ids = continueWatching(type);
+        if (ids.remove(id)) writeIds(scoped("continue", type), ids);
+    }
+
     // ---------------- نقطة التوقف (الاستئناف) ----------------
 
     /** يحفظ آخر موضع مشاهدة لعمل (فيلم أو حلقة) ومدته، لاستئنافه لاحقاً وعرض شريط التقدم. */

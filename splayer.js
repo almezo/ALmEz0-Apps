@@ -4651,6 +4651,7 @@ function restoreCatalog(type) {
 }
 
 async function loadStreams(action, categoryId, type, keepSearch = false) {
+    mzCatalogCat = String(categoryId || '');
     if (!keepSearch) clearCatalogItems();
     const request = keepSearch ? ++streamRevision : streamRevision;
     const owner = mizoCacheUser();
@@ -6024,6 +6025,8 @@ let catalogPending = false;
 let catalogRetry = null;
 let searchResults = null;
 let activeCatalog = null;
+// القسم المعروض الآن في الأفلام/المسلسلات: في «متابعة المشاهدة» كل بطاقة عليها زر حذف
+var mzCatalogCat = '';
 
 function cancelCatalogSearch() {
     ++mzSearchSeq;
@@ -6464,6 +6467,22 @@ function buildCatalogCards(view, start, end, imageObserver) {
             const cardImg = card.querySelector('img');
             if (cardImg && imageObserver) imageObserver.observe(cardImg);
             card.dataset.renderIndex = String(start + index);
+            // «متابعة المشاهدة» (بلا بحث): زر ✕ يحذف العمل من القائمة برغبة العميل
+            if (mzCatalogCat === 'continue' && !searchResults) {
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'mz-cont-del';
+                del.title = 'حذف من متابعة المشاهدة';
+                del.setAttribute('aria-label', del.title);
+                del.setAttribute('tabindex', '0');
+                del.innerHTML = '<i class="fas fa-times"></i>';
+                del.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    removeContinueWatching(id, type);
+                });
+                card.appendChild(del);
+            }
 
             card.onclick = () => {
                 const scrollEl = getScrollTarget('vod');
@@ -6552,6 +6571,39 @@ function recordContinueWatching(id, type) {
 
     localStorage.setItem(storageKey, JSON.stringify(cont));
     updateCategoryBadges(effectiveType);
+}
+
+/** حذف فيلم أو مسلسل من «متابعة المشاهدة» (نقطة الاستئناف تبقى: لو رجع يتفرج يكمل من مكانه). */
+function removeContinueWatching(id, type) {
+    if (!id) return;
+    id = String(id);
+    const effectiveType = (type === 'movies') ? 'vod' : type;
+    const storageKey = mizoAccKey('sp_continue_' + effectiveType);
+    let cont = [];
+    try { cont = JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch (e) { }
+    localStorage.setItem(storageKey, JSON.stringify(cont.filter(c => String(c) !== id)));
+    const keep = it => String(it.stream_id || it.series_id) !== id;
+    originalItemsArray = (originalItemsArray || []).filter(keep);
+    currentItemsArray = (currentItemsArray || []).filter(keep);
+    updateCategoryBadges(effectiveType);
+    try {
+        const cKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
+        const curCounts = JSON.parse(localStorage.getItem(cKey) || '{}');
+        curCounts['continue'] = currentItemsArray.length;
+        localStorage.setItem(cKey, JSON.stringify(curCounts));
+    } catch (e) { }
+    if (mzCatalogCat === 'continue' && !searchResults) {
+        const scroller = getScrollTarget(type);
+        const top = scroller ? scroller.scrollTop : 0;
+        renderItems(currentItemsArray, type);
+        if (scroller) scroller.scrollTop = top;
+        const badge = document.querySelector('#vodCategories .list-item.active .cat-count');
+        if (badge) badge.innerText = currentItemsArray.length;
+        // الريموت: التركيز ينتقل لأول بطاقة باقية بدل ما يضيع
+        const first = document.querySelector('#vodGrid .vod-card');
+        if (first && document.body.classList.contains('tv-device-mode')) try { first.focus(); } catch (e) { }
+    }
+    showToast('تم الحذف من متابعة المشاهدة', 'success');
 }
 
 // ==========================================
@@ -6940,6 +6992,7 @@ function initTvNavigationEngine() {
         '.live-card',
         '.live-channel-card',
         '.vod-card',
+        '.mz-cont-del',
         '.episode-card',
         '.server-card',
         '.device-card',

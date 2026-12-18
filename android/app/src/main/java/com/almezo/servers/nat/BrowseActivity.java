@@ -326,11 +326,11 @@ public class BrowseActivity extends BaseActivity {
     private void rebuildCategories(List<Models.Category> serverCats, Map<String, Integer> counts) {
         categories.clear();
         categories.add(new Models.Category("all", Lang.t(this, "الكل"), allItems.size(), true));
-        categories.add(new Models.Category("favs", Lang.t(this, "المفضلة"), store.favorites(type).size(), true));
+        categories.add(new Models.Category("favs", Lang.t(this, "المفضلة"), shownCount(store.favorites(type)), true));
         if (Models.LIVE.equals(type)) {
-            categories.add(new Models.Category("continue", Lang.t(this, "آخر القنوات المشاهدة"), store.continueWatching(type).size(), true));
+            categories.add(new Models.Category("continue", Lang.t(this, "آخر القنوات المشاهدة"), shownCount(store.continueWatching(type)), true));
         } else {
-            categories.add(new Models.Category("continue", Lang.t(this, "متابعة المشاهدة"), store.continueWatching(type).size(), true));
+            categories.add(new Models.Category("continue", Lang.t(this, "متابعة المشاهدة"), shownCount(store.continueWatching(type)), true));
             categories.add(new Models.Category("recent", Lang.t(this, "المضافة حديثاً"), Math.min(RECENT_ITEMS_LIMIT, allItems.size()), true));
             // «⭐ لحظاتي» نافذة مستقلة (زي الويب): ما تبدّلش القسم المعروض
             categories.add(new Models.Category("moments", Lang.isEnglish(this) ? "⭐ My moments" : "⭐ لحظاتي", Moments.count(this), true));
@@ -347,12 +347,20 @@ public class BrowseActivity extends BaseActivity {
         catAdapter.notifyDataSetChanged();
     }
 
+    /** عدد ما يظهر فعلاً: الأعمال اللي انحذفت من السيرفر ما تنحسبش (العداد كان يقول 2 والقائمة فاضية). */
+    private int shownCount(List<String> ids) {
+        if (byId.isEmpty()) return ids.size();
+        int n = 0;
+        for (String id : ids) if (byId.containsKey(id)) n++;
+        return n;
+    }
+
     private void refreshSpecialCounts() {
         favIds.clear();
         favIds.addAll(store.favorites(type));
         for (Models.Category c : categories) {
-            if ("favs".equals(c.id)) c.count = store.favorites(type).size();
-            else if ("continue".equals(c.id)) c.count = store.continueWatching(type).size();
+            if ("favs".equals(c.id)) c.count = shownCount(store.favorites(type));
+            else if ("continue".equals(c.id)) c.count = shownCount(store.continueWatching(type));
             else if ("moments".equals(c.id)) c.count = Moments.count(this);
         }
         catAdapter.notifyDataSetChanged();
@@ -557,6 +565,19 @@ public class BrowseActivity extends BaseActivity {
         else gridAdapter.notifyItemChanged(position);
     }
 
+    private void confirmRemoveFromContinue(Models.Item it) {
+        Ui.confirm(this, Lang.t(this, "حذف من متابعة المشاهدة"), "«" + it.safeName() + "»",
+                Lang.t(this, "حذف"), () -> removeFromContinue(it));
+    }
+
+    /** يحذف العمل من «متابعة المشاهدة» ويحدّث القائمة والعداد. */
+    private void removeFromContinue(Models.Item it) {
+        store.removeContinueWatching(type, it.id);
+        refreshSpecialCounts();
+        if ("continue".equals(activeCatId)) applyFilter();
+        toast(Lang.t(this, "تم الحذف من متابعة المشاهدة"));
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -655,7 +676,7 @@ public class BrowseActivity extends BaseActivity {
 
     private class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.VH> {
         class VH extends RecyclerView.ViewHolder {
-            final ImageView img, fav;
+            final ImageView img, fav, del;
             final TextView name, rating;
             final android.widget.ProgressBar progress;
             VH(View v) {
@@ -664,6 +685,7 @@ public class BrowseActivity extends BaseActivity {
                 Fx.noRing(v);
                 img = v.findViewById(R.id.poster_img);
                 fav = v.findViewById(R.id.poster_fav);
+                del = v.findViewById(R.id.poster_del);
                 name = v.findViewById(R.id.poster_title);
                 rating = v.findViewById(R.id.poster_rating);
                 applyFocusScale(v, 1.06f);
@@ -696,7 +718,11 @@ public class BrowseActivity extends BaseActivity {
             h.name.setText(it.safeName());
             h.name.setVisibility(hideNames ? View.GONE : View.VISIBLE);
             h.fav.setVisibility(favIds.contains(it.id) ? View.VISIBLE : View.GONE);
-            if (!isLive && it.rating > 0) {
+            // «متابعة المشاهدة» (أفلام/مسلسلات، بلا بحث): ✕ مكان التقييم
+            final boolean contMode = !isLive && "continue".equals(activeCatId) && query.isEmpty();
+            h.del.setVisibility(contMode ? View.VISIBLE : View.GONE);
+            h.del.setOnClickListener(contMode ? v -> removeFromContinue(it) : null);
+            if (!contMode && !isLive && it.rating > 0) {
                 h.rating.setText(Ui.ratingText(it.rating));
                 h.rating.setVisibility(View.VISIBLE);
             } else {
@@ -710,10 +736,16 @@ public class BrowseActivity extends BaseActivity {
                 h.progress.setVisibility(View.GONE);
             }
             h.itemView.setOnClickListener(v -> open(it));
-            h.itemView.setOnLongClickListener(v -> { toggleFavorite(it, h.getBindingAdapterPosition()); return true; });
+            // ضغطة طويلة / زر القائمة: في «متابعة المشاهدة» تأكيد الحذف، وفي غيرها المفضلة كالعادة
+            h.itemView.setOnLongClickListener(v -> {
+                if (contMode) confirmRemoveFromContinue(it);
+                else toggleFavorite(it, h.getBindingAdapterPosition());
+                return true;
+            });
             h.itemView.setOnKeyListener((v, keyCode, e) -> {
                 if (e.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_MENU) {
-                    toggleFavorite(it, h.getBindingAdapterPosition());
+                    if (contMode) confirmRemoveFromContinue(it);
+                    else toggleFavorite(it, h.getBindingAdapterPosition());
                     return true;
                 }
                 return false;

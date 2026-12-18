@@ -39,8 +39,27 @@
         if (/iphone|ipad|ipod/i.test(ua) || (/Macintosh/i.test(ua) && touch))
             return ['mobile', 'هاتف أو تابلت'];
         if (android) {
+            // البوكسات والرسيفرات اللي متصفحها يتخفّى كنقال (Chrome بمعرّف «Mobile» ولمس وهمي):
+            // 1) اسم الموديل أو الشريحة في المعرّف
+            if (/\b(tx\d{1,2}|x96\w*|h96\w*|mxq\w*|t95\w*|a95x\w*|hk1\w*|tanix|beelink|ugoos|mecool|vontar|transpeed|magicsee|zidoo|dolamee|amlogic|realtek|s905\w*|s912|s922\w*|rk3\d{2,3}|h616|h618|h313|gx[lm]_\w+|g12[ab]\w*|sei\d+\w*|starsat|geant|echolink|qmax|tv ?box|ott ?box|ott|stb|iptv|mibox\w*|chromecast|sabrina|boreal)\b/i.test(ua))
+                return ['tv', 'موديل بوكس أو رسيفر في معرّف المتصفح'];
+            // 2) الشاشة «بالعرض» وهي في وضعها الطبيعي (زاوية 0): النقال وضعه الطبيعي بالطول دايماً
+            var sw = (window.screen && screen.width) || 0, sh = (window.screen && screen.height) || 0;
+            var angle = 0;
+            try {
+                if (screen.orientation && typeof screen.orientation.angle === 'number') angle = screen.orientation.angle;
+                else if (typeof window.orientation === 'number') angle = window.orientation;
+            } catch (_) {}
+            var naturalLandscape = Math.abs(angle) % 180 === 0 ? sw > sh : sh > sw;
+            var mobileUa = /mobile/i.test(ua);
+            if (mobileUa && naturalLandscape && Math.min(sw, sh) >= 480)
+                return ['tv', 'شاشة بالعرض في وضعها الطبيعي بمعرّف نقال (بوكس أو رسيفر)'];
+            // بلا «Mobile» وبالعرض طبيعياً وإمكانيات متواضعة: بوكس/رسيفر (التابلت القوي يبقى كامل)
+            if (!mobileUa && naturalLandscape && Math.min(sw, sh) >= 480 && (window.devicePixelRatio || 1) <= 2 &&
+                ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)))
+                return ['tv', 'أندرويد بالعرض بإمكانيات بوكس'];
             // «Mobile» في المعرّف = نقال. بدونها: تابلت (فيه إصبع) أو رسيفر/بوكس/شاشة (ما فيهش)
-            if (/mobile/i.test(ua) || finger) return ['mobile', 'هاتف أو تابلت'];
+            if (mobileUa || finger) return ['mobile', 'هاتف أو تابلت'];
             return ['tv', 'أندرويد بدون شاشة لمس (رسيفر أو بوكس أو شاشة)'];
         }
         if (/windows nt|macintosh|cros|linux/i.test(ua)) {
@@ -57,6 +76,11 @@
     }
 
     var device = identify();
+    // أي جهاز ضعيف (ذاكرة 2 جيجا أو أقل، أو معالج بنواتين) يشتغل خفيف مهما كان نوعه.
+    // تطبيق الكمبيوتر مستثنى: له إعدادات المشغل الخاصة.
+    var lowEnd = device[0] !== 'desktop' && (
+        (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0 && navigator.deviceMemory <= 2) ||
+        (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2));
     function readOverride() {
         var value = read(overrideKey);
         return value === 'lite' || value === 'full' ? value : null;
@@ -71,7 +95,10 @@
             mode = forced;
             reason = 'اختيار محلي من الدعم';
         } else if (device[0] === 'tv') mode = 'lite';
-        else if (slowUntil > Date.now()) {
+        else if (lowEnd) {
+            mode = 'lite';
+            reason = 'جهاز بذاكرة أو معالج محدود';
+        } else if (slowUntil > Date.now()) {
             mode = 'lite';
             reason = 'تكرّر بطء حركة الواجهة';
         } else mode = device[0] === 'unknown' ? 'balanced' : 'full';

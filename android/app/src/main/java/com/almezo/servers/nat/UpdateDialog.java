@@ -55,24 +55,194 @@ public final class UpdateDialog {
         lastCheckAt = now;
         final Handler ui = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            JSONObject info = null;
-            String[] sources = SOURCES;
-            try {  // نسخة التطوير وحدها: ملف الإصدار من سيرفر الاختبار (DebugServers في مجلد debug فقط)
-                Object u = Class.forName("com.almezo.servers.nat.DebugServers").getMethod("versionUrl").invoke(null);
-                if (u instanceof String && !((String) u).isEmpty()) sources = new String[]{(String) u};
-            } catch (Throwable ignored) { }
-            for (String src : sources) {
-                try {
-                    byte[] b = Xtream.httpGet(src + "?t=" + System.currentTimeMillis());
-                    JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
-                    if (o.has("version")) { info = o; break; }
-                } catch (Throwable ignored) { }
-            }
+            JSONObject info = fetchInfo();
             if (info == null) { lastCheckAt = 0L; return; }
             final JSONObject fi = info;
             final boolean tester = isBetaTester(a, info.optJSONObject("beta"));  // PBKDF2 خارج خيط الواجهة
             ui.post(() -> { if (!a.isFinishing()) evaluate(a, fi, tester); });
         }, "update-check").start();
+    }
+
+    /** ملف الإصدار (version.json) من أول مصدر يرد، أو null. يُنادى خارج خيط الواجهة. */
+    private static JSONObject fetchInfo() {
+        String[] sources = SOURCES;
+        try {  // نسخة التطوير وحدها: ملف الإصدار من سيرفر الاختبار (DebugServers في مجلد debug فقط)
+            Object u = Class.forName("com.almezo.servers.nat.DebugServers").getMethod("versionUrl").invoke(null);
+            if (u instanceof String && !((String) u).isEmpty()) sources = new String[]{(String) u};
+        } catch (Throwable ignored) { }
+        for (String src : sources) {
+            try {
+                byte[] b = Xtream.httpGet(src + "?t=" + System.currentTimeMillis());
+                JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
+                if (o.has("version")) return o;
+            } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ «تم تحديث الميزو بنجاح» (نفس صندوق الكمبيوتر)
+
+    private static final String SEEN_PREFS = "almezo_update_seen";
+    private static boolean welcomeBusy = false;
+
+    /**
+     * أول فتح للشاشة الرئيسية بعد تثبيت نسخة أحدث: صندوق «تم تحديث الميزو بنجاح» مع «ما الجديد»، مرة واحدة.
+     * يعمل مهما كانت طريقة التحديث (من داخل المشغل، من الموقع، أو تثبيت يدوي). التثبيت الجديد لا يُعرض له شيء.
+     * يرجع true إن كان سيعرضه، فيُؤجَّل فحص التحديثات لهذه المرة (لا صندوقان فوق بعض).
+     * ملاحظة: صفحة الموقع في أندرويد مخفية خلف المشغل، فهي لا تعرض صندوقها (showsUpdateNotice في MainActivity).
+     */
+    public static boolean showUpdatedIfNeeded(final Activity a) {
+        if (welcomeBusy) return true;
+        if (a == null || a.isFinishing()) return false;
+        final String name;
+        final long code;
+        final boolean recentUpdate;
+        try {
+            android.content.pm.PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+            name = pi.versionName == null ? "" : pi.versionName;
+            code = versionCodeOf(pi);
+            // أول نسخة فيها الميزة: لا سجل سابق، فنعرف التحديث من وقت تثبيت الحزمة (تحديث خلال آخر 7 أيام)
+            recentUpdate = pi.lastUpdateTime - pi.firstInstallTime > 60_000L
+                    && System.currentTimeMillis() - pi.lastUpdateTime < 7L * 24 * 60 * 60 * 1000;
+        } catch (Throwable t) {
+            return false;
+        }
+        final android.content.SharedPreferences p = a.getSharedPreferences(SEEN_PREFS, android.content.Context.MODE_PRIVATE);
+        long seen = p.getLong("seen_code", -1L);
+        boolean show = seen >= 0 ? code > seen : recentUpdate;
+        if (!show) {
+            if (seen != code) p.edit().putLong("seen_code", code).apply();
+            return false;
+        }
+        welcomeBusy = true;
+        final String saved = name.equals(p.getString("pend_ver", "")) ? p.getString("pend_notes", "") : "";
+        new Thread(() -> {
+            String notes = notesFor(fetchInfo(), name);
+            if (notes.trim().isEmpty()) notes = saved;  // بلا نت: ما حفظناه عند بدء التنزيل
+            final String fn = notes;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                welcomeBusy = false;
+                if (a.isFinishing() || a.isDestroyed()) return;  // يُعاد المحاولة عند الرجوع للشاشة
+                p.edit().putLong("seen_code", code).remove("pend_ver").remove("pend_notes").apply();
+                showUpdated(a, name, fn);
+            });
+        }, "update-welcome").start();
+        return true;
+    }
+
+    /** «ما الجديد» للنسخة المثبتة: من قسم المجرّبين إن كانت نسختهم، وإلا من قسم أندرويد أو العام. */
+    private static String notesFor(JSONObject info, String ver) {
+        if (info == null || ver == null || ver.isEmpty()) return "";
+        JSONObject beta = info.optJSONObject("beta");
+        if (beta != null && beta.has("notes") && compare(beta.optString("version", "0"), ver) == 0) return beta.optString("notes", "");
+        JSONObject and = info.optJSONObject("android");
+        if (and != null && and.has("notes") && compare(and.optString("version", "0"), ver) == 0) return and.optString("notes", "");
+        if (compare(info.optString("version", "0"), ver) == 0) return info.optString("notes", "");
+        return "";
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long versionCodeOf(android.content.pm.PackageInfo pi) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pi.getLongVersionCode() : pi.versionCode;
+    }
+
+    private static void showUpdated(final Activity a, String version, String notes) {
+        if (showing != null && showing.isShowing()) return;
+        final float dp = a.getResources().getDisplayMetrics().density;
+        final Dialog d = new NatDialog(a);
+        d.setCancelable(true);
+        d.setCanceledOnTouchOutside(false);
+
+        FrameLayout frame = new FrameLayout(a) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int cap = Ui.screenH(a) - Math.round(28 * dp);
+                int size = View.MeasureSpec.getSize(heightSpec);
+                int lim = View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap);
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(Math.max(lim, Math.round(200 * dp)), View.MeasureSpec.AT_MOST));
+            }
+        };
+        final boolean shortScreen = Ui.screenH(a) / dp < 600;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        int p = Math.round((shortScreen ? 20 : 26) * dp);
+        box.setPadding(p, Math.round((shortScreen ? 16 : 24) * dp), p, Math.round((shortScreen ? 16 : 24) * dp));
+        box.setBackground(round(0xFF111723, 24 * dp, Math.round(1.5f * dp), 0x6622C55E));
+        frame.addView(box);
+
+        TextView badge = new TextView(a);
+        badge.setText("✅  v" + version);
+        badge.setTextColor(0xFF4ADE80);
+        badge.setTextSize(13);
+        badge.setTypeface(badge.getTypeface(), Typeface.BOLD);
+        int bp = Math.round(14 * dp);
+        badge.setPadding(bp, Math.round(5 * dp), bp, Math.round(5 * dp));
+        badge.setBackground(round(0x2622C55E, 20 * dp, Math.round(1 * dp), 0x6622C55E));
+        box.addView(badge, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = text(a, "🎉 تم تحديث الميزو بنجاح", 21, 0xFFFFFFFF, true);
+        title.setPadding(0, Math.round(12 * dp), 0, Math.round(4 * dp));
+        box.addView(title);
+
+        TextView desc = text(a, "", 14.5f, 0xFFCBD5E1, false);
+        desc.setText(Html.fromHtml("أنت تستخدم الآن النسخة <b>v" + escHtml(version) + "</b>"));
+        box.addView(desc);
+
+        final android.widget.ScrollView mid = new android.widget.ScrollView(a);
+        mid.setVerticalFadingEdgeEnabled(true);
+        mid.setFadingEdgeLength(Math.round(22 * dp));
+        mid.setScrollbarFadingEnabled(false);
+        mid.setFocusable(false);
+        if (notes != null && !notes.trim().isEmpty()) {
+            LinearLayout nb = new LinearLayout(a);
+            nb.setOrientation(LinearLayout.VERTICAL);
+            int np = Math.round(14 * dp);
+            nb.setPadding(np, Math.round(10 * dp), np, Math.round(12 * dp));
+            nb.setBackground(round(0x0DFFFFFF, 14 * dp, Math.round(1 * dp), 0x1AFFFFFF));
+            TextView nt = text(a, "✨  ما الجديد", 14, 0xFFFBBF24, true);
+            nt.setGravity(Gravity.START);
+            nb.addView(nt);
+            // كل ميزة في سطرها: أسهل للقراءة من فقرة واحدة طويلة
+            TextView nv = text(a, notes.trim().replace(" • ", "\n• "), 14, 0xFFE2E8F0, false);
+            nv.setGravity(Gravity.START);
+            nv.setLineSpacing(0, 1.2f);
+            nv.setPadding(0, Math.round(6 * dp), 0, 0);
+            nb.addView(nv);
+            mid.addView(nb, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            mlp.topMargin = Math.round(14 * dp);
+            box.addView(mid, mlp);
+        }
+
+        final TextView ok = button(a, "متابعة", 0xFF16A34A, dp);
+        box.addView(ok, btnLp(dp, 52, shortScreen ? 12 : 18));
+        ok.setOnClickListener(v -> d.dismiss());
+
+        // الريموت: فوق/تحت على زر «متابعة» تمرّر «ما الجديد»
+        ((NatDialog) d).setKeyInterceptor(ev -> {
+            int k = ev.getKeyCode();
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_UP && k != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            int dir = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1;
+            if (mid.getParent() == null || !mid.canScrollVertically(dir)) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN) mid.smoothScrollBy(0, dir * Math.round(mid.getHeight() * 0.6f));
+            return true;
+        });
+
+        d.setContentView(frame);
+        if (d.getWindow() != null) {
+            int maxW = Ui.screenW(a) - Math.round(24 * dp);
+            d.getWindow().setLayout(Math.min(Math.round(520 * dp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        d.setOnDismissListener(x -> { if (showing == d) showing = null; });
+        showing = d;
+        d.show();
+        ok.requestFocus();
+    }
+
+    private static String escHtml(String s) {
+        return android.text.TextUtils.htmlEncode(s == null ? "" : s);
     }
 
     private static void evaluate(Activity a, JSONObject info, boolean tester) {
@@ -319,7 +489,11 @@ public final class UpdateDialog {
             }
         };
 
+        final String notesText = notes == null ? "" : notes;
         start.setOnClickListener(v -> {
+            // «ما الجديد» محفوظ لصندوق «تم التحديث بنجاح» بعد التثبيت (لو فُتح البرنامج بلا نت)
+            a.getSharedPreferences(SEEN_PREFS, android.content.Context.MODE_PRIVATE).edit()
+                    .putString("pend_ver", version).putString("pend_notes", notesText).apply();
             start.setVisibility(View.GONE);
             later.setVisibility(View.GONE);
             err.setVisibility(View.GONE);

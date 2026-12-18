@@ -511,6 +511,12 @@ public class MainActivity extends BridgeActivity {
             return o == null ? "" : o.toString();
         }
 
+        /** صندوق «تم تحديث الميزو بنجاح» يعرضه المشغل الأصلي (UpdateDialog.showUpdatedIfNeeded): الصفحة لا تكرره. */
+        @JavascriptInterface
+        public boolean showsUpdateNotice() {
+            return true;
+        }
+
         @JavascriptInterface
         public void downloadAndInstallApk(String apkUrl) {
             if (apkUrl == null || apkUrl.trim().isEmpty()) return;
