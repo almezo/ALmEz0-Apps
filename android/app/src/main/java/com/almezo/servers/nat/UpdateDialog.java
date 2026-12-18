@@ -94,6 +94,7 @@ public final class UpdateDialog {
     public static boolean showUpdatedIfNeeded(final Activity a) {
         if (welcomeBusy) return true;
         if (a == null || a.isFinishing()) return false;
+        ApkInstaller.clearUpdatedNotice(a);
         final String name;
         final long code;
         final boolean recentUpdate;
@@ -427,7 +428,56 @@ public final class UpdateDialog {
         final TextView manual = button(a, "🛠  ثبّت يدوياً", 0x14FFFFFF, dp);
         manual.setVisibility(View.GONE);
         box.addView(manual, btnLp(dp, 46, 8));
+        // «جاري التثبيت» بعد ما العميل يضغط «تحديث» في شاشة أندرويد: علامة تدور وكلام واضح لين البرنامج يتسكّر
+        final LinearLayout working = new LinearLayout(a);
+        working.setOrientation(LinearLayout.VERTICAL);
+        working.setGravity(Gravity.CENTER_HORIZONTAL);
+        working.setVisibility(View.GONE);
+        int wp = Math.round(14 * dp);
+        working.setPadding(wp, wp, wp, wp);
+        working.setBackground(round(0x1422C55E, 16 * dp, Math.round(1 * dp), 0x5522C55E));
+        // علامة تدور مرسومة بنفسنا: ProgressBar العادية ما تبانش في أندرويد 7 (البوكسات) بثيم الصندوق
+        final View spin = new View(a) {
+            final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.RectF r = new android.graphics.RectF();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float w = 4.5f * dp;
+                pt.setStyle(android.graphics.Paint.Style.STROKE);
+                pt.setStrokeWidth(w);
+                pt.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                r.set(w, w, getWidth() - w, getHeight() - w);
+                pt.setColor(0x334ADE80);
+                c.drawArc(r, 0, 360, false, pt);
+                pt.setColor(0xFF4ADE80);
+                c.drawArc(r, -90, 100, false, pt);
+            }
+        };
+        android.view.animation.RotateAnimation turn = new android.view.animation.RotateAnimation(0, 360,
+                android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f, android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f);
+        turn.setDuration(900);
+        turn.setRepeatCount(android.view.animation.Animation.INFINITE);
+        turn.setInterpolator(new android.view.animation.LinearInterpolator());
+        working.addView(spin, new LinearLayout.LayoutParams(Math.round(46 * dp), Math.round(46 * dp)));
+        TextView wTitle = text(a, "جاري تثبيت التحديث…", 18, 0xFFFFFFFF, true);
+        wTitle.setPadding(0, Math.round(10 * dp), 0, Math.round(4 * dp));
+        working.addView(wTitle);
+        final TextView wText = text(a, "", 14, 0xFFCBD5E1, false);
+        working.addView(wText);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.topMargin = Math.round(16 * dp);
+        box.addView(working, wlp);
+
         final ApkInstaller.Listener installState = (state, text) -> {
+            boolean busy = ApkInstaller.STATE_WORKING.equals(state);
+            working.setVisibility(busy ? View.VISIBLE : View.GONE);
+            if (busy) spin.startAnimation(turn); else spin.clearAnimation();
+            prog.setVisibility(busy ? View.GONE : View.VISIBLE);
+            if (busy) {
+                wText.setText(text);
+                d.setCancelable(false); // ما يتسكّرش بالرجوع وسط التثبيت
+            } else {
+                d.setCancelable(!mandatory);
+            }
             status.setText(text);
             boolean again = ApkInstaller.STATE_CANCELLED.equals(state) || ApkInstaller.STATE_FAILED.equals(state);
             boolean man = ApkInstaller.STATE_SLOW.equals(state) || ApkInstaller.STATE_FAILED.equals(state);

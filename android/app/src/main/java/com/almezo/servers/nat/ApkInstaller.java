@@ -33,8 +33,10 @@ import java.io.OutputStream;
  * المثبّت (خصوصاً في سامسونج) ملف التحديث ليقرأ منه الاسم والشعار. بالجلسة:
  *  - شاشة التأكيد ("تحديث هذا التطبيق؟") تُعرض باسم مشغل الميزو وشعاره من البرنامج المثبّت نفسه.
  *  - لا شاشة "App installed" بعد التثبيت؛ بدلها إشعار "تم تحديث مشغل الميزو" باسمه وشعاره (Updated أدناه).
- *  - أندرويد 12+: بعد أول تحديث بهذه الطريقة يصبح البرنامج "مثبّت" نفسه، فالتحديثات التالية تتم
- *    بدون نافذة تأكيد (USER_ACTION_NOT_REQUIRED) حيث يسمح النظام بذلك.
+ *  - شاشة تأكيد أندرويد تطلع دايماً (USER_ACTION_REQUIRED). كانت USER_ACTION_NOT_REQUIRED، فأندرويد 12+
+ *    يثبّت بصمت بلا أي شاشة والبرنامج يتسكّر فجأة، والعملاء يحتاروا (طلب المدير 18/12/2026). وبعد ما
+ *    العميل يضغط «تحديث» صندوقنا يوري «جاري التثبيت… استنى» (STATE_WORKING) لين البرنامج يتسكّر.
+ *  - بعد التحديث البرنامج يحاول يفتح وحده (Updated)، وإلا إشعار «تم التحديث — اضغط لفتح».
  * أي فشل في الجلسة نفسها يرجع للطريقة القديمة حتى لا يتعطل التحديث أبداً.
  */
 public final class ApkInstaller {
@@ -52,6 +54,8 @@ public final class ApkInstaller {
 
     public static final String STATE_INSTALLING = "installing";
     public static final String STATE_CONFIRM = "confirm";
+    /** العميل ضغط «تحديث» في شاشة أندرويد ورجع للبرنامج: التثبيت جاري، البرنامج حيتسكّر بعد ثواني */
+    public static final String STATE_WORKING = "working";
     public static final String STATE_MANUAL = "manual";
     public static final String STATE_SLOW = "slow";
     public static final String STATE_CANCELLED = "cancelled";
@@ -59,11 +63,18 @@ public final class ApkInstaller {
 
     private static final String PREFS = "almezo_update_install";
     private static final long SLOW_MS = 30_000L;
+    /** بعد الضغط على «تحديث»: لو البرنامج ما تسكّرش في دقيقة ونص، شي غلط */
+    private static final long WORKING_SLOW_MS = 90_000L;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static volatile Listener listener;
     /** رقم المحاولة الحالية: نتيجة أو مهلة من محاولة سابقة لا تغيّر رسالة المحاولة الجديدة. */
     private static volatile int attempt = 0;
     private static volatile int answered = -1;
+    /** المحاولة اللي شاشة تأكيدها مفتوحة الآن (-1 = لا شي) */
+    private static volatile int confirmGen = -1;
+    /** يزيد مع كل نتيجة من النظام: مهلة «جاري التثبيت» ما تكتبش فوق نتيجة وصلت بعدها */
+    private static volatile int resultSeq = 0;
+    private static boolean lifecycleHooked;
 
     public static void install(final Activity a, final File apk) {
         install(a, apk, null);
@@ -78,9 +89,7 @@ public final class ApkInstaller {
         new Thread(() -> {
             try {
                 commitSession(app, apk);
-                final String text = expectSilent(app)
-                        ? "جاري تثبيت التحديث… البرنامج حيتسكّر وحده بعد ثواني ويتحدّث، وبعدها افتحه من جديد."
-                        : "جاري تثبيت التحديث… لو طلعتلك شاشة التثبيت اضغط فيها «تحديث».";
+                final String text = "جاري تجهيز التثبيت… حتطلعلك شاشة أندرويد، اضغط فيها «تحديث».";
                 // نتيجة الجلسة قد تصل قبل هذا السطر (شاشة التأكيد ظهرت فعلاً): لا نكتب فوقها
                 UI.post(() -> { if (gen == attempt && answered != gen) report(STATE_INSTALLING, text); });
                 // لا نتيجة بعد 30 ثانية (لا شاشة ولا إغلاق): زر «ثبّت يدوياً» يفتح المثبّت العادي
@@ -123,20 +132,6 @@ public final class ApkInstaller {
 
     private static volatile Context appCtx;
 
-    /**
-     * هل سيتم التثبيت بصمت؟ أندرويد 12+ يسمح بذلك لبرنامج يحدّث نفسه إن كان هو من ثبّت نسخته الحالية
-     * (أي بعد أول تحديث من داخله). تقدير للرسالة فقط: النظام وحده يقرر، والصندوق يتبع النتيجة الفعلية.
-     */
-    static boolean expectSilent(Context c) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;
-        try {
-            String installer = c.getPackageManager().getInstallSourceInfo(c.getPackageName()).getInstallingPackageName();
-            return c.getPackageName().equals(installer);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     /** النسخة التي نثبّتها الآن: عند فتح البرنامج بعدها نعرف هل تم التحديث فعلاً (takeResult). */
     private static void recordTarget(Context c, File apk) {
         appCtx = c;
@@ -171,6 +166,7 @@ public final class ApkInstaller {
             long now = System.currentTimeMillis();
             long cur = versionCode(c.getPackageManager().getPackageInfo(c.getPackageName(), 0));
             if (cur >= target) {
+                clearUpdatedNotice(c);
                 String name = p.getString("target_name", "");
                 p.edit().clear().apply();
                 org.json.JSONObject o = new org.json.JSONObject();
@@ -192,7 +188,8 @@ public final class ApkInstaller {
         params.setSize(apk.length());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) params.setInstallReason(PackageManager.INSTALL_REASON_USER);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            // شاشة أندرويد دايماً، حتى لو النظام يسمح بالتثبيت الصامت: العميل يشوف إن التحديث يتثبت
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         }
         int id = pi.createSession(params);
         PackageInstaller.Session s = pi.openSession(id);
@@ -229,6 +226,41 @@ public final class ApkInstaller {
         }
     }
 
+    /**
+     * شاشة التأكيد مفتوحة: أول ما برنامجنا يرجع للواجهة (العميل ضغط «تحديث» أو «إلغاء») نعرضوا
+     * «جاري التثبيت». الإلغاء يوصل بعدها كنتيجة ABORTED ويرجّع زر «تثبيت الآن»، فما يضيعش شي.
+     */
+    private static void watchConfirm(Context ctx, int gen) {
+        confirmGen = gen;
+        if (lifecycleHooked) return;
+        Context app = ctx.getApplicationContext();
+        if (!(app instanceof android.app.Application)) return;
+        lifecycleHooked = true;
+        ((android.app.Application) app).registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityResumed(Activity activity) {
+                if (confirmGen < 0 || confirmGen != attempt) return;
+                final int g = confirmGen;
+                confirmGen = -1;
+                final int seq = resultSeq;
+                // أندرويد 9 وأقدم (أغلب البوكسات): البرنامج يرجع يفتح وحده. 10+: النظام يمنع، فالإشعار
+                report(STATE_WORKING, Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                        ? "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني ويرجع يفتح بالنسخة الجديدة."
+                        : "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني، وبعدها اضغط على إشعار «تم التحديث» اللي يطلع فوق باش يفتح.");
+                UI.postDelayed(() -> {
+                    if (g == attempt && seq == resultSeq) {
+                        report(STATE_SLOW, "التثبيت طوّل شوية. لو ما تحدّثش البرنامج، اضغط «ثبّت يدوياً».");
+                    }
+                }, WORKING_SLOW_MS);
+            }
+            @Override public void onActivityCreated(Activity activity, android.os.Bundle b) { }
+            @Override public void onActivityStarted(Activity activity) { }
+            @Override public void onActivityPaused(Activity activity) { }
+            @Override public void onActivityStopped(Activity activity) { }
+            @Override public void onActivitySaveInstanceState(Activity activity, android.os.Bundle b) { }
+            @Override public void onActivityDestroyed(Activity activity) { }
+        });
+    }
+
     /** نتيجة الجلسة: عرض نافذة التأكيد إن طلبها النظام، أو رسالة واضحة عند الفشل. */
     public static final class Result extends BroadcastReceiver {
         @Override
@@ -236,16 +268,20 @@ public final class ApkInstaller {
             int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (appCtx == null) appCtx = ctx.getApplicationContext();
             answered = attempt;
+            resultSeq++;
+            confirmGen = -1;
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 boolean shown = false;
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    watchConfirm(ctx, attempt);
                     try { ctx.startActivity(confirm); shown = true; } catch (Throwable t) { Log.w(TAG, "confirm failed", t); }
                 }
                 if (shown) {
-                    report(STATE_CONFIRM, "اضغط «تحديث» في شاشة التثبيت اللي طلعتلك.");
+                    report(STATE_CONFIRM, "اضغط «تحديث» في شاشة أندرويد اللي طلعتلك.");
                 } else {
+                    confirmGen = -1;
                     // شاشة التأكيد لم تُفتح (بعض الأجهزة تمنعها والبرنامج في الخلفية): المثبّت العادي بدلها
                     report(STATE_SLOW, "ما قدرناش نفتحوا شاشة التثبيت. اضغط «ثبّت يدوياً».");
                 }
@@ -299,14 +335,41 @@ public final class ApkInstaller {
                         .setContentTitle(title)
                         .setContentText(body)
                         .setColor(0xFF22C55E)
-                        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                        .setSilent(true)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true)
                         .setContentIntent(pi);
-                nm.notify(0x5550, b.build());
+                nm.notify(UPDATED_NOTICE_ID, b.build());
+                // التحديث بدأ من داخل البرنامج (العميل كان يستعمله): نرجّعوه مفتوح وحده.
+                // أندرويد 10+ ممكن يمنع الفتح من الخلفية، وساعتها يبقى الإشعار فوق (اضغط لفتح).
+                if (startedHere(ctx)) {
+                    try { ctx.startActivity(open); } catch (Throwable t) { Log.w(TAG, "auto reopen blocked", t); }
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "updated notification failed", t);
             }
         }
+
+        /** التحديث اللي تم هو اللي بدأناه من داخل البرنامج في آخر ساعتين (مش تحديث من الموقع أو متجر) */
+        private static boolean startedHere(Context c) {
+            try {
+                SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                long target = p.getLong("target_code", 0);
+                long at = p.getLong("at", 0);
+                if (target <= 0 || System.currentTimeMillis() - at > 2L * 60 * 60 * 1000) return false;
+                return versionCode(c.getPackageManager().getPackageInfo(c.getPackageName(), 0)) >= target;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+    }
+
+    static final int UPDATED_NOTICE_ID = 0x5550;
+
+    /** البرنامج انفتح بعد التحديث: إشعار «تم التحديث — اضغط لفتح» ما عادش له لزوم. */
+    public static void clearUpdatedNotice(Context c) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(UPDATED_NOTICE_ID);
+        } catch (Throwable ignored) { }
     }
 }

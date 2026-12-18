@@ -1323,7 +1323,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.1.21';
+    const CURRENT_APP_VERSION = '2.1.22';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -2099,7 +2099,13 @@
                 };
                 // حالة التثبيت من أندرويد: صامت (البرنامج يتسكّر وحده)، شاشة تأكيد، تأخر، إلغاء، أو فشل
                 window.onAndroidInstallState = (state, text) => {
-                    if (progressStatus) progressStatus.textContent = text;
+                    if (progressStatus) {
+                        if (state === 'working') {
+                            // العميل ضغط «تحديث» في شاشة أندرويد: التثبيت جاري لين البرنامج يتسكّر
+                            progressStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ';
+                            progressStatus.appendChild(document.createTextNode(text));
+                        } else progressStatus.textContent = text;
+                    }
                     const again = state === 'cancelled' || state === 'failed';
                     const manual = (state === 'slow' || state === 'failed') &&
                         typeof window.AndroidNativeBridge.installUpdateManually === 'function';
