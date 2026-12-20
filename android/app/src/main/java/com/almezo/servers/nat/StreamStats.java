@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets;
  *
  * ملخص لكل مشاهدة (قناة أو فيلم أو حلقة): قداش اتفرج، كم مرة قطّع وقداش وقف، وقت الفتح، فشل التشغيل،
  * وكم ثانية كان البث يوصل أبطأ من القناة (يفرّق بين «النت/السيرفر ما يلحقش» و«الجهاز نفسه»).
- * بلا يوزرنيم ولا أي بيانات شخصية: رمز السيرفر ونوع الجهاز ونوع الشبكة بس.
+ * ولو صارت مشكلة: صيغة الفيديو والصوت وسببها (الجهاز، الملف، السيرفر، النت) وموديل الجهاز.
+ * بلا يوزرنيم ولا رابط ولا أي بيانات شخصية.
  *
  * التقليب السريع (أقل من 20 ثانية) ما ينحسبش إلا لو فشل التشغيل. الملخصات تتجمع في ذاكرة الجهاز
  * وتنبعت دفعة وحدة (لما يتسكّر المشغل أو تتجمع 8)، فما فيش طلب مع كل قناة.
@@ -39,6 +40,8 @@ public final class StreamStats {
         int playSec, stalls, lowArr, arrSec, weakSec, reconn;
         long stallMs;
         boolean ts, failed, busy, weakAny;
+        String vc = "", ac = "", why = "";
+        boolean noPic, noSound;
     }
 
     private static Session cur;
@@ -93,12 +96,46 @@ public final class StreamStats {
         if (cur != null) cur.reconn++;
     }
 
-    /** التشغيل فشل نهائياً (رسالة الخطأ طلعت للمشترك). busy = رفض اللوحة (مشغول/منتهي). */
-    public static void failed(boolean busy) {
+    /** صيغة الفيديو والصوت في الملف المفتوح (من CodecInfo). */
+    public static void format(String video, String audio) {
+        Session s = cur;
+        if (s == null) return;
+        if (video != null && !video.isEmpty()) s.vc = video;
+        if (audio != null && !audio.isEmpty()) s.ac = audio;
+    }
+
+    /**
+     * التشغيل فشل نهائياً (رسالة الخطأ طلعت للمشترك).
+     * why: device (الجهاز ما يفكّش الصيغة)، file (الملف خربان)، missing (مش موجود)، busy (اللوحة رفضت:
+     * مشغول/منتهي)، server، net.
+     */
+    public static void failed(String why) {
         Session s = cur;
         if (s == null) return;
         if (s.firstFrameAt == 0) s.failed = true;
-        if (busy) s.busy = true;
+        if ("busy".equals(why)) s.busy = true;
+        if (s.why.isEmpty()) s.why = why == null ? "" : why;
+    }
+
+    /** الملف واصل والوقت يمشي (أو التحميل ما يوقفش) بلا ولا صورة (الجهاز ما يفكّش الفيديو): فشل حتى لو الصوت شغال. */
+    public static void noPicture() {
+        Session s = cur;
+        if (s == null) return;
+        s.noPic = true;
+        if (s.why.isEmpty()) s.why = "device";
+    }
+
+    /** الصورة طلعت بعد ما شكّينا في الجهاز: كان تأخير بس، فنسحبوا التشخيص. */
+    public static void pictureArrived() {
+        Session s = cur;
+        if (s == null || !s.noPic) return;
+        s.noPic = false;
+        if ("device".equals(s.why)) s.why = "";
+    }
+
+    /** الصورة تمشي لكن ما فيش مفكك للصوت. */
+    public static void noSound() {
+        if (cur != null) cur.noSound = true;
     }
 
     /** المشغل يتسكّر (أو تبدّل المحتوى): ملخص المشاهدة الحالية للطابور، ونبعتوا لو لزم. */
@@ -110,8 +147,10 @@ public final class StreamStats {
         if (s != null) {
             long now = SystemClock.elapsedRealtime();
             boolean stuck = s.firstFrameAt == 0 && now - s.startedAt >= STUCK_MS;
-            boolean failed = (s.failed || stuck) && s.playSec < MIN_PLAY_SEC;
-            if ((s.playSec >= MIN_PLAY_SEC || failed) && !s.kind.isEmpty()) {
+            boolean failed = s.noPic || ((s.failed || stuck) && s.playSec < MIN_PLAY_SEC);
+            // بلا صوت: العميل يطلع بعد ثواني، والسبب لازم يوصل (السيرفر ما يحسبهاش مشاهدة لو أقل من 20 ثانية)
+            boolean soundProblem = s.noSound && s.playSec >= 2;
+            if ((s.playSec >= MIN_PLAY_SEC || failed || soundProblem) && !s.kind.isEmpty()) {
                 try {
                     JSONObject o = new JSONObject();
                     o.put("kind", s.kind);
@@ -128,6 +167,12 @@ public final class StreamStats {
                     o.put("reconn", s.reconn);
                     o.put("weakSec", s.weakSec);
                     o.put("ts", s.ts);
+                    if (failed && s.why.isEmpty()) s.why = "stuck";
+                    if (!s.vc.isEmpty()) o.put("vc", s.vc);
+                    if (!s.ac.isEmpty()) o.put("ac", s.ac);
+                    if (!s.why.isEmpty()) o.put("why", s.why);
+                    if (s.noPic) o.put("noPic", true);
+                    if (s.noSound) o.put("noSound", true);
                     // السيرفر وقت المشاهدة (لو المشترك بدّل الحساب قبل الإرسال ما تنحسبش على السيرفر الجديد)
                     Models.Account acc = null;
                     try { acc = new Store(app).active(); } catch (Throwable ignored) { }
@@ -202,6 +247,8 @@ public final class StreamStats {
                 data.put("server", srv != null ? srv.name : "");
                 data.put("device", BaseActivity.isTvDevice(app) ? "tv" : "phone");
                 data.put("net", netType(app));
+                data.put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+                data.put("os", android.os.Build.VERSION.RELEASE);
                 String ver = "";
                 try { ver = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName; } catch (Throwable ignored) { }
                 data.put("appVersion", ver == null ? "" : ver);

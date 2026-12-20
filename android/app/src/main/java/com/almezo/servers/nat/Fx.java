@@ -160,9 +160,33 @@ public final class Fx {
                 g.setClipToPadding(false);
                 return;
             }
+            keepNeighboursClipped(g);
             g.setClipChildren(false);
             g.setClipToPadding(false);
             p = g.getParent();
+        }
+    }
+
+    /**
+     * السماح بالرسم خارج الحدود يخص العنصر المُركَّز، لا جيرانه. كان التركيز على زر في الشريط العلوي
+     * يوصل للحاوية اللي تجمع الشريط وصفحة التمرير، فما عادش يتقص محتوى الصفحة عند حافتها ويترسم فوق
+     * الشريط (يطلع مع الريموت فقط، لأن زر الرجوع ياخذ التركيز أول ما تفتح الشاشة). هنا كل منطقة تمرير
+     * (أو صورة مقصوصة) جارة تقص محتواها بنفسها عند حدودها، مهما كان إعداد الحاوية اللي حولها.
+     */
+    private static void keepNeighboursClipped(ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            // قائمة بارتفاع محتواها (داخل صفحة تمرير) ما تتحركش وحدها، وبطاقاتها المكبّرة تحتاج الحواف
+            boolean scroller = c instanceof ScrollView || c instanceof NestedScrollView || c instanceof AbsListView
+                    || c instanceof android.widget.HorizontalScrollView
+                    || (c instanceof RecyclerView && c.getLayoutParams() != null
+                        && c.getLayoutParams().height != ViewGroup.LayoutParams.WRAP_CONTENT);
+            // صورة مقصوصة (centerCrop) تعتمد على قص الحاوية: بدونه تنزل صورة الحلقة فوق اسمها
+            boolean cropped = c instanceof android.widget.ImageView
+                    && ((android.widget.ImageView) c).getScaleType() == android.widget.ImageView.ScaleType.CENTER_CROP;
+            if (!(scroller || cropped) || c.getClipToOutline()) continue;
+            c.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            c.setClipToOutline(true);
         }
     }
 

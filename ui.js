@@ -2606,6 +2606,21 @@ function renderStreamStats(r) {
     html += sec('⛔ أكثر اللي فشل تشغيله', table(['الاسم', 'النوع', 'مرات الفشل', 'من', 'السيرفرات'],
         (r.failing || []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(KIND[c.kind] || c.kind)}</td><td style="color:#f87171; font-weight:700;">${c.failed}</td><td>${c.n}</td><td dir="ltr" style="font-size:0.72rem;">${esc((c.servers || []).join(', '))}</td></tr>`)));
 
+    // أسباب المشاكل: الجهاز ولا السيرفر ولا النت؟
+    const WHY = {
+        device: ['📵 الجهاز ما يدعمش الصيغة', '#fbbf24'],
+        nosound: ['🔇 صورة بلا صوت (الجهاز ما يدعمش صيغة الصوت)', '#fbbf24'], missing: ['🗑️ الملف مش موجود على السيرفر', '#f87171'],
+        file: ['💔 ملف خربان على السيرفر', '#f87171'], server: ['🖥️ عطل من السيرفر', '#f87171'], busy: ['⏳ السيرفر رفض (مشغول أو اشتراك منتهي)', '#f87171'],
+        net: ['📶 انقطاع النت', '#60a5fa'], stuck: ['⌛ ما طلعتش صورة (طوّل الفتح)', '#cbd5e1'], unknown: ['❔ غير معروف (نسخة قديمة أو برنامج الكمبيوتر)', '#94a3b8']
+    };
+    const whyCell = (w) => { const x = WHY[w] || WHY.unknown; return `<span style="color:${x[1]}; font-weight:700;">${x[0]}</span>`; };
+    const whys = Object.entries(r.whys || {}).sort((a, b) => b[1] - a[1]);
+    if (whys.length) html += sec('🔎 علاش ما اشتغلش؟', `
+        <div style="display:flex; flex-wrap:wrap; gap:6px 16px; font-size:0.82rem; margin-bottom:10px;">${whys.map(([w, n]) => `<span>${whyCell(w)}: <b style="color:#fff;">${Number(n) || 0}</b></span>`).join('')}</div>` +
+        table(['السبب', 'صيغة الفيديو', 'صيغة الصوت', 'الجهاز', 'أندرويد', 'مرات', 'السيرفرات'],
+            (r.problems || []).map(p => `<tr><td>${whyCell(p.why)}</td><td dir="ltr">${esc(p.vc || '—')}</td><td dir="ltr">${esc(p.ac || '—')}</td><td><span dir="ltr">${esc(p.model || '—')}</span> <span style="color:#64748b; font-size:0.7rem;">${esc(DEV[p.device] || p.device || '')}</span></td><td dir="ltr">${esc(p.os || '—')}</td><td style="font-weight:700; color:#fff;">${Number(p.n) || 0}</td><td dir="ltr" style="font-size:0.72rem;">${esc((p.servers || []).join(', '))}</td></tr>`)),
+        'الأصفر = المشكلة من جهاز العميل مش من السيرفر. الأحمر = من السيرفر. «صورة بلا صوت» ما تنحسبش في نسبة الفشل.');
+
     // كل يوم
     const days = Object.entries(r.perDay || {}).sort((a, b) => b[0].localeCompare(a[0]));
     if (days.length > 1) html += sec('📅 كل يوم', table(['اليوم', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %'],

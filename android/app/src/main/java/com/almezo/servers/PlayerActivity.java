@@ -252,6 +252,7 @@ public class PlayerActivity extends AppCompatActivity {
                     com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
                     com.almezo.servers.nat.StreamStats.tick(playingReady, isWeakMode(),
                             isLiveStream && videoUrl != null && videoUrl.endsWith(".ts"), connHealth.arrivalRatio());
+                    checkPicture(playingReady);
                     manageWeakMode();
                     if (isInPipNow()) updatePipActions(false);
                     presenceAndBanTick(playingReady);
@@ -1099,6 +1100,7 @@ public class PlayerActivity extends AppCompatActivity {
                     vodExtTried = 0;
                     isRetried = false;
                     resumeChecked = false;
+                    resetPictureCheck();
                     openCurrentItem();
                     return;
                 }
@@ -2088,7 +2090,10 @@ public class PlayerActivity extends AppCompatActivity {
                             reconnectAttempts = 0;
                             everReady = true;
                             com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
-                            com.almezo.servers.nat.StreamStats.firstFrame();
+                            noteFormat();
+                            // «جاهز» ما تعنيش إن الصورة طلعت: وقت الفتح ينحسب من أول صورة فعلية
+                            // (onRenderedFirstFrame)، إلا المحتوى الصوتي أو لو العميل اختار «بدون صورة»
+                            if (codec != null && !codec.hasVideo || videoTurnedOff()) com.almezo.servers.nat.StreamStats.firstFrame();
                             lastGoodUrl = videoUrl;
                             long dur = player.getDuration();
                             if (dur > 0 && tvDuration != null) {
@@ -2100,6 +2105,19 @@ public class PlayerActivity extends AppCompatActivity {
                     } catch (Throwable t) {
                         Log.w(TAG, "playbackStateChanged error", t);
                     }
+                }
+
+                @Override
+                public void onTracksChanged(@androidx.annotation.NonNull Tracks tracks) {
+                    if (tracks.isEmpty()) return; // بعد stop/خطأ: نحتفظوا بآخر صيغة معروفة
+                    codec = com.almezo.servers.nat.CodecInfo.of(tracks);
+                    noteFormat();
+                }
+
+                @Override
+                public void onRenderedFirstFrame() {
+                    onPicture();
+                    com.almezo.servers.nat.StreamStats.firstFrame();
                 }
 
                 @Override
@@ -2141,6 +2159,10 @@ public class PlayerActivity extends AppCompatActivity {
                         if (pbBuffering != null) pbBuffering.setVisibility(View.GONE);
                         Log.e(TAG, "ExoPlayer error: " + error.getMessage(), error);
                         boolean busy = isPanelBusy(httpCode(error));
+                        // الملف وصل والجهاز هو اللي ما فكّش الصيغة: لا امتداد ثاني ولا رابط ثاني يصلحها
+                        boolean device = !busy && com.almezo.servers.nat.CodecInfo.isDeviceError(error);
+                        if (firstWhy.isEmpty()) firstWhy = failureReason(error, busy, device);
+                        if (device && retryDecoderOnce()) return;
 
                         /*
                          * المباشر (m3u8) تأخر عن قائمة البث: القطع اللي كنا بنحمّلوها انمسحت من السيرفر.
@@ -2176,7 +2198,7 @@ public class PlayerActivity extends AppCompatActivity {
                         boolean connLoss = !busy && (isNetworkError(error)
                                 || (everReady && httpCode(error) == 0 && error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED));
                         // الامتداد البديل فقط لملف لم يشتغل بعد ورد عليه السيرفر (لا لانقطاع الإنترنت)
-                        if (!busy && !connLoss && !everReady && !isLiveStream && videoUrl != null && !videoUrl.startsWith("file:") && vodExtTried < VOD_EXTENSIONS.length) {
+                        if (!busy && !connLoss && !device && !everReady && !isLiveStream && videoUrl != null && !videoUrl.startsWith("file:") && vodExtTried < VOD_EXTENSIONS.length) {
                             int dot = videoUrl.lastIndexOf('.');
                             int slash = videoUrl.lastIndexOf('/');
                             if (dot > slash && slash > 0) {
@@ -2184,7 +2206,8 @@ public class PlayerActivity extends AppCompatActivity {
                                 String next = null;
                                 while (vodExtTried < VOD_EXTENSIONS.length) {
                                     String cand = VOD_EXTENSIONS[vodExtTried++];
-                                    if (!cand.equals(current)) { next = cand; break; }
+                                    // لا الامتداد الحالي ولا الأصلي: الاثنين جرّبناهم وفشلوا، وإعادتهم طلب ضايع على السيرفر
+                                    if (!cand.equals(current) && !(originalUrl != null && originalUrl.toLowerCase(java.util.Locale.ROOT).endsWith("." + cand))) { next = cand; break; }
                                 }
                                 if (next != null) {
                                     videoUrl = videoUrl.substring(0, dot + 1) + next;
@@ -2201,7 +2224,7 @@ public class PlayerActivity extends AppCompatActivity {
                          * الوضع الضعيف فتح .ts وما اشتغلش من الأول (السيرفر رفضه حتى بعد انتظارات "مشغول"
                          * الهادئة، أو ما يقبلش الصيغة هذي): نكملوا الجلسة بـ m3u8 بعد مهلة، بلا رسالة خطأ.
                          */
-                        if (!everReady && isLiveStream && isWeakMode() && !tsRefused && videoUrl != null && videoUrl.endsWith(".ts")
+                        if (!device && !everReady && isLiveStream && isWeakMode() && !tsRefused && videoUrl != null && videoUrl.endsWith(".ts")
                                 && originalUrl != null && originalUrl.endsWith(".m3u8")) {
                             tsRefused = true;
                             android.util.Log.d("MZNET", "ts refused (" + httpCode(error) + ") -> m3u8");
@@ -2211,7 +2234,7 @@ public class PlayerActivity extends AppCompatActivity {
 
                         // Automatic fallback for IPTV live streams: if .m3u8 fails, retry with .ts and vice-versa
                         // (إلا عند رفض "مشغول": الصيغة سليمة والاتصال السابق ما زال محسوباً)
-                        if (!busy && !connLoss && !everReady && isLiveStream && videoUrl != null && !isRetried) {
+                        if (!busy && !connLoss && !device && !everReady && isLiveStream && videoUrl != null && !isRetried) {
                             isRetried = true;
                             String fallbackUrl = null;
                             if (videoUrl.contains(".m3u8")) {
@@ -2255,13 +2278,24 @@ public class PlayerActivity extends AppCompatActivity {
                             else if (originalUrl != null) videoUrl = originalUrl;
                         }
                         com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
-                        com.almezo.servers.nat.StreamStats.failed(busy);
-                        // فشل حقيقي (لا "مشغول"): زر "أبلغنا بالمشكلة" والاسم والنوع جاهزان في رأيك يهمنا
-                        if (!busy) showReportChip();
-                        com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
-                                ? busyMessage(httpCode(error))
-                                : connLoss ? "انقطع الإنترنت ولم يرجع — اضغط تشغيل بعد رجوعه وتكمل من نفس المكان"
-                                : "تعذر استكمال البث من السيرفر");
+                        String why = device ? "device" : busy ? "busy" : connLoss ? "net"
+                                : firstWhy.isEmpty() ? "server" : firstWhy;
+                        com.almezo.servers.nat.StreamStats.failed(why);
+                        if (device) {
+                            showDeviceChip(sawFrame
+                                    ? tr("⚠️  صار خلل في عرض الفيديو على جهازك — اضغط تشغيل وتكمل من نفس المكان",
+                                         "⚠️  Your device had a problem showing this video — press play to continue")
+                                    : unsupportedVideoText());
+                        } else {
+                            // فشل حقيقي (لا "مشغول"): زر "أبلغنا بالمشكلة" والاسم والنوع جاهزان في رأيك يهمنا
+                            if (!busy) showReportChip();
+                            com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
+                                    ? busyMessage(httpCode(error))
+                                    : connLoss ? "انقطع الإنترنت ولم يرجع — اضغط تشغيل بعد رجوعه وتكمل من نفس المكان"
+                                    : "missing".equals(why) && !isLiveStream ? tr(whatItIs() + " مش موجود على السيرفر حالياً", "This video is not on the server right now")
+                                    : "file".equals(why) && !isLiveStream ? tr("الملف على السيرفر فيه مشكلة وما ينقراش", "The file on the server is damaged or unreadable")
+                                    : "تعذر استكمال البث من السيرفر");
+                        }
                         if (!isLiveStream) {
                             // المشغل متوقف الآن: أيقونة التشغيل تدل على أن الزر يعيد المحاولة (togglePlayPause)
                             if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_player_play);
@@ -2386,14 +2420,145 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void showReportChip() {
         chipIsFailureReport = true;
-        showActionChip("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة", new int[]{0xF2EC4899, 0xF2BE185D}, () -> {
-            com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
-            p.category = "stream";
-            p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
-            p.contentName = currentTitle();
-            p.issue = "لا تفتح";
-            com.almezo.servers.nat.FeedbackDialog.show(this, p);
-        });
+        showActionChip("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة", new int[]{0xF2EC4899, 0xF2BE185D}, this::openFailureReport);
+    }
+
+    private void openFailureReport() {
+        com.almezo.servers.nat.FeedbackDialog.Prefill p = new com.almezo.servers.nat.FeedbackDialog.Prefill();
+        p.category = "stream";
+        p.contentType = isLiveStream ? "live" : (videoUrl != null && videoUrl.contains("/series/") ? "series" : "movie");
+        p.contentName = currentTitle();
+        p.issue = "لا تفتح";
+        com.almezo.servers.nat.FeedbackDialog.show(this, p);
+    }
+
+    // ---------------------------------------------------------------- صيغة لا يدعمها الجهاز
+
+    /** صيغة المحتوى المفتوح وهل الجهاز يدعمها (null قبل ما تنقرا المسارات). */
+    private com.almezo.servers.nat.CodecInfo codec;
+    /** طلعت صورة فعلية للمحتوى الحالي. */
+    private boolean sawFrame;
+    /** سبب أول فشل: تجربة امتدادات ثانية تنتهي ديما بـ404 وتغطّي السبب الأصلي. */
+    private String firstWhy = "";
+    private boolean decoderRetried, pictureNoted, soundNoted;
+    private int noFrameSecs, playedSecs;
+    /** بلا ولا صورة والملف واصل كذا ثانية = الجهاز ما يعرضش الفيديو (أطول لو الجهاز يعلن إنه يدعم الصيغة). */
+    private static final int NO_PICTURE_SECS = 6, NO_PICTURE_SURE_SECS = 15;
+
+    private void resetPictureCheck() {
+        codec = null;
+        sawFrame = false;
+        firstWhy = "";
+        decoderRetried = pictureNoted = soundNoted = false;
+        noFrameSecs = playedSecs = 0;
+        hideReportChip(); // رسالة المحتوى اللي قبله
+    }
+
+    private String tr(String ar, String en) {
+        return com.almezo.servers.nat.Lang.isEnglish(this) ? en : ar;
+    }
+
+    private String whatItIs() {
+        if (isLiveStream) return "القناة هذي";
+        return videoUrl != null && videoUrl.contains("/series/") ? "ملف الحلقة هذي" : "الفيلم هذا";
+    }
+
+    /** طلعت صورة. لو كنا شكّينا في الجهاز فكان تأخير بس: نشيلوا الرسالة والتشخيص من الإحصائيات. */
+    private void onPicture() {
+        sawFrame = true;
+        if (!pictureNoted) return;
+        pictureNoted = false;
+        com.almezo.servers.nat.StreamStats.pictureArrived();
+        hideReportChip();
+    }
+
+    private void noteFormat() {
+        if (codec != null) com.almezo.servers.nat.StreamStats.format(codec.video, codec.audio);
+    }
+
+    private boolean videoTurnedOff() {
+        return player != null && player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO);
+    }
+
+    private boolean audioTurnedOff() {
+        return player != null && player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO);
+    }
+
+    private static String failureReason(PlaybackException e, boolean busy, boolean device) {
+        if (device) return "device";
+        if (busy) return "busy";
+        int http = httpCode(e);
+        if (http == 404 || http == 410) return "missing";
+        if (com.almezo.servers.nat.CodecInfo.isFileError(e)) return "file";
+        return isNetworkError(e) ? "net" : "server";
+    }
+
+    /**
+     * المفكك وقف والجهاز يقول إنه يدعم الصيغة (أو الصورة كانت شغالة): خلل عابر (مفكك مشغول ببرنامج ثاني
+     * مثلاً)، فنعاودوا نفس الرابط مرة وحدة من نفس المكان. صيغة مش مدعومة من الأساس: لا إعادة.
+     */
+    private boolean retryDecoderOnce() {
+        if (decoderRetried || player == null || !(sawFrame || (codec != null && !codec.videoDoubtful()))) return false;
+        decoderRetried = true;
+        if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(reconnectRunnable);
+        reconnectPending = true;
+        handler.postDelayed(reconnectRunnable, 700);
+        return true;
+    }
+
+    private String formatName(String f) {
+        return f == null || f.isEmpty() ? "" : "(" + f.toUpperCase(java.util.Locale.ROOT).replace("10BIT", "10-bit") + ")";
+    }
+
+    private String unsupportedVideoText() {
+        String f = formatName(codec != null ? codec.video : "");
+        boolean series = videoUrl != null && videoUrl.contains("/series/");
+        String what = isLiveStream ? "القناة هذي" : series ? "الحلقة هذي" : "الفيلم هذا";
+        // الجهاز نفسه يعلن إن الصيغة فوق قدرته وما طلعتش صورة: نقولوها. غير هكي ممكن الملف تالف أو المفكك علّق
+        if (codec != null && codec.videoDoubtful()) {
+            return tr("⚠️  الظاهر إن جهازك ما يدعمش صيغة " + what + " \u2068" + f + "\u2069 — جرّب على جهاز ثاني، أو اضغط هنا وأبلغنا",
+                    "⚠️  Your device does not seem to support this video format " + f + " — try another device, or tap here to tell us");
+        }
+        return tr("⚠️  ما قدرناش نعرضوا الصورة على جهازك — اطلع وجرّب مرة ثانية، ولو تكررت اضغط هنا وأبلغنا",
+                "⚠️  We could not show the picture on your device — go back and try again, or tap here to tell us");
+    }
+
+    /** رسالة عن الجهاز نفسه: تقعد 20 ثانية، والضغط عليها يفتح البلاغ (ما تختفيش لأن الصوت شغّال). */
+    private void showDeviceChip(String text) {
+        showActionChip(text, new int[]{0xF2B45309, 0xF2783A06}, this::openFailureReport);
+        chipIsFailureReport = false;
+    }
+
+    /**
+     * كل ثانية: هل الصورة طالعة فعلاً؟ الجهاز اللي ما يفكّش الفيديو كان يعطي شاشة سودا والوقت يمشي، أو
+     * علامة تحميل بلا نهاية والملف قاعد يوصل (مثبتين على محاكي أندرويد 7)، بلا أي رسالة وبلا سبب مسجَّل.
+     */
+    private void checkPicture(boolean playingReady) {
+        if (codec == null || player == null || !playerVisible || isFinishing() || !player.getPlayWhenReady()) return;
+        if (!sawFrame && renderedFrames() > 0) onPicture();
+        if (codec.hasVideo && !sawFrame && !pictureNoted && !videoTurnedOff()) {
+            // الملف وصل منه ما يكفي للتشغيل وما طلعتش صورة: التأخير من الجهاز لا من النت
+            boolean fed = playingReady || (player.getPlaybackState() == Player.STATE_BUFFERING
+                    && player.getTotalBufferedDuration() >= (isWeakMode() ? 10_000 : 3_000));
+            noFrameSecs = fed ? noFrameSecs + 1 : 0;
+            int limit = codec.videoImpossible() ? 2 : codec.videoDoubtful() ? NO_PICTURE_SECS : NO_PICTURE_SURE_SECS;
+            // المباشر: أول صورة كاملة ممكن تتأخر، فنحكموا فيه بعدم الدعم الصريح فقط
+            if (noFrameSecs >= limit && (!isLiveStream || codec.videoDoubtful())) {
+                pictureNoted = true;
+                com.almezo.servers.nat.StreamStats.noPicture();
+                showDeviceChip(unsupportedVideoText());
+            }
+        }
+        if (!playingReady) return;
+        playedSecs++;
+        if (codec.audioImpossible() && !audioTurnedOff() && !soundNoted && !pictureNoted && playedSecs >= 2) {
+            soundNoted = true;
+            com.almezo.servers.nat.StreamStats.noSound();
+            String f = formatName(codec.audio);
+            showDeviceChip(tr("🔇  جهازك ما يدعمش صيغة الصوت هنا \u2068" + f + "\u2069 — الصورة تخدم بلا صوت",
+                    "🔇  Your device does not support this audio format " + f + " — picture only, no sound"));
+        }
     }
 
     /** زر صغير أعلى الشاشة (يصله الريموت بسهم أعلى): بلاغ عن مشكلة، أو اقتراح وضع النت الضعيف. يختفي وحده بعد 20 ثانية. */
@@ -2405,6 +2570,8 @@ public class PlayerActivity extends AppCompatActivity {
                 android.widget.TextView chip = new android.widget.TextView(this);
                 chip.setTextColor(Color.WHITE);
                 chip.setTextSize(15);
+                chip.setGravity(android.view.Gravity.CENTER);
+                chip.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.8f));
                 try { chip.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.tajawal_extrabold)); } catch (Throwable ignored) { }
                 chip.setPadding(Math.round(18 * d), Math.round(10 * d), Math.round(18 * d), Math.round(10 * d));
                 chip.setFocusable(true);
@@ -2583,6 +2750,7 @@ public class PlayerActivity extends AppCompatActivity {
         syncDownloadPause();
         resumeChecked = false;
         isRetried = false;
+        resetPictureCheck();
         vodExtTried = 0; // كان يتراكم عبر الحلقات فتقل محاولات كل حلقة تالية حتى تنعدم
         if (tvTitle != null) tvTitle.setText(e.title);
         if (btnMoment != null) btnMoment.setVisibility(isLiveStream || contentKey == null ? View.GONE : View.VISIBLE);
