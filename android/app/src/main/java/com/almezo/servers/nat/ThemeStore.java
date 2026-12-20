@@ -53,10 +53,15 @@ final class ThemeStore {
         }
         return current;
     }
+    private static void add(List<JSONObject> list,JSONArray pics){
+        for(int i=0;pics!=null&&i<pics.length();i++)list.add(pics.optJSONObject(i));
+    }
+    /** صور الثيم بالترتيب: الخلفية، مباشر، أفلام، مسلسلات، ثم شعار النادي إن وُجد. */
     static List<JSONObject> parts(JSONObject t,boolean lite){
+        String size=lite?"lite":"full";
         List<JSONObject> list=new ArrayList<>();
-        JSONArray pics=t.optJSONArray(lite?"lite":"full");
-        if(pics!=null)for(int i=0;i<pics.length();i++)list.add(pics.optJSONObject(i));
+        add(list,t.optJSONArray(size));
+        if(t.optJSONObject("cards")!=null)add(list,t.optJSONObject("cards").optJSONArray(size));
         if(t.optJSONObject("logo")!=null)list.add(t.optJSONObject("logo"));
         return list;
     }
@@ -69,6 +74,12 @@ final class ThemeStore {
         File f=file(part);
         return f.isFile()&&f.length()==part.optLong("size");
     }
+    /** المصغّرات المرفقة داخل التطبيق (player-data/thumbs). */
+    boolean bundled(JSONObject part){
+        if(names==null)try{names=new HashSet<>(Arrays.asList(ctx.getAssets().list("thumbs")));}catch(IOException e){names=new HashSet<>();}
+        return names.contains(part.optString("id")+".webp");
+    }
+    private static Set<String> names;
     private boolean valid(JSONObject p,byte[] bytes)throws Exception{
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(bytes);
         StringBuilder hex=new StringBuilder();
@@ -87,11 +98,14 @@ final class ThemeStore {
         if(!valid(p,b))throw new IOException();
         write(new AtomicFile(f),b);
     }
-    void clean(JSONArray themes,JSONObject current,String remove){
+    /** يمسح صور الثيمات اللي ما عادش في المكتبة، ويخلي ثيم الزبون الحالي دائماً. */
+    void clean(List<JSONObject> themes,JSONObject current){
+        if(themes.isEmpty())return;
         Set<String> keep=new HashSet<>();
-        for(int i=-1;i<themes.length();i++){
-            JSONObject t=i==-1?current:themes.optJSONObject(i);
-            if(t==null||i!=-1&&t.optString("id").equals(remove))continue;
+        for(int i=-1;i<themes.size();i++){
+            JSONObject t=i==-1?current:themes.get(i);
+            if(t==null)continue;
+            if(t.optJSONObject("thumb")!=null)keep.add(t.optJSONObject("thumb").optString("id"));
             for(boolean lite:new boolean[]{true,false})for(JSONObject part:parts(t,lite))keep.add(part.optString("id"));
         }
         File[] files=dir.listFiles();

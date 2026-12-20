@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- مكتبة الثيمات: خلفية الثيم المختار بعرض الشاشة، اسمه وزر استعماله، وتحت شريط المصغّرات -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF060910">
+
+    <ImageView
+        android:id="@+id/lib_hero"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/nat_lib_shade" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:paddingStart="44dp"
+            android:paddingTop="22dp"
+            android:paddingEnd="44dp">
+
+            <TextView
+                android:id="@+id/lib_title"
+                style="@style/NatText.ExtraBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="25dp" />
+
+            <TextView
+                android:id="@+id/lib_credits"
+                style="@style/NatPanelButton" />
+
+            <TextView
+                android:id="@+id/lib_back"
+                style="@style/NatPanelButton" />
+        </LinearLayout>
+
+        <Space
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/lib_name"
+            style="@style/NatText.Black"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="44dp"
+            android:layout_marginEnd="44dp"
+            android:maxLines="1"
+            android:textSize="54dp" />
+
+        <TextView
+            android:id="@+id/lib_note"
+            style="@style/NatText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="44dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="44dp"
+            android:maxLines="1"
+            android:textColor="#FFDFE6EF"
+            android:textSize="20dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:paddingStart="32dp"
+            android:paddingEnd="44dp">
+
+            <TextView
+                android:id="@+id/lib_use"
+                style="@style/NatPanelButton"
+                android:layout_height="54dp"
+                android:background="@drawable/nat_use"
+                android:minWidth="220dp"
+                android:textColor="#FF0A0E16"
+                android:textSize="20dp" />
+
+            <TextView
+                android:id="@+id/lib_star"
+                style="@style/NatPanelButton" />
+
+            <TextView
+                android:id="@+id/lib_status"
+                style="@style/NatText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="18dp"
+                android:layout_weight="1"
+                android:maxLines="2"
+                android:textColor="#FFFFC9A8"
+                android:textSize="17dp" />
+        </LinearLayout>
+
+        <Space
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/lib_tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="32dp"
+            android:paddingEnd="32dp" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/lib_rail"
+            android:layout_width="match_parent"
+            android:layout_height="236dp"
+            android:clipToPadding="false"
+            android:paddingStart="34dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="34dp" />
+    </LinearLayout>
+</FrameLayout>

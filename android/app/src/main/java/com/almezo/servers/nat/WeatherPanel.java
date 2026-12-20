@@ -2,29 +2,46 @@ package com.almezo.servers.nat;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
-import android.view.View;
+import android.graphics.drawable.GradientDrawable;
+import android.view.*;
 import android.widget.*;
 import com.almezo.servers.R;
 import org.json.*;
 import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.zip.GZIPInputStream;
 import static com.almezo.servers.nat.PlayerPanel.*;
 
+/**
+ * الساعة والطقس في الشريط العلوي ولوحة الطقس الكبيرة.
+ * المدينة تتحدد وحدها أول مرة من عنوان الإنترنت (بلا GPS)، واللي يختارها الزبون بيده ما نلمسوهاش.
+ */
 final class WeatherPanel {
     private final Activity a;
-    private final TextView clock,date,summary;
+    private final TextView clock,half,date,degree,place;
+    private final ImageView sky;
+    private final View summary;
     private final SharedPreferences prefs;
     private final boolean en;
     private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->render();
-    private PlayerPanel panel;
     private static final Set<String> pending=Collections.synchronizedSet(new HashSet<>());
+    private static volatile boolean finding;
+    private static volatile long nextTry;
+    // الزبون اللي طلب التحديد بيده ينتظر النتيجة، ومدينته وقت الطلب
+    private static Consumer<Boolean> waiting;
+    private static String asked;
     private static final String MET="https://api.met.no/weatherapi/locationforecast/2.0/compact";
     private boolean running;
     private int request;
-    WeatherPanel(Activity a, TextView clock,TextView date) {
-        this.a=a;this.clock=clock;this.date=date;summary=a.findViewById(R.id.nav_weather);
+    private NatDialog panel;
+
+    WeatherPanel(Activity a){
+        this.a=a;
+        clock=a.findViewById(R.id.nav_clock);half=a.findViewById(R.id.nav_half);date=a.findViewById(R.id.nav_date);
+        summary=a.findViewById(R.id.nav_weather);sky=a.findViewById(R.id.nav_sky);
+        degree=a.findViewById(R.id.nav_degree);place=a.findViewById(R.id.nav_place);
         prefs=a.getSharedPreferences("player-weather",0);en=Lang.isEnglish(a);
     }
     void start(){running=true;prefs.registerOnSharedPreferenceChangeListener(listener);}
@@ -34,55 +51,127 @@ final class WeatherPanel {
     private JSONObject get(String key){
         try{return new JSONObject(prefs.getString(key,""));}catch(Exception e){return null;}
     }
-    private String city(JSONObject c) {
+    private Locale locale(){return new Locale(en?"en":"ar");}
+    private String town(JSONObject c){return !en&&!c.optString("ar").isEmpty()?c.optString("ar"):c.optString("en");}
+    private String city(JSONObject c){
         String country=c.optString("country");
-        if(country.length()==2)country=new Locale("",country).getDisplayCountry(new Locale(en?"en":"ar"));
-        return (!en&&!c.optString("ar").isEmpty()?c.optString("ar"):c.optString("en"))+" · "+country;
+        if(country.length()==2)country=new Locale("",country).getDisplayCountry(locale());
+        // علامة اتجاه: اسم مدينة لاتيني وبعده الدولة بالعربي ما ينقلبش ترتيبهم
+        return t("\u200F","")+town(c)+(country.isEmpty()?"":t("، ",", ")+country);
     }
-    private String format(long ms,String pattern,JSONObject c) {
-        SimpleDateFormat fmt=new SimpleDateFormat(pattern,Locale.US);
+    private String format(long ms,String pattern,Locale l){
+        SimpleDateFormat fmt=new SimpleDateFormat(pattern,l);
+        JSONObject c=get("city");
         if(on("cityTime")&&c!=null&&!c.optString("zone").isEmpty())fmt.setTimeZone(TimeZone.getTimeZone(c.optString("zone")));
-        return fmt.format(new Date(ms)).replace("AM",t("صباحاً","AM")).replace("PM",t("مساءً","PM"));
+        return fmt.format(new Date(ms));
     }
-    private String temp(double n){return Math.round(on("f")?n*1.8+32:n)+(on("f")?"°F":"°C");}
-    private String symbol(String code){
-        if(code.contains("thunder"))return "⚡";
-        if(code.contains("rain"))return "☔";
-        if(code.contains("snow")||code.contains("sleet"))return "❄";
-        if(code.contains("cloud")||code.contains("fog"))return "☁";
-        return code.contains("night")?"☾":"☀";
+    private String halfDay(long ms){return on("h24")?"":Integer.parseInt(format(ms,"H",Locale.US))<12?t("صباحاً","AM"):t("مساءً","PM");}
+    private String time(long ms){return (format(ms,on("h24")?"HH:mm":"hh:mm",Locale.US)+" "+halfDay(ms)).trim();}
+    /** «الأحد، 20 ديسمبر» بأرقام 0-9 على كل الأجهزة (بعض الأجهزة تكتب أرقاماً هندية بالعربي). */
+    private String day(long ms){
+        return format(ms,"EEEE",locale())+t("، "," ")+format(ms,"d",Locale.US)+" "+format(ms,"MMMM",locale());
+    }
+    private String temp(double n){return Math.round(on("f")?n*1.8+32:n)+"°";}
+    /** رمز خدمة الطقس ← رسمة ووصف (نفس قائمة برنامج الكمبيوتر). */
+    private Object[] sky(String code){
+        boolean night=code.contains("night");
+        if(code.contains("thunder"))return new Object[]{R.drawable.mz_w_thunder,t("رعد ومطر","Thunderstorm")};
+        if(code.contains("snow")||code.contains("sleet"))return new Object[]{R.drawable.mz_w_snow,t("ثلج","Snow")};
+        if(code.contains("heavyrain"))return new Object[]{R.drawable.mz_w_rain,t("مطر قوي","Heavy rain")};
+        if(code.contains("lightrain"))return new Object[]{R.drawable.mz_w_rain,t("مطر خفيف","Light rain")};
+        if(code.contains("rain"))return new Object[]{R.drawable.mz_w_rain,t("مطر","Rain")};
+        if(code.contains("fog"))return new Object[]{R.drawable.mz_w_fog,t("ضباب","Fog")};
+        if(code.startsWith("cloudy"))return new Object[]{R.drawable.mz_w_cloud,t("غائم","Cloudy")};
+        int mixed=night?R.drawable.mz_w_partnight:R.drawable.mz_w_part;
+        if(code.contains("partly"))return new Object[]{mixed,t("غائم جزئياً","Partly cloudy")};
+        if(code.contains("fair"))return new Object[]{mixed,t("سحب خفيفة","Mostly clear")};
+        if(code.contains("clear"))return night?new Object[]{R.drawable.mz_w_moon,t("سماء صافية","Clear")}:new Object[]{R.drawable.mz_w_sun,t("مشمس","Sunny")};
+        return new Object[]{R.drawable.mz_w_cloud,""};
     }
     private String key(JSONObject c){return c==null?"":c.optString("lat")+","+c.optString("lon")+"|"+c.optString("zone");}
     private JSONObject recent(JSONObject c){
         JSONObject w=get("forecast");
         if(c==null||w==null||!key(c).equals(w.optString("key"))||System.currentTimeMillis()-w.optLong("time")>21600000)return null;
-        return w;
+        // النسخة التجريبية السابقة ما كانتش تحفظ رمز كل يوم: نعاودو التنزيل
+        JSONArray days=w.optJSONArray("days");
+        return days!=null&&days.length()>0&&days.optJSONArray(0).length()==4?w:null;
     }
+
+    // ------------------------------------------------------------ الشريط العلوي
     void render(){
         if(!running)return;
         JSONObject c=get("city"),w=recent(c);
         long now=System.currentTimeMillis();
-        clock.setText(format(now,on("h24")?"HH:mm":"hh:mm a",c));
-        date.setText(format(now,"dd/MM/yyyy",c));
-        String line=c==null?t("اختر مدينتك للطقس","Choose city for weather"):on("noPlace")?"":city(c);
-        if(w!=null&&!on("noTemp"))line=symbol(w.optString("icon"))+" "+temp(w.optDouble("temp"))+(now>w.optLong("until")?" *  ":"  ")+line;
-        summary.setVisibility(on("hide")||line.isEmpty()?View.GONE:View.VISIBLE);
-        summary.setText(line);
-        if(c!=null&&(!on("hide")||panel!=null)&&(w==null||now>w.optLong("until"))&&now>prefs.getLong("retry",0)){
+        clock.setText(format(now,on("h24")?"HH:mm":"hh:mm",Locale.US));
+        half.setText(halfDay(now));half.setVisibility(on("h24")?View.GONE:View.VISIBLE);
+        date.setText(day(now));
+        summary.setVisibility(on("hide")?View.GONE:View.VISIBLE);
+        sky.setImageResource((int)sky(w==null?"partlycloudy_day":w.optString("icon"))[0]);
+        degree.setVisibility(w==null?View.GONE:View.VISIBLE);
+        if(w!=null)degree.setText(temp(w.optDouble("temp")));
+        place.setText(c!=null?town(c):finding?t("نحدد في مدينتك…","Finding your city…"):t("اختار مدينتك","Choose your city"));
+        if(on("hide")&&panel==null)return;
+        if(c==null){detect(null);return;}
+        if((w==null||now>w.optLong("until"))&&now>prefs.getLong("retry",0)){
             String id=key(c);
-            if(pending.add(id)) IO.execute(()->{
+            if(pending.add(id))IO.execute(()->{
                 JSONObject result=null;
-                try {result=forecast(c,id);} catch(Exception ignored){}
+                try{result=forecast(c,id);}catch(Exception ignored){}
                 JSONObject data=result;
                 a.runOnUiThread(()->{
                     pending.remove(id);
                     if(!id.equals(key(get("city"))))return;
                     if(data!=null)prefs.edit().putString("forecast",data.toString()).remove("retry").apply();
                     else prefs.edit().putLong("retry",System.currentTimeMillis()+300000).apply();
-                    if(panel!=null&&panel.active())details(panel);
+                    if(panel!=null&&panel.isShowing())fill();
                 });
             });
         }
+    }
+    /** done = null في التحديد التلقائي؛ أو يُستدعى بالنتيجة لمّا يطلبه الزبون بنفسه. */
+    private void detect(Consumer<Boolean> done){
+        if(done!=null){waiting=done;asked=prefs.getString("city","");} // لو فيه تحديد شغال، ننتظر نتيجته بدل ما نقولو فشل
+        if(finding||done==null&&System.currentTimeMillis()<nextTry)return;
+        finding=true;
+        if(done==null)place.setText(t("نحدد في مدينتك…","Finding your city…"));
+        IO.execute(()->{
+            JSONObject found=null;
+            try{found=locate();}catch(Exception e){nextTry=System.currentTimeMillis()+900000;}
+            JSONObject c=found;
+            a.runOnUiThread(()->{
+                finding=false;
+                Consumer<Boolean> answer=waiting;waiting=null;
+                // مدينة اختارها الزبون بيده أثناء الانتظار ما نبدلوهاش
+                if(c!=null&&(get("city")==null||answer!=null&&prefs.getString("city","").equals(asked)))save(c);else render();
+                if(answer!=null)answer.accept(c!=null);
+                else if(panel!=null&&panel.isShowing())fill();
+            });
+        });
+    }
+    /** optString يرجّع كلمة "null" لو القيمة فاضية في الرد. */
+    private static String value(JSONObject o,String k){return o.isNull(k)?"":o.optString(k);}
+    private JSONObject locate()throws Exception{
+        JSONObject data=json(fetch("https://api.ipapi.is/",64000,null));
+        JSONObject raw=data.has("location")?data.getJSONObject("location"):data;
+        double lat=raw.getDouble(raw.has("latitude")?"latitude":"lat"),lon=raw.getDouble(raw.has("longitude")?"longitude":"lon");
+        String name=value(raw,"city"),country=value(raw,"country_code");
+        if(country.isEmpty())country=value(raw,"country");
+        if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||name.isEmpty()||country.isEmpty())throw new IOException();
+        JSONObject c=new JSONObject().put("en",name).put("country",country).put("zone",value(raw,"timezone")).put("approx",true)
+                .put("lat",Math.round(lat*100)/100d).put("lon",Math.round(lon*100)/100d);
+        // الخدمة تعطي الاسم بالإنجليزية: الاسم العربي من أقرب مدينة في قائمتنا المحلية
+        double best=.5;
+        try(BufferedReader reader=cities()){
+            String line;
+            while((line=reader.readLine())!=null){
+                String[] r=line.split("\t");
+                if(!r[2].equals(country)||r[1].isEmpty())continue;
+                double far=Math.hypot(Double.parseDouble(r[4])-lat,(Double.parseDouble(r[5])-lon)*Math.cos(Math.toRadians(lat)))
+                        +(norm(r[0]).equals(norm(name))?0:.1);
+                if(far<best){best=far;c.put("ar",r[1]);if(c.optString("zone").isEmpty())c.put("zone",r[3]);}
+            }
+        }
+        return c;
     }
     private static JSONObject forecast(JSONObject c,String id)throws Exception{
         long[] expiry={0};
@@ -92,11 +181,14 @@ final class WeatherPanel {
         JSONArray rows=json(fetch(url,512000,expiry)).getJSONObject("properties").getJSONArray("timeseries");
         SimpleDateFormat utc=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.US);
         utc.setTimeZone(TimeZone.getTimeZone("UTC"));
-        SimpleDateFormat day=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
-        if(!c.optString("zone").isEmpty())day.setTimeZone(TimeZone.getTimeZone(c.optString("zone")));
+        SimpleDateFormat day=new SimpleDateFormat("yyyy-MM-dd",Locale.US),hour=new SimpleDateFormat("H",Locale.US);
+        if(!c.optString("zone").isEmpty()){
+            TimeZone zone=TimeZone.getTimeZone(c.optString("zone"));
+            day.setTimeZone(zone);hour.setTimeZone(zone);
+        }
         long now=System.currentTimeMillis(),diff=Long.MAX_VALUE;
         String today=day.format(new Date(now));
-        Map<String,double[]> days=new LinkedHashMap<>();
+        Map<String,Object[]> days=new LinkedHashMap<>(); // اليوم ← {أقل، أعلى، البعد عن الظهر، الرمز}
         JSONObject result=new JSONObject();
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.getJSONObject(i),data=row.getJSONObject("data");
@@ -105,57 +197,161 @@ final class WeatherPanel {
             JSONObject details=data.getJSONObject("instant").getJSONObject("details");
             double temp=details.getDouble("air_temperature");
             if(d.compareTo(today)>=0){
-                if(days.size()>=5&&!days.containsKey(d))break;
-                double[] minmax=days.get(d);
-                if(minmax==null)days.put(d,new double[]{temp,temp});
-                else {minmax[0]=Math.min(minmax[0],temp);minmax[1]=Math.max(minmax[1],temp);}
+                Object[] v=days.get(d);
+                if(v==null){
+                    if(days.size()>=5)break;
+                    days.put(d,v=new Object[]{temp,temp,99,""});
+                }
+                v[0]=Math.min((double)v[0],temp);v[1]=Math.max((double)v[1],temp);
+                int noon=Math.abs(Integer.parseInt(hour.format(stamp))-12);
+                String icon=icon(data,"next_6_hours","next_1_hours","next_12_hours");
+                if(!icon.isEmpty()&&noon<(int)v[2]){v[2]=noon;v[3]=icon;}
             }
             long distance=Math.abs(stamp.getTime()-now);
             if(distance<diff){
                 diff=distance;
                 result.put("temp",temp).put("humidity",details.getDouble("relative_humidity")).put("wind",details.getDouble("wind_speed"));
-                result.put("icon",data.has("next_1_hours")?data.getJSONObject("next_1_hours").getJSONObject("summary").optString("symbol_code"):"");
+                result.put("icon",icon(data,"next_1_hours","next_6_hours"));
             }
         }
         if(diff>10800000||days.isEmpty())throw new IOException();
         JSONArray list=new JSONArray();
-        for(Map.Entry<String,double[]> e:days.entrySet()){
-            list.put(new JSONArray().put(e.getKey().substring(8)+"/"+e.getKey().substring(5,7)).put(e.getValue()[0]).put(e.getValue()[1]));
-        }
+        for(Map.Entry<String,Object[]> e:days.entrySet())
+            list.put(new JSONArray().put(e.getKey()).put(e.getValue()[0]).put(e.getValue()[1]).put(e.getValue()[3]));
         return result.put("days",list).put("time",now).put("key",id).put("until",Math.max(now+1800000,expiry[0]));
     }
-    private LinearLayout info;
-    private void details(PlayerPanel p){
-        info.removeAllViews();
-        JSONObject c=get("city"),w=recent(c);
-        if(c==null)return;
-        p.text(info,city(c)+(c.optBoolean("approx")?t(" (تقريبي)"," (approx.)"):""),20,0xffffffff,false);
-        if(w==null){
-            p.text(info,pending.contains(key(c))?t("جارٍ تحديث الطقس","Loading…"):t("الطقس غير متاح الآن","Weather unavailable"),16,0xffffbe9b,false);
-            return;
+    private static String icon(JSONObject data,String... spans){
+        for(String s:spans){
+            JSONObject o=data.optJSONObject(s),sum=o==null?null:o.optJSONObject("summary");
+            if(sum!=null&&!sum.optString("symbol_code").isEmpty())return sum.optString("symbol_code");
         }
-        p.text(info,symbol(w.optString("icon"))+" "+temp(w.optDouble("temp"))+t("   الرطوبة ","   Humidity ")+Math.round(w.optDouble("humidity"))+"%"+
-                t("   الرياح ","   Wind ")+Math.round(3.6*w.optDouble("wind"))+" km/h   "+
-                (System.currentTimeMillis()>w.optLong("until")?t("* محفوظ ","* Cached "):t("آخر تحديث ","Updated "))+format(w.optLong("time"),"HH:mm",c),16,0xffaff7e2,false);
-        LinearLayout r=p.row(info);
-        JSONArray days=w.optJSONArray("days");
-        for(int i=0;days!=null&&i<days.length();i++){
-            JSONArray day=days.optJSONArray(i);
-            TextView v=p.text(r,day.optString(0)+"\n"+temp(day.optDouble(1))+" – "+temp(day.optDouble(2)),16,0xffffffff,true);
-            v.setGravity(android.view.Gravity.CENTER);v.setBackground(shape(0xff183146,0xff345068));
-        }
+        return "";
     }
-    private void select(JSONObject c){
+    private void save(JSONObject c){
         ++request;
-        prefs.edit().putString("city",c==null?null:c.toString()).remove("forecast").remove("retry").putBoolean("hide",false).apply();
-        render();show();
+        prefs.edit().putString("city",c.toString()).remove("forecast").remove("retry").putBoolean("hide",false).apply();
+        render();
     }
+
+    // ------------------------------------------------------------ لوحة الطقس
+    private int dp(float v){return Math.round(v*a.getResources().getDisplayMetrics().density);}
+    void show(){
+        if(panel!=null)panel.dismiss();
+        NatDialog d=new NatDialog(a);
+        d.setContentView(R.layout.nat_dialog_weather);
+        panel=d;
+        d.setOnDismissListener(x->{if(panel==d)panel=null;});
+        d.findViewById(R.id.wx_root).setLayoutDirection(Lang.direction(a));
+        ((TextView)d.findViewById(R.id.wx_title)).setText(t("الطقس","Weather"));
+        TextView back=d.findViewById(R.id.wx_back);
+        back.setText(t("رجوع","Back"));back.setOnClickListener(v->d.dismiss());
+        d.show();
+        d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+        prefs.edit().remove("retry").apply(); // فتح اللوحة محاولة جديدة ولو فشل التحديث قبل قليل
+        render();fill();
+        ((ViewGroup)d.findViewById(R.id.wx_buttons)).getChildAt(0).requestFocus();
+    }
+    private void option(LinearLayout row,String label,Runnable run){
+        TextView v=new TextView(new ContextThemeWrapper(a,R.style.NatPanelButton),null,0,R.style.NatPanelButton);
+        Ui.font(v,R.font.tajawal_extrabold);
+        v.setText(label);v.setOnClickListener(x->run.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(46));
+        p.setMarginStart(dp(12));row.addView(v,p);
+    }
+    private void fill(){
+        NatDialog d=panel;
+        JSONObject c=get("city"),w=recent(c);
+        String code=w==null?"":w.optString("icon");
+        d.findViewById(R.id.wx_root).setBackgroundResource(code.contains("night")?R.drawable.nat_sky_night:R.drawable.nat_sky_day);
+        ((TextView)d.findViewById(R.id.wx_city)).setText(c==null?t("وين ساكن؟","Where are you?"):city(c));
+        ((TextView)d.findViewById(R.id.wx_text)).setText(w!=null?(String)sky(code)[1]:c==null?t("اختار مدينتك باش يطلعلك الطقس","Choose your city to see the weather"):
+                pending.contains(key(c))?t("جارٍ تحديث الطقس…","Updating…"):t("الطقس مش متاح توا، نعاودو بعد شوية","Weather unavailable, retrying soon"));
+        d.findViewById(R.id.wx_now).setVisibility(w==null?View.GONE:View.VISIBLE);
+        LinearLayout days=d.findViewById(R.id.wx_days);
+        days.setVisibility(w==null?View.INVISIBLE:View.VISIBLE);
+        if(w!=null)forecast(d,days,w);
+        LinearLayout row=d.findViewById(R.id.wx_buttons);
+        int focused=row.indexOfChild(row.getFocusedChild());
+        row.removeAllViews();
+        option(row,c==null?t("اختار المدينة","Choose city"):t("غيّر المدينة","Change city"),this::pick);
+        String[][] options={{"h24","24 ساعة","24-hour"},{"f","فهرنهايت","Fahrenheit"},{"cityTime","توقيت المدينة","City time"},{"hide","إخفاء الطقس","Hide weather"}};
+        for(String[] o:options)option(row,(on(o[0])?"✓ ":"")+t(o[1],o[2]),()->{
+            prefs.edit().putBoolean(o[0],!on(o[0])).apply();render();fill();
+        });
+        if(focused>=0)row.getChildAt(focused).requestFocus();
+        ((TextView)d.findViewById(R.id.wx_foot)).setText((w==null?"":(System.currentTimeMillis()>w.optLong("until")?t("بيانات محفوظة، آخر تحديث ","Saved data, updated "):t("آخر تحديث ","Updated "))+time(w.optLong("time"))+" · ")+
+                (c!=null&&c.optBoolean("approx")?t("المدينة تقريبية حسب خط النت · ","City is approximate, based on your connection · "):"")+"MET Norway (api.met.no) · GeoNames (geonames.org) · CC BY 4.0");
+    }
+    private void forecast(NatDialog d,LinearLayout days,JSONObject w){
+        ((ImageView)d.findViewById(R.id.wx_icon)).setImageDrawable(a.getDrawable((int)sky(w.optString("icon"))[0]).mutate()); // نسخة مستقلة عن أيقونة الشريط الصغيرة، وإلا تتكبر وتتشوه
+        ((TextView)d.findViewById(R.id.wx_degree)).setText(temp(w.optDouble("temp")));
+        JSONArray list=new JSONArray(),saved=w.optJSONArray("days");
+        SimpleDateFormat iso=new SimpleDateFormat("yyyy-MM-dd",Locale.US),weekday=new SimpleDateFormat("EEEE",locale()),local=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
+        String zone=get("city")==null?"":get("city").optString("zone");
+        if(!zone.isEmpty())local.setTimeZone(TimeZone.getTimeZone(zone));
+        String today=local.format(new Date());
+        // بيانات محفوظة من قبل نص الليل: يوم أمس ما يطلعش باسم «اليوم»
+        for(int i=0;i<saved.length();i++)if(i==saved.length()-1||saved.optJSONArray(i).optString(0).compareTo(today)>=0)list.put(saved.optJSONArray(i));
+        double low=99,high=-99;
+        for(int i=0;i<list.length();i++){low=Math.min(low,list.optJSONArray(i).optDouble(1));high=Math.max(high,list.optJSONArray(i).optDouble(2));}
+        LinearLayout facts=d.findViewById(R.id.wx_facts);
+        facts.removeAllViews();
+        fact(facts,Math.round(w.optDouble("humidity"))+"%",t("الرطوبة","Humidity"));
+        fact(facts,Math.round(3.6*w.optDouble("wind"))+t(" كم/س"," km/h"),t("الرياح","Wind"));
+        fact(facts,temp(list.optJSONArray(0).optDouble(2))+" / "+temp(list.optJSONArray(0).optDouble(1)),t("اليوم","Today"));
+        days.removeAllViews();
+        float span=(float)Math.max(1,high-low);
+        for(int i=0;i<list.length();i++){
+            JSONArray day=list.optJSONArray(i);
+            View v=LayoutInflater.from(a).inflate(R.layout.nat_item_day,days,false);
+            String name=t("اليوم","Today");
+            try{if(i>0)name=weekday.format(iso.parse(day.optString(0)));}catch(Exception ignored){}
+            ((TextView)v.findViewById(R.id.day_name)).setText(name);
+            ((ImageView)v.findViewById(R.id.day_icon)).setImageResource((int)sky(day.optString(3).replace("night","day"))[0]);
+            ((TextView)v.findViewById(R.id.day_low)).setText(temp(day.optDouble(1)));
+            ((TextView)v.findViewById(R.id.day_high)).setText(temp(day.optDouble(2)));
+            // خط الحرارة: فراغ قبله، ثم المدى، ثم الباقي
+            LinearLayout bar=v.findViewById(R.id.day_bar);
+            GradientDrawable track=new GradientDrawable();
+            track.setColor(0x3d000000);track.setCornerRadius(dp(4));bar.setBackground(track);
+            float size=Math.max(.06f,(float)(day.optDouble(2)-day.optDouble(1))/span);
+            float before=Math.min((float)(day.optDouble(1)-low)/span,1-size);
+            View line=new View(a);
+            GradientDrawable g=new GradientDrawable(en?GradientDrawable.Orientation.LEFT_RIGHT:GradientDrawable.Orientation.RIGHT_LEFT,new int[]{0xff7fd0ff,0xffffb23e});
+            g.setCornerRadius(dp(4));line.setBackground(g);
+            bar.addView(new Space(a),new LinearLayout.LayoutParams(0,1,before));
+            bar.addView(line,new LinearLayout.LayoutParams(0,-1,size));
+            bar.addView(new Space(a),new LinearLayout.LayoutParams(0,1,Math.max(0,1-before-size)));
+            days.addView(v);
+        }
+    }
+    private void fact(LinearLayout row,String value,String label){
+        LinearLayout box=new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int[] styles={R.style.NatText_ExtraBold,R.style.NatText};
+        String[] texts={value,label};
+        for(int i=0;i<2;i++){
+            TextView v=new TextView(new ContextThemeWrapper(a,styles[i]),null,0,styles[i]);
+            Ui.font(v,i==0?R.font.tajawal_extrabold:R.font.tajawal_bold);
+            v.setText(texts[i]);
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,dp(i==0?25:16));
+            if(i==1){v.setTextColor(0xffcfe0f2);v.setPadding(0,dp(4),0,0);}
+            box.addView(v);
+        }
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
+        p.setMarginEnd(dp(34));row.addView(box,p);
+    }
+
+    // ------------------------------------------------------------ اختيار المدينة
     private static String norm(String s){
         return s.trim().toLowerCase(Locale.US).replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه');
     }
-    private List<JSONObject> search(String term,int token)throws Exception {
+    private BufferedReader cities()throws IOException{
+        return new BufferedReader(new InputStreamReader(new GZIPInputStream(a.getAssets().open("cities.bin")),"UTF-8"));
+    }
+    private List<JSONObject> search(String term,int token)throws Exception{
         List<JSONObject> first=new ArrayList<>(),rest=new ArrayList<>();
-        try(BufferedReader reader=new BufferedReader(new InputStreamReader(new GZIPInputStream(a.getAssets().open("cities.bin")),"UTF-8"))){
+        try(BufferedReader reader=cities()){
             String line;
             while((line=reader.readLine())!=null&&token==request){
                 int split=line.indexOf('\t',line.indexOf('\t')+1);
@@ -168,37 +364,12 @@ final class WeatherPanel {
         }
         first.addAll(rest);return first.subList(0,Math.min(first.size(),10));
     }
-    private void locate(PlayerPanel p) {
-        new android.app.AlertDialog.Builder(a).setMessage(t("تحديد تقريبي مرة واحدة عبر عنوان الإنترنت باستخدام ipapi.is. قد يؤثر VPN على النتيجة. بدون GPS.","Detect once via IP using ipapi.is. VPN can affect accuracy. No GPS."))
-            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,v)->{
-                int token=++request;
-                p.message(t("جارٍ التحديد…","Locating…"));
-                IO.execute(()->{
-                    try{
-                        JSONObject data=json(fetch("https://api.ipapi.is/",64000,null));
-                        JSONObject raw=data.has("location")?data.getJSONObject("location"):data;
-                        JSONObject c=new JSONObject().put("en",raw.getString("city")).put("country",raw.optString("country_code",raw.optString("country")))
-                                .put("zone",raw.optString("timezone")).put("approx",true);
-                        double lat=raw.getDouble(raw.has("latitude")?"latitude":"lat"), lon=raw.getDouble(raw.has("longitude")?"longitude":"lon");
-                        if(Math.abs(lat)>90||Math.abs(lon)>180||c.getString("en").isEmpty())throw new IOException();
-                        c.put("lat",Math.round(lat*100)/100d).put("lon",Math.round(lon*100)/100d);
-                        a.runOnUiThread(()->{if(p.active()&&token==request)select(c);});
-                    }catch(Exception e){a.runOnUiThread(()->{if(p.active()&&token==request)p.message(t("اختر المدينة يدوياً","Select a city manually"));});}
-                });
-            }).show();
-    }
-    void show(){
-        if(panel!=null)panel.dismiss();
-        PlayerPanel p=new PlayerPanel(a,t("الساعة والطقس","Time & weather"));
-        panel=p;
-        p.setOnDismissListener(d->{if(panel==p){panel=null;++request;}});
-        info=new LinearLayout(a);info.setOrientation(LinearLayout.VERTICAL);p.content.addView(info);
-        // فتح اللوحة محاولة جديدة ولو فشل التحديث قبل قليل
-        prefs.edit().remove("retry").apply();
-        render();details(p);
+    private void pick(){
+        PlayerPanel p=new PlayerPanel(a,t("اختار مدينتك","Choose your city"));
+        p.setOnDismissListener(d->{++request;render();if(panel!=null&&panel.isShowing())fill();});
         LinearLayout controls=p.row(p.content);
-        EditText field=p.search(controls,t("ابحث بالعربية أو الإنجليزية","Search by city"));
-        LinearLayout results=new LinearLayout(a);results.setOrientation(LinearLayout.VERTICAL);p.content.addView(results);
+        EditText field=p.search(controls,t("اكتب اسم المدينة بالعربي أو الإنجليزي","Type a city name"));
+        LinearLayout results=new LinearLayout(a);results.setOrientation(LinearLayout.VERTICAL);
         Runnable search=()->{
             String q=norm(field.getText().toString());
             if(q.length()<2){p.message(t("اكتب حرفين على الأقل","Type at least two letters"));return;}
@@ -209,29 +380,24 @@ final class WeatherPanel {
                 try{matches.addAll(search(q,token));}catch(Exception ignored){}
                 a.runOnUiThread(()->{
                     if(!p.active()||token!=request)return;
-                    p.message(matches.isEmpty()?t("جرّب مدينة قريبة","Try a nearby city"):"");
-                    for(JSONObject c:matches)p.button(p.row(results),city(c),false,()->select(c));
+                    p.message(matches.isEmpty()?t("ما لقيناهاش. جرّب مدينة قريبة منك.","Not found. Try a nearby city."):"");
+                    for(JSONObject c:matches)p.item(results,city(c),()->{save(c);p.dismiss();});
                     if(!matches.isEmpty())results.getChildAt(0).requestFocus();
                 });
             });
         };
         field.setOnEditorActionListener((v,action,e)->{search.run();return true;});
         p.button(controls,t("بحث","Search"),true,search);
-        p.button(controls,t("تحديد تقريبي","Detect city"),false,()->locate(p));
-        if(get("city")!=null)p.button(controls,t("مسح المدينة","Forget city"),false,()->select(null));
-        LinearLayout line=p.row(p.content);
-        String[][] options={{"h24","24 ساعة","24 hours"},{"f","فهرنهايت","Fahrenheit"},{"cityTime","توقيت المدينة","City time"},
-            {"hide","إخفاء الطقس والموقع","Hide weather & city"},{"noPlace","إخفاء المدينة","Hide city"},{"noTemp","إخفاء الحرارة","Hide temperature"}};
-        for(int i=0;i<options.length;i++){
-            if(i==3)line=p.row(p.content);
-            String[] o=options[i];
-            p.button(line,(on(o[0])?"✓ ":"")+t(o[1],o[2]),on(o[0]),()->{
-                prefs.edit().putBoolean(o[0],!on(o[0])).apply();show();
+        p.button(controls,t("حدد مدينتي تلقائياً","Detect my city"),false,()->{
+            p.message(t("نحدد في مدينتك…","Finding your city…"));
+            detect(ok->{
+                if(!p.active())return;
+                if(ok)p.dismiss();
+                else p.message(t("ما قدرناش نعرفوها. اكتب اسمها فوق.","Could not detect it. Type its name above."));
             });
-        }
-        p.text(p.content,t("اختيار مدينة يرسل إحداثيات وسطها إلى خدمة الطقس. المدى اليومي محسوب من الساعات المتاحة.","City coordinates go to the forecast provider. Ranges use available hours."),15,0xffb4c7da,false);
-        TextView credits=p.text(p.content,"MET Norway • GeoNames • CC BY 4.0\nhttps://api.met.no/     https://www.geonames.org/     https://creativecommons.org/licenses/by/4.0/",14,0xff9ed4ff,false);
-        android.text.util.Linkify.addLinks(credits,android.text.util.Linkify.WEB_URLS);
+        });
+        p.content.addView(results);
+        p.text(p.content,t("التحديد التلقائي تقريبي حسب عنوان الإنترنت، ومن غير GPS: خدمة ipapi.is تعطينا المدينة، وخدمة MET Norway تعطينا الطقس.","Detection is approximate, based on your internet address, without GPS: ipapi.is provides the city and MET Norway the weather."),14,0xffb4c7da,false);
         p.show();
     }
 }

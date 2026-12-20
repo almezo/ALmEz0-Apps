@@ -11,10 +11,11 @@ const host = 'https://almezo.store/player-themes/';
 const hash = /^[a-f0-9]{64}$/;
 const sum = b => crypto.createHash('sha256').update(b).digest('hex');
 const norm = s => s.toLowerCase().replace(/[إآأ]/g,'ا').replace(/ة/g,'ه').replace(/[\u064b-\u065f]/g,'').trim();
+const cities = async()=>(await promisify(gunzip)(await fs.readFile(path.join(data,'cities.bin')))).toString().split('\n');
 async function search(query) {
     const q = norm(String(query).slice(0,50));
     if (q.length < 2) return [];
-    const rows = (await promisify(gunzip)(await fs.readFile(path.join(data,'cities.bin')))).toString().split('\n');
+    const rows = await cities();
     const first = [], rest = [];
     for (const row of rows) {
         const [en, ar, country, zone, lat, lon] = row.split('\t');
@@ -41,8 +42,17 @@ async function locate() {
     const d=raw.location||raw;
     const lat=d.latitude??d.lat, lon=d.longitude??d.lon, country=d.country_code||d.country;
     if(!d.city || !country || !Number.isFinite(lat) || !Number.isFinite(lon)) throw Error('location');
-    return {en:String(d.city).slice(0,60),country:String(country).slice(0,40),zone:d.timezone||'',
+    const city={en:String(d.city).slice(0,60),country:String(country).slice(0,40),zone:d.timezone||'',
         lat:+lat.toFixed(2),lon:+lon.toFixed(2)};
+    // الخدمة تعطي الاسم بالإنجليزية: نأخذ الاسم العربي من أقرب مدينة في قائمتنا المحلية
+    const q=norm(city.en); let best,score=0.5;
+    for(const row of await cities()) {
+        const [en,ar,c,zone,a,b]=row.split('\t');
+        if(c!==city.country||!ar)continue;
+        const far=Math.hypot(a-lat,(b-lon)*Math.cos(lat*Math.PI/180))+(norm(en)===q?0:0.1);
+        if(far<score){score=far;best={ar,zone}}
+    }
+    return best?{...city,ar:best.ar,zone:city.zone||best.zone}:city;
 }
 async function forecast(city) {
     if(!(Number.isFinite(city.lat)&&Number.isFinite(city.lon)&&Math.abs(city.lat)<=90&&Math.abs(city.lon)<=180)) throw Error('city');
@@ -50,13 +60,19 @@ async function forecast(city) {
     const {body,until}=await request(u,512000);
     const rows=JSON.parse(body).properties.timeseries;
     const days=new Map();
-    let fmt;
-    try {fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:city.zone||undefined})} catch {fmt=new Intl.DateTimeFormat('sv-SE')}
+    let fmt,hour;
+    const h={hour:'2-digit',hourCycle:'h23'};
+    try {fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:city.zone||undefined});hour=new Intl.DateTimeFormat('en-GB',{...h,timeZone:city.zone||undefined})}
+    catch {fmt=new Intl.DateTimeFormat('sv-SE');hour=new Intl.DateTimeFormat('en-GB',h)}
     for (const row of rows) {
         const day=fmt.format(new Date(row.time));
         const t=row.data.instant.details.air_temperature;
         if(!Number.isFinite(t)) continue;
-        const d=days.get(day)||{day,min:t,max:t};
+        const d=days.get(day)||{day,min:t,max:t,near:99,icon:''};
+        // رمز اليوم: أقرب توقّع لوقت الظهر بتوقيت المدينة
+        const noon=Math.abs(+hour.format(new Date(row.time))%24-12), n=row.data;
+        const icon=(n.next_6_hours||n.next_1_hours||n.next_12_hours)?.summary?.symbol_code;
+        if(icon&&noon<d.near){d.near=noon;d.icon=icon}
         d.min=Math.min(t,d.min);
         d.max=Math.max(t,d.max);
         days.set(day,d);
@@ -65,7 +81,8 @@ async function forecast(city) {
     const details=row.data.instant.details;
     if(!days.size||!Number.isFinite(details.air_temperature)||Math.abs(Date.parse(row.time)-now)>10800000) throw Error('stale');
     return {temp:details.air_temperature, wind:details.wind_speed, humidity:details.relative_humidity,
-        icon:row.data.next_1_hours?.summary?.symbol_code||'', days:[...days.values()].filter(d=>d.day>=fmt.format(now)).slice(0,5),
+        icon:(row.data.next_1_hours||row.data.next_6_hours)?.summary?.symbol_code||'',
+        days:[...days.values()].filter(d=>d.day>=fmt.format(now)).slice(0,5).map(({day,min,max,icon})=>({day,min,max,icon})),
         time:now, until:Math.max(now+1800000,until)};
 }
 function verify(payload, key) {
@@ -76,6 +93,8 @@ function verify(payload, key) {
     if(result.schema!==1||!Number.isSafeInteger(result.version)||!Array.isArray(result.items)||result.items.length>120) throw Error('manifest');
     return result;
 }
+// كل صور الثيم: خلفيات، صور البطاقات، الشعار، والصورة المصغّرة
+const assets=t=>[...t.full,...t.lite,...(t.cards?[...t.cards.full,...t.cards.lite]:[]),t.logo,t.thumb].filter(Boolean);
 function service(dir,local) {
     const bundled=async()=>JSON.parse(await fs.readFile(path.join(data,'catalog.json'),'utf8'));
     const manifest=path.join(dir,'catalog.signed');
@@ -118,7 +137,7 @@ function service(dir,local) {
         if(op==='remove') return fs.rm(file,{force:true});
         if(op==='download') {
             const c=await catalog(false);
-            if(!c.items.some(t=>[...t.full,...t.lite,t.logo].some(a=>a?.id===arg))) throw Error('unknown');
+            if(!c.items.some(t=>assets(t).some(a=>a.id===arg))) throw Error('unknown');
             const bytes=await asset(arg+'.webp',1100000);
             if(sum(bytes)!==arg) throw Error('corrupt');
             await save(file,bytes);
@@ -144,4 +163,4 @@ function init(ipc,app,getWindow) {
         return run(op,arg);
     });
 }
-module.exports={init,service,verify,search,forecast};
+module.exports={init,service,verify,search,forecast,locate};

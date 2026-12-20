@@ -14,12 +14,12 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
-        android:src="@drawable/nat_player_bg" />
+        />
 
     <View android:id="@+id/theme_shade"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/nat_player_bg_scrim" />
+        android:background="@drawable/nat_home_shade" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -104,10 +104,10 @@
                 android:layout_height="match_parent"
                 android:layout_gravity="center"
                 android:orientation="horizontal"
-                android:paddingStart="30dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="30dp"
-                android:paddingBottom="12dp">
+                android:paddingStart="44dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="44dp"
+                android:paddingBottom="10dp">
 
                 <include
                     android:id="@+id/card_live"
@@ -117,7 +117,7 @@
                     android:layout_weight="1" />
 
                 <Space
-                    android:layout_width="28dp"
+                    android:layout_width="26dp"
                     android:layout_height="1dp" />
 
                 <include
@@ -128,7 +128,7 @@
                     android:layout_weight="1" />
 
                 <Space
-                    android:layout_width="28dp"
+                    android:layout_width="26dp"
                     android:layout_height="1dp" />
 
                 <include
@@ -146,19 +146,19 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingTop="10dp"
+            android:paddingTop="4dp"
             android:paddingBottom="16dp">
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="9dp"
                 android:orientation="horizontal">
 
                 <ImageButton
                     android:id="@+id/foot_call"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
                     android:background="@drawable/nat_btn_social_call"
@@ -171,8 +171,8 @@
 
                 <ImageButton
                     android:id="@+id/foot_facebook"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
                     android:background="@drawable/nat_btn_social_fb"
@@ -185,8 +185,8 @@
 
                 <ImageButton
                     android:id="@+id/foot_whatsapp"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
                     android:background="@drawable/nat_btn_social_wa"
@@ -282,7 +282,7 @@
         android:id="@+id/dash_btn_ai"
         android:layout_width="wrap_content"
         android:layout_height="58dp"
-        android:background="@drawable/nat_btn_ai"
+        android:background="@drawable/nat_pill"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
@@ -295,14 +295,16 @@
             android:layout_height="25dp"
             android:layout_marginEnd="12dp"
             android:src="@drawable/fa_sparkles"
-            app:tint="#FFFFFFFF" />
+            android:duplicateParentState="true"
+            app:tint="@color/nat_on_pill" />
 
         <TextView
             style="@style/NatText.ExtraBold"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="مساعد الميزو"
-            android:textColor="#FFFFFFFF"
+            android:duplicateParentState="true"
+            android:textColor="@color/nat_on_pill"
             android:textSize="18sp" />
     </LinearLayout>
 
@@ -311,7 +313,7 @@
         android:layout_width="58dp"
         android:layout_height="58dp"
         android:layout_marginStart="12dp"
-        android:background="@drawable/nat_btn_notif"
+        android:background="@drawable/nat_pill"
         android:clickable="true"
         android:contentDescription="الإشعارات"
         android:focusable="true">
@@ -321,7 +323,8 @@
             android:layout_height="26dp"
             android:layout_gravity="center"
             android:src="@drawable/fa_bell"
-            app:tint="#FFFFFFFF" />
+            android:duplicateParentState="true"
+            app:tint="@color/nat_on_pill" />
 
         <TextView
             android:id="@+id/dash_notif_badge"
@@ -390,7 +393,7 @@
             android:layout_width="wrap_content"
             android:layout_height="58dp"
             android:layout_marginEnd="12dp"
-            android:background="@drawable/nat_btn_speed"
+            android:background="@drawable/nat_pill"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -404,7 +407,8 @@
                 android:layout_marginEnd="10dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_player_speed"
-                app:tint="#FFFFFFFF" />
+                android:duplicateParentState="true"
+            app:tint="@color/nat_on_pill" />
 
             <TextView
                 android:id="@+id/dash_speed_label"
@@ -412,7 +416,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="قياس السرعة"
-                android:textColor="#FFFFFFFF"
+                android:duplicateParentState="true"
+            android:textColor="@color/nat_on_pill"
                 android:textSize="17sp" />
         </LinearLayout>
 
@@ -422,13 +427,13 @@
             android:layout_width="58dp"
             android:layout_height="58dp"
             android:layout_marginEnd="12dp"
-            android:background="@drawable/nat_btn_feedback"
+            android:background="@drawable/nat_pill"
             android:clickable="true"
             android:contentDescription="رأيك يهمنا"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="28dp"
+                android:layout_width="26dp"
                 android:layout_height="28dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
@@ -440,7 +445,7 @@
             android:id="@+id/dash_btn_lang"
             android:layout_width="58dp"
             android:layout_height="58dp"
-            android:background="@drawable/nat_btn_lang"
+            android:background="@drawable/nat_pill"
             android:clickable="true"
             android:contentDescription="تغيير اللغة"
             android:focusable="true">
@@ -452,7 +457,8 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:text="EN"
-                android:textColor="#FFFFFFFF"
+                android:duplicateParentState="true"
+            android:textColor="@color/nat_on_pill"
                 android:textSize="18sp" />
         </FrameLayout>
     </LinearLayout>

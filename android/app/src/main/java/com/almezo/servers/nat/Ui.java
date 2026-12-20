@@ -27,6 +27,11 @@ public final class Ui {
 
     private Ui() { }
 
+    /** خط البرنامج للنصوص المبنية من الكود: أندرويد 7 ما يقراش @font من الستايل إلا من ملفات الشاشات. */
+    public static void font(android.widget.TextView v, int font) {
+        try { v.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(v.getContext(), font)); } catch (Throwable ignored) { }
+    }
+
     /** نفس ساعة الترويسة في player.html: "08:47 مساءً" */
     public static String clockText() {
         return clockText(null);

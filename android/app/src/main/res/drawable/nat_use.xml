@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- زر استعمال الثيم: أبيض دائماً، وإطار أزرق عند التركيز -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true"><shape><solid android:color="#FFFFFFFF"/><stroke android:width="4dp" android:color="#FF6FB7FF"/><corners android:radius="14dp"/></shape></item>
+    <item android:state_focused="true"><shape><solid android:color="#FFFFFFFF"/><stroke android:width="4dp" android:color="#FF6FB7FF"/><corners android:radius="14dp"/></shape></item>
+    <item><shape><solid android:color="#FFFFFFFF"/><corners android:radius="14dp"/></shape></item>
+</selector>

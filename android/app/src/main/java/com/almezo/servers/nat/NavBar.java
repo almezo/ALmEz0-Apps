@@ -5,7 +5,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.widget.ImageButton;
-import android.widget.TextView;
 
 import com.almezo.servers.R;
 
@@ -14,8 +13,6 @@ public final class NavBar {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WeatherPanel weather;
-    private final TextView clock;
-    private final TextView date;
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -27,11 +24,9 @@ public final class NavBar {
     public final ImageButton home, accounts, device, profile, logout, back, downloads;
 
     public NavBar(Activity a) {
-        clock = a.findViewById(R.id.nav_clock);
-        date = a.findViewById(R.id.nav_date);
-        weather = new WeatherPanel(a, clock, date);
+        weather = new WeatherPanel(a);
         View time = a.findViewById(R.id.nav_time);
-        time.setBackground(PlayerPanel.outline(0x12101B25));
+        BaseActivity.applyFocusScale(time, 1.03f);
         time.setOnClickListener(v -> weather.show());
         home = a.findViewById(R.id.nav_btn_home);
         accounts = a.findViewById(R.id.nav_btn_accounts);

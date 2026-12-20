@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تعتيم أسفل صورة البطاقة حتى يبان العنوان -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><corners android:radius="24dp"/><gradient android:angle="270" android:startColor="#1F05070B" android:centerColor="#5905070B" android:endColor="#F505070B"/></shape>

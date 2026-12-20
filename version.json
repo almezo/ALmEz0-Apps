@@ -28,11 +28,11 @@
     "windows": "https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe"
   },
   "beta": {
-    "version": "2.2.2",
-    "versionCode": 187,
+    "version": "2.2.3",
+    "versionCode": 188,
     "releaseDate": "2026-12-20",
-    "title": "🎨 ثيمات الميزو والطقس — v2.2.2",
-    "notes": "🧪 للمجرّبين: 🎨 اختر ثيمك وجرّبه قبل ما تحفظه • ⛅ طقس مدينتك مع الساعة والتاريخ • نمط الجهاز ولّى في الملف الشخصي",
+    "title": "🎨 شكل جديد بالكامل — v2.2.3",
+    "notes": "🧪 للمجرّبين: 🏟️ بطاقات بصور حقيقية • 🕒 ساعة كبيرة وطقس مدينتك لوحده بلا ضغط • 🎨 مكتبة ثيمات جديدة بملء الشاشة",
     "testers": [
       "e6e1984a135b01c2473136b4ce0dfe69",
       "4d2faf2ef0dcccac5f08917f01e9d623"

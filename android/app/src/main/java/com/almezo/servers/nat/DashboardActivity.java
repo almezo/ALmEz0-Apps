@@ -71,16 +71,16 @@ public class DashboardActivity extends BaseActivity {
         nav.downloads.setOnClickListener(v -> startActivity(new Intent(this, DownloadsActivity.class)));
         Downloads.get(this).resumePending();
 
-        // الترويسة شفافة هنا فقط (فوق خلفية البوسترات)، وتبقى مصمتة في بقية الشاشات
+        // الترويسة شفافة هنا فقط (فوق صورة الثيم)، وتبقى مصمتة في بقية الشاشات
         View navbarView = findViewById(R.id.nat_navbar);
-        if (navbarView != null) navbarView.setBackgroundResource(R.drawable.nat_bg_navbar_glass);
+        if (navbarView != null) navbarView.setBackground(null);
 
         cardLive = findViewById(R.id.card_live);
         cardMovies = findViewById(R.id.card_movies);
         cardSeries = findViewById(R.id.card_series);
-        setupCard(cardLive, Models.LIVE, R.drawable.nat_card_live, R.drawable.fa_desktop, "البث المباشر", "شاهد القنوات مباشرة");
-        setupCard(cardMovies, Models.VOD, R.drawable.nat_card_movies, R.drawable.fa_r_circle_play, "الأفلام", "تصفح جميع الأفلام");
-        setupCard(cardSeries, Models.SERIES, R.drawable.nat_card_series, R.drawable.fa_video, "المسلسلات", "تصفح المسلسلات والحلقات");
+        setupCard(cardLive, Models.LIVE, R.drawable.fa_desktop, "البث المباشر", "شاهد القنوات مباشرة");
+        setupCard(cardMovies, Models.VOD, R.drawable.fa_r_circle_play, "الأفلام", "تصفح جميع الأفلام");
+        setupCard(cardSeries, Models.SERIES, R.drawable.fa_video, "المسلسلات", "تصفح المسلسلات والحلقات");
 
         View aiBtn = findViewById(R.id.dash_btn_ai);
         if (aiBtn != null) {
@@ -184,12 +184,11 @@ public class DashboardActivity extends BaseActivity {
         });
     }
 
-    private void setupCard(View card, String type, int bg, int icon, String title, String subtitle) {
-        card.setBackgroundResource(bg);
+    private void setupCard(View card, String type, int icon, String title, String subtitle) {
         ((ImageView) card.findViewById(R.id.card_icon)).setImageResource(icon);
         ((TextView) card.findViewById(R.id.card_title)).setText(title);
         ((TextView) card.findViewById(R.id.card_subtitle)).setText(subtitle);
-        applyFocusScale(card, 1.05f);
+        applyFocusScale(card, 1.035f);
         card.setOnClickListener(v -> {
             if (refreshing.contains(type)) {
                 toast("جاري تحديث باقة " + title + "، يرجى الانتظار...");

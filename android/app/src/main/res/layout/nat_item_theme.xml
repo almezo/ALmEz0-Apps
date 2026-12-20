@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:layout_marginStart="10dp"
+    android:layout_marginEnd="10dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:paddingTop="6dp">
+
+    <ImageView
+        android:id="@+id/tile_photo"
+        android:layout_width="256dp"
+        android:layout_height="144dp"
+        android:duplicateParentState="true"
+        android:foreground="@drawable/nat_tile_ring"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
+
+    <TextView
+        android:id="@+id/tile_name"
+        style="@style/NatText.ExtraBold"
+        android:layout_width="256dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:maxLines="1"
+        android:textSize="18dp" />
+
+    <TextView
+        android:id="@+id/tile_kind"
+        style="@style/NatText"
+        android:layout_width="256dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:maxLines="1"
+        android:textColor="#FFB3BDCB"
+        android:textSize="15dp" />
+</LinearLayout>

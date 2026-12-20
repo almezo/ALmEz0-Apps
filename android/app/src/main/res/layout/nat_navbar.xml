@@ -13,54 +13,149 @@
     <!-- اليمين: الشعار واسم المشغل -->
     <LinearLayout
         android:id="@+id/nav_brand"
-        android:layout_width="440dp"
-        android:layout_height="match_parent"
-        android:layout_gravity="start"
+        android:layout_width="386dp"
+        android:layout_height="96dp"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="-10dp"
+        android:background="@drawable/nat_clock_box"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <!-- الإطار الأخضر جزء من صورة الشعار نفسها، فلا نرسم إطاراً ثانياً حولها -->
         <ImageView
-            android:layout_width="80dp"
-            android:layout_height="80dp"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
             android:contentDescription="ALmEz0"
             android:scaleType="fitCenter"
             android:src="@drawable/almezo_logo" />
 
-        <ImageView android:id="@+id/theme_badge" android:layout_width="48dp" android:layout_height="56dp" android:layout_marginStart="10dp" android:visibility="gone" android:importantForAccessibility="no" />
+        <ImageView
+            android:id="@+id/theme_badge"
+            android:layout_width="46dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="10dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <TextView
             style="@style/NatText.ExtraBold"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
             android:maxLines="1"
             android:text="سيرفرات الميزو - ALmEz0"
-            android:ellipsize="end" android:textSize="21sp" />
+            android:textSize="19dp" />
     </LinearLayout>
 
-    <!-- المنتصف: الساعة والتاريخ -->
-    <LinearLayout android:id="@+id/nav_time" android:layout_width="260dp" android:focusable="true" android:clickable="true"
-        android:layout_height="wrap_content"
+    <!-- المنتصف: الساعة والتاريخ، وبجنبها الطقس والمدينة. المقاسات dp لا sp حتى ما تكبرش على الشريط في نمط الهاتف -->
+    <LinearLayout
+        android:id="@+id/nav_time"
+        android:layout_width="wrap_content"
+        android:layout_height="96dp"
         android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical">
+        android:background="@drawable/nat_clock_box"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp">
 
-        <TextView
-            android:id="@+id/nav_clock"
-            style="@style/NatText.Black"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="27sp" android:singleLine="true" android:includeFontPadding="false" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/nav_date"
-            style="@style/NatText"
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/nav_clock"
+                    style="@style/NatText.Black"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:singleLine="true"
+                    android:textSize="58dp" />
+
+                <TextView
+                    android:id="@+id/nav_half"
+                    style="@style/NatText.ExtraBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:singleLine="true"
+                    android:textColor="#FFDBE2EB"
+                    android:textSize="20dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/nav_date"
+                style="@style/NatText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-5dp"
+                android:singleLine="true"
+                android:textColor="#FFDBE2EB"
+                android:textSize="17dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/nav_weather"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:textColor="@color/nat_soft"
-            android:textSize="16sp" />
-        <TextView android:id="@+id/nav_weather" style="@style/NatText.ExtraBold" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:includeFontPadding="false" android:ellipsize="end" android:maxLines="1" android:textColor="#FF96EBD8" android:textSize="15sp"/>
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="12dp"
+                android:background="#4DFFFFFF" />
+
+            <ImageView
+                android:id="@+id/nav_sky"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/nav_degree"
+                    style="@style/NatText.Black"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:textDirection="ltr"
+                    android:textSize="38dp" />
+
+                <TextView
+                    android:id="@+id/nav_place"
+                    style="@style/NatText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxWidth="80dp"
+                    android:maxLines="2"
+                    android:textColor="#FFDBE2EB"
+                    android:textSize="17dp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <!-- اليسار: الأزرار الدائرية بنفس ترتيب الويب -->
@@ -77,67 +172,67 @@
             android:id="@+id/nav_btn_home"
             style="@style/NatNavButton"
             android:layout_marginStart="0dp"
-            android:background="@drawable/nat_nav_btn_home"
+            android:background="@drawable/nat_pill"
             android:contentDescription="الرجوع للرئيسية"
             android:src="@drawable/fa_house"
             android:visibility="gone"
-            app:tint="@color/nat_nav_home" />
+            app:tint="@color/nat_on_pill" />
 
         <!-- نفس مسافة باقي الأزرار (16dp من النمط): كان 0 لما كان أول زر، فالتصق بزر الهوم بعد عودته -->
         <ImageButton
             android:id="@+id/nav_btn_accounts"
             style="@style/NatNavButton"
-            android:background="@drawable/nat_nav_btn_accounts"
+            android:background="@drawable/nat_pill"
             android:contentDescription="قوائم التشغيل وتبديل السيرفر"
             android:src="@drawable/fa_layer_group"
-            app:tint="@color/nat_nav_accounts" />
+            app:tint="@color/nat_on_pill" />
 
         <ImageButton
             android:id="@+id/nav_btn_downloads"
             style="@style/NatNavButton"
-            android:background="@drawable/nat_nav_btn_downloads"
+            android:background="@drawable/nat_pill"
             android:contentDescription="التنزيلات"
             android:src="@drawable/fa_download"
             android:visibility="gone"
-            app:tint="#FFFFFFFF" />
+            app:tint="@color/nat_on_pill" />
 
         <ImageButton
             android:id="@+id/nav_btn_device"
             style="@style/NatNavButton"
-            android:background="@drawable/nat_nav_btn_device"
+            android:background="@drawable/nat_pill"
             android:contentDescription="الثيمات"
             android:src="@drawable/mz_palette"
-            app:tint="#FF8B5CF6" />
+            app:tint="@color/nat_on_pill" />
 
         <ImageButton
             android:id="@+id/nav_btn_profile"
             style="@style/NatNavButton"
-            android:background="@drawable/nat_nav_btn_profile"
+            android:background="@drawable/nat_pill"
             android:contentDescription="الملف الشخصي"
             android:src="@drawable/fa_r_circle_user"
-            app:tint="@color/nat_nav_profile" />
+            app:tint="@color/nat_on_pill" />
 
         <ImageButton
             android:id="@+id/nav_btn_logout"
             style="@style/NatNavButton"
-            android:background="@drawable/nat_nav_btn_logout"
+            android:background="@drawable/nat_pill"
             android:contentDescription="تسجيل الخروج"
             android:src="@drawable/fa_right_from_bracket"
-            app:tint="@color/nat_nav_logout" />
+            app:tint="@color/nat_on_pill" />
 
         <!-- زر الرجوع (يظهر في شاشات البث/الأفلام/التفاصيل بدل الأزرار الأخرى) -->
         <ImageButton
             android:id="@+id/nav_btn_back"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:layout_marginStart="16dp"
-            android:background="@drawable/nat_nav_btn_home"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/nat_pill"
             android:contentDescription="رجوع"
             android:focusable="true"
-            android:padding="17dp"
+            android:padding="15dp"
             android:scaleType="fitCenter"
             android:src="@drawable/fa_arrow_left"
             android:visibility="gone"
-            app:tint="@color/nat_nav_home" />
+            app:tint="@color/nat_on_pill" />
     </LinearLayout>
 </FrameLayout>

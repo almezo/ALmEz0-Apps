@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تعتيم الشاشة الرئيسية: غامق فوق (الساعة) وتحت (الأزرار)، والصورة باينة في النص -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="270" android:startColor="#B804060B" android:centerColor="#2404060B" android:endColor="#C704060B"/></shape></item>
+</layer-list>
