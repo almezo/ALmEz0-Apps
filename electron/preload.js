@@ -18,6 +18,7 @@ try {
 contextBridge.exposeInMainWorld('electronAPI', {
     platform: process.platform,
     isElectron: true,
+    playerExtras: (op, arg) => ipcRenderer.invoke('player-extras', op, arg),
     appVersion: appVersion,
     deviceId: deviceId,
     setFullScreen: (enabled) => ipcRenderer.send('set-fullscreen', enabled),

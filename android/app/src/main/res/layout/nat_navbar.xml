@@ -13,7 +13,7 @@
     <!-- اليمين: الشعار واسم المشغل -->
     <LinearLayout
         android:id="@+id/nav_brand"
-        android:layout_width="wrap_content"
+        android:layout_width="440dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:gravity="center_vertical"
@@ -27,6 +27,7 @@
             android:scaleType="fitCenter"
             android:src="@drawable/almezo_logo" />
 
+        <ImageView android:id="@+id/theme_badge" android:layout_width="48dp" android:layout_height="56dp" android:layout_marginStart="10dp" android:visibility="gone" android:importantForAccessibility="no" />
         <TextView
             style="@style/NatText.ExtraBold"
             android:layout_width="wrap_content"
@@ -34,12 +35,11 @@
             android:layout_marginStart="16dp"
             android:maxLines="1"
             android:text="سيرفرات الميزو - ALmEz0"
-            android:textSize="27sp" />
+            android:ellipsize="end" android:textSize="21sp" />
     </LinearLayout>
 
     <!-- المنتصف: الساعة والتاريخ -->
-    <LinearLayout
-        android:layout_width="wrap_content"
+    <LinearLayout android:id="@+id/nav_time" android:layout_width="260dp" android:focusable="true" android:clickable="true"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:gravity="center"
@@ -50,16 +50,17 @@
             style="@style/NatText.Black"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="34sp" />
+            android:textSize="27sp" android:singleLine="true" android:includeFontPadding="false" />
 
         <TextView
             android:id="@+id/nav_date"
             style="@style/NatText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:includeFontPadding="false"
             android:textColor="@color/nat_soft"
-            android:textSize="17sp" />
+            android:textSize="16sp" />
+        <TextView android:id="@+id/nav_weather" style="@style/NatText.ExtraBold" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:includeFontPadding="false" android:ellipsize="end" android:maxLines="1" android:textColor="#FF96EBD8" android:textSize="15sp"/>
     </LinearLayout>
 
     <!-- اليسار: الأزرار الدائرية بنفس ترتيب الويب -->
@@ -104,8 +105,8 @@
             android:id="@+id/nav_btn_device"
             style="@style/NatNavButton"
             android:background="@drawable/nat_nav_btn_device"
-            android:contentDescription="نمط الجهاز ونظام التحكم"
-            android:src="@drawable/fa_tv"
+            android:contentDescription="الثيمات"
+            android:src="@drawable/mz_palette"
             app:tint="#FF8B5CF6" />
 
         <ImageButton
@@ -129,6 +130,7 @@
             android:id="@+id/nav_btn_back"
             android:layout_width="60dp"
             android:layout_height="60dp"
+            android:layout_marginStart="16dp"
             android:background="@drawable/nat_nav_btn_home"
             android:contentDescription="رجوع"
             android:focusable="true"

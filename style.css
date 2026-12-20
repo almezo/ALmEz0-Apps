@@ -2906,6 +2906,57 @@ input[type="tel"] {
     transition: all 0.3s ease;
 }
 
+.staff-input.sale-points-auto[readonly] {
+    opacity: 0.9;
+    cursor: not-allowed;
+    font-weight: 700;
+}
+
+.sale-points-row {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.sale-points-row .staff-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.sale-points-toggle {
+    flex: none;
+    min-width: 96px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid var(--blue-accent);
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sale-points-toggle[hidden] {
+    display: none;
+}
+
+.sale-points-hint {
+    display: block;
+    margin-top: 6px;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: var(--text-secondary, #94a3b8);
+}
+
+.sale-points-hint.ok {
+    color: #22c55e;
+}
+
+.sale-points-hint.warn {
+    color: #f59e0b;
+}
+
 .staff-input:focus {
     border-color: var(--blue-accent);
     outline: none;

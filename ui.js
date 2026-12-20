@@ -7632,6 +7632,14 @@ document.addEventListener('DOMContentLoaded', function () {
     // مستمع onAuthStateChanged في firebase-config.js يتولى ذلك تلقائياً
     // عند كل تحميل للصفحة (سواء كان المستخدم مسجلاً أم لا).
 
+    // جاي من لوحة إدارة انتهت جلستها (mzPanelGate): نفتح نافذة الدخول مباشرة
+    try {
+        if (sessionStorage.getItem('mz_open_login') === '1' && document.getElementById('headerLoginBtn')) {
+            sessionStorage.removeItem('mz_open_login');
+            openLoginModal('login');
+        }
+    } catch (e) { }
+
     // ربط زر تسجيل الدخول
     var loginBtn = document.getElementById('confirmLoginBtn');
     if (loginBtn) {

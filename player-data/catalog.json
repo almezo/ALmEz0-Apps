@@ -1,0 +1,837 @@
+{
+  "schema": 1,
+  "version": 1797770532615,
+  "items": [
+    {
+      "id": "gold",
+      "group": "design",
+      "name": "ذهب الصحراء",
+      "en": "Desert Gold",
+      "note": "كثبان ليبيا",
+      "colors": [
+        "#936021",
+        "#403225",
+        "#805025"
+      ],
+      "full": [
+        {
+          "id": "8f52edbf13f29baa2a61bef522cc1284d2dd78c8aa0526a5fa6259efd77447ae",
+          "size": 33448
+        },
+        {
+          "id": "fb69607eff1ff3594ca6ddddea6ae851fe532452dd9fd159febea578063ea82b",
+          "size": 78848
+        }
+      ],
+      "lite": [
+        {
+          "id": "7d1c7703ec9805163e5328635ea6f93a7cd957701a2f846ee542b2244d8dee1b",
+          "size": 22746
+        },
+        {
+          "id": "6ac89745080025974eda7e02fcd00e0cfb51a8ee8d7a717dc1fb90020052d503",
+          "size": 15474
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "02a-Great-Sand-Sea.jpg",
+          "artist": "محمد محمد بهجت",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:02a-Great-Sand-Sea.jpg"
+        },
+        {
+          "name": "Desert in Libya - 2997929514.jpg",
+          "artist": "matteo caprari",
+          "license": "CC BY 2.0",
+          "url": "https://creativecommons.org/licenses/by/2.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Desert_in_Libya_-_2997929514.jpg"
+        }
+      ]
+    },
+    {
+      "id": "midnight",
+      "group": "design",
+      "name": "منتصف الليل",
+      "en": "Midnight",
+      "note": "أضواء لندن",
+      "colors": [
+        "#0c4771",
+        "#20334a",
+        "#3d3470"
+      ],
+      "full": [
+        {
+          "id": "cc29551339952616a83cd1bd14026d1a7bee00ab7f9af8d16787707bf97ad203",
+          "size": 141408
+        },
+        {
+          "id": "97d4ecbae18628625f664137e47112b68c9d80879e4c78481b5bde78557adce8",
+          "size": 230272
+        }
+      ],
+      "lite": [
+        {
+          "id": "5dbd231b11bc936979a793f42a5445272403f8d0d5c68d40590aa044bb729145",
+          "size": 30920
+        },
+        {
+          "id": "273946d58bbd4ee668d3126b8cfb8db8dea6a3bafd0cc4a3ad6cd44884377905",
+          "size": 46374
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "DSC02411 (3464452552).jpg",
+          "artist": "Sunny Prince",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:DSC02411_(3464452552).jpg"
+        },
+        {
+          "name": "London - Tower Bridge - 19386601745.jpg",
+          "artist": "Dious",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:London_-_Tower_Bridge_-_19386601745.jpg"
+        }
+      ]
+    },
+    {
+      "id": "juventus",
+      "group": "sport",
+      "name": "يوفنتوس",
+      "en": "Juventus",
+      "note": "أرشيف الفريق 2012–13 وشعار 2017 والملعب",
+      "colors": [
+        "#46505c",
+        "#15171d",
+        "#545562"
+      ],
+      "full": [
+        {
+          "id": "487cb761e78af2aa6b840af079665a40a63cfc0ef61f126a0f6693b6ef1c8c38",
+          "size": 124216
+        },
+        {
+          "id": "04c26f87d2b753734125608c24195f8206f4910f87cb9d386a0d23ed7fc39f81",
+          "size": 214916
+        }
+      ],
+      "lite": [
+        {
+          "id": "9a73e0cf00970b1aebdc30f442b258e9bfd4adbbc39d494d02abd72d79f1b2e4",
+          "size": 92228
+        },
+        {
+          "id": "f4a645210158f98f3a58ea75a2e80dbaa1bc92f5731994985a5f0ef104c0c6ff",
+          "size": 39172
+        }
+      ],
+      "logo": {
+        "id": "bebf403ed1ce268c871ca0be2e44a0190b7096c9a54690b04f5118b573910d21",
+        "size": 1660
+      },
+      "credits": [
+        {
+          "name": "Juventus FC 2012-2013 players (Shakthar Donetsk - Juventus).jpg",
+          "artist": "Станислав Ведмидь",
+          "license": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Juventus_FC_2012-2013_players_(Shakthar_Donetsk_-_Juventus).jpg"
+        },
+        {
+          "name": "Juventus Stadium in Turin - Champions League 2013-14 - Juventus v Real Madrid.jpg",
+          "artist": "forzaq8 from kuwait, kuwait",
+          "license": "CC BY 2.0",
+          "url": "https://creativecommons.org/licenses/by/2.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Juventus_Stadium_in_Turin_-_Champions_League_2013-14_-_Juventus_v_Real_Madrid.jpg"
+        },
+        {
+          "name": "Juventus 2017 logo (negative).png",
+          "artist": "Interbrand (Milan, Italy)",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Juventus_2017_logo_(negative).png"
+        }
+      ]
+    },
+    {
+      "id": "milan",
+      "group": "sport",
+      "name": "ميلان",
+      "en": "AC Milan",
+      "note": "مباراة ميلان في بيرث",
+      "colors": [
+        "#951d32",
+        "#25191f",
+        "#771220"
+      ],
+      "full": [
+        {
+          "id": "eae515e1d2db9ee58f936fb27e7c8db242707ab35862d23cd132b0591e25d389",
+          "size": 415528
+        },
+        {
+          "id": "97624f252387341df9959539e140524e2a08b798d6189f8348139dbdbcb59a5c",
+          "size": 316174
+        }
+      ],
+      "lite": [
+        {
+          "id": "adbf74bd76b1027a2e36b6bb1ebe1e6bb52b1f267b4272256f4e6d5e8b7cebbb",
+          "size": 94950
+        },
+        {
+          "id": "9605cbc2a2a9f8fa7d789d5aa94a0942d82419405e3e932b2e24ef2c7c31d125",
+          "size": 54038
+        }
+      ],
+      "logo": {
+        "id": "e77e29e7962aec8ac75e805f1792411363d26d80eeeec210f007dd6a061dc172",
+        "size": 8030
+      },
+      "credits": [
+        {
+          "name": "Corner kick during an AC Milan v Perth Glory football match at HBF Park, Perth.jpg",
+          "artist": "KeepActive Australia from Melbourne, VIC, Australia",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Corner_kick_during_an_AC_Milan_v_Perth_Glory_football_match_at_HBF_Park,_Perth.jpg"
+        },
+        {
+          "name": "Pre-match fireworks at an AC Milan v Perth Glory football match at HBF Park, Perth.jpg",
+          "artist": "KeepActive Australia from Melbourne, VIC, Australia",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Pre-match_fireworks_at_an_AC_Milan_v_Perth_Glory_football_match_at_HBF_Park,_Perth.jpg"
+        },
+        {
+          "name": "AC Milan.png",
+          "artist": "Associazione Calcio Milan",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:AC_Milan.png"
+        }
+      ]
+    },
+    {
+      "id": "inter",
+      "group": "sport",
+      "name": "إنتر",
+      "en": "Inter",
+      "note": "مباريات إنتر وشعار أرشيفي 1999–2007",
+      "colors": [
+        "#174f9f",
+        "#102034",
+        "#143f87"
+      ],
+      "full": [
+        {
+          "id": "d680b3885b7bc1ab315ab07965ef4306a8423ea938abb586756bbb3749f4f8f2",
+          "size": 258694
+        },
+        {
+          "id": "58707eb42f2a93b244e45b96892777db8cb6cd03a1cd6f456e025ef90504b96b",
+          "size": 386300
+        },
+        {
+          "id": "2d18f3461a6dab1ef00e45f46a46882568392f0eb2559de284ad55a6880a46b0",
+          "size": 115786
+        }
+      ],
+      "lite": [
+        {
+          "id": "a127df02161d1f15cd25c651425942c247f72b7c6d339fda23cd0978e8206c4b",
+          "size": 77540
+        },
+        {
+          "id": "e1f2993b25b70098343d2880434d2b0ef8430cd3834705b6c11f717da4010105",
+          "size": 70146
+        },
+        {
+          "id": "a7d2b7a885a5e1b31566c6c2f62b68c0d9dc78b68f04bb1b3dc1ff727d353d39",
+          "size": 25086
+        }
+      ],
+      "logo": {
+        "id": "0424c83c133e0905ba6cb8d6a6b2eaf20457ed076693a0a6c079bc6413b57dba",
+        "size": 13830
+      },
+      "credits": [
+        {
+          "name": "Edison Ndreca Inter.jpg",
+          "artist": "Erjonallaraj",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Edison_Ndreca_Inter.jpg"
+        },
+        {
+          "name": "San Siro Stadium 01.jpg",
+          "artist": "Zakarie Faibis",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:San_Siro_Stadium_01.jpg"
+        },
+        {
+          "name": "FC Internazionale Milano v US Sassuolo Calcio, 21 September 2025 - 06.jpg",
+          "artist": "SonoGrazy",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:FC_Internazionale_Milano_v_US_Sassuolo_Calcio,_21_September_2025_-_06.jpg"
+        },
+        {
+          "name": "Inter old logo (1999-2007).png",
+          "artist": "Football Club Internazionale Milano",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Inter_old_logo_(1999-2007).png"
+        }
+      ]
+    },
+    {
+      "id": "barca",
+      "group": "sport",
+      "name": "برشلونة",
+      "en": "Barcelona",
+      "note": "أرشيف الفريق وشعار في ملعب كامب نو",
+      "colors": [
+        "#184287",
+        "#841336",
+        "#43326b"
+      ],
+      "full": [
+        {
+          "id": "1960a6d9f616a739eef8c5edb880e60cc9d227ba30130d0a7ab91ae8b0e5c7c6",
+          "size": 258178
+        },
+        {
+          "id": "421d7631c170ef932322a290b786da847ccf810320d1b3d650c7cc63ee276f3e",
+          "size": 207448
+        },
+        {
+          "id": "f05c508cce625ef81bfb4a6c31eea29c2c2139773de3ff0afc7c1deae50725cc",
+          "size": 101130
+        }
+      ],
+      "lite": [
+        {
+          "id": "b7c1b3a5a0124b82c232fa3f0d266b489eb4e1aff2bff7080758b953f4404be3",
+          "size": 52944
+        },
+        {
+          "id": "1d1a9e42361c9576cf33c7297835fee40e422ef13230f29c63bdd1535fb83129",
+          "size": 25218
+        },
+        {
+          "id": "2c8d2e555cf5672d9c3bd2489ce66af98355ac67970706c54be7eff92d2b2106",
+          "size": 27200
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "FC Barcelona Team 2, 2011.jpg",
+          "artist": "Christopher Johnson",
+          "license": "CC BY-SA 2.0",
+          "url": "https://creativecommons.org/licenses/by-sa/2.0",
+          "source": "https://commons.wikimedia.org/wiki/File:FC_Barcelona_Team_2,_2011.jpg"
+        },
+        {
+          "name": "Camp nou barca logo 2.jpg",
+          "artist": "Commons User Arria Belli",
+          "license": "CC BY 2.5",
+          "url": "https://creativecommons.org/licenses/by/2.5",
+          "source": "https://commons.wikimedia.org/wiki/File:Camp_nou_barca_logo_2.jpg"
+        },
+        {
+          "name": "FC Barcelona - Bayer 04 Leverkusen, 7 mar 2012 (07).jpg",
+          "artist": "Shai Pal",
+          "license": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0",
+          "source": "https://commons.wikimedia.org/wiki/File:FC_Barcelona_-_Bayer_04_Leverkusen,_7_mar_2012_(07).jpg"
+        }
+      ]
+    },
+    {
+      "id": "madrid",
+      "group": "sport",
+      "name": "ريال مدريد",
+      "en": "Real Madrid",
+      "note": "أرشيف المباريات وشعار النادي التاريخي",
+      "colors": [
+        "#524591",
+        "#273877",
+        "#846226"
+      ],
+      "full": [
+        {
+          "id": "285c09dd732e2076558072ad97e186b7e780317bb3a6e5ee9a1afbd48b9921d3",
+          "size": 59418
+        },
+        {
+          "id": "81d858009f315ff3019ea706c11c15d38c72995c76e7507b47ef611547b0c9d3",
+          "size": 203568
+        }
+      ],
+      "lite": [
+        {
+          "id": "129f220430db782205fcfa28a1d9bc445c4f1c8c9609b739e55a9c9ab7e1b4d6",
+          "size": 21806
+        },
+        {
+          "id": "4b3b8beaef6bec633aa28e8cc7eeb4a74f5ab819d79bd6e13993ea8e0021092d",
+          "size": 52978
+        }
+      ],
+      "logo": {
+        "id": "0e75db190082f140a09b859377e014696645fa3d5eb392feb369077b8e9027c2",
+        "size": 10770
+      },
+      "credits": [
+        {
+          "name": "Shahter-Reak M 2015 (10).jpg",
+          "artist": "Дмитрий Журавель",
+          "license": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Shahter-Reak_M_2015_(10).jpg"
+        },
+        {
+          "name": "Ajax v Real Madrid 2019 Teams.jpg",
+          "artist": "Real Madrid",
+          "license": "CC BY 3.0",
+          "url": "https://creativecommons.org/licenses/by/3.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Ajax_v_Real_Madrid_2019_Teams.jpg"
+        },
+        {
+          "name": "Real emblem 6.png",
+          "artist": "Unknown authorUnknown author",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Real_emblem_6.png"
+        }
+      ]
+    },
+    {
+      "id": "ittihad",
+      "group": "sport",
+      "name": "الاتحاد الليبي",
+      "en": "Al Ittihad Tripoli",
+      "note": "صور أرشيفية لجمهور الاتحاد",
+      "colors": [
+        "#9a1a2a",
+        "#3f414d",
+        "#73101e"
+      ],
+      "full": [
+        {
+          "id": "e2171d32d86b32f05269fe2557990eb77420a8a0e4f657f81a6b814a020ab612",
+          "size": 27998
+        },
+        {
+          "id": "a88afd7c70daf819371e62588bb745d687540fe047da00ce098556b083d7c337",
+          "size": 111502
+        }
+      ],
+      "lite": [
+        {
+          "id": "a3c789e55fe5430f6c0277d69eb7fe35ccc40cda2e557b6c79404ef8db845d98",
+          "size": 19150
+        },
+        {
+          "id": "6e19d65ef2ef286d7699408db5b6ce30996cc323fbf4d85bf3902e8b4871b968",
+          "size": 86754
+        }
+      ],
+      "logo": {
+        "id": "f0d527ebc80d9422d472b746c41dcc1b513656a9642a1ea8f918e18a029fb5c9",
+        "size": 5516
+      },
+      "credits": [
+        {
+          "name": "Tehaa Fans 2007 BenTaher.jpg",
+          "artist": "BenTaher",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Tehaa_Fans_2007_BenTaher.jpg"
+        },
+        {
+          "name": "Tehaa-Fans-SuperCup-BenTaher.jpg",
+          "artist": "BenTaher",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Tehaa-Fans-SuperCup-BenTaher.jpg"
+        },
+        {
+          "name": "Ittihad-club-tripoli-logo.svg",
+          "artist": "Ittihad Clud Tripoli",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Ittihad-club-tripoli-logo.svg"
+        }
+      ]
+    },
+    {
+      "id": "tripoli",
+      "group": "sport",
+      "name": "أهلي طرابلس",
+      "en": "Al Ahli Tripoli",
+      "note": "ألوان النادي وملعب طرابلس والمدينة",
+      "colors": [
+        "#05744f",
+        "#114131",
+        "#316c49"
+      ],
+      "full": [
+        {
+          "id": "fe4ba2d06deaaa9cae4e2d55861a1daa49b6109d1d8c16f40075896e97edc2e0",
+          "size": 17862
+        },
+        {
+          "id": "df8e21a4fdc0cfc51175f67fb01cfa98f8f46a9a89a067066b05208754f50e2d",
+          "size": 70032
+        }
+      ],
+      "lite": [
+        {
+          "id": "96ab6038e112e527e424a0b9959823a1d78114cb9480a628218954ac6e8ce0bb",
+          "size": 12436
+        },
+        {
+          "id": "3c97e4f8fe48a2f2987378d458dafc4f45b492c4b7b75d6f4759237a210edd9e",
+          "size": 50808
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "11 June Stadium BenTaher.jpg",
+          "artist": "BenTaher",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:11_June_Stadium_BenTaher.jpg"
+        },
+        {
+          "name": "Flag of libya in tripoli.jpg",
+          "artist": "SkyTG24",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Flag_of_libya_in_tripoli.jpg"
+        }
+      ]
+    },
+    {
+      "id": "benghazi",
+      "group": "sport",
+      "name": "أهلي بنغازي",
+      "en": "Al Ahly Benghazi",
+      "note": "ألوان النادي وملعب 28 مارس والمدينة",
+      "colors": [
+        "#a21f37",
+        "#4c3239",
+        "#70202d"
+      ],
+      "full": [
+        {
+          "id": "252c4593a04c44ee31f96548f729268ef282f4560c7a1f181af9af2d88e0264f",
+          "size": 36064
+        },
+        {
+          "id": "5fbe71888d3320b69004a6a2cc7eb24db3e11b96b1d5705a3f3da8888860aa42",
+          "size": 380810
+        }
+      ],
+      "lite": [
+        {
+          "id": "b0d495d4a2867d30b57f8b5af0be7eea5aa6d20235cfaddf7fea2a79d35c8a38",
+          "size": 25174
+        },
+        {
+          "id": "ddc71a41898c3d941e9a2b6e529174e6349d5fc7aabe152f12a01b6ed06d80de",
+          "size": 77940
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "28 March Stadium BenTaher 2007.jpg",
+          "artist": "BenTaher",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:28_March_Stadium_BenTaher_2007.jpg"
+        },
+        {
+          "name": "Bengasi court square 0824b.jpg",
+          "artist": "Bernd.Brincken",
+          "license": "CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "source": "https://commons.wikimedia.org/wiki/File:Bengasi_court_square_0824b.jpg"
+        }
+      ]
+    },
+    {
+      "id": "cinema",
+      "group": "movie",
+      "name": "صالة السينما",
+      "en": "Cinema",
+      "note": "دور السينما",
+      "colors": [
+        "#851934",
+        "#352334",
+        "#815224"
+      ],
+      "full": [
+        {
+          "id": "eb1b50ab57fa81054d61f328786925427fbc9d3923fcf49709c860e0490763cc",
+          "size": 205978
+        },
+        {
+          "id": "1307837437575fe7df5df9fea84cc390d9a5d26b373f22955d927dca86130c4e",
+          "size": 189114
+        }
+      ],
+      "lite": [
+        {
+          "id": "203258ea08d1cdc1880e7543ba6e9a01ef1d8e429162f9edcc2072e8bd86b1d0",
+          "size": 38622
+        },
+        {
+          "id": "d39b5057b91794579a54fd8d79369f1fa82be284ea12fac3f960add9a9882fa4",
+          "size": 45004
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "Cinema Roma interiör.jpg",
+          "artist": "Nalle&Lisa",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Cinema_Roma_interi%C3%B6r.jpg"
+        },
+        {
+          "name": "Cinema Russia, interior view (2024).jpg",
+          "artist": "Алексей Веллог",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Cinema_Russia,_interior_view_(2024).jpg"
+        }
+      ]
+    },
+    {
+      "id": "action",
+      "group": "movie",
+      "name": "أكشن كلاسيكي",
+      "en": "Classic Action",
+      "note": "لقطات حقيقية من فيلم The General عام 1926",
+      "colors": [
+        "#824024",
+        "#422626",
+        "#693425"
+      ],
+      "full": [
+        {
+          "id": "c490e5c6ccebe17ef687d032241f0a4ef98879784ca6df942ef292bb40708456",
+          "size": 29024
+        },
+        {
+          "id": "53557eeffb40403273ea38ef9857bb9918765535de38aa8a03e01a4adb0167d4",
+          "size": 28364
+        }
+      ],
+      "lite": [
+        {
+          "id": "699aa9494437ecdd5a68ecda708a4ba8b55eb58160b2e27ec552df361cf53bf5",
+          "size": 20234
+        },
+        {
+          "id": "e7eed8e979696be5be260d627f80ae5f47f0d6417cef837abebc66c736fca4b7",
+          "size": 20680
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "The General, front.jpg",
+          "artist": "Buster Keaton",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:The_General,_front.jpg"
+        },
+        {
+          "name": "The General, mortar.jpg",
+          "artist": "Buster Keaton",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:The_General,_mortar.jpg"
+        }
+      ]
+    },
+    {
+      "id": "gothic",
+      "group": "movie",
+      "name": "سينما الرعب",
+      "en": "Gothic Cinema",
+      "note": "Nosferatu وكواليس Metropolis",
+      "colors": [
+        "#512742",
+        "#33243e",
+        "#631e3c"
+      ],
+      "full": [
+        {
+          "id": "813a7d6dd7d541063c090330ce90bd143a882b6c7d5e6d7e50a350fc61ac876d",
+          "size": 15826
+        },
+        {
+          "id": "ca5aaca022134ab055bb96a048b8d5c2c1eb421a7425839306d249ffa75fc085",
+          "size": 29978
+        }
+      ],
+      "lite": [
+        {
+          "id": "0b7cdc594f274bf718c8ae497a0a710b98ffabf0d0c7fc25ffef7db4a615a4b1",
+          "size": 11392
+        },
+        {
+          "id": "680a29547a5b8fef02b98a5f5a3672b6b04261c94988c97597f22395566aac4f",
+          "size": 17912
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "Nosferatu.jpg",
+          "artist": "Unknown",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Nosferatu.jpg"
+        },
+        {
+          "name": "Brigitte Helm on the set of Metropolis.png",
+          "artist": "Horst von Harbou",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:Brigitte_Helm_on_the_set_of_Metropolis.png"
+        }
+      ]
+    },
+    {
+      "id": "fantasy",
+      "group": "series",
+      "name": "مملكة الخيال",
+      "en": "Fantasy Kingdom",
+      "note": "أجواء مسلسلات الفانتازيا من قلاع بافاريا",
+      "colors": [
+        "#2a5075",
+        "#173e50",
+        "#534076"
+      ],
+      "full": [
+        {
+          "id": "d8cfe4fbd74fcd956ed64b0aa73ee8fc876a6c42e071d96f4837a1aaa1b7cb57",
+          "size": 390758
+        },
+        {
+          "id": "1f1ec4d48951181b5031cf325f846b576db718b4874c09d671759639157b99ce",
+          "size": 553986
+        },
+        {
+          "id": "7f9f1f23fd1768a90ae9747b5fd42b3cce9b424e89b79fd714c47d5b20fd9183",
+          "size": 241514
+        }
+      ],
+      "lite": [
+        {
+          "id": "902a2a2f3d87953c3f4d33dd142a0660a8b58d65d81519aa80b4f4b6ea9dd9c4",
+          "size": 69446
+        },
+        {
+          "id": "3fbf918e740f040fbd3ca89e79ae3dec9b185d5e0e17e58b2adb8eaf30f12291",
+          "size": 89328
+        },
+        {
+          "id": "fb9ef72abf1aed702448b1d7adc2792aac3e69e4510a46021e933e827b38dae6",
+          "size": 43016
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "Castillos de Schwangau 01.jpg",
+          "artist": "Álvaro de la Paz Franco",
+          "license": "CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "source": "https://commons.wikimedia.org/wiki/File:Castillos_de_Schwangau_01.jpg"
+        },
+        {
+          "name": "Castillos de Schwangau 09.jpg",
+          "artist": "Álvaro de la Paz Franco",
+          "license": "CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "source": "https://commons.wikimedia.org/wiki/File:Castillos_de_Schwangau_09.jpg"
+        },
+        {
+          "name": "Castillos de Schwangau 20.jpg",
+          "artist": "Álvaro de la Paz Franco",
+          "license": "CC0",
+          "url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "source": "https://commons.wikimedia.org/wiki/File:Castillos_de_Schwangau_20.jpg"
+        }
+      ]
+    },
+    {
+      "id": "london",
+      "group": "series",
+      "name": "تحقيقات لندن",
+      "en": "London Mysteries",
+      "note": "أجواء مسلسلات الجريمة البريطانية",
+      "colors": [
+        "#264961",
+        "#222d49",
+        "#35495a"
+      ],
+      "full": [
+        {
+          "id": "5242ec7fcabe2a2354975ca1e72b3be573db815ee733d7cfa4ca09ee6e44b22d",
+          "size": 179458
+        },
+        {
+          "id": "97d4ecbae18628625f664137e47112b68c9d80879e4c78481b5bde78557adce8",
+          "size": 230272
+        }
+      ],
+      "lite": [
+        {
+          "id": "ff173e0829e6e7a571425b56658a1c20b93d06cd26388721606ab17dac20c0ff",
+          "size": 33208
+        },
+        {
+          "id": "273946d58bbd4ee668d3126b8cfb8db8dea6a3bafd0cc4a3ad6cd44884377905",
+          "size": 46374
+        }
+      ],
+      "logo": null,
+      "credits": [
+        {
+          "name": "Tower Bridge Butler's Wharf Pier at night Shad Thames Southwark London England 01.jpg",
+          "artist": "Acabashi",
+          "license": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0",
+          "source": "https://commons.wikimedia.org/wiki/File:Tower_Bridge_Butler%27s_Wharf_Pier_at_night_Shad_Thames_Southwark_London_England_01.jpg"
+        },
+        {
+          "name": "London - Tower Bridge - 19386601745.jpg",
+          "artist": "Dious",
+          "license": "Public domain",
+          "url": "",
+          "source": "https://commons.wikimedia.org/wiki/File:London_-_Tower_Bridge_-_19386601745.jpg"
+        }
+      ]
+    }
+  ],
+  "key": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxBygz/qKyjqXJxPbX+IDGOLr/Qp7U9q6zw3nJL/rrO6zO7ZdSgNJXDxL/+UPPnLHu5mR2hlXs0SRwwdLt9AUyXzgV79t5cAL9KF/x1JgWBO6BwEyNuwabwULWQRDAwYnNqpOo+0Hed1AJBl5ut03trYbB68A9GSJBVwSwbuFTVorfA4BQtLF/yZdMgCdGJPT1ag2AoDKQUyh02nkfGXZnrlhCAaz035I7JSdkJLxgBvalcx/obLifZxw+uMni9G2NjW5wCzUnY28TztAXDvayd/83HzY0dyE6YhIKkzKRoO0A3lSq5Mns/k15FUmj3jWYlH1gFiv8sf04YMEDYOVukaIWNblfgNmLi7pebuCEnttMhWlJXTGGdfqGJeeHSAdDix42+hv/jwWVj8+AQzya6QYbaktV0YWRAM3GNygwAgQRZqxUygub2fjgoA8OrCSmPVDsDnQrX2z1wl8Aynq7yxc5cXuuo8UF225aPV93W9V/Q3EMug3bmON8kJXhvEfAgMBAAE="
+}

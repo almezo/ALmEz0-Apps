@@ -1190,6 +1190,8 @@
         const itemWrap = el('saleProductItemContainer');
         if (itemWrap) itemWrap.classList.remove('hidden-group');
         setSelect(el('saleDuration'), i.saleDuration);
+        // المدة انحطت بالكود بدون حدث change: نحدّثوا النقاط بيدنا
+        if (typeof window.updateSalePoints === 'function') window.updateSalePoints();
         const method = el('saleMethod');
         setSelect(method, i.method);
         method.dispatchEvent(new Event('change'));
@@ -1200,7 +1202,7 @@
         staff.pending = { info: i, customer, reqId: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
         el('ccStaffLock').innerHTML = `<div class="cc-lock"><span>🔑 مبيعة بكود: <b class="cc-code">${esc(i.code)}</b><br>
             ${esc(i.companyLabel)} — ${esc(i.serverLabel)} — ${esc(i.durationLabel)} — الزبون: ${esc(customer)}<br>
-            <span class="cc-sub">اكتب النقاط وتأكد من السعر، ومن بعدها اضغط "تسجيل المبيعة" — الكود يتحرق مع تسجيلها.</span></span>
+            <span class="cc-sub">تأكد من السعر (النقاط تنكتب وحدها، وزر «تعديل» يغيرها)، ومن بعدها اضغط "تسجيل المبيعة" — الكود يتحرق مع تسجيلها.</span></span>
             <button type="button" class="cc-btn gray small" id="ccStaffCancel">إلغاء</button></div>`;
         el('ccStaffCancel').addEventListener('click', () => { clearPending(); toast('تم إلغاء البيع بالكود', 'info'); });
         el('ccStaffBody').style.display = 'none';
@@ -1208,8 +1210,10 @@
         el('ccStaffResult').innerHTML = '';
         el('ccStaffCode').value = '';
         staff.checked = null;
+        // النقاط مكتوبة وحدها: المندوب يكتب السعر. لو الباقة بلا نقاط محددة نوقفوا عند خانة النقاط
         const pts = el('salePoints');
-        if (pts) pts.focus();
+        const next = (pts && !pts.readOnly && !pts.value) ? pts : price;
+        if (next) next.focus();
     }
 
     function clearPending() {

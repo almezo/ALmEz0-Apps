@@ -22,7 +22,7 @@
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4106.0">
+    <link rel="stylesheet" href="style.css?v=4107.0">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
@@ -96,8 +96,15 @@
 
                 <div class="staff-form-group">
                     <label for="salePoints">عدد النقاط المسحوبة من المخزن</label>
-                    <input type="number" id="salePoints" class="staff-input"
-                        placeholder="أدخل عدد النقاط المراد سحبها (مطلوب)" min="0" step="0.25">
+                    <div class="sale-points-row">
+                        <input type="number" id="salePoints" class="staff-input sale-points-auto" readonly
+                            aria-describedby="salePointsHint"
+                            placeholder="اختر المنتج والمدة" min="0" step="0.25">
+                        <button type="button" id="salePointsToggle" class="sale-points-toggle" hidden>
+                            <i class="fas fa-pen"></i> <span>تعديل</span>
+                        </button>
+                    </div>
+                    <small id="salePointsHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> النقاط تنكتب وحدها حسب المنتج والمدة</small>
                 </div>
 
                 <div class="staff-form-group">
@@ -364,11 +371,11 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
-    <script src="firebase-config.js?v=4108.0"></script>
+    <script src="firebase-config.js?v=4109.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4111.0"></script>
-    <script src="staff.js?v=4079.0"></script>
-    <script src="company-codes.js?v=1.1"></script>
+    <script src="ui.js?v=4112.0"></script>
+    <script src="staff.js?v=4080.0"></script>
+    <script src="company-codes.js?v=1.2"></script>
 </body>
 
 </html>

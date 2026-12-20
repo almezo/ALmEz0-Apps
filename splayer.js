@@ -1207,7 +1207,7 @@ function showScreen(screenId, isBackNavigation = false) {
             const profileBtn = document.getElementById('navProfileBtn');
             const logoutBtn = document.getElementById('navLogoutBtn');
             const accountsBtn = document.getElementById('navAccountsBtn');
-            const deviceModeBtn = document.getElementById('navDeviceModeBtn');
+            const deviceModeBtn = document.getElementById('navThemes');
 
             if (refreshBtn) refreshBtn.style.display = isDashboard ? '' : 'none';
             if (profileBtn) profileBtn.style.display = isDashboard ? '' : 'none';

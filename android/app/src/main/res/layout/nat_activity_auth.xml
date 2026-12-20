@@ -8,6 +8,8 @@
     android:layoutDirection="rtl">
 
     <!-- قابلة للتمرير: في نمط الهاتف المكبّر قد تتجاوز البطاقة ارتفاع الشاشة -->
+    <ImageView android:id="@+id/theme_photo" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:importantForAccessibility="no" />
+    <View android:id="@+id/theme_shade" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#9909111C" android:visibility="gone" />
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -264,11 +266,11 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="@drawable/nat_nav_btn_device"
-                    android:contentDescription="نمط الجهاز ونظام التحكم"
+                    android:contentDescription="الثيمات"
                     android:focusable="true"
                     android:padding="12dp"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/fa_tv"
+                    android:src="@drawable/mz_palette"
                     app:tint="#FF8B5CF6" />
             </LinearLayout>
 

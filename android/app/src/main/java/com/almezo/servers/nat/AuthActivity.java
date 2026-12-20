@@ -57,6 +57,7 @@ public class AuthActivity extends BaseActivity {
         }
 
         setContentView(R.layout.nat_activity_auth);
+        ThemeGallery.apply(this);
         stepCode = findViewById(R.id.auth_step_code);
         stepLogin = findViewById(R.id.auth_step_login);
         code = findViewById(R.id.auth_code);
@@ -122,8 +123,8 @@ public class AuthActivity extends BaseActivity {
         }
 
         if (btnSaved != null) btnSaved.setOnClickListener(v -> AccountsDialog.show(this));
-        if (btnDevice instanceof ImageButton) ((ImageButton) btnDevice).setImageResource(DeviceModeDialog.iconFor(this));
-        if (btnDevice != null) btnDevice.setOnClickListener(v -> DeviceModeDialog.show(this));
+        if (btnDevice instanceof ImageButton) ((ImageButton) btnDevice).setImageResource(R.drawable.mz_palette);
+        if (btnDevice != null) btnDevice.setOnClickListener(v -> ThemeGallery.open(this));
 
         if (sCall != null) sCall.setOnClickListener(v -> openUrl("tel:0945772649"));
         if (sFb != null) sFb.setOnClickListener(v -> openUrl("https://facebook.com/ALMEZ0SERVERS"));

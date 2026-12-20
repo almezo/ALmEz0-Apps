@@ -36,6 +36,10 @@ public class ProfileActivity extends BaseActivity {
 
         setContentView(R.layout.nat_activity_profile);
         nav = new NavBar(this).backOnly(this);
+        nav.device.setVisibility(View.VISIBLE);
+        nav.device.setContentDescription("نمط الجهاز ونظام التحكم");
+        nav.device.setImageResource(DeviceModeDialog.iconFor(this));
+        nav.device.setOnClickListener(v -> DeviceModeDialog.show(this));
 
         tvUsername = findViewById(R.id.prof_username);
         tvStatus = findViewById(R.id.prof_status);

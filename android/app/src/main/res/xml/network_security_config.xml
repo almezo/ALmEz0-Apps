@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أندرويد 7 لا يعرف الشهادات الجذرية الجديدة (ISRG / HARICA)، فكان الطقس وتنزيل الثيمات يفشلان عليه بصمت.
+     نضيفها لهذه النطاقات وحدها، وباقي التطبيق على شهادات النظام. HTTP مسموح كما كان (خوادم البث). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">api.met.no</domain>
+        <domain includeSubdomains="true">api.ipapi.is</domain>
+        <domain includeSubdomains="true">almezo.store</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/isrg_root_x2" />
+            <certificates src="@raw/harica_root_2015" />
+            <certificates src="@raw/harica_tls_rsa_2021" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

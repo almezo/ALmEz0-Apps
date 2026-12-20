@@ -21,24 +21,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const staffMainContent = document.getElementById('staffMainContent');
 
     // 1. حماية الصفحة والتحقق من الصلاحيات
+    window.mzPanelGate.start();
     auth.onAuthStateChanged(async (firebaseUser) => {
         if (!firebaseUser) {
             // لم يسجل الدخول: لا نطرد فوراً، فالجلسة قد تكون في طريقها للاستعادة (mzWhenNoUser في firebase-config.js)
-            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
-            else window.location.replace('index.html');
+            window.mzPanelGate.noUser();
             return;
         }
 
         // جلب بيانات المستخدم لمعرفة الـ role
         const profile = await fetchUserProfile(firebaseUser.uid);
         window.currentStaffProfile = profile;
-        if (!profile || (profile.role !== 'staff' && profile.role !== 'admin')) {
+        if (!profile) { window.mzPanelGate.offline(); return; } // الملف ما وصلش: اتصال متعثّر، لا رفض صلاحية
+        if (profile.role !== 'staff' && profile.role !== 'admin') {
             // ليس مندوباً أو مديراً، إعادة توجيه
             window.location.replace('index.html');
             return;
         }
 
         // إظهار المحتوى للمندوب/المدير
+        window.mzPanelGate.open();
         staffMainContent.style.display = 'block';
 
         // بدء العمليات الأساسية للوحة
@@ -163,12 +165,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const isIbr = isCurrentStaffIbrahim();
         const pointsInput = document.getElementById('salePoints');
         if (pointsInput) {
-            if (isIbr) {
-                pointsInput.placeholder = 'عدد النقاط المسحوبة (اختياري لمندوب ابراهيم)';
-            } else {
-                pointsInput.placeholder = 'أدخل عدد النقاط المراد سحبها (مطلوب)';
-            }
+            pointsInput.placeholder = isIbr ? 'اختياري لمندوب ابراهيم' : 'اختر المنتج والمدة';
         }
+        if (typeof window.updateSalePoints === 'function') window.updateSalePoints();
         updateWithdrawalWalletOptions();
     }
 
@@ -243,10 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             // تحديث القوائم إذا كانت محددة مسبقاً
-            const selectCategory = document.getElementById('saleProductCategory');
-            if (selectCategory && selectCategory.value) {
-                selectCategory.dispatchEvent(new Event('change'));
-            }
+            if (typeof window.refreshSaleLists === 'function') window.refreshSaleLists();
         }, err => {
             console.error('Error fetching products:', err);
             if (typeof showToast === 'function') {
@@ -1053,7 +1049,107 @@ document.addEventListener('DOMContentLoaded', () => {
             if (saleSplitContainer) {
                 saleSplitContainer.classList.add('hidden-group');
             }
+            updateSalePoints();
         }
+
+        /**
+         * النقاط تنكتب وحدها من جدول القوانين (getSalePoints) والخانة مقفلة، فلا يغلط فيها المندوب بالسهو.
+         * زر «تعديل» يفتحها للمبيعة هذي فقط (مواسم التخفيضات)، وترجع تنقفل مع تغيير المنتج أو بعد التسجيل.
+         * مفتوحة من الأول في حالتين: باقة ما لهاش نقاط في الجدول، ومندوب ابراهيم (نقاطه اختيارية).
+         */
+        let pointsManual = false;
+        const pointsToggle = document.getElementById('salePointsToggle');
+        if (pointsToggle) {
+            pointsToggle.addEventListener('click', () => {
+                pointsManual = !pointsManual;
+                updateSalePoints();
+                const input = document.getElementById('salePoints');
+                if (pointsManual && input) { input.focus(); input.select(); }
+            });
+        }
+
+        function updateSalePoints() {
+            const input = document.getElementById('salePoints');
+            const hint = document.getElementById('salePointsHint');
+            if (!input) return;
+            const cat = selectCategory ? selectCategory.value : '';
+            const product = selectItem ? selectItem.value : '';
+            const duration = selectDuration ? selectDuration.value : '';
+            const isIbr = isCurrentStaffIbrahim();
+            const key = [cat, product, duration, isIbr ? 'i' : ''].join('|');
+            const changed = input.dataset.autoFor !== key;
+            input.dataset.autoFor = key;
+            if (changed) pointsManual = false;
+            const showToggle = (on) => {
+                if (!pointsToggle) return;
+                pointsToggle.hidden = !on;
+                pointsToggle.querySelector('span').textContent = pointsManual ? 'رجّعها' : 'تعديل';
+                pointsToggle.querySelector('i').className = pointsManual ? 'fas fa-undo' : 'fas fa-pen';
+            };
+
+            const setHint = (cls, text) => {
+                if (!hint) return;
+                hint.className = 'sale-points-hint' + (cls ? ' ' + cls : '');
+                hint.textContent = text;
+            };
+
+            if (!cat || !product || !duration) {
+                if (changed || !isIbr) input.value = '';
+                input.readOnly = !isIbr;
+                showToggle(false);
+                setHint('', 'النقاط تنكتب وحدها حسب المنتج والمدة');
+                return;
+            }
+            const r = window.getSalePoints(cat, product, duration);
+            if (r.points !== null) {
+                // ابراهيم: لا نكتب فوق رقم عدّله بنفسه ما دام المنتج والمدة لم يتغيرا
+                const open = isIbr || pointsManual;
+                if (changed || !open) input.value = r.points;
+                input.readOnly = !open;
+                showToggle(!isIbr);
+                if (pointsManual) setHint('warn', 'النقاط العادية: ' + r.points + ' — اكتب النقاط بعد التخفيض');
+                else setHint('ok', 'النقاط اللي تنخصم من المخزن: ' + r.points);
+            } else {
+                if (changed) input.value = '';
+                input.readOnly = false;
+                pointsManual = false;
+                showToggle(false);
+                setHint('warn', 'الباقة هذي ما لهاش نقاط محددة — اكتب النقاط بيدك وبلّغ المدير');
+            }
+        }
+        window.updateSalePoints = updateSalePoints;
+
+        /**
+         * إعادة بناء القوائم مع الإبقاء على اختيار المندوب: تحديث المنتجات أو القوانين من السحابة أثناء
+         * تعبئة النموذج كان يمسح المنتج والمدة. في بيع بكود شركة الاختيار ثابت، فيرجع ولو لم يكن في القائمة.
+         */
+        window.refreshSaleLists = function () {
+            if (!selectCategory || !selectCategory.value) return;
+            const item = selectItem.value, duration = selectDuration.value;
+            const byCode = !!(window.MizoCodes && window.MizoCodes.pending);
+            const restore = (sel, value) => {
+                if (!value) return false;
+                if (!Array.from(sel.options).some(o => o.value === value)) {
+                    if (!byCode) return false;
+                    sel.add(new Option(value, value));
+                }
+                sel.value = value;
+                return true;
+            };
+            const input = document.getElementById('salePoints');
+            const typed = input ? input.value : '', typedFor = input ? input.dataset.autoFor : '', wasManual = pointsManual;
+            selectCategory.dispatchEvent(new Event('change'));
+            if (!restore(selectItem, item)) return;
+            populateDurations(selectCategory.value, item);
+            restore(selectDuration, duration);
+            updateSalePoints();
+            // نقاط كتبها بيده لنفس المنتج والمدة: ما تنمسحش
+            if (input && input.dataset.autoFor === typedFor) {
+                if (wasManual) { pointsManual = true; updateSalePoints(); }
+                if (!input.readOnly) input.value = typed;
+            }
+        };
+        selectDuration.addEventListener('change', updateSalePoints);
 
         function populateDurations(category, productName) {
             selectDuration.innerHTML = '<option value="" selected>اختر المدة / الباقة...</option>';
@@ -1073,6 +1169,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 selectDuration.innerHTML = '<option value="" selected>اختر المنتج أولاً...</option>';
             }
+            // المدة اللي ما تنباعش في الباقة (مثلاً VIP 1 لشهر) ما تظهرش. منتج غير معروف: تبقى كل المدد
+            Array.from(selectDuration.options).forEach(o => {
+                if (o.value && window.getSalePoints(category, productName, o.value).reason === 'none') o.remove();
+            });
+            updateSalePoints();
         }
 
         selectCategory.addEventListener('change', () => {
@@ -1100,6 +1201,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 selectItemContainer.classList.add('hidden-group');
             }
+            updateSalePoints();
         });
 
         selectItem.addEventListener('change', () => {
@@ -1319,9 +1421,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري التسجيل...';
                 }
 
-                // التحقق من أن المندوب أدخل عدد النقاط (يدعم الأعداد الصحيحة والكسور مثل 10.50)
+                // النقاط من جدول القوانين مباشرة، لا من الخانة. الخانة تُقرأ فقط لما يفتحها المندوب بزر «تعديل»،
+                // أو لباقة بلا نقاط محددة، أو لمندوب ابراهيم (يدعم الأعداد الصحيحة والكسور مثل 10.50)
                 const pointsInput = document.getElementById('salePoints');
-                const pointsRaw = pointsInput ? pointsInput.value.trim() : '';
+                const tablePoints = isProductSpecified ? window.getSalePoints(cat, product, duration).points : null;
+                const pointsRaw = (tablePoints !== null && !isIbrahimUser && !pointsManual)
+                    ? String(tablePoints)
+                    : (pointsInput ? pointsInput.value.trim() : '');
                 let pointsToDeduct = 0;
 
                 if (!isIbrahimUser) {
@@ -1402,12 +1508,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     repeated = await recordSaleAtomically(saleData, inventoryItemName, pointsToDeduct);
                 }
 
+                // نقاط غير نقاط الجدول (تخفيض): تبان للمدير في سجل النشاط
+                const pointsNote = (tablePoints !== null && pointsToDeduct !== tablePoints)
+                    ? ' — نقاط معدّلة: ' + pointsToDeduct + ' بدل ' + tablePoints : '';
                 if (!repeated && typeof logActivity === 'function') {
                     logActivity({
                         action: 'staff_sale',
                         category: 'sales',
                         severity: 'success',
-                        title: 'تسجيل مبيعة مندوب: ' + (saleData.product || ''),
+                        title: 'تسجيل مبيعة مندوب: ' + (saleData.product || '') + pointsNote,
                         details: { product: saleData.product, duration: saleData.duration, price: saleData.price, method: saleData.method, inventoryPointsDeducted: saleData.inventoryPointsDeducted, companyCode: saleData.companyCode || '' }
                     });
                 }
@@ -1422,6 +1531,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const pointsInputAfter = document.getElementById('salePoints');
                 if (pointsInputAfter) pointsInputAfter.value = '';
+                updateSalePoints();
 
             } catch (err) {
                 console.error('Error recording sale:', err);
@@ -2094,6 +2204,7 @@ window.deleteTransaction = async function (transactionId) {
             // الحذف وإرجاع النقاط للمخزن في معاملة وحدة. الإلغاء مرتين (ضغطتين، أو من جهازين) يرجع
             // النقاط مرة واحدة فقط: المعاملة الثانية تلقى المبيعة محذوفة فلا تفعل شيئاً.
             const transData = await deleteSaleAtomically(transactionId);
+            const closed = !!(transData && window.MizoLedger && !window.MizoLedger.counts(transData));
 
             if (typeof logActivity === 'function') {
                 logActivity({
@@ -2111,7 +2222,8 @@ window.deleteTransaction = async function (transactionId) {
                 });
             }
 
-            if (typeof showToast === 'function') showToast('تم إلغاء العملية بنجاح', 'success');
+            // قبل آخر إقفال: السيرفر يطرحها من الرصيد المحفوظ (functions/ledger.js)
+            if (typeof showToast === 'function') showToast(closed ? 'تم إلغاء العملية. الرصيد يتعدّل وحده خلال ثواني' : 'تم إلغاء العملية بنجاح', 'success', closed ? 6000 : undefined);
         } catch (error) {
             console.error("Error deleting transaction: ", error);
             if (typeof showToast === 'function') showToast('حدث خطأ أثناء إلغاء العملية', 'error');
@@ -2194,6 +2306,7 @@ window.listenToStaffInventory = function () {
 // الاستماع لتغييرات قوانين ونسب المناديب وتحديث الواجهة لحظياً
 // =============================================
 window.addEventListener('staffRulesChanged', () => {
+    if (typeof window.refreshSaleLists === 'function') window.refreshSaleLists();
     if (typeof window.recalculateWeeklyProfit === 'function') {
         window.recalculateWeeklyProfit();
     } else if (typeof window.reprocessStaffBalances === 'function') {

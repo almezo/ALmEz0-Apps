@@ -19,7 +19,7 @@
     <title>AlMeZ0 Servers - تقارير المبيعات</title>
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <!-- CSS -->
-    <link rel="stylesheet" href="style.css?v=4106.0">
+    <link rel="stylesheet" href="style.css?v=4107.0">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -1416,9 +1416,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <!-- Config & Screen Intelligence -->
-    <script src="firebase-config.js?v=4108.0"></script>
+    <script src="firebase-config.js?v=4109.0"></script>
     <script src="screen-adapter.js?v=4070.0"></script>
-    <script src="app-bridge.js?v=4115.0"></script>
+    <script src="app-bridge.js?v=4116.0"></script>
 </head>
 
 <body>
@@ -1948,6 +1948,9 @@
                 <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabProfitSharing')">
                     <i class="fas fa-users-cog"></i> توزيع الأرباح
                 </button>
+                <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabPoints')">
+                    <i class="fas fa-coins"></i> نقاط المبيعات
+                </button>
                 <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabTransfers')">
                     <i class="fas fa-exchange-alt"></i> التحويلات والديون
                 </button>
@@ -2021,6 +2024,129 @@
                             <i class="fas fa-info-circle"></i>
                             <span>أي بيعة جديدة للمندوب ستعتمد فوراً على هذه المبالغ لحساب أرباح البيعة، وإجمالي أرباح الأسبوع لجميع المناديب.</span>
                         </div>
+                    </div>
+                </div>
+
+                <!-- تبويب النقاط: تُكتب وحدها في صفحة المندوب -->
+                <div id="tabPoints" class="staff-rules-tab-pane">
+                    <div class="rules-section-card">
+                        <h4 class="rules-section-title"><i class="fas fa-tv icon-sky"></i> سيرفرات IPTV</h4>
+                        <div class="rules-fields-grid-3">
+                            <div class="rules-field-group">
+                                <label for="rule_pts_iptv_3m" class="rules-field-label">3 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_3m" class="rules-field-input" placeholder="0">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_iptv_6m" class="rules-field-label">6 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_6m" class="rules-field-input" placeholder="0">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_iptv_12m" class="rules-field-label">سنة:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_12m" class="rules-field-input" placeholder="0">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rules-section-card">
+                        <h4 class="rules-section-title"><i class="fas fa-mobile-alt icon-purple"></i> برامج المشغلات (IBO و BOB وغيرها)</h4>
+                        <div class="rules-fields-grid-2">
+                            <div class="rules-field-group">
+                                <label for="rule_pts_smart_12m" class="rules-field-label">سنة:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_smart_12m" class="rules-field-input" placeholder="0">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_smart_life" class="rules-field-label">مدى الحياة:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_smart_life" class="rules-field-input" placeholder="0">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rules-section-card">
+                        <h4 class="rules-section-title"><i class="fas fa-crown icon-amber"></i> باقة VIP 1</h4>
+                        <div class="rules-fields-grid-2">
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip1_1m" class="rules-field-label">شهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_1m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip1_3m" class="rules-field-label">3 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_3m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip1_6m" class="rules-field-label">6 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_6m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip1_12m" class="rules-field-label">سنة:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_12m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rules-section-card">
+                        <h4 class="rules-section-title"><i class="fas fa-crown icon-amber"></i> باقة VIP 2</h4>
+                        <div class="rules-fields-grid-2">
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip2_1m" class="rules-field-label">شهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_1m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip2_3m" class="rules-field-label">3 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_3m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip2_6m" class="rules-field-label">6 أشهر:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_6m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                            <div class="rules-field-group">
+                                <label for="rule_pts_vip2_12m" class="rules-field-label">سنة:</label>
+                                <div class="rules-field-input-wrap">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_12m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <span class="rules-field-unit">نقطة</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rules-note-box">
+                        <i class="fas fa-info-circle"></i>
+                        <span>النقاط هذي تنكتب وحدها للمندوب لما يختار المنتج والمدة والخانة مقفلة. لو فيه تخفيض يضغط «تعديل» ويغيرها للمبيعة هذيكا بس، وتبان لك في سجل النشاط. في VIP خلي الخانة فاضية للمدة اللي ما تنباعش، وما تظهرش للمندوب. المبيعات القديمة ما تتغيرش.</span>
                     </div>
                 </div>
 
@@ -2139,9 +2265,9 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="ui.js?v=4111.0"></script>
-    <script src="admin-dashboard.js?v=4079.1"></script>
-    <script src="company-codes.js?v=1.1"></script>
+    <script src="ui.js?v=4112.0"></script>
+    <script src="admin-dashboard.js?v=4080.0"></script>
+    <script src="company-codes.js?v=1.2"></script>
 </body>
 
 </html>

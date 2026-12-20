@@ -108,6 +108,22 @@ var DEFAULT_STAFF_RULES = {
     weekCycle: {
         startDay: 6, // 6 = السبت
         autoRollover: true
+    },
+    // نقاط المخزن لكل مبيعة (تُكتب وحدها في صفحة المندوب). null = المدة لا تُباع في هذه الباقة
+    points: {
+        iptv_3m: 1,
+        iptv_6m: 2,
+        iptv_12m: 4,
+        smart_12m: 1,
+        smart_life: 2,
+        vip1_1m: null,
+        vip1_3m: 13,
+        vip1_6m: 22,
+        vip1_12m: 40,
+        vip2_1m: 6,
+        vip2_3m: 15,
+        vip2_6m: null,
+        vip2_12m: 46
     }
 };
 
@@ -123,7 +139,8 @@ try {
             profitSharing: Object.assign({}, DEFAULT_STAFF_RULES.profitSharing, parsed.profitSharing || {}),
             transfers: Object.assign({}, DEFAULT_STAFF_RULES.transfers, parsed.transfers || {}),
             companyDefaults: Object.assign({}, DEFAULT_STAFF_RULES.companyDefaults, parsed.companyDefaults || {}),
-            weekCycle: Object.assign({}, DEFAULT_STAFF_RULES.weekCycle, parsed.weekCycle || {})
+            weekCycle: Object.assign({}, DEFAULT_STAFF_RULES.weekCycle, parsed.weekCycle || {}),
+            points: Object.assign({}, DEFAULT_STAFF_RULES.points, parsed.points || {})
         };
     }
 } catch (e) {}
@@ -137,7 +154,8 @@ if (typeof db !== 'undefined') {
                 profitSharing: Object.assign({}, DEFAULT_STAFF_RULES.profitSharing, data.profitSharing || {}),
                 transfers: Object.assign({}, DEFAULT_STAFF_RULES.transfers, data.transfers || {}),
                 companyDefaults: Object.assign({}, DEFAULT_STAFF_RULES.companyDefaults, data.companyDefaults || {}),
-                weekCycle: Object.assign({}, DEFAULT_STAFF_RULES.weekCycle, data.weekCycle || {})
+                weekCycle: Object.assign({}, DEFAULT_STAFF_RULES.weekCycle, data.weekCycle || {}),
+                points: Object.assign({}, DEFAULT_STAFF_RULES.points, data.points || {})
             };
             try { localStorage.setItem('almezo_staff_rules', JSON.stringify(window.currentStaffRules)); } catch (e) {}
         }
@@ -173,6 +191,44 @@ window.saveStaffRules = async function (newRules) {
             throw err;
         }
     }
+};
+
+/** باقة VIP من اسم المنتج: 'vip1' أو 'vip2'، أو '' إن كان الاسم غير واضح (لا نخمّن). */
+function _vipTier(productName) {
+    const n = String(productName || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).toLowerCase();
+    const m = n.match(/vip[\s._-]*(\d+)?/);
+    if (!m) return '';
+    // «VIP» بلا رقم = الباقة الأولى، لكن اسم فيه كلمة ثانية (مثل VIP Pro) منتج آخر لا نعرف نقاطه
+    if (!m[1]) return n.replace(/باقات|باقة|سيرفر|service|server/g, '').trim() === 'vip' ? 'vip1' : '';
+    return m[1] === '1' ? 'vip1' : (m[1] === '2' ? 'vip2' : '');
+}
+
+/** مفتاح المدة: '1m' / '3m' / '6m' / '12m' / 'life' أو ''. */
+function _durationKey(duration) {
+    const d = String(duration || '').trim();
+    if (/مدى|life/i.test(d)) return 'life';
+    if (/^12(?!\d)|سنة|عام/.test(d)) return '12m';
+    if (/^6(?!\d)/.test(d)) return '6m';
+    if (/^3(?!\d)/.test(d)) return '3m';
+    if (/^1(?!\d)|شهر واحد/.test(d)) return '1m';
+    return '';
+}
+
+/**
+ * نقاط المخزن للمبيعة — المصدر الوحيد (صفحة المندوب والبيع بالكود).
+ * ترجع {points: رقم أو null, reason}: reason = 'unknown' منتج غير معروف، 'none' لا نقاط لهذه المدة.
+ */
+window.getSalePoints = function (category, productName, duration) {
+    const table = (window.currentStaffRules && window.currentStaffRules.points) || DEFAULT_STAFF_RULES.points;
+    const key = _durationKey(duration);
+    let group = '';
+    if (category === 'iptv') group = 'iptv';
+    else if (category === 'smartApps' || category === 'smart') group = 'smart';
+    else if (category === 'vip') group = _vipTier(productName);
+    if (!group || !key) return { points: null, reason: 'unknown' };
+    const raw = table[group + '_' + key];
+    const n = (raw === null || raw === undefined || raw === '') ? NaN : Number(raw);
+    return n > 0 ? { points: n, reason: '' } : { points: null, reason: 'none' };
 };
 
 // دالة مساعدة لحساب عمولة بيعة واحدة للأرباح الأسبوعية بناءً على القوانين الحية
@@ -489,7 +545,14 @@ async function loginWithFirebaseAuth(phone, password) {
  * @returns {Promise<void>}
  */
 async function logoutUser() {
-    await auth.signOut();
+    try {
+        await auth.signOut();
+    } finally {
+        // لو الجلسة كانت ميتة من قبل، signOut ما يبلّغش بأي تغيير: كان الاسم وأزرار المدير يقعدوا لين الريفرش
+        window.__almezo_explicit_logout = true;
+        currentAuthUser = null;
+        if (typeof updateHeaderLoginState === 'function') updateHeaderLoginState();
+    }
 }
 
 /**
@@ -912,6 +975,101 @@ window.mzWhenNoUser = function (onExpire) {
     }, wait);
 };
 
+/**
+ * بوابة لوحات المدير والمندوبين (المشتريات، المبيعات، لوحة المندوب).
+ * كانت اللوحة تقعد فاضية 8 ثوانٍ وبعدها ترجع للرئيسية بلا أي كلمة لو جلسة الدخول ميتة أو الاتصال
+ * تعثّر، والاسم مازال طالع في الرئيسية من النسخة المحفوظة (بلاغ المدير 20/12/2026).
+ * المحتوى نفسه يبقى مخفياً ومحمياً بقواعد فايربيس؛ هذا يوضّح السبب ويعطي زراً بس.
+ */
+window.mzPanelGate = (function () {
+    var el = null, showTimer = null;
+    var TEXT = {
+        checking: ['fa-spinner fa-spin', 'جاري التحقق من دخولك…', 'ثواني وتفتح اللوحة.'],
+        expired: ['fa-user-lock', 'لازم تسجّل دخولك من جديد', 'جلسة حسابك في المتصفح هذا انتهت. سجّل الدخول وارجع افتح اللوحة.'],
+        offline: ['fa-wifi', 'ما قدرناش نتأكد من صلاحيتك', 'الاتصال تعثّر. شوف النت وجرّب مرة ثانية.']
+    };
+    function button(text, bg, fn) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.style.cssText = 'background:' + bg + ';color:#fff;border:none;padding:12px 24px;border-radius:10px;font-size:1rem;font-weight:bold;cursor:pointer;margin:6px;font-family:inherit;';
+        b.onclick = fn;
+        return b;
+    }
+    function render(kind) {
+        clearTimeout(showTimer);
+        if (!document.body) return;
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'mzAdminGate';
+            el.setAttribute('role', 'status');
+            el.style.cssText = 'max-width:440px;margin:60px auto;padding:30px 20px;text-align:center;color:#fff;background:rgba(13,17,23,0.94);border:1.5px solid rgba(76,175,80,0.5);border-radius:18px;position:relative;z-index:5;';
+            var main = document.querySelector('main');
+            if (main && main.parentNode) main.parentNode.insertBefore(el, main); else document.body.appendChild(el);
+        }
+        var t = TEXT[kind];
+        el.innerHTML = '<i class="fas ' + t[0] + '" style="font-size:2.2rem;color:#4caf50;"></i><h3 style="margin:16px 0 8px;font-size:1.25rem;">' + t[1] + '</h3><p style="margin:0 0 14px;color:#b0b8c4;line-height:1.7;">' + t[2] + '</p>';
+        if (kind === 'checking') return;
+        var first;
+        if (kind === 'expired') {
+            first = button('تسجيل الدخول', 'linear-gradient(135deg,#1b5e20,#2e7d32)', function () {
+                // النسخة المحفوظة هي اللي كانت تخلي الرئيسية تبان كأنك داخل
+                try {
+                    localStorage.removeItem('almezo_cached_user');
+                    sessionStorage.removeItem('almezo_cached_user');
+                    sessionStorage.setItem('mz_open_login', '1');
+                } catch (e) { }
+                window.location.href = 'index.html';
+            });
+            el.appendChild(first);
+        }
+        var again = button('إعادة المحاولة', kind === 'expired' ? 'rgba(255,255,255,0.12)' : 'linear-gradient(135deg,#1b5e20,#2e7d32)', function () { window.location.reload(); });
+        el.appendChild(again);
+        try { (first || again).focus(); } catch (e) { }
+    }
+    return {
+        active: false,
+        /** أول ما تبدا الصفحة: رسالة «جاري التحقق» لو طوّل (بلا وميض لما اللوحة تفتح بسرعة). */
+        start: function () {
+            this.active = true;
+            clearTimeout(showTimer);
+            showTimer = setTimeout(function () { render('checking'); }, 700);
+        },
+        /** فايربيس يقول «لا مستخدم»: ننتظر المهلة المعتادة، وبعدها نوضّح بدل الطرد. لو الجلسة رجعت، الصفحة تنادي open. */
+        noUser: function () {
+            window.mzWhenNoUser(function () {
+                if (window.__almezo_explicit_logout) {
+                    // خروج بطلب صاحبه: للرئيسية كالعادة (وتنبيه تغيير كلمة المرور عنده زره)
+                    if (!document.getElementById('almezo-eviction-overlay')) window.location.replace('index.html');
+                    return;
+                }
+                // الجلسة انتهت واللوحة مفتوحة: نخفوا المحتوى، ما يقعدش ظاهر لأي حد
+                var main = document.querySelector('main');
+                if (main) main.style.display = 'none';
+                render('expired');
+            });
+        },
+        offline: function () { render('offline'); },
+        open: function () {
+            clearTimeout(showTimer);
+            if (window.__mzNoUserTimer) { clearTimeout(window.__mzNoUserTimer); window.__mzNoUserTimer = null; }
+            if (el) { el.remove(); el = null; }
+        },
+        /** true/false حسب مستند المدير، وnull لو الاتصال تعثّر بعد 3 محاولات (لا نعتبره «مش مدير»). */
+        isAdmin: async function (uid) {
+            if (uid === ADMIN_UID) return true;
+            for (var i = 0; i < 3; i++) {
+                try { return (await db.collection('admins').doc(uid).get()).exists; }
+                catch (e) {
+                    if (e && e.code === 'permission-denied') return false;
+                    if (i < 2) await new Promise(function (r) { setTimeout(r, 1500); });
+                }
+            }
+            return null;
+        }
+    };
+})();
+
 auth.onAuthStateChanged(async function (firebaseUser) {
     if (firebaseUser) {
         __mzAuthInitialized = true;
@@ -955,6 +1113,8 @@ auth.onAuthStateChanged(async function (firebaseUser) {
 
         // المستخدم مسجّل - نجلب ملفه الشخصي من Firestore
         const profile = await fetchUserProfile(firebaseUser.uid);
+        // خرج (أو دخل بحساب ثاني) والملف مازال في الطريق: كان يرجّع الاسم والأزرار ويحفظهم بعد الخروج
+        if (window.__almezo_explicit_logout || !auth.currentUser || auth.currentUser.uid !== firebaseUser.uid) return;
         if (profile) {
             currentAuthUser = profile;
             if (profile.mustChangePassword) mzForceChangePassword(firebaseUser);
@@ -1119,10 +1279,13 @@ auth.onAuthStateChanged(async function (firebaseUser) {
 
             var doEvictionCheck = function () {
                 __mzEvictionTimer = null;
-                // إذا تسجّل المستخدم أثناء فترة الانتظار، ألغِ الإجراء
-                if (currentAuthUser || window.__almezo_explicit_logout) return;
                 // إذا تمكّن Firebase من استعادة الجلسة فعلاً، ألغِ الإجراء
-                if (auth.currentUser) return;
+                if (auth.currentUser || window.__almezo_explicit_logout) return;
+                // لوحات الإدارة تعرض رسالتها بنفسها (mzPanelGate)
+                if (window.mzPanelGate && window.mzPanelGate.active) return;
+                // currentAuthUser هنا ممكن يكون النسخة المحفوظة بس (getCurrentUser يعبّيه منها)، لا دخول حقيقي:
+                // المدير والمندوب كانوا يبانوا داخلين وأزرار اللوحات طالعة والجلسة ميتة. الزبون العادي كما كان.
+                if (currentAuthUser && currentAuthUser.role !== 'admin' && currentAuthUser.role !== 'staff') return;
 
                 var hadCachedUser = false;
                 var evictedUser = null;
@@ -1183,7 +1346,9 @@ auth.onAuthStateChanged(async function (firebaseUser) {
                         }
                     } catch (e) { }
 
-                    // تحديث الهيدر فوراً
+                    // تحديث الهيدر وأزرار المدير فوراً
+                    currentAuthUser = null;
+                    try { if (typeof checkFABMode === 'function') checkFABMode(); } catch (e) { }
                     try {
                         var btn = document.querySelector('.header-login-btn');
                         if (btn) {

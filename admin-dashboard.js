@@ -162,21 +162,16 @@ document.addEventListener('DOMContentLoaded', () => {
     let pendingMasterHistory = false;
 
     // 1. حماية الصفحة والتحقق من الصلاحيات (المدير فقط)
+    window.mzPanelGate.start();
     auth.onAuthStateChanged(async (firebaseUser) => {
         if (!firebaseUser) {
             // لا نطرد فوراً: الجلسة قد تكون في طريقها للاستعادة (انظر mzWhenNoUser في firebase-config.js)
-            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
-            else window.location.replace('index.html');
+            window.mzPanelGate.noUser();
             return;
         }
 
-        let isAdmin = (firebaseUser.uid === ADMIN_UID);
-        if (!isAdmin) {
-            try {
-                const adminDoc = await db.collection('admins').doc(firebaseUser.uid).get();
-                isAdmin = adminDoc.exists;
-            } catch (e) { isAdmin = false; }
-        }
+        const isAdmin = await window.mzPanelGate.isAdmin(firebaseUser.uid);
+        if (isAdmin === null) { window.mzPanelGate.offline(); return; } // تعثّر اتصال، لا رفض صلاحية
 
         if (!isAdmin) {
             // ليس المدير، إعادة توجيه
@@ -185,6 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // إظهار المحتوى للمدير
+        window.mzPanelGate.open();
         adminMainContent.style.display = 'block';
 
         // بدء العمليات المباشرة
@@ -326,7 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
             '• أرصدة كل مندوب وكل شركة تبقى كما هي تماماً.\n' +
             '• العمليات حتى هذه اللحظة تُحفظ داخل الأرصدة، فلا تُنزَّل مرة أخرى عند فتح الصفحات (أسرع وأقل تكلفة).\n' +
             '• العمليات القديمة لا تُحذف، وتبقى في السجل والتقارير.\n' +
-            '• تعديل أو حذف عملية قبل الإقفال لاحقاً لن يغيّر الأرصدة.',
+            '• حذف عملية قبل الإقفال لاحقاً يطرحها من الرصيد. تعديلها (السعر مثلاً) يغيّر السجل فقط.',
             { title: 'إقفال الحساب مع المناديب', okText: 'إقفال الحساب', cancelText: 'تراجع', danger: false });
         if (!ok) return;
 
@@ -2112,7 +2108,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         let rowsHtml = '';
+        // كل الأنواع لا المبيعات وحدها: إلغاء سحب قديم يحتاج تاريخه ليسأل المدير عن الرصيد
+        window.masterHistoryDocsCache = window.masterHistoryDocsCache || {};
         items.forEach(item => {
+            window.masterHistoryDocsCache[item.id] = Object.assign({}, item.data);
             const data = escRecordForHtml(item.data);
             const formattedTime = new Intl.DateTimeFormat('en-US', {
                 hour: '2-digit', minute: '2-digit', hour12: true
@@ -2164,7 +2163,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td><i class="fas fa-user-tie" style="color:var(--primary-color);"></i> ${staffName}</td>
                         <td>${dateStrHtml}</td>
                         <td><span class="badge badge-sale">${badgeText}</span></td>
-                        <td>${data.product || ''} ${data.duration ? ' - ' + data.duration : ''}</td>
+                        <td>${data.product || ''} ${data.duration ? ' - ' + data.duration : ''}${salePointsNoteHtml(item.data)}</td>
                         <td>${methodDisplay}</td>
                         <td><strong style="color:var(--success-color);">${data.price}</strong></td>
                         <td>
@@ -2174,17 +2173,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     </tr>
                 `;
 
-                // تخزين بيانات العملية في ذاكرة مؤقتة عالمية لاستخدامها عند فتح نافذة التعديل
-                window.masterHistoryDocsCache = window.masterHistoryDocsCache || {};
-                // من البيانات الأصلية لا النسخة المُهرَّبة للعرض، وإلا ظهر & كـ &amp; في نافذة التعديل وحُفظ هكذا
-                const raw = item.data;
-                window.masterHistoryDocsCache[item.id] = {
-                    product: raw.product || '',
-                    duration: raw.duration || '',
-                    method: raw.method || '',
-                    price: raw.price || 0,
-                    timestamp: raw.timestamp || null
-                };
+                // نافذة التعديل تقرأ masterHistoryDocsCache (تُملأ فوق لكل العمليات) من البيانات الأصلية لا النسخة المُهرَّبة للعرض، وإلا ظهر & كـ &amp; في نافذة التعديل وحُفظ هكذا
+                // وكاملة: كانت تُخزَّن خمس خانات فقط بلا النقاط وصنف المخزن، فتفتح نافذة التعديل على 0 نقطة،
+                // وأي حفظ (حتى للسعر فقط) يصفّر نقاط المبيعة ويرجعها للمخزن
             } else if (data.type === 'withdrawal') {
                 let badgeText = 'سحب رصيد';
                 const w = (data.wallet || '').trim();
@@ -3170,13 +3161,19 @@ window.openEditSaleModal = function (transactionId) {
     document.getElementById('editSaleDuration').value = data.duration || '';
     document.getElementById('editSalePrice').value = data.price || 0;
     const ptsInput = document.getElementById('editSalePoints');
-    if (ptsInput) ptsInput.value = Number(data.inventoryPointsDeducted) || 0;
+    const currentPts = Number(data.inventoryPointsDeducted) || 0;
+    if (ptsInput) {
+        ptsInput.value = currentPts;
+        ptsInput.dataset.original = String(currentPts);
+    }
     const invNote = document.getElementById('editSaleInvNote');
     if (invNote) {
         const item = saleInventoryItemOf(data);
         invNote.textContent = item
             ? '* النقاط مخصومة من صنف «' + item + '». لو غيّرت المنتج أو النقاط، المخزن يتعدّل وحده (يرجع للصنف القديم وينخصم من الجديد).'
             : (data.inventoryMissing ? '* وقت البيع ما كانش الصنف موجود في المخزن، فما انخصمش شي.' : '');
+        const normal = standardSalePoints(data);
+        if (normal !== null) invNote.textContent = '* النقاط العادية للباقة هذي: ' + normal + '. ' + invNote.textContent.replace(/^\* /, '');
     }
 
     const methodSelect = document.getElementById('editSaleMethod');
@@ -3240,8 +3237,11 @@ window.saveEditedSale = async function () {
         // على الصنف القديم ويرجع الإلغاء لاحقاً النقاط للصنف الجديد.)
         const ptsEl = document.getElementById('editSalePoints');
         const newPtsRaw = ptsEl ? String(ptsEl.value).trim() : '';
-        const newPts = newPtsRaw === '' ? null : parseFloat(newPtsRaw);
+        const oldPts = ptsEl ? (Number(ptsEl.dataset.original) || 0) : 0;
+        let newPts = newPtsRaw === '' ? null : parseFloat(newPtsRaw);
         if (newPts !== null && (isNaN(newPts) || newPts < 0)) throw new Error('عدد النقاط غير صحيح');
+        if (newPts === oldPts) newPts = null; // ما غيّرش النقاط: تبقى المحفوظة كما هي
+        const ptsNote = newPts === null ? '' : ' — النقاط من ' + oldPts + ' إلى ' + newPts;
         const moved = await adminEditSaleAtomically(transactionId, {
             product: newProduct, duration: newDuration, method: newMethod, price: newPrice
         }, newPts);
@@ -3252,7 +3252,7 @@ window.saveEditedSale = async function () {
                 action: 'admin_edit_transaction',
                 category: 'admin',
                 severity: 'warning',
-                title: 'تعديل عملية بيع: ' + newProduct,
+                title: 'تعديل عملية بيع: ' + newProduct + ptsNote,
                 details: { transactionId: transactionId, product: newProduct, duration: newDuration, method: newMethod, price: newPrice }
             });
         }
@@ -3677,6 +3677,21 @@ function saleInventoryItemFor(product, cat) {
     return name;
 }
 
+/** نقاط الجدول لمبيعة محفوظة، أو null إن كانت بلا منتج أو الباقة غير معروفة. */
+function standardSalePoints(t) {
+    if (!t || t.isDirectSale || !t.product || !t.duration || typeof window.getSalePoints !== 'function') return null;
+    return window.getSalePoints(t.category || '', t.product, t.duration).points;
+}
+
+/** سطر النقاط تحت المنتج في سجل المبيعات. أصفر لما تختلف عن الجدول (تخفيض أو غلط). */
+function salePointsNoteHtml(t) {
+    const pts = Number(t.inventoryPointsDeducted) || 0;
+    const normal = standardSalePoints(t);
+    if (!pts && normal === null) return '';
+    const differs = normal !== null && pts !== normal;
+    return `<br><span class="sale-row-points" style="font-size:0.75rem; color:${differs ? '#f59e0b' : '#8b949e'};">النقاط: ${pts}${differs ? ' (العادي ' + normal + ')' : ''}</span>`;
+}
+
 /** صنف المخزن الذي خُصمت منه نقاط مبيعة محفوظة ('' = لم يُخصم شيء). */
 function saleInventoryItemOf(t) {
     if (!t || t.type !== 'sale' || !(Number(t.inventoryPointsDeducted) > 0) || t.inventoryMissing) return '';
@@ -3756,10 +3771,15 @@ window.deleteTransaction = async function (transactionId) {
     const cached = window.masterHistoryDocsCache && window.masterHistoryDocsCache[transactionId];
     const beforeClose = cached && window.MizoLedger && !window.MizoLedger.counts(cached);
     const isConfirmed = await showConfirm(beforeClose
-        ? 'هذه العملية قبل آخر إقفال للحساب. حذفها يزيلها من السجل والتقارير فقط، ولا يغيّر أرصدة المناديب.\n\nهل تريد حذفها؟'
+        ? 'هذه العملية قبل آخر إقفال للحساب.\n\nهل تريد حذفها؟'
         : 'هل أنت متأكد من إلغاء هذه العملية وإرجاع نقاطها إلى المخزون؟');
     if (isConfirmed) {
+        // قبل الإقفال: السيرفر يطرحها من الرصيد المحفوظ (functions/ledger.js)، إلا إن كان المدير صحّحه بيده
+        const adjust = !beforeClose || await showConfirm(
+            'هل ننقصوا مبلغها من الرصيد حتى هو؟\n\nاختر «لا» فقط لو صلّحت الرصيد بيدك من قبل.',
+            { title: 'رصيد المندوب', okText: 'نعم، نقّصها من الرصيد', cancelText: 'لا، الرصيد صحيح', danger: false });
         try {
+            if (beforeClose) await db.collection('transactions').doc(transactionId).update({ keepBalance: !adjust });
             // الحذف وإرجاع النقاط للمخزن في معاملة وحدة (كانا خطوتين: لو فشلت الثانية تنحذف المبيعة
             // ولا ترجع نقاطها). الإلغاء مرتين يرجع النقاط مرة واحدة: الثانية تلقى العملية محذوفة.
             const done = await adminDeleteSaleAtomically(transactionId);
@@ -3784,9 +3804,12 @@ window.deleteTransaction = async function (transactionId) {
                 showToast(pointsReturned > 0 
                     ? `تم إلغاء العملية وإرجاع ${pointsReturned} نقطة للمخزون بنجاح ✅` 
                     : 'تم إلغاء العملية بنجاح', 'success');
+                if (beforeClose && adjust) showToast('الرصيد يتعدّل وحده خلال ثواني', 'info', 6000);
             }
         } catch (error) {
             console.error("Error deleting transaction: ", error);
+            // لم تُحذف: لا نترك «الرصيد صحيح» عليها لحذف لاحق من مكان آخر
+            if (beforeClose && !adjust) db.collection('transactions').doc(transactionId).update({ keepBalance: false }).catch(() => {});
             if (typeof showToast === 'function') showToast('حدث خطأ أثناء إلغاء العملية', 'error');
         }
     }
@@ -3870,6 +3893,13 @@ window.populateStaffRulesForm = function (customRulesObj) {
     if (document.getElementById('rule_comm_smart_life')) document.getElementById('rule_comm_smart_life').value = comm.smart_life !== undefined ? comm.smart_life : 20;
     if (document.getElementById('rule_comm_vip_default')) document.getElementById('rule_comm_vip_default').value = comm.vip_default !== undefined ? comm.vip_default : 7.5;
 
+    // نقاط المبيعات (فاضية = المدة لا تُباع)
+    const pts = Object.assign({}, window.DEFAULT_STAFF_RULES.points, rules.points || {});
+    Object.keys(window.DEFAULT_STAFF_RULES.points).forEach(k => {
+        const input = document.getElementById('rule_pts_' + k);
+        if (input) input.value = (pts[k] === null || pts[k] === undefined) ? '' : pts[k];
+    });
+
     // 2. توزيع الأرباح
     const sharing = rules.profitSharing || {};
     const mode = sharing.mode || 'equal';
@@ -3942,6 +3972,19 @@ window.saveStaffRulesFromModal = async function () {
             vip_default: parseFloat(document.getElementById('rule_comm_vip_default')?.value) || 0
         };
 
+        // نقاط المبيعات: السيرفرات والمشغلات لازم رقم، وVIP تنفع فاضية (المدة لا تُباع)
+        const points = {};
+        Object.keys(window.DEFAULT_STAFF_RULES.points).forEach(k => {
+            const input = document.getElementById('rule_pts_' + k);
+            const n = input ? parseFloat(input.value) : NaN;
+            if (!(n > 0) && k.indexOf('vip') !== 0) {
+                window.switchStaffRulesTab('tabPoints');
+                if (input) input.focus();
+                throw new Error('نقاط السيرفرات والمشغلات لازم تكون أكبر من صفر');
+            }
+            points[k] = n > 0 ? n : null;
+        });
+
         // 2. قراءة المناديب
         const mode = document.getElementById('rule_profit_mode')?.value || 'equal';
         const eligibleStaff = [];
@@ -3993,6 +4036,7 @@ window.saveStaffRulesFromModal = async function () {
             transfers: transfers,
             companyDefaults: companyDefaults,
             weekCycle: weekCycle,
+            points: points,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
             updatedBy: 'admin'
         };

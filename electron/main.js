@@ -228,6 +228,7 @@ if (!gotTheLock) {
 
     // تنزيل الأفلام والحلقات للمشاهدة بدون إنترنت (electron/downloads.js)
     require('./downloads').init(ipcMain, () => mainWindow);
+    require('./player-extras').init(ipcMain, app, () => mainWindow);
 
     // IPC listener for toggling fullscreen on Windows (removes top titlebar and covers taskbar)
     ipcMain.on('set-fullscreen', (event, enabled) => {

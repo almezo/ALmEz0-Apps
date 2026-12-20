@@ -423,6 +423,9 @@ exports.weeklyProfitRollover = onSchedule({ schedule: "1 0 * * *", timeZone: "Af
 // تلقائياً مع نسخة كاملة من العملية ومن حذفها، في سجل النشاط الذي تعرضه صفحة الأمان.
 const { onDocumentDeletedWithAuthContext } = require("firebase-functions/v2/firestore");
 
+// إلغاء عملية قبل آخر إقفال للحساب: يُطرح مبلغها من الرصيد الأساسي (ledger.js)
+exports.adjustClosedLedgerOnDelete = require("./ledger")({ logger, logPurgeAt }).adjustClosedLedgerOnDelete;
+
 exports.logTransactionDeleted = onDocumentDeletedWithAuthContext("transactions/{transactionId}", async (event) => {
     const data = event.data ? event.data.data() : null;
     if (!data) return;

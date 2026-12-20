@@ -52,8 +52,18 @@ public final class DeviceModeDialog {
         cardTouch.setOnClickListener(v -> select(a, d, store, "touch", "تم تفعيل نمط اللمس (هاتف / تابلت)"));
         cardTv.setOnClickListener(v -> select(a, d, store, "tv", "تم تفعيل نمط التلفزيون (ريموت كنترول)"));
 
+        Button auto = d.findViewById(R.id.card_mode_auto);
+        BaseActivity.applyFocusScale(auto, 1.04f);
+        if (!Store.hasChosenDeviceMode(a)) auto.setText("✓ تلقائي حسب الجهاز");
+        auto.setOnClickListener(v -> {
+            store.putString("device_mode", null);
+            d.dismiss();
+            Ui.toast(a, "تم تفعيل التعرّف التلقائي");
+            a.recreate();
+        });
         d.show();
-        if ("tv".equals(currentMode)) cardTv.requestFocus();
+        if (!Store.hasChosenDeviceMode(a)) auto.requestFocus();
+        else if ("tv".equals(currentMode)) cardTv.requestFocus();
         else cardTouch.requestFocus();
     }
 

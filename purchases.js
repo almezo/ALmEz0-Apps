@@ -18,24 +18,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return String(str == null ? '' : str).replace(/'/g, "\\'").replace(/"/g, '&quot;');
     }
 
+    window.mzPanelGate.start();
     auth.onAuthStateChanged(async (user) => {
         if (!user) {
             // لا نطرد فوراً: الجلسة قد تكون في طريقها للاستعادة (انظر mzWhenNoUser في firebase-config.js)
-            if (typeof window.mzWhenNoUser === 'function') window.mzWhenNoUser(() => window.location.replace('index.html'));
-            else window.location.replace('index.html');
+            window.mzPanelGate.noUser();
             return;
         }
-        let isAdmin = (user.uid === ADMIN_UID);
-        if (!isAdmin) {
-            try {
-                const adminDoc = await db.collection('admins').doc(user.uid).get();
-                isAdmin = adminDoc.exists;
-            } catch (e) { isAdmin = false; }
-        }
+        const isAdmin = await window.mzPanelGate.isAdmin(user.uid);
+        if (isAdmin === null) { window.mzPanelGate.offline(); return; } // تعثّر اتصال، لا رفض صلاحية
         if (!isAdmin) {
             window.location.replace('index.html');
             return;
         }
+        window.mzPanelGate.open();
         mainContent.style.display = 'block';
         fetchProductsForDropdown();
         listenToInventory();

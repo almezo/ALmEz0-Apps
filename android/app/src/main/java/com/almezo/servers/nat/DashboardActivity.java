@@ -473,6 +473,7 @@ public class DashboardActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         if (nav != null) nav.start();
+        ThemeGallery.apply(this);
         ui.removeCallbacks(statusTicker);
         ui.post(statusTicker);
         Models.Account now = store.active();

@@ -5,6 +5,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <link rel="stylesheet" href="player-extras.css?v=1">
     <script src="keyboard-fit.js?v=1"></script>
     <title>ALmEz0 Player | مشغل الميزو</title>
     <link rel="icon" type="image/png" sizes="192x192" href="photo/logo-192.png" />
@@ -24,13 +25,13 @@
     <!-- Screen Intelligence & App Bridge for Mobile & Desktop -->
     <script src="screen-adapter.js?v=4071.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4115.0"></script>
+    <script src="app-bridge.js?v=4116.0"></script>
     <!-- Firebase SDK & Security Tracker -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
-    <script src="firebase-config.js?v=4107.0"></script>
+    <script src="firebase-config.js?v=4109.0"></script>
     <script>
         // قفل مقياس العرض ومنع التكبير تلقائياً مع التوافق الكامل مع معايير HTML5
         (function enforceFixedScale() {
@@ -240,10 +241,7 @@
                         <i class="fas fa-layer-group"></i>
                         <span id="savedAccCountBadge" class="auth-circular-badge">0</span>
                     </button>
-                    <button type="button" onclick="openDeviceModeModal()" id="btnDeviceModeAuth" class="btn-auth-circular btn-auth-device" title="نمط الجهاز ونظام التحكم">
-                        <i class="fas fa-tv" id="authDeviceModeIcon"></i>
-                        <span id="authDeviceModeName" class="hidden">تلقائي</span>
-                    </button>
+                    <button type="button" id="authThemes" class="btn-auth-circular btn-auth-device" title="الثيمات" aria-label="الثيمات"><i class="fas fa-palette"></i></button>
                 </div>
                 <img alt="Player Logo" class="auth-logo"
                     onerror="this.onerror=null;this.src='photo/logo.png'" src="photo/logo.ico" />
@@ -318,9 +316,7 @@
             <div class="nav-center hidden"></div>
 
             <!-- المنتصف: الساعة والتاريخ -->
-            <div class="nav-center-time">
-                <span id="currentTime"></span>
-            </div>
+            <button id="mzClock" type="button" class="nav-center-time" title="الساعة والطقس"><span id="currentTime"></span><span id="mzWeather"></span></button>
 
             <!-- الجهة اليسرى: الأزرار متساوية الحجم وبترتيبك المطلوب -->
             <div class="nav-right">
@@ -334,11 +330,7 @@
                         title="قوائم التشغيل وتبديل السيرفر">
                         <i class="fas fa-layer-group"></i>
                     </button>
-                    <!-- زر نمط الجهاز والتحكم (تلفزيون / لمس / كمبيوتر) -->
-                    <button onclick="openDeviceModeModal()" class="nav-action-btn nav-btn-device-mode" id="navDeviceModeBtn"
-                        title="نمط الجهاز ونظام التحكم (تلفزيون / لمس / كمبيوتر)">
-                        <i class="fas fa-tv" id="navDeviceModeIcon"></i>
-                    </button>
+                    <button type="button" id="navThemes" class="nav-action-btn nav-btn-device-mode" title="الثيمات" aria-label="الثيمات"><i class="fas fa-palette"></i></button>
                     <!-- 3. زر معلومات الحساب (الملف الشخصي) -->
                     <button onclick="switchTab('profile', null)" class="nav-action-btn nav-btn-profile"
                         id="navProfileBtn" title="الملف الشخصي">
@@ -983,44 +975,14 @@
             <script src="vendor/mpegts.min.js"></script>
             <!-- Custom Logic -->
             <script src="player-lang.js?v=1.3"></script>
-            <script src="splayer.js?v=37.4"></script>
+            <script src="splayer.js?v=37.5"></script>
             <script src="downloads-ui.js?v=4109.0"></script>
             <script src="matches.js?v=1.1"></script>
             <!-- AlMeZ0 AI Assistant (Voice & Text Intelligence) -->
             <script src="ai-config.js?v=2.0"></script>
             <script src="ai-assistant.js?v=2.1"></script>
-            <!-- Display Time Script -->
+            <script src="player-extras.js?v=1"></script>
             <script>
-                function updateNavClock() {
-                    const now = new Date();
-                    let hours = now.getHours();
-                    const minutes = String(now.getMinutes()).padStart(2, '0');
-                    // صيغة الوقت تتبع لغة المشغل: مساءً/صباحاً بالعربية وPM/AM بالإنجليزية
-                    const isEn = !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish());
-                    const period = hours >= 12 ? (isEn ? 'PM' : 'مساءً') : (isEn ? 'AM' : 'صباحاً');
-                    hours = hours % 12;
-                    hours = hours ? hours : 12;
-                    const formattedHours = String(hours).padStart(2, '0');
-                    const time = `${formattedHours}:${minutes} ${period}`;
-
-                    const day = String(now.getDate()).padStart(2, '0');
-                    const month = String(now.getMonth() + 1).padStart(2, '0');
-                    const year = now.getFullYear();
-                    const date = `${day}/${month}/${year}`;
-
-                    const el = document.getElementById('currentTime');
-                    if (el) {
-                        el.innerHTML = `
-                    <div class="auto-style-36">
-                        <b class="auto-style-37">${time}</b>
-                        <span class="nav-date-text auto-style-38">${date}</span>
-                    </div>
-                `;
-                    }
-                }
-                updateNavClock();
-                setInterval(updateNavClock, 1000);
-
                 // Immediate Profile Data Renderer
                 function checkAndRenderProfile() {
                     try {

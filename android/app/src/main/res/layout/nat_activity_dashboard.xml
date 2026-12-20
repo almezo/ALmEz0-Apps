@@ -9,14 +9,14 @@
 
     <!-- خلفية الموقع (بوسترات أفلام) بتمويه خفيف وتعتيم قوي فوقها: أجواء سينمائية لا تنافس البطاقات.
          الصورة مُصغّرة ومموهة مسبقاً (67KB) فلا تثقل الأجهزة الضعيفة. -->
-    <ImageView
+    <ImageView android:id="@+id/theme_photo"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
         android:src="@drawable/nat_player_bg" />
 
-    <View
+    <View android:id="@+id/theme_shade"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/nat_player_bg_scrim" />

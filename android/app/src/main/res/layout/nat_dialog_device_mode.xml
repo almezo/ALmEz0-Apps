@@ -170,5 +170,6 @@
                     android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
+        <Button android:id="@+id/card_mode_auto" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="12dp" android:background="@drawable/nat_btn_watch" android:textColor="#ffffff" android:textSize="17sp" android:focusable="true" android:text="التعرّف التلقائي على الجهاز" />
     </LinearLayout>
 </FrameLayout>

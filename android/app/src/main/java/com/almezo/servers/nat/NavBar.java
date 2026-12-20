@@ -9,18 +9,18 @@ import android.widget.TextView;
 
 import com.almezo.servers.R;
 
-/** يربط الترويسة المشتركة: ساعة حية تتحدث كل ثانية، وأزرار الترويسة بتأثير التركيز الموحّد. */
+/** يربط الترويسة المشتركة: ساعة حية تتحدث كل دقيقة، وأزرار الترويسة بتأثير التركيز الموحّد. */
 public final class NavBar {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final WeatherPanel weather;
     private final TextView clock;
     private final TextView date;
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            clock.setText(Ui.clockText(clock.getContext()));
-            date.setText(Ui.dateText());
-            handler.postDelayed(this, 1000);
+            weather.render();
+            handler.postDelayed(this, 60100 - System.currentTimeMillis() % 60000);
         }
     };
 
@@ -29,6 +29,10 @@ public final class NavBar {
     public NavBar(Activity a) {
         clock = a.findViewById(R.id.nav_clock);
         date = a.findViewById(R.id.nav_date);
+        weather = new WeatherPanel(a, clock, date);
+        View time = a.findViewById(R.id.nav_time);
+        time.setBackground(PlayerPanel.outline(0x12101B25));
+        time.setOnClickListener(v -> weather.show());
         home = a.findViewById(R.id.nav_btn_home);
         accounts = a.findViewById(R.id.nav_btn_accounts);
         device = a.findViewById(R.id.nav_btn_device);
@@ -40,8 +44,8 @@ public final class NavBar {
             if (v != null) BaseActivity.applyFocusScale(v, 1.12f);
         }
         if (device != null) {
-            device.setImageResource(DeviceModeDialog.iconFor(a));
-            device.setOnClickListener(v -> DeviceModeDialog.show(a));
+            device.setImageResource(R.drawable.mz_palette);
+            device.setOnClickListener(v -> ThemeGallery.open(a));
         }
     }
 
@@ -61,10 +65,12 @@ public final class NavBar {
 
     public void start() {
         handler.removeCallbacks(tick);
+        weather.start();
         handler.post(tick);
     }
 
     public void stop() {
+        weather.stop();
         handler.removeCallbacks(tick);
     }
 }

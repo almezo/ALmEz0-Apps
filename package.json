@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.2.1",
+    "version": "2.2.2",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -56,6 +56,8 @@
             "manifest-ar.json",
             "manifest-en.json",
             "player.html",
+            "player-extras.*",
+            "player-data/**/*",
             "player-lang.js",
             "purchases.html",
             "purchases.js",
