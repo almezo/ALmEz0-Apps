@@ -57,6 +57,7 @@ public class DashboardActivity extends BaseActivity {
         setContentView(R.layout.nat_activity_dashboard);
 
         nav = new NavBar(this);
+        WeatherPanel.askOnce(this); // مدينة الطقس والأذان من موقع الجهاز، مش من خط النت
         DisplayPolicy.installSupport(this, findViewById(R.id.nav_brand));
         // زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل. زر الرجوع لا يذهب للموقع (ضغطتان للخروج).
         if (nav.home != null) {
@@ -501,4 +502,11 @@ public class DashboardActivity extends BaseActivity {
     }
 
 
+
+    @Override
+    public void onRequestPermissionsResult(int code, @androidx.annotation.NonNull String[] perms, @androidx.annotation.NonNull int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == WeatherPanel.LOCATION_REQUEST && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            WeatherPanel.granted(this);
+    }
 }

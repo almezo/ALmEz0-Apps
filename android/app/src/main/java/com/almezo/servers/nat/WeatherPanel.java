@@ -15,8 +15,10 @@ import java.util.zip.GZIPInputStream;
 import static com.almezo.servers.nat.PlayerPanel.*;
 
 /**
- * الساعة والطقس في الشريط العلوي ولوحة الطقس الكبيرة.
- * المدينة تتحدد وحدها أول مرة من عنوان الإنترنت (بلا GPS)، واللي يختارها الزبون بيده ما نلمسوهاش.
+ * الساعة والطقس في الشريط العلوي، ولوحة الطقس ومواقيت الصلاة.
+ * المدينة: موقع الجهاز أولاً (شبكة/واي فاي، يشتغل في الشاشات والبوكسات والتلفونات)، وإلا عنوان الإنترنت.
+ * عنوان النت في ليبيا يطلع طرابلس لأغلب المدن (الزاوية مثلاً)، فلمّا يتسمح بالموقع، المدينة التقريبية تتبدل وحدها.
+ * اللي يختارها الزبون بيده ما نلمسوهاش. الساعة 12 ساعة والحرارة مئوية دائماً (طلب المالك 21/12/2026).
  */
 final class WeatherPanel {
     private final Activity a;
@@ -47,7 +49,23 @@ final class WeatherPanel {
     void start(){running=true;prefs.registerOnSharedPreferenceChangeListener(listener);}
     void stop(){running=false;prefs.unregisterOnSharedPreferenceChangeListener(listener);}
     private String t(String ar,String other){return en?other:ar;}
-    private boolean on(String key){return prefs.getBoolean(key,false);}
+    /** إعدادات 24 ساعة / فهرنهايت / توقيت المدينة / إخفاء الطقس انشالت: القيم القديمة المحفوظة ما عادش تأثر */
+    private boolean on(String key){return false;}
+    private static volatile boolean deviceTried;
+    static final int LOCATION_REQUEST=7301;
+    /** مرة وحدة من الشاشة الرئيسية: نطلبو إذن الموقع (المدينة الصحيحة للطقس والأذان) */
+    static void askOnce(Activity a){
+        if(android.os.Build.VERSION.SDK_INT<23||allowed(a))return;
+        SharedPreferences p=a.getSharedPreferences("player-weather",0);
+        if(p.getBoolean("locAsked",false))return;
+        p.edit().putBoolean("locAsked",true).apply();
+        try{a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_REQUEST);}catch(Throwable ignored){}
+    }
+    /** الزبون سمح بالموقع: المدينة التقريبية تتبدل بمكانه الحقيقي */
+    static void granted(android.content.Context c){
+        deviceTried=false;
+        c.getSharedPreferences("player-weather",0).edit().putLong("locAt",System.currentTimeMillis()).apply();
+    }
     private JSONObject get(String key){
         try{return new JSONObject(prefs.getString(key,""));}catch(Exception e){return null;}
     }
@@ -112,6 +130,8 @@ final class WeatherPanel {
         place.setText(c!=null?town(c):finding?t("نحدد في مدينتك…","Finding your city…"):t("اختار مدينتك","Choose your city"));
         if(on("hide")&&panel==null)return;
         if(c==null){detect(null);return;}
+        // مدينة من عنوان النت (تقريبية) والجهاز يسمح بالموقع: نجرّبو الموقع الحقيقي مرة
+        if(c.optBoolean("approx")&&!deviceTried&&allowed(a)){deviceTried=true;detect(null,true);}
         if((w==null||now>w.optLong("until"))&&now>prefs.getLong("retry",0)){
             String id=key(c);
             if(pending.add(id))IO.execute(()->{
@@ -129,20 +149,23 @@ final class WeatherPanel {
         }
     }
     /** done = null في التحديد التلقائي؛ أو يُستدعى بالنتيجة لمّا يطلبه الزبون بنفسه. */
-    private void detect(Consumer<Boolean> done){
+    private void detect(Consumer<Boolean> done){detect(done,false);}
+    private void detect(Consumer<Boolean> done,boolean upgrade){
         if(done!=null){waiting=done;asked=prefs.getString("city","");} // لو فيه تحديد شغال، ننتظر نتيجته بدل ما نقولو فشل
-        if(finding||done==null&&System.currentTimeMillis()<nextTry)return;
+        if(finding||done==null&&!upgrade&&System.currentTimeMillis()<nextTry)return;
         finding=true;
         if(done==null)place.setText(t("نحدد في مدينتك…","Finding your city…"));
         IO.execute(()->{
             JSONObject found=null;
-            try{found=locate();}catch(Exception e){nextTry=System.currentTimeMillis()+900000;}
+            try{found=upgrade?device():locate();}catch(Exception e){if(!upgrade)nextTry=System.currentTimeMillis()+900000;}
             JSONObject c=found;
             a.runOnUiThread(()->{
                 finding=false;
                 Consumer<Boolean> answer=waiting;waiting=null;
                 // مدينة اختارها الزبون بيده أثناء الانتظار ما نبدلوهاش
-                if(c!=null&&(get("city")==null||answer!=null&&prefs.getString("city","").equals(asked)))save(c);else render();
+                JSONObject now=get("city");
+                boolean better=c!=null&&c.optBoolean("device")&&now!=null&&now.optBoolean("approx"); // موقع الجهاز يبدّل تخمين النت بس
+                if(c!=null&&(now==null||better||answer!=null&&prefs.getString("city","").equals(asked)))save(c);else render();
                 if(answer!=null)answer.accept(c!=null);
                 else if(panel!=null&&panel.isShowing())fill();
             });
@@ -150,13 +173,78 @@ final class WeatherPanel {
     }
     /** optString يرجّع كلمة "null" لو القيمة فاضية في الرد. */
     private static String value(JSONObject o,String k){return o.isNull(k)?"":o.optString(k);}
+    /** فيه إذن بالموقع (أندرويد 6+ يطلبه مرة من الشاشة الرئيسية) */
+    static boolean allowed(android.content.Context c){
+        return android.os.Build.VERSION.SDK_INT<23||c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
+                ||c.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
     private JSONObject locate()throws Exception{
+        try{JSONObject c=device();if(c!=null)return c;}catch(Exception ignored){}
+        return network();
+    }
+    /** موقع الجهاز: آخر موقع معروف (أقل من 3 ساعات)، وإلا طلب واحد ننتظروه 15 ثانية. null = ما فيش إذن أو ما فيش خدمة موقع */
+    @SuppressWarnings("MissingPermission")
+    private JSONObject device()throws Exception{
+        if(!allowed(a))return null;
+        android.location.LocationManager lm=(android.location.LocationManager)a.getSystemService(android.content.Context.LOCATION_SERVICE);
+        if(lm==null)return null;
+        List<String> providers=lm.getProviders(true);
+        android.location.Location best=null;
+        for(String p:providers){
+            try{
+                android.location.Location l=lm.getLastKnownLocation(p);
+                if(l!=null&&System.currentTimeMillis()-l.getTime()<3*3600_000L&&(best==null||l.getAccuracy()<best.getAccuracy()))best=l;
+            }catch(Exception ignored){}
+        }
+        if(best==null){
+            String p=providers.contains(android.location.LocationManager.NETWORK_PROVIDER)?android.location.LocationManager.NETWORK_PROVIDER
+                    :providers.contains("fused")?"fused" // بعض الأجهزة ما فيهاش غير موفّر جوجل المدمج
+                    :providers.contains(android.location.LocationManager.GPS_PROVIDER)?android.location.LocationManager.GPS_PROVIDER:null;
+            if(p==null)return null;
+            android.os.HandlerThread th=new android.os.HandlerThread("mz-locate");th.start();
+            java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+            android.location.Location[] got={null};
+            android.location.LocationListener l=new android.location.LocationListener(){
+                @Override public void onLocationChanged(android.location.Location x){got[0]=x;done.countDown();}
+                @Override public void onStatusChanged(String s,int i,android.os.Bundle b){}
+                @Override public void onProviderEnabled(String s){}
+                @Override public void onProviderDisabled(String s){done.countDown();}
+            };
+            try{
+                lm.requestSingleUpdate(p,l,th.getLooper());
+                done.await(15,java.util.concurrent.TimeUnit.SECONDS);
+            }finally{lm.removeUpdates(l);th.quitSafely();}
+            best=got[0];
+        }
+        if(best==null)return null;
+        return nearest(best.getLatitude(),best.getLongitude());
+    }
+    /** أقرب مدينة في قائمتنا (أسماء عربي/إنجليزي ومنطقة الوقت)، بإحداثيات الجهاز نفسها: المواقيت لمكانك بالضبط */
+    private JSONObject nearest(double lat,double lon)throws Exception{
+        if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180))return null;
+        double best=1.5;String[] row=null;
+        try(BufferedReader reader=cities()){
+            String line;
+            while((line=reader.readLine())!=null){
+                String[] r=line.split("\t");
+                double far=Math.hypot(Double.parseDouble(r[4])-lat,(Double.parseDouble(r[5])-lon)*Math.cos(Math.toRadians(lat)));
+                if(far<best){best=far;row=r;}
+            }
+        }
+        if(row==null)return null;
+        return new JSONObject().put("en",row[0]).put("ar",row[1]).put("country",row[2]).put("zone",row[3]).put("device",true)
+                .put("lat",Math.round(lat*100)/100d).put("lon",Math.round(lon*100)/100d);
+    }
+    private JSONObject network()throws Exception{
         JSONObject data=json(fetch("https://api.ipapi.is/",64000,null));
         JSONObject raw=data.has("location")?data.getJSONObject("location"):data;
         double lat=raw.getDouble(raw.has("latitude")?"latitude":"lat"),lon=raw.getDouble(raw.has("longitude")?"longitude":"lon");
         String name=value(raw,"city"),country=value(raw,"country_code");
         if(country.isEmpty())country=value(raw,"country");
         if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||name.isEmpty()||country.isEmpty())throw new IOException();
+        // الرد المجاني الجديد يعطي اسم الدولة («Libya») مش رمزها: الرمز من أقرب مدينة في قائمتنا
+        // (طريقة حساب المواقيت تختار حسب الرمز: LY = الهيئة المصرية)
+        if(!country.matches("[A-Z]{2}")){JSONObject n=nearest(lat,lon);if(n!=null)country=n.optString("country",country);}
         JSONObject c=new JSONObject().put("en",name).put("country",country).put("zone",value(raw,"timezone")).put("approx",true)
                 .put("lat",Math.round(lat*100)/100d).put("lon",Math.round(lon*100)/100d);
         // الخدمة تعطي الاسم بالإنجليزية: الاسم العربي من أقرب مدينة في قائمتنا المحلية
@@ -274,13 +362,15 @@ final class WeatherPanel {
         int focused=row.indexOfChild(row.getFocusedChild());
         row.removeAllViews();
         option(row,c==null?t("اختار المدينة","Choose city"):t("غيّر المدينة","Change city"),this::pick);
-        String[][] options={{"h24","24 ساعة","24-hour"},{"f","فهرنهايت","Fahrenheit"},{"cityTime","توقيت المدينة","City time"},{"hide","إخفاء الطقس","Hide weather"}};
-        for(String[] o:options)option(row,(on(o[0])?"✓ ":"")+t(o[1],o[2]),()->{
-            prefs.edit().putBoolean(o[0],!on(o[0])).apply();render();fill();
+        // تنبيه الأذان داخل المشغل: تكبير ونص (الافتراضي) ← نص بس ← مطفي
+        String mode=Prayer.mode(a);
+        option(row,t("تنبيه الأذان: ","Adhan alert: ")+("off".equals(mode)?t("مطفي","Off"):"text".equals(mode)?t("نص بس","Text only"):t("تكبير ونص","Takbir + text")),()->{
+            Prayer.setMode(a,"takbir".equals(mode)?"text":"text".equals(mode)?"off":"takbir");fill();
         });
+        prayers(d,c);
         if(focused>=0)row.getChildAt(focused).requestFocus();
         ((TextView)d.findViewById(R.id.wx_foot)).setText((w==null?"":(System.currentTimeMillis()>w.optLong("until")?t("بيانات محفوظة، آخر تحديث ","Saved data, updated "):t("آخر تحديث ","Updated "))+time(w.optLong("time"))+" · ")+
-                (c!=null&&c.optBoolean("approx")?t("المدينة تقريبية حسب خط النت · ","City is approximate, based on your connection · "):"")+"MET Norway (api.met.no) · GeoNames (geonames.org) · CC BY 4.0");
+                (c!=null&&c.optBoolean("approx")?t("المدينة تقريبية حسب خط النت، فعّل الموقع في الجهاز أو اختارها بيدك · ","City is approximate, based on your connection · "):"")+"MET Norway (api.met.no) · GeoNames (geonames.org) · CC BY 4.0");
     }
     private void forecast(NatDialog d,LinearLayout days,JSONObject w){
         ((ImageView)d.findViewById(R.id.wx_icon)).setImageDrawable(a.getDrawable((int)sky(w.optString("icon"))[0]).mutate()); // نسخة مستقلة عن أيقونة الشريط الصغيرة، وإلا تتكبر وتتشوه
@@ -323,6 +413,48 @@ final class WeatherPanel {
             bar.addView(line,new LinearLayout.LayoutParams(0,-1,size));
             bar.addView(new Space(a),new LinearLayout.LayoutParams(0,1,Math.max(0,1-before-size)));
             days.addView(v);
+        }
+    }
+    /** المواقيت الستة؛ الصلاة الجاية بلون ذهبي و«باقي» عليها */
+    private void prayers(NatDialog d,JSONObject c){
+        LinearLayout row=d.findViewById(R.id.wx_prayers);
+        TextView next=d.findViewById(R.id.wx_next);
+        row.removeAllViews();
+        long now=System.currentTimeMillis();
+        long[] t=c==null?null:Prayer.times(c.optDouble("lat"),c.optDouble("lon"),c.optString("country"),now);
+        row.setVisibility(t==null?View.GONE:View.VISIBLE);next.setVisibility(row.getVisibility());
+        if(t==null)return;
+        // الجاية: أول أذان بعد الآن (اليوم أو بكرة بالتقويم)؛ لو مش اليوم ما نلوّنوش مربع اليوم
+        long[] up=Prayer.next(c.optDouble("lat"),c.optDouble("lon"),c.optString("country"),now);
+        int coming=up!=null&&up[1]==t[(int)up[0]]?(int)up[0]:-1;
+        String head=t("🕌  مواقيت الصلاة في "+town(c),"🕌  Prayer times in "+town(c));
+        if(up!=null){
+            String name=en?Prayer.EN[(int)up[0]]:Prayer.AR[(int)up[0]];
+            long left=Math.max(0,up[1]-now)/60000;
+            String rest=left>=60?String.format(Locale.US,"%d:%02d",left/60,left%60):left+t(" دقيقة"," min");
+            head+=t("  ·  الجاية "+name+" بعد "+rest,"  ·  Next: "+name+" in "+rest);
+        }
+        next.setText(head);
+        for(int i=0;i<6;i++){
+            LinearLayout box=new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);box.setGravity(android.view.Gravity.CENTER);
+            boolean on=i==coming;
+            if(on){GradientDrawable g=new GradientDrawable();g.setColor(0x33FFD36B);g.setCornerRadius(dp(14));g.setStroke(dp(2),0xFFFFD36B);box.setBackground(g);}
+            box.setPadding(0,dp(6),0,dp(6));
+            String[] texts={en?Prayer.EN[i]:Prayer.AR[i],t[i]==Long.MIN_VALUE?"--":time(t[i])};
+            for(int k=0;k<2;k++){
+                int st=k==0?R.style.NatText:R.style.NatText_ExtraBold;
+                TextView v=new TextView(new ContextThemeWrapper(a,st),null,0,st);
+                Ui.font(v,k==0?R.font.tajawal_bold:R.font.tajawal_extrabold);
+                v.setText(texts[k]);v.setGravity(android.view.Gravity.CENTER);v.setSingleLine(true);
+                v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,dp(k==0?17:24));
+                v.setTextColor(on?0xFFFFE7A8:k==0?0xFFCFE0F2:0xFFFFFFFF);
+                if(k==1)v.setTextDirection(View.TEXT_DIRECTION_LTR);
+                box.addView(v);
+            }
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);
+            p.setMargins(dp(6),0,dp(6),0);
+            row.addView(box,p);
         }
     }
     private void fact(LinearLayout row,String value,String label){
@@ -389,6 +521,9 @@ final class WeatherPanel {
         field.setOnEditorActionListener((v,action,e)->{search.run();return true;});
         p.button(controls,t("بحث","Search"),true,search);
         p.button(controls,t("حدد مدينتي تلقائياً","Detect my city"),false,()->{
+            if(android.os.Build.VERSION.SDK_INT>=23&&!allowed(a)){
+                try{a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_REQUEST);}catch(Throwable ignored){}
+            }
             p.message(t("نحدد في مدينتك…","Finding your city…"));
             detect(ok->{
                 if(!p.active())return;
@@ -397,7 +532,7 @@ final class WeatherPanel {
             });
         });
         p.content.addView(results);
-        p.text(p.content,t("التحديد التلقائي تقريبي حسب عنوان الإنترنت، ومن غير GPS: خدمة ipapi.is تعطينا المدينة، وخدمة MET Norway تعطينا الطقس.","Detection is approximate, based on your internet address, without GPS: ipapi.is provides the city and MET Norway the weather."),14,0xffb4c7da,false);
+        p.text(p.content,t("التحديد التلقائي من موقع الجهاز (لو مسموح)، وإلا تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.","Detection uses the device location when allowed, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city."),14,0xffb4c7da,false);
         p.show();
     }
 }

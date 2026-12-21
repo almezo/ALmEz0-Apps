@@ -77,6 +77,10 @@ public final class CodecInfo {
             case PlaybackException.ERROR_CODE_DECODING_FAILED:
             case PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES:
             case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED:
+            // مخرج الصوت في الجهاز رفض الصوت (مثلاً 6 قنوات): كان يتحسب خطأ سيرفر ويجرّب امتدادات ثانية
+            case PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED:
+            case PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED:
+            case 5003: // AUDIO_TRACK_OFFLOAD_WRITE_FAILED
                 return true;
             default:
                 return false;

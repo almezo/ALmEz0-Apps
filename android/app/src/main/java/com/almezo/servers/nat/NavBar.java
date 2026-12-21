@@ -42,6 +42,7 @@ public final class NavBar {
             device.setImageResource(R.drawable.mz_palette);
             device.setOnClickListener(v -> ThemeGallery.open(a));
         }
+        ThemeGallery.paintButtons(a); // الأصلي والكلاسيكي: كل زر بلونه القديم
     }
 
     /** وضع الشاشات الداخلية: زر رجوع واحد بدل أزرار لوحة التحكم، كما في ترويسة شاشة البث بالويب. */

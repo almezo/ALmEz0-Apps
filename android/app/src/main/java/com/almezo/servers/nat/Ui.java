@@ -279,6 +279,13 @@ public final class Ui {
         else if (topDialog != null && topDialog.get() == d) topDialog = null;
     }
 
+    /** النافذة اللي فوق: النافذة المنبثقة الظاهرة لو فيه (لوحة الطقس، الثيمات...) وإلا نافذة الشاشة */
+    static android.view.Window topWindow(android.app.Activity a) {
+        android.app.Dialog dlg = topDialog != null ? topDialog.get() : null;
+        if (dlg != null && dlg.isShowing() && dlg.getWindow() != null) return dlg.getWindow();
+        return a.getWindow();
+    }
+
     private static android.app.Activity activityOf(Context ctx) {
         while (ctx instanceof android.content.ContextWrapper) {
             if (ctx instanceof android.app.Activity) return (android.app.Activity) ctx;

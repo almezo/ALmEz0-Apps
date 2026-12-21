@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- زر الإشعارات: نفس لون الموقع وبرنامج الكمبيوتر (.mz-notif-fab: تدرج أحمر وحد أبيض)، وإطار أوضح عند التركيز بالريموت -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <gradient android:angle="315" android:startColor="#FFEF4444" android:endColor="#FFB91C1C" />
+            <stroke android:width="3dp" android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <gradient android:angle="315" android:startColor="#FFEF4444" android:endColor="#FFB91C1C" />
+            <stroke android:width="1.5dp" android:color="#D9FFFFFF" />
+        </shape>
+    </item>
+</selector>

@@ -29,10 +29,21 @@ import static com.almezo.servers.nat.PlayerPanel.*;
  */
 final class ThemeGallery {
     private static final String DEFAULTS="file:///android_asset/public/photo/player/";
+    /** «الكلاسيكي»: شكل الميزو قبل 2.2.3 بالضبط (خلفية البوسترات، بطاقات أحمر/أسود/أخضر، أزرار ملوّنة). داخل التطبيق بلا تنزيل */
+    static final String CLASSIC_ID="mz-classic";
+    private static final String CLASSIC_BG="file:///android_asset/public/photo/player-bg.jpg";
+    private static final int[] CLASSIC_CARDS={R.drawable.nat_card_live,R.drawable.nat_card_movies,R.drawable.nat_card_series};
+    private static JSONObject classic(){
+        try{
+            return new JSONObject().put("id",CLASSIC_ID).put("name","الكلاسيكي").put("en","Classic")
+                    .put("note","ألوان الميزو الأولى: بطاقات ملوّنة وخلفية البوسترات").put("noteEn","The first ALmEz0 colors: colored cards and the poster background");
+        }catch(JSONException e){return null;}
+    }
+    static boolean isClassic(JSONObject t){return t!=null&&CLASSIC_ID.equals(t.optString("id"));}
     private static final String[] CARDS={"live","movie","series"};
     private static final int ACCENT=0xffc01f3c;
     private static final String[][] TABS={{"all","الكل","All"},{"sport","الأندية","Clubs"},{"movie","الأفلام","Movies"},
-            {"series","المسلسلات","Series"},{"design","أماكن","Places"},{"star","المفضلة","Favorites"}};
+            {"series","المسلسلات","Series"},{"design","أماكن","Places"},{"nature","طبيعة","Nature"},{"star","المفضلة","Favorites"}};
 
     // ------------------------------------------------------------ الثيم على الشاشات
     private static SharedPreferences prefs(Activity a){return a.getSharedPreferences("player-themes",0);}
@@ -40,6 +51,7 @@ final class ThemeGallery {
     private static JSONObject active(Activity a){
         try{
             JSONObject t=new JSONObject(prefs(a).getString("active",""));
+            if(isClassic(t))return classic();
             List<JSONObject> parts=ThemeStore.parts(t,t.optBoolean("small"));
             if(t.optJSONObject("cards")==null||parts.size()<4)return null;
             ThemeStore store=new ThemeStore(a);
@@ -59,14 +71,19 @@ final class ThemeGallery {
         if(photo==null)return;
         boolean dash=a instanceof DashboardActivity;
         JSONObject t=active(a);
+        boolean classic=isClassic(t);
+        paintButtons(a,t==null||classic);
         ThemeStore store=new ThemeStore(a);
-        List<JSONObject> parts=t==null?null:ThemeStore.parts(t,t.optBoolean("small"));
-        String key=t==null?"default":t.optString("id")+t.optBoolean("small")+parts.get(0).optString("id");
+        List<JSONObject> parts=t==null||classic?null:ThemeStore.parts(t,t.optBoolean("small"));
+        String key=t==null?"default":classic?CLASSIC_ID:t.optString("id")+t.optBoolean("small")+parts.get(0).optString("id");
         // onResume يتكرر مع كل رجوع للشاشة: لا نعيد تحميل نفس الصور
         if(key.equals(photo.getTag(R.id.theme_photo)))return;
         photo.setTag(R.id.theme_photo,key);
-        a.findViewById(R.id.theme_shade).setVisibility(dash||t!=null?View.VISIBLE:View.GONE);
-        if(t!=null)load(a,photo,store.file(parts.get(0)),0);
+        View shade=a.findViewById(R.id.theme_shade);
+        shade.setVisibility(dash||t!=null?View.VISIBLE:View.GONE);
+        if(dash)shade.setBackgroundResource(classic?R.drawable.nat_player_bg_scrim:R.drawable.nat_home_shade);
+        if(classic)load(a,photo,CLASSIC_BG,0);
+        else if(t!=null)load(a,photo,store.file(parts.get(0)),0);
         else if(dash)load(a,photo,DEFAULTS+"bg.webp",0);
         else{Glide.with(a).clear(photo);photo.setImageDrawable(null);}
         if(!dash)return;
@@ -75,16 +92,67 @@ final class ThemeGallery {
         int[] ids={R.id.card_live,R.id.card_movies,R.id.card_series};
         for(int i=0;i<3;i++){
             View card=a.findViewById(ids[i]);
+            ImageView pic=card.findViewById(R.id.card_photo),icon=card.findViewById(R.id.card_icon);
+            pic.setVisibility(classic?View.GONE:View.VISIBLE);
+            card.findViewById(R.id.card_shade).setVisibility(classic?View.GONE:View.VISIBLE);
+            if(classic){
+                // البطاقة الملوّنة القديمة: التدرّج هو الخلفية، والأيقونة كبيرة بلا مربع
+                Glide.with(a).clear(pic);pic.setImageDrawable(null);
+                card.setBackgroundResource(CLASSIC_CARDS[i]);
+                icon.setBackground(null);
+                int pad=Math.round(4*density);icon.setPadding(pad,pad,pad,pad);
+                continue;
+            }
+            card.setBackgroundResource(R.drawable.nat_card_base);
+            int pad=Math.round(15*density);icon.setPadding(pad,pad,pad,pad);
             Object model=t==null?DEFAULTS+CARDS[i]+".webp":store.file(parts.get(i+1));
-            load(a,card.findViewById(R.id.card_photo),model,Math.round(24*density));
+            load(a,pic,model,Math.round(24*density));
             GradientDrawable chip=new GradientDrawable();
             chip.setColor(accent);chip.setCornerRadius(18*density);
-            card.findViewById(R.id.card_icon).setBackground(chip);
+            icon.setBackground(chip);
         }
         ImageView badge=a.findViewById(R.id.theme_badge);
         JSONObject logo=t==null?null:t.optJSONObject("logo");
         badge.setVisibility(logo==null?View.GONE:View.VISIBLE);
         if(logo!=null)Glide.with(a).load(store.file(logo)).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().into(badge);
+    }
+    /**
+     * الأصلي والكلاسيكي: كل زر بلونه (هوية الميزو من الأول، طلب المالك 21/12/2026). باقي الثيمات: أزرار موحّدة
+     * غامقة والمختار أبيض. يتنادى من الترويسة في كل شاشة ومن apply لمّا الثيم يتبدّل.
+     */
+    static void paintButtons(Activity a,boolean colorful){
+        android.content.res.ColorStateList onPill=a.getResources().getColorStateList(R.color.nat_on_pill);
+        Object[][] nav={{R.id.nav_btn_home,R.drawable.nat_nav_btn_home,R.color.nat_nav_home},{R.id.nav_btn_accounts,R.drawable.nat_nav_btn_accounts,R.color.nat_nav_accounts},
+                {R.id.nav_btn_downloads,R.drawable.nat_nav_btn_downloads,0xFFFFFFFF},{R.id.nav_btn_device,R.drawable.nat_nav_btn_device,0xFF8B5CF6},
+                {R.id.nav_btn_profile,R.drawable.nat_nav_btn_profile,R.color.nat_nav_profile},{R.id.nav_btn_logout,R.drawable.nat_nav_btn_logout,R.color.nat_nav_logout},
+                {R.id.nav_btn_back,R.drawable.nat_nav_btn_home,R.color.nat_nav_home}};
+        for(Object[] b:nav){
+            View v=a.findViewById((Integer)b[0]);
+            if(!(v instanceof ImageView))continue;
+            int c=(Integer)b[2];
+            v.setBackgroundResource(colorful?(Integer)b[1]:R.drawable.nat_pill);
+            androidx.core.widget.ImageViewCompat.setImageTintList((ImageView)v,!colorful?onPill:
+                    android.content.res.ColorStateList.valueOf((c>>>24)==0xFF?c:a.getResources().getColor(c)));
+        }
+        int[][] dash={{R.id.dash_btn_ai,R.drawable.nat_btn_ai},{R.id.dash_btn_notif,R.drawable.nat_btn_notif},{R.id.dash_btn_speed,R.drawable.nat_btn_speed},
+                {R.id.dash_btn_feedback,R.drawable.nat_btn_feedback},{R.id.dash_btn_lang,R.drawable.nat_btn_lang}};
+        android.content.res.ColorStateList white=android.content.res.ColorStateList.valueOf(Color.WHITE);
+        for(int[] b:dash){
+            View v=a.findViewById(b[0]);
+            if(!(v instanceof ViewGroup))continue;
+            v.setBackgroundResource(colorful?b[1]:R.drawable.nat_pill);
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){
+                View c=g.getChildAt(i);
+                if(c.getId()==R.id.dash_notif_badge||b[0]==R.id.dash_btn_feedback)continue; // العدّاد بلونه، وأيقونة «رأيك يهمنا» ملوّنة من نفسها
+                if(c instanceof TextView)((TextView)c).setTextColor(colorful?white:onPill);
+                else if(c instanceof ImageView)androidx.core.widget.ImageViewCompat.setImageTintList((ImageView)c,colorful?white:onPill);
+            }
+        }
+    }
+    static void paintButtons(Activity a){
+        JSONObject t=active(a);
+        paintButtons(a,t==null||isClassic(t));
     }
     private static int color(JSONObject t){
         try{return Color.parseColor(t.optString("accent"));}catch(Exception e){return ACCENT;}
@@ -125,6 +193,7 @@ final class ThemeGallery {
     }
     private String kind(JSONObject t){
         if(current(t))return tr("الحالي","Current");
+        if(isClassic(t))return tr("من الميزو","By ALmEz0");
         if(t!=null)for(String[] tab:TABS)if(tab[0].equals(t.optString("group")))return tr(tab[1],tab[2]);
         return tr("الأصلي","Original");
     }
@@ -149,7 +218,7 @@ final class ThemeGallery {
         d.show();
         w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
         try{items.addAll(list(store.catalog(false)));}catch(Exception e){status.setText(tr("تعذّر فتح المكتبة","Library unavailable"));}
-        JSONObject now=null;
+        JSONObject now=isClassic(active(a))?classicT:null; // الكلاسيكي مفعّل: يفتح عليه مش على الأصلي
         for(JSONObject t:items)if(current(t))now=t;
         tabs();render();select(now);use.requestFocus();
         rail.scrollToPosition(Math.max(0,shown.indexOf(now)-1));
@@ -162,7 +231,7 @@ final class ThemeGallery {
                     if(!marks(fresh).equals(marks(items))){
                         items.clear();items.addAll(fresh);
                         boolean inRail=rail.hasFocus();
-                        JSONObject keep=null;
+                        JSONObject keep=isClassic(sel)?classicT:null;
                         for(JSONObject t:items)if(id(t).equals(id(sel)))keep=t;
                         render();picked=false;select(keep);
                         if(inRail){ // القائمة انبنت من جديد: نرجّعو التركيز لنفس المصغّرة
@@ -206,9 +275,12 @@ final class ThemeGallery {
         }
     }
     /** شريط المصغّرات حسب التبويب المفتوح. */
+    /** نسخة وحدة من الكلاسيكي في المعرض: البحث عنه في الشريط (indexOf) يلقاه */
+    private final JSONObject classicT=classic();
     private void render(){
         shown.clear();
-        if(group.equals("all"))shown.add(null);
+        if(group.equals("all")){shown.add(null);shown.add(classicT);}
+        else if(group.equals("star")&&starred(classicT))shown.add(classicT);
         for(JSONObject t:items)if(group.equals("all")||group.equals(t.optString("group"))||group.equals("star")&&starred(t))shown.add(t);
         tiles.notifyDataSetChanged();
         for(int i=0;i<tabs.getChildCount();i++){
@@ -226,6 +298,7 @@ final class ThemeGallery {
         use.setText(current(sel)?tr("هذا ثيمك الحالي","Current theme"):size==0?tr("استعمل الثيم","Use theme"):
                 tr("نزّل واستعمل","Download & use")+" · "+(size<1000*1024?(size+1023)/1024+" KB":String.format(Locale.US,"%.1f MB",size/1048576f)));
         star.setVisibility(sel==null?View.GONE:View.VISIBLE);
+        if(isClassic(sel)&&size==0&&!current(sel))use.setText(tr("استعمل الثيم","Use theme"));
         star.setText(starred(sel)?tr("★ في المفضلة","★ Favorite"):tr("☆ للمفضلة","☆ Favorite"));
     }
     /** الخلفية الكبيرة: لون ناعم من المصغّرة فوراً، ثم الصورة الواضحة لمّا يثبت الاختيار. */
@@ -237,6 +310,7 @@ final class ThemeGallery {
         ui.removeCallbacksAndMessages(null);
         ui.postDelayed(()->{
             if(t==null){sharp(DEFAULTS+"bg.webp");return;}
+            if(isClassic(t)){sharp(CLASSIC_BG);return;}
             JSONObject want=ThemeStore.parts(t,lite).get(0),pic=store.present(want)?want:ThemeStore.parts(t,true).get(0);
             IO.execute(()->{
                 try{store.download(pic);}catch(Exception e){return;}
@@ -250,6 +324,7 @@ final class ThemeGallery {
     }
     private Object thumb(JSONObject t){
         if(t==null)return DEFAULTS+"thumb.webp";
+        if(isClassic(t))return DEFAULTS+"classic.webp";
         JSONObject p=t.optJSONObject("thumb");
         return store.bundled(p)?"file:///android_asset/thumbs/"+p.optString("id")+".webp":store.file(p);
     }

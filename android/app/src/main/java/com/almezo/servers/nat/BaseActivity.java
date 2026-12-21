@@ -123,6 +123,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         super.onResume();
         BroadcastNotifier.setAppForeground(true);
         InAppBanner.attach(this);
+        Prayer.attach(this);
         // إشعارات المدير تصل والمستخدم داخل المشغل الأصلي أيضاً، لا في صفحة الويب وحدها
         BroadcastNotifier.checkAsync(this);
         BroadcastNotifier.schedule(this);
@@ -159,6 +160,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         super.onPause();
         BroadcastNotifier.setAppForeground(false);
         InAppBanner.detach(this);
+        Prayer.detach(this);
     }
 
     @Override

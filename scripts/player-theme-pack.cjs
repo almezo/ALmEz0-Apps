@@ -38,7 +38,7 @@ async function pack() {
     for(const t of input) {
         ensure(/^[a-z0-9-]{1,32}$/.test(t.id)&&!ids.has(t.id)&&t.id!=='default','Duplicate / invalid id');
         ids.add(t.id);
-        ensure(['design','sport','movie','series'].includes(t.group)&&t.name.length<=48&&t.en.length<=48&&t.note.length<150&&t.noteEn.length<150,'Check title');
+        ensure(['design','sport','movie','series','nature'].includes(t.group)&&t.name.length<=48&&t.en.length<=48&&t.note.length<150&&t.noteEn.length<150,'Check title');
         ensure(/^#[\da-f]{6}$/i.test(t.accent),'Check accent');
         ensure(t.credits.length&&t.credits.every(c=>c.license&&c.source&&c.artist),'Missing credit '+t.id);
         const file=k=>path.join(src,t.id+'-'+k+'.jpg'), cards={full:[],lite:[]};

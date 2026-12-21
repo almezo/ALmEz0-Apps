@@ -40,8 +40,19 @@ async function request(url, max) {
 async function locate() {
     const raw = JSON.parse((await request('https://api.ipapi.is/',64000)).body);
     const d=raw.location||raw;
-    const lat=d.latitude??d.lat, lon=d.longitude??d.lon, country=d.country_code||d.country;
+    const lat=d.latitude??d.lat, lon=d.longitude??d.lon;
+    let country=d.country_code||d.country;
     if(!d.city || !country || !Number.isFinite(lat) || !Number.isFinite(lon)) throw Error('location');
+    // الرد المجاني الجديد يعطي اسم الدولة («Libya») مش رمزها: الرمز من أقرب مدينة في قائمتنا
+    // (طريقة حساب المواقيت تختار حسب الرمز: LY = الهيئة المصرية)
+    if(!/^[A-Z]{2}$/.test(country)) {
+        let near=1.5;
+        for(const row of await cities()) {
+            const [,,c,,a,b]=row.split('\t');
+            const far=Math.hypot(a-lat,(b-lon)*Math.cos(lat*Math.PI/180));
+            if(far<near){near=far;country=c}
+        }
+    }
     const city={en:String(d.city).slice(0,60),country:String(country).slice(0,40),zone:d.timezone||'',
         lat:+lat.toFixed(2),lon:+lon.toFixed(2)};
     // الخدمة تعطي الاسم بالإنجليزية: نأخذ الاسم العربي من أقرب مدينة في قائمتنا المحلية
@@ -53,6 +64,31 @@ async function locate() {
         if(far<score){score=far;best={ar,zone}}
     }
     return best?{...city,ar:best.ar,zone:city.zone||best.zone}:city;
+}
+// موقع الجهاز من خدمة الموقع في ويندوز (واي فاي/GPS) قبل عنوان الإنترنت: النت في ليبيا يقول طرابلس لأغلب المدن.
+// تشتغل لو «خدمات الموقع» و«السماح لتطبيقات سطح المكتب» مفعّلين في ويندوز؛ غير هكي ترجع null بهدوء
+function windowsPosition() {
+    if(process.platform!=='win32') return Promise.resolve(null);
+    const ps="Add-Type -AssemblyName System.Device;$w=New-Object System.Device.Location.GeoCoordinateWatcher('Default');"+
+        "$null=$w.TryStart($false,[TimeSpan]::FromSeconds(12));$c=$w.Position.Location;"+
+        "if($c -and -not $c.IsUnknown){[string]::Format([Globalization.CultureInfo]::InvariantCulture,'{0},{1}',$c.Latitude,$c.Longitude)}";
+    return new Promise(done=>require('node:child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],
+        {timeout:20000,windowsHide:true},(e,out)=>{
+            const m=/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(String(out||'').trim());
+            done(m&&Math.abs(+m[1])<=90&&Math.abs(+m[2])<=180?{lat:+m[1],lon:+m[2]}:null);
+        }));
+}
+// أقرب مدينة في قائمتنا لإحداثيات الجهاز (الأسماء والمنطقة)، والإحداثيات نفسها للطقس والمواقيت
+async function device() {
+    const p=await windowsPosition();
+    if(!p) return null;
+    let best=null,score=1.5;
+    for(const row of await cities()) {
+        const [en,ar,country,zone,a,b]=row.split('\t');
+        const far=Math.hypot(a-p.lat,(b-p.lon)*Math.cos(p.lat*Math.PI/180));
+        if(far<score){score=far;best={en,ar,country,zone}}
+    }
+    return best&&{...best,lat:+p.lat.toFixed(2),lon:+p.lon.toFixed(2),device:true};
 }
 async function forecast(city) {
     if(!(Number.isFinite(city.lat)&&Number.isFinite(city.lon)&&Math.abs(city.lat)<=90&&Math.abs(city.lon)<=180)) throw Error('city');
@@ -129,7 +165,8 @@ function service(dir,local) {
     return async(op,arg)=>{
         if(op==='cities') return search(arg);
         if(op==='weather') return forecast(arg);
-        if(op==='auto') return locate();
+        if(op==='auto') return await device().catch(()=>null)||locate();
+        if(op==='device') return device();
         if(op==='catalog') return catalog(arg===true);
         if(op==='installed') return (await fs.readdir(dir).catch(()=>[])).filter(x=>hash.test(x));
         if(typeof arg!=='string'||!hash.test(arg)) throw Error('asset');
@@ -160,7 +197,9 @@ function init(ipc,app,getWindow) {
     ipc.handle('player-extras',async(event,op,arg)=>{
         if(event.sender!==getWindow()?.webContents || event.senderFrame!==event.sender.mainFrame ||
             page(event.senderFrame.url)!==player) throw Error('player only');
+        // backgroundThrottling=false يخلي الصفحة «ظاهرة» حتى والنافذة مصغّرة: نسألو النافذة نفسها
+        if(op==='shown'){const w=getWindow();return !!w&&w.isVisible()&&!w.isMinimized()}
         return run(op,arg);
     });
 }
-module.exports={init,service,verify,search,forecast,locate};
+module.exports={init,service,verify,search,forecast,locate,device};

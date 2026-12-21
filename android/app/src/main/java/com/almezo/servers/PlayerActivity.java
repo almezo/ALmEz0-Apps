@@ -2022,10 +2022,11 @@ public class PlayerActivity extends AppCompatActivity {
             // البرمجية) ما دامت الإضافات البرمجية معطلة، وهذا مثبت هنا صراحة. نضيف "الرجوع لمُفكك
             // آخر" حتى إن فشل المفكك العتادي الأساسي في التهيئة (شائع مع HEVC/H265 على شرائح
             // Amlogic الاقتصادية مثل TX9 Pro) يُجرَّب مفكك عتادي بديل بدل ظهور خطأ تشغيل.
-            androidx.media3.exoplayer.DefaultRenderersFactory renderersFactory =
-                    new androidx.media3.exoplayer.DefaultRenderersFactory(this)
-                            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-                            .setEnableDecoderFallback(true);
+            // الصوت: مفكك الجهاز أولاً، وFFmpeg لأي صيغة صوت ما يقدرش عليها (AC3/EAC3/DTS، أو AAC 5.1 على
+            // بوكسات زي K55)، والتحويل لستيريو لما مخرج الصوت ما يقبلش الصوت المحيطي (nat.AudioFallback).
+            // الفيديو يبقى على مفككات الجهاز العتادية (البرمجي أبطأ من اللازم على البوكسات)
+            audioFallback = new com.almezo.servers.nat.AudioFallback(this);
+            androidx.media3.exoplayer.DefaultRenderersFactory renderersFactory = audioFallback.factory(this);
 
             player = new ExoPlayer.Builder(this, renderersFactory)
                     .setMediaSourceFactory(mediaSourceFactory)
@@ -2035,6 +2036,13 @@ public class PlayerActivity extends AppCompatActivity {
                     .setSeekForwardIncrementMs(10000)
                     .setSeekBackIncrementMs(10000)
                     .build();
+            // الصوت يمشي فعلاً بعد محاولة برمجي/ستيريو: وقتها بس الجهاز يتذكر الحل
+            player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+                @Override
+                public void onAudioPositionAdvancing(EventTime t, long playoutStartSystemTimeMs) {
+                    if (audioFallback != null) audioFallback.confirmWorking();
+                }
+            });
 
             // بلا أي سقف للدقة أو البت ريت: كل جهاز يشغّل أعلى جودة يوفرها السيرفر
             if (playerView != null) {
@@ -2161,6 +2169,8 @@ public class PlayerActivity extends AppCompatActivity {
                         boolean busy = isPanelBusy(httpCode(error));
                         // الملف وصل والجهاز هو اللي ما فكّش الصيغة: لا امتداد ثاني ولا رابط ثاني يصلحها
                         boolean device = !busy && com.almezo.servers.nat.CodecInfo.isDeviceError(error);
+                        // الصوت اللي تعالج (برمجي/ستيريو) ما يتسجلش سبب أول للفشل
+                        if (handleAudioFailure(error)) return;
                         if (firstWhy.isEmpty()) firstWhy = failureReason(error, busy, device);
                         if (device && retryDecoderOnce()) return;
 
@@ -2441,6 +2451,16 @@ public class PlayerActivity extends AppCompatActivity {
     /** سبب أول فشل: تجربة امتدادات ثانية تنتهي ديما بـ404 وتغطّي السبب الأصلي. */
     private String firstWhy = "";
     private boolean decoderRetried, pictureNoted, soundNoted;
+    private com.almezo.servers.nat.AudioFallback audioFallback;
+    /** وقت التكبير: صوت الفيلم ينزل للربع ويرجع بعده لنفس مستواه */
+    private float volumeBeforeDuck = -1f;
+    private final java.util.function.Consumer<Boolean> prayerDuck = on -> {
+        if (player == null) return;
+        if (on && volumeBeforeDuck < 0) { volumeBeforeDuck = player.getVolume(); player.setVolume(volumeBeforeDuck * 0.25f); }
+        else if (!on && volumeBeforeDuck >= 0) { player.setVolume(volumeBeforeDuck); volumeBeforeDuck = -1f; }
+    };
+    /** حنا اللي طفّينا الصوت (ما في حتى طريقة تشغّله): يرجع مع المحتوى الجاي */
+    private boolean audioOffByUs;
     private int noFrameSecs, playedSecs;
     /** بلا ولا صورة والملف واصل كذا ثانية = الجهاز ما يعرضش الفيديو (أطول لو الجهاز يعلن إنه يدعم الصيغة). */
     private static final int NO_PICTURE_SECS = 6, NO_PICTURE_SURE_SECS = 15;
@@ -2451,6 +2471,12 @@ public class PlayerActivity extends AppCompatActivity {
         firstWhy = "";
         decoderRetried = pictureNoted = soundNoted = false;
         noFrameSecs = playedSecs = 0;
+        if (audioFallback != null) audioFallback.resetForNewContent();
+        if (audioOffByUs && player != null) {
+            audioOffByUs = false;
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build());
+        }
         hideReportChip(); // رسالة المحتوى اللي قبله
     }
 
@@ -2504,6 +2530,44 @@ public class PlayerActivity extends AppCompatActivity {
         handler.removeCallbacks(reconnectRunnable);
         reconnectPending = true;
         handler.postDelayed(reconnectRunnable, 700);
+        return true;
+    }
+
+    /**
+     * الصوت طاح (مفكك الجهاز أو مخرج الصوت): نعاودوا من نفس المكان بفك برمجي + ستيريو، بلا أي طلب
+     * زايد على السيرفر غير إعادة الفتح العادية. لو طاح حتى البرمجي: الصورة تكمل بلا صوت ورسالة بالسبب.
+     */
+    private boolean handleAudioFailure(PlaybackException error) {
+        if (audioFallback == null || player == null || audioTurnedOff()
+                || !com.almezo.servers.nat.AudioFallback.isAudioFailure(error)) return false;
+        Format af = com.almezo.servers.nat.AudioFallback.failedFormat(error);
+        boolean multi = af != null && af.channelCount > 2;
+        String what = com.almezo.servers.nat.AudioFallback.describe(af);
+        if (audioFallback.useSoftware(multi)) {
+            Log.w(TAG, "audio failed (" + what + ", " + error.getErrorCodeName() + ") -> software audio + stereo");
+            if (!isLiveStream) savePosition();
+            if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+            handler.removeCallbacks(reconnectRunnable);
+            reconnectPending = true;
+            // نفس مهلة تبديل الروابط: السيرفر يلحق يسكّر الاتصال القديم (اشتراك بخط واحد ما يطلعش «مشغول»)
+            handler.postDelayed(reconnectRunnable, videoUrl != null && videoUrl.startsWith("file:") ? 300 : SWITCH_GAP_MS);
+            return true;
+        }
+        // جرّبنا كل شي: الصورة تكمل بلا صوت، والعميل يعرف السبب الحقيقي
+        Log.w(TAG, "audio failed even in software (" + what + ") -> picture only");
+        audioOffByUs = true;
+        soundNoted = true;
+        com.almezo.servers.nat.StreamStats.noSound();
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
+        handler.removeCallbacks(reconnectRunnable);
+        reconnectPending = true;
+        handler.postDelayed(reconnectRunnable, 300);
+        String f = what.isEmpty() ? "" : " \u2068(" + what + ")\u2069";
+        // «حتى بالطريقة البرمجية» بس لو جرّبناها فعلاً
+        boolean soft = audioFallback.triedSoftware();
+        showDeviceChip(tr("🔇  صوت " + whatItIs() + f + " ما قدرش جهازك يشغّله" + (soft ? " حتى بالطريقة البرمجية" : "") + " — الصورة تكمل بلا صوت",
+                "🔇  Your device could not play this audio" + f + (soft ? " even in software" : "") + " — picture continues without sound"));
         return true;
     }
 
@@ -3398,6 +3462,9 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         com.almezo.servers.nat.InAppBanner.detach(this);
+        com.almezo.servers.nat.Prayer.detach(this);
+        if (com.almezo.servers.nat.Prayer.ducker == prayerDuck) com.almezo.servers.nat.Prayer.ducker = null;
+        prayerDuck.accept(false);
         if (pipUsed || isInPipNow()) {
             // صورة داخل صورة: الفيديو يكمل في النافذة الصغيرة والمشترك يتصفح تطبيقات ثانية
             savePosition();
@@ -3425,6 +3492,8 @@ public class PlayerActivity extends AppCompatActivity {
         super.onResume();
         pipUsed = false; // رجع لملء الشاشة
         com.almezo.servers.nat.InAppBanner.attach(this);
+        com.almezo.servers.nat.Prayer.ducker = prayerDuck;
+        com.almezo.servers.nat.Prayer.attach(this);
         // مؤقت النوم يستمر عبر القنوات والحلقات؛ إن انتهى والمشغل مغلق لا يُغلق المشغل عند فتحه من جديد
         handler.removeCallbacks(sleepTick);
         if (sleepAtMs > 0) {

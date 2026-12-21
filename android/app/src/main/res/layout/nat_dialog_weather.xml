@@ -71,8 +71,8 @@
 
                     <ImageView
                         android:id="@+id/wx_icon"
-                        android:layout_width="142dp"
-                        android:layout_height="142dp"
+                        android:layout_width="120dp"
+                        android:layout_height="120dp"
                         android:importantForAccessibility="no" />
 
                     <TextView
@@ -82,7 +82,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="22dp"
                         android:textDirection="ltr"
-                        android:textSize="112dp" />
+                        android:textSize="96dp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -105,6 +105,27 @@
             android:paddingEnd="26dp"
             android:paddingBottom="6dp" />
     </LinearLayout>
+
+    <!-- مواقيت الصلاة لنفس المدينة: الصلاة الجاية مميزة، وتحتها كم باقي عليها -->
+    <TextView
+        android:id="@+id/wx_next"
+        style="@style/NatText.ExtraBold"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="8dp"
+        android:textColor="#FFFFE7A8"
+        android:textSize="19dp" />
+
+    <LinearLayout
+        android:id="@+id/wx_prayers"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/nat_glass"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp" />
 
     <LinearLayout
         android:id="@+id/wx_buttons"

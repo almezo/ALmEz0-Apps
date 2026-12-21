@@ -22,8 +22,8 @@ android {
         applicationId "com.almezo.servers"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 189
-        versionName "2.2.4"
+        versionCode 190
+        versionName "2.2.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -49,9 +49,17 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+    // مكتبة FFmpeg تتخزن مضغوطة داخل الـAPK (حوالي نص الحجم) بدل ما تزيد التحميل 6 ميجا
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        // مطلوب لإضافة FFmpeg (تستعمل java.time) على أندرويد 7
+        coreLibraryDesugaringEnabled true
     }
 
     applicationVariants.all { variant ->
@@ -68,6 +76,7 @@ repositories {
 }
 
 dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -87,6 +96,9 @@ dependencies {
     implementation "androidx.media3:media3-ui:1.2.1"
     implementation "androidx.media3:media3-common:1.2.1"
     implementation "androidx.media3:media3-datasource:1.2.1"
+    // فك الصوت برمجياً (FFmpeg: AAC 5.1، AC3، EAC3، DTS، TrueHD، MP2...) لما مفكك الجهاز ما يقدرش — nat/AudioFallback.java.
+    // نفس إضافة media3 الرسمية (decoder_ffmpeg) مبنية من Jellyfin، ونفس رقم media3 بالضبط
+    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.2.1+1"
 
     // إشعارات المدير الفورية (FCM) حتى والتطبيق مغلق — انظر nat/PushService
     implementation platform("com.google.firebase:firebase-bom:33.7.0")

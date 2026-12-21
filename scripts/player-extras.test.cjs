@@ -77,4 +77,9 @@ test('city detection: Arabic name from the local list, bad answers rejected',asy
     assert.equal((await locate()).ar,undefined);
     location={...location,city:''};
     await assert.rejects(locate());
+    // الرد المجاني الجديد: الحقول في الأعلى واسم الدولة مش رمزها → الرمز من أقرب مدينة (المواقيت تختار الطريقة بالرمز)
+    global.fetch=async()=>Response.json({city:'Zawiya',country:'Libya',lat:32.75,lon:12.72,timezone:'Africa/Tripoli'});
+    const free=await locate();
+    assert.equal(free.country,'LY');
+    assert.equal(free.ar,'الزاوية');
 });
