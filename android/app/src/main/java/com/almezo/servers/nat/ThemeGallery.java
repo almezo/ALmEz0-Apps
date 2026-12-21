@@ -25,7 +25,7 @@ import static com.almezo.servers.nat.PlayerPanel.*;
 /**
  * ثيمات المشغل: خلفية + ثلاث صور للبطاقات + لون واحد + شعار النادي إن وُجد.
  * المكتبة تعرض الثيم المختار بعرض الشاشة، وتحته شريط مصغّرات لشكل الشاشة الرئيسية الحقيقي.
- * الثيم الأصلي صوره داخل التطبيق (null في هذا الكلاس = الأصلي).
+ * «الميزو العصري» صوره داخل التطبيق (null في هذا الكلاس = العصري). الكلاسيكي هو الافتراضي.
  */
 final class ThemeGallery {
     private static final String DEFAULTS="file:///android_asset/public/photo/player/";
@@ -43,21 +43,28 @@ final class ThemeGallery {
     private static final String[] CARDS={"live","movie","series"};
     private static final int ACCENT=0xffc01f3c;
     private static final String[][] TABS={{"all","الكل","All"},{"sport","الأندية","Clubs"},{"movie","الأفلام","Movies"},
-            {"series","المسلسلات","Series"},{"design","أماكن","Places"},{"nature","طبيعة","Nature"},{"star","المفضلة","Favorites"}};
+            {"series","المسلسلات","Series"},{"design","أماكن","Places"},{"nature","طبيعة","Nature"},{"mine","صوري","My photos"},{"star","المفضلة","Favorites"}};
 
     // ------------------------------------------------------------ الثيم على الشاشات
     private static SharedPreferences prefs(Activity a){return a.getSharedPreferences("player-themes",0);}
-    /** ثيم الزبون، أو null (الأصلي) لو ما فيهش صور بطاقات أو ناقصة منه صورة: هكي يقدر يعاود ينزّله من المكتبة. */
+    static final String MODERN_ID="default";
+    /**
+     * ثيم الزبون. null = «الميزو العصري» (محفوظ باسمه {"id":"default"}). الكلاسيكي هو اللي يظهر لأي واحد ما اختارش
+     * حتى شي (طلب المالك 21/12/2026)، ولثيم ناقص منه صورة: هكي يقدر يعاود ينزّله من المكتبة.
+     */
     private static JSONObject active(Activity a){
         try{
-            JSONObject t=new JSONObject(prefs(a).getString("active",""));
+            String saved=prefs(a).getString("active",null);
+            if(saved==null||saved.isEmpty())return classic();
+            JSONObject t=new JSONObject(saved);
+            if(MODERN_ID.equals(t.optString("id")))return null;
             if(isClassic(t))return classic();
             List<JSONObject> parts=ThemeStore.parts(t,t.optBoolean("small"));
-            if(t.optJSONObject("cards")==null||parts.size()<4)return null;
+            if(t.optJSONObject("cards")==null||parts.size()<4)return classic();
             ThemeStore store=new ThemeStore(a);
-            for(JSONObject p:parts)if(!store.present(p))return null;
+            for(JSONObject p:parts)if(!store.present(p))return classic();
             return t;
-        }catch(Exception e){return null;}
+        }catch(Exception e){return classic();}
     }
     private static void load(Activity a,ImageView view,Object model,int radius){
         RequestBuilder<Drawable> r=Glide.with(a).load(model).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate();
@@ -71,11 +78,16 @@ final class ThemeGallery {
         if(photo==null)return;
         boolean dash=a instanceof DashboardActivity;
         JSONObject t=active(a);
+        // خصوصية: صورة العميل الشخصية (عيلة مثلاً) ما تبانش في شاشة الدخول، تبان بعد الدخول بس
+        if(!dash&&PhotoTheme.mine(t))t=classic();
         boolean classic=isClassic(t);
-        paintButtons(a,t==null||classic);
+        paintButtons(a,classic);
         ThemeStore store=new ThemeStore(a);
         List<JSONObject> parts=t==null||classic?null:ThemeStore.parts(t,t.optBoolean("small"));
-        String key=t==null?"default":classic?CLASSIC_ID:t.optString("id")+t.optBoolean("small")+parts.get(0).optString("id");
+        // المفتاح فيه كل الصور: تبديل صورة بطاقة وحدة (ثيم من صورة العميل) لازم يعاود الرسم
+        StringBuilder sig=new StringBuilder();
+        if(parts!=null)for(JSONObject p:parts)sig.append(p.optString("id"),0,Math.min(12,p.optString("id").length()));
+        String key=t==null?"default":classic?CLASSIC_ID:t.optString("id")+t.optBoolean("small")+sig;
         // onResume يتكرر مع كل رجوع للشاشة: لا نعيد تحميل نفس الصور
         if(key.equals(photo.getTag(R.id.theme_photo)))return;
         photo.setTag(R.id.theme_photo,key);
@@ -117,7 +129,7 @@ final class ThemeGallery {
         if(logo!=null)Glide.with(a).load(store.file(logo)).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().into(badge);
     }
     /**
-     * الأصلي والكلاسيكي: كل زر بلونه (هوية الميزو من الأول، طلب المالك 21/12/2026). باقي الثيمات: أزرار موحّدة
+     * الكلاسيكي بس: كل زر بلونه (هوية الميزو من الأول، طلب المالك 21/12/2026). العصري وباقي الثيمات: أزرار موحّدة
      * غامقة والمختار أبيض. يتنادى من الترويسة في كل شاشة ومن apply لمّا الثيم يتبدّل.
      */
     static void paintButtons(Activity a,boolean colorful){
@@ -152,7 +164,7 @@ final class ThemeGallery {
     }
     static void paintButtons(Activity a){
         JSONObject t=active(a);
-        paintButtons(a,t==null||isClassic(t));
+        paintButtons(a,isClassic(t));
     }
     private static int color(JSONObject t){
         try{return Color.parseColor(t.optString("accent"));}catch(Exception e){return ACCENT;}
@@ -172,16 +184,40 @@ final class ThemeGallery {
     private JSONObject sel;
     private boolean picked,busy;
     private int step;
-    private TextView name,note,use,star,status;
+    private TextView name,note,use,star,status,edit,remove;
+    /** ثيمات العميل من صوره، وخانة «ثيم من صورتك» اللي تفتح اختيار صورة جديدة. */
+    private final List<JSONObject> mine=new ArrayList<>();
+    private final JSONObject addT=pseudo("add-photo");
+    private static JSONObject pseudo(String id){try{return new JSONObject().put("id",id);}catch(JSONException e){throw new IllegalStateException(e);}}
+    private boolean isAdd(JSONObject t){return t==addT;}
+    private boolean confirmDelete;
+    /** ثيم من صورة لسه ما اعتمدهوش (معاينة): يتحفظ بـ «استعمل الثيم»، وينمسح لو خرج بلا اعتماد. */
+    private JSONObject draft;
+    /**
+     * المكتبة مفتوحة من شاشة الدخول (مش من الرئيسية): صور العميل الشخصية ما تبانش ولا تتعدّل
+     * (أي واحد ماسك الجهاز يقدر يفتحها من هناك). تبان بس بعد الدخول.
+     */
+    private final boolean priv;
+    private void reloadMine(){
+        mine.clear();
+        if(priv)return;
+        if(draft!=null)mine.add(draft);
+        mine.addAll(PhotoTheme.list(a));
+    }
+    private void setDraft(JSONObject t){draft=t;PhotoTheme.draft=t;}
     private ImageView hero;
     private LinearLayout tabs;
     private RecyclerView rail;
 
     private ThemeGallery(Activity a){
         this.a=a;prefs=prefs(a);store=new ThemeStore(a);lite=DisplayPolicy.lite(a);d=new NatDialog(a);
+        priv=!(a instanceof DashboardActivity);
     }
     private String tr(String ar,String en){return Lang.isEnglish(a)?en:ar;}
-    private String title(JSONObject t){return t==null?tr("الميزو الأصلي","ALmEz0 Original"):t.optString(Lang.isEnglish(a)?"en":"name");}
+    private String title(JSONObject t){
+        if(isAdd(t))return tr("ثيم من صورتك","Theme from your photo");
+        return t==null?tr("الميزو العصري","ALmEz0 Modern"):t.optString(Lang.isEnglish(a)?"en":"name");
+    }
     private static String id(JSONObject t){return t==null?"default":t.optString("id");}
     private boolean starred(JSONObject t){return prefs.getBoolean("star."+id(t),false);}
     private boolean current(JSONObject t){return id(t).equals(id(active(a)));}
@@ -192,10 +228,11 @@ final class ThemeGallery {
         return list;
     }
     private String kind(JSONObject t){
+        if(isAdd(t))return tr("جديد","New");
         if(current(t))return tr("الحالي","Current");
-        if(isClassic(t))return tr("من الميزو","By ALmEz0");
+        if(t==null||isClassic(t))return tr("من الميزو","By ALmEz0");
         if(t!=null)for(String[] tab:TABS)if(tab[0].equals(t.optString("group")))return tr(tab[1],tab[2]);
-        return tr("الأصلي","Original");
+        return tr("من الميزو","By ALmEz0");
     }
 
     private void show(){
@@ -210,16 +247,27 @@ final class ThemeGallery {
         back.setText(tr("رجوع","Back"));back.setOnClickListener(v->d.dismiss());
         credits.setText(tr("مصادر الصور","Photo credits"));credits.setOnClickListener(v->credits());
         use.setOnClickListener(v->install());
+        edit=d.findViewById(R.id.lib_edit);remove=d.findViewById(R.id.lib_delete);
+        edit.setText(tr("بدّل صورة بطاقة","Change a card photo"));edit.setOnClickListener(v->editCard());
+        remove.setOnClickListener(v->deleteMine());
+        reloadMine();
         star.setOnClickListener(v->{prefs.edit().putBoolean("star."+id(sel),!starred(sel)).apply();info();});
         rail.setLayoutManager(new LinearLayoutManager(a,RecyclerView.HORIZONTAL,false));
         rail.setItemAnimator(null);rail.setAdapter(tiles);
         Window w=d.getWindow();
-        d.setOnDismissListener(x->ui.removeCallbacksAndMessages(null));
+        d.setOnDismissListener(x->{
+            ui.removeCallbacksAndMessages(null);
+            JSONObject left=draft; // خرج بلا اعتماد: صور المعاينة تنمسح
+            setDraft(null);
+            if(left!=null)PhotoTheme.discard(a,left);
+        });
         d.show();
         w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
         try{items.addAll(list(store.catalog(false)));}catch(Exception e){status.setText(tr("تعذّر فتح المكتبة","Library unavailable"));}
-        JSONObject now=isClassic(active(a))?classicT:null; // الكلاسيكي مفعّل: يفتح عليه مش على الأصلي
+        JSONObject now=isClassic(active(a))?classicT:null; // الكلاسيكي مفعّل: يفتح عليه مش على العصري
         for(JSONObject t:items)if(current(t))now=t;
+        for(JSONObject t:mine)if(current(t))now=t; // ثيم من صورة العميل
+        if(priv&&PhotoTheme.mine(active(a)))now=classicT; // شاشة الدخول تعرض الكلاسيكي مكانه
         tabs();render();select(now);use.requestFocus();
         rail.scrollToPosition(Math.max(0,shown.indexOf(now)-1));
         // تحديث هادئ من الموقع: ثيمات جديدة تظهر وحدها، وبلا نت تبقى المحفوظة
@@ -231,8 +279,9 @@ final class ThemeGallery {
                     if(!marks(fresh).equals(marks(items))){
                         items.clear();items.addAll(fresh);
                         boolean inRail=rail.hasFocus();
-                        JSONObject keep=isClassic(sel)?classicT:null;
+                        JSONObject keep=isClassic(sel)?classicT:isAdd(sel)?addT:null;
                         for(JSONObject t:items)if(id(t).equals(id(sel)))keep=t;
+                        for(JSONObject t:mine)if(id(t).equals(id(sel)))keep=t;
                         render();picked=false;select(keep);
                         if(inRail){ // القائمة انبنت من جديد: نرجّعو التركيز لنفس المصغّرة
                             int at=Math.max(0,shown.indexOf(keep));
@@ -243,7 +292,7 @@ final class ThemeGallery {
                             });
                         }
                     }
-                    IO.execute(()->store.clean(items,active(a)));
+                    PhotoTheme.FILES.execute(()->store.clean(items,active(a)));
                 });
             }catch(Exception ignored){}
         });
@@ -265,6 +314,7 @@ final class ThemeGallery {
     private void tabs(){
         float density=a.getResources().getDisplayMetrics().density;
         for(String[] tab:TABS){
+            if(priv&&tab[0].equals("mine"))continue;
             TextView v=new TextView(new ContextThemeWrapper(a,R.style.NatPanelButton),null,0,R.style.NatPanelButton);
             Ui.font(v,R.font.tajawal_extrabold);
             v.setText(tr(tab[1],tab[2]));v.setTag(tab[0]);
@@ -279,8 +329,13 @@ final class ThemeGallery {
     private final JSONObject classicT=classic();
     private void render(){
         shown.clear();
-        if(group.equals("all")){shown.add(null);shown.add(classicT);}
-        else if(group.equals("star")&&starred(classicT))shown.add(classicT);
+        boolean canAdd=!priv&&mine.size()<PhotoTheme.MAX;
+        if(group.equals("all")){shown.add(classicT);shown.add(null);shown.addAll(mine);if(canAdd)shown.add(addT);}
+        else if(group.equals("mine")){shown.addAll(mine);if(canAdd)shown.add(addT);}
+        else if(group.equals("star")){
+            if(starred(classicT))shown.add(classicT);
+            for(JSONObject t:mine)if(starred(t))shown.add(t);
+        }
         for(JSONObject t:items)if(group.equals("all")||group.equals(t.optString("group"))||group.equals("star")&&starred(t))shown.add(t);
         tiles.notifyDataSetChanged();
         for(int i=0;i<tabs.getChildCount();i++){
@@ -292,7 +347,17 @@ final class ThemeGallery {
     }
     private void info(){
         name.setText(title(sel));
-        note.setText(sel==null?tr("الخلفية اللي تعرفها، بترتيب جديد","The look you know, with a new layout"):sel.optString(Lang.isEnglish(a)?"noteEn":"note"));
+        boolean own=PhotoTheme.mine(sel);
+        edit.setVisibility(own?View.VISIBLE:View.GONE);remove.setVisibility(own?View.VISIBLE:View.GONE);
+        remove.setText(confirmDelete?tr("اضغط مرة ثانية للحذف","Press again to delete"):tr("احذف","Delete"));
+        if(isAdd(sel)){
+            note.setText(tr("اختار صورة من جهازك (نادي، عيلة، منظر…) ونبنيو منها الخلفية والبطاقات والألوان. الصورة تقعد في جهازك بس.",
+                    "Pick a photo from your device (a club, family, a view…). We build the background, cards and colors from it. It stays on this device only."));
+            use.setText(tr("اختار صورة","Pick a photo"));
+            star.setVisibility(View.GONE);
+            return;
+        }
+        note.setText(sel==null?tr("صور حقيقية وشكل عصري","Real photos with a modern look"):sel.optString(Lang.isEnglish(a)?"noteEn":"note"));
         int size=0;
         for(JSONObject p:missing(sel))size+=p.optInt("size");
         use.setText(current(sel)?tr("هذا ثيمك الحالي","Current theme"):size==0?tr("استعمل الثيم","Use theme"):
@@ -304,17 +369,19 @@ final class ThemeGallery {
     /** الخلفية الكبيرة: لون ناعم من المصغّرة فوراً، ثم الصورة الواضحة لمّا يثبت الاختيار. */
     private void select(JSONObject t){
         if(busy||picked&&id(t).equals(id(sel)))return;
+        if(sel!=t)confirmDelete=false;
         picked=true;sel=t;status.setText("");info();
-        int mine=++step;
+        int ticket=++step;
         Glide.with(a).load(thumb(t)).override(24,14).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().into(hero);
         ui.removeCallbacksAndMessages(null);
         ui.postDelayed(()->{
             if(t==null){sharp(DEFAULTS+"bg.webp");return;}
             if(isClassic(t)){sharp(CLASSIC_BG);return;}
+            if(isAdd(t)){sharp(DEFAULTS+"bg.webp");return;}
             JSONObject want=ThemeStore.parts(t,lite).get(0),pic=store.present(want)?want:ThemeStore.parts(t,true).get(0);
             IO.execute(()->{
                 try{store.download(pic);}catch(Exception e){return;}
-                a.runOnUiThread(()->{if(alive()&&mine==step){sharp(store.file(pic));if(!busy)info();}});
+                a.runOnUiThread(()->{if(alive()&&ticket==step){sharp(store.file(pic));if(!busy)info();}});
             });
         },320);
     }
@@ -325,12 +392,18 @@ final class ThemeGallery {
     private Object thumb(JSONObject t){
         if(t==null)return DEFAULTS+"thumb.webp";
         if(isClassic(t))return DEFAULTS+"classic.webp";
+        if(isAdd(t))return R.drawable.nat_theme_add;
         JSONObject p=t.optJSONObject("thumb");
         return store.bundled(p)?"file:///android_asset/thumbs/"+p.optString("id")+".webp":store.file(p);
     }
     private void install(){
         if(busy)return;
+        if(isAdd(sel)){pickNew();return;}
         JSONObject t=sel;
+        if(draft!=null&&t==draft){ // المعاينة عجبته: تولّي ثيم محفوظ من ثيماته
+            PhotoTheme.commit(a,draft);
+            setDraft(null);
+        }
         if(current(t)){d.dismiss();return;}
         busy=true;
         use.requestFocus();rail.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS); // الاختيار ثابت وقت التنزيل
@@ -351,12 +424,112 @@ final class ThemeGallery {
                 if(!alive())return;
                 if(!done){info();status.setText(tr("ما نزلش الثيم. شوف النت وعاود. ثيمك الحالي زي ما هو.","Download failed. Check your connection. Your theme is unchanged."));return;}
                 try{
-                    prefs.edit().putString("active",t==null?null:new JSONObject(t.toString()).put("small",lite).toString()).apply();
+                    prefs.edit().putString("active",t==null?new JSONObject().put("id",MODERN_ID).toString():new JSONObject(t.toString()).put("small",lite).toString()).apply();
                 }catch(JSONException ignored){}
                 apply(a);d.dismiss();
             });
         });
     }
+    // ------------------------------------------------------------ ثيم من صورة العميل
+    private void pickNew(){
+        if(!PhotoPick.available(a)){
+            status.setText(tr("جهازك ما فيهوش برنامج لاختيار الصور. جرّب من التلفون أو الكمبيوتر.","No photo picker on this device. Try from a phone or PC."));
+            return;
+        }
+        PhotoPick.open(a,uri->{
+            if(uri==null)return;
+            if(!alive()){deletePick(uri);return;} // المكتبة تسكّرت: نسخة الصورة ما تقعدش
+            busy=true;status.setText(tr("جاري تجهيز الثيم من صورتك…","Building your theme…"));
+            PhotoTheme.FILES.execute(()->{
+                JSONObject made=null;String err=null;
+                try{made=PhotoTheme.create(a,uri);}
+                catch(IllegalStateException e){err=tr("عندك 3 ثيمات من صورك. احذف وحدة باش تزيد.","You already have 3 photo themes. Delete one first.");}
+                catch(Throwable e){err=tr("ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.","Couldn't read this photo. Try another one.");}
+                finally{deletePick(uri);}
+                JSONObject t=made;String msg=err;
+                a.runOnUiThread(()->{
+                    busy=false;
+                    if(!alive()){PhotoTheme.discard(a,t);return;} // المكتبة تسكّرت وهو يتبني: صوره تنمسح
+                    if(t==null){status.setText(msg);return;}
+                    JSONObject old=draft;
+                    setDraft(t);
+                    if(old!=null)PhotoTheme.discard(a,old); // معاينة قبلها ما اعتمدهاش
+                    reloadMine();
+                    picked=false;render();select(firstMine(t));
+                    status.setText(tr("جاهز! هذي معاينة ثيمك. اضغط «استعمل الثيم» لو عجبك.","Ready! This is a preview. Press «Use theme» if you like it."));
+                    int at=shown.indexOf(sel);if(at>=0)rail.scrollToPosition(at);
+                    use.requestFocus();
+                });
+            });
+        });
+    }
+    /** نسخة الصورة المختارة (ذاكرة التطبيق المؤقتة) تنمسح بعد ما نبنيو منها، نجح ولا لا. */
+    private static void deletePick(android.net.Uri uri){
+        try{
+            //noinspection ResultOfMethodCallIgnored
+            if("file".equals(uri.getScheme())&&uri.getPath()!=null)new java.io.File(uri.getPath()).delete();
+        }catch(Exception ignored){}
+    }
+    private JSONObject firstMine(JSONObject t){
+        for(JSONObject x:mine)if(x.optString("id").equals(t.optString("id")))return x;
+        return t;
+    }
+    private void editCard(){
+        JSONObject t=sel;
+        if(!PhotoTheme.mine(t)||busy)return;
+        if(!PhotoPick.available(a)){
+            status.setText(tr("جهازك ما فيهوش برنامج لاختيار الصور.","No photo picker on this device."));return;
+        }
+        PlayerPanel p=new PlayerPanel(a,tr("أي بطاقة تبي تبدّل صورتها؟","Which card photo?"));
+        String[][] cards={{"البث المباشر","Live TV"},{"الأفلام","Movies"},{"المسلسلات","Series"}};
+        for(int i=0;i<3;i++){
+            int card=i;
+            p.item(p.content,tr(cards[i][0],cards[i][1]),()->{p.dismiss();replace(t,card);});
+        }
+        p.show();
+    }
+    private void replace(JSONObject t,int card){
+        PhotoPick.open(a,uri->{
+            if(uri==null)return;
+            if(!alive()){deletePick(uri);return;} // المكتبة تسكّرت: نسخة الصورة ما تقعدش
+            boolean wasCurrent=current(t); // قبل التبديل: بعده صورة البطاقة القديمة تنمسح
+            busy=true;status.setText(tr("جاري تبديل الصورة…","Changing the photo…"));
+            PhotoTheme.FILES.execute(()->{
+                JSONObject next=null;
+                try{next=PhotoTheme.replaceCard(a,t,card,uri,wasCurrent);}catch(Throwable ignored){}
+                finally{deletePick(uri);}
+                JSONObject n=next;
+                a.runOnUiThread(()->{
+                    busy=false;
+                    // المكتبة تسكّرت وهو يبدّل: لو كانت مسودّة صورها الجديدة تنمسح (المحفوظ صوره محمية)
+                    if(!alive()){PhotoTheme.discard(a,n);return;}
+                    if(n==null){status.setText(tr("ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.","Couldn't read this photo. Try another one."));return;}
+                    if(draft!=null&&draft.optString("id").equals(t.optString("id")))setDraft(n);
+                    reloadMine();
+                    if(wasCurrent)apply(a); // الثيم مستعمل (اتحفظ في replaceCard): الشاشة الرئيسية تتبدّل معاه
+                    picked=false;render();select(firstMine(n));
+                    status.setText(tr("تبدّلت الصورة.","Photo changed."));
+                });
+            });
+        });
+    }
+    private void deleteMine(){
+        JSONObject t=sel;
+        if(!PhotoTheme.mine(t)||busy)return;
+        if(!confirmDelete){confirmDelete=true;info();return;}
+        confirmDelete=false;
+        boolean wasCurrent=current(t);
+        // يرجع للكلاسيكي قبل الحذف: صور الثيم المستعمل ما تنمسحش وهو لسا مستعمل
+        if(wasCurrent)prefs.edit().remove("active").apply(); // في الذاكرة فوراً، وخيط الملفات يقراها بعده
+        if(draft!=null&&draft.optString("id").equals(t.optString("id"))){setDraft(null);PhotoTheme.discard(a,t);}
+        else PhotoTheme.delete(a,t);
+        prefs.edit().remove("star."+id(t)).apply();
+        if(wasCurrent)apply(a);
+        reloadMine();
+        picked=false;render();select(classicT);
+        status.setText(tr("انحذف الثيم وصوره من جهازك.","Theme and its photos deleted from this device."));
+    }
+
     private void credits(){
         PlayerPanel p=new PlayerPanel(a,tr("مصادر الصور","Photo credits"));
         p.text(p.content,tr("الصور برخص مفتوحة، وقصّيناها وعدّلنا ألوانها. شعارات الأندية ملك لأصحابها.","Photos are openly licensed, cropped and color graded. Club crests belong to their owners."),16,0xffdfe6ef,false);
@@ -397,8 +570,8 @@ final class ThemeGallery {
         }
         private void picture(ImageView view,JSONObject t){
             view.setTag(id(t));
-            JSONObject p=t==null?null:t.optJSONObject("thumb");
-            if(p==null||store.bundled(p)||store.present(p)){set(view,t);return;}
+            JSONObject p=t==null||isAdd(t)?null:t.optJSONObject("thumb");
+            if(p==null||PhotoTheme.mine(t)||store.bundled(p)||store.present(p)){set(view,t);return;}
             Glide.with(a).clear(view);
             // ثيم أضيف بعد تثبيت هذه النسخة: مصغّرته تنزل من الموقع
             IO.execute(()->{
@@ -407,6 +580,7 @@ final class ThemeGallery {
             });
         }
         private void set(ImageView view,JSONObject t){
+            if(isAdd(t)){Glide.with(a).clear(view);view.setImageResource(R.drawable.nat_theme_add);return;} // رسمة «+» بزواياها
             Glide.with(a).load(thumb(t)).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate()
                     .transform(new CenterCrop(),new RoundedCorners(Math.round(14*a.getResources().getDisplayMetrics().density))).into(view);
         }

@@ -108,6 +108,10 @@ final class ThemeStore {
             if(t.optJSONObject("thumb")!=null)keep.add(t.optJSONObject("thumb").optString("id"));
             for(boolean lite:new boolean[]{true,false})for(JSONObject part:parts(t,lite))keep.add(part.optString("id"));
         }
+        // ثيمات العميل من صوره: صورها في نفس المجلد وما تنمسحش أبداً هنا (تنمسح بس لما يحذف الثيم)
+        for(JSONObject t:PhotoTheme.list(ctx))for(JSONObject part:PhotoTheme.files(t))keep.add(part.optString("id"));
+        JSONObject draft=PhotoTheme.draft;
+        if(draft!=null)for(JSONObject part:PhotoTheme.files(draft))keep.add(part.optString("id"));
         File[] files=dir.listFiles();
         if(files!=null)for(File f:files){
             String n=f.getName();

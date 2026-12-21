@@ -22,7 +22,8 @@ import static com.almezo.servers.nat.PlayerPanel.*;
  */
 final class WeatherPanel {
     private final Activity a;
-    private final TextView clock,half,date,degree,place;
+    private final TextView clock,half,date,degree,place,prayerName,prayerLeft;
+    private final View prayer;
     private final ImageView sky;
     private final View summary;
     private final SharedPreferences prefs;
@@ -44,6 +45,7 @@ final class WeatherPanel {
         clock=a.findViewById(R.id.nav_clock);half=a.findViewById(R.id.nav_half);date=a.findViewById(R.id.nav_date);
         summary=a.findViewById(R.id.nav_weather);sky=a.findViewById(R.id.nav_sky);
         degree=a.findViewById(R.id.nav_degree);place=a.findViewById(R.id.nav_place);
+        prayer=a.findViewById(R.id.nav_prayer);prayerName=a.findViewById(R.id.nav_prayer_name);prayerLeft=a.findViewById(R.id.nav_prayer_left);
         prefs=a.getSharedPreferences("player-weather",0);en=Lang.isEnglish(a);
     }
     void start(){running=true;prefs.registerOnSharedPreferenceChangeListener(listener);}
@@ -85,6 +87,13 @@ final class WeatherPanel {
     }
     private String halfDay(long ms){return on("h24")?"":Integer.parseInt(format(ms,"H",Locale.US))<12?t("صباحاً","AM"):t("مساءً","PM");}
     private String time(long ms){return (format(ms,on("h24")?"HH:mm":"hh:mm",Locale.US)+" "+halfDay(ms)).trim();}
+    /** وقت صلاة بساعة المدينة نفسها (مدينة في منطقة زمنية غير الجهاز تطلع مواقيتها كيف أهلها يشوفوها) */
+    private String prayerTime(long ms,JSONObject c){
+        SimpleDateFormat f=new SimpleDateFormat("hh:mm",Locale.US),h=new SimpleDateFormat("H",Locale.US);
+        TimeZone z=PrayerCalc.zone(c.optString("zone"));f.setTimeZone(z);h.setTimeZone(z);
+        Date d=new Date(ms);
+        return f.format(d)+" "+(Integer.parseInt(h.format(d))<12?t("صباحاً","AM"):t("مساءً","PM"));
+    }
     /** «الأحد، 20 ديسمبر» بأرقام 0-9 على كل الأجهزة (بعض الأجهزة تكتب أرقاماً هندية بالعربي). */
     private String day(long ms){
         return format(ms,"EEEE",locale())+t("، "," ")+format(ms,"d",Locale.US)+" "+format(ms,"MMMM",locale());
@@ -128,6 +137,8 @@ final class WeatherPanel {
         degree.setVisibility(w==null?View.GONE:View.VISIBLE);
         if(w!=null)degree.setText(temp(w.optDouble("temp")));
         place.setText(c!=null?town(c):finding?t("نحدد في مدينتك…","Finding your city…"):t("اختار مدينتك","Choose your city"));
+        nextPrayer(c,now);
+        if(panel!=null&&panel.isShowing())prayers(panel,c); // اللوحة مفتوحة: العدّاد والصلاة المميزة يتحدثو كل دقيقة
         if(on("hide")&&panel==null)return;
         if(c==null){detect(null);return;}
         // مدينة من عنوان النت (تقريبية) والجهاز يسمح بالموقع: نجرّبو الموقع الحقيقي مرة
@@ -217,12 +228,14 @@ final class WeatherPanel {
             best=got[0];
         }
         if(best==null)return null;
-        return nearest(best.getLatitude(),best.getLongitude());
+        return nearest(best.getLatitude(),best.getLongitude(),3);
     }
     /** أقرب مدينة في قائمتنا (أسماء عربي/إنجليزي ومنطقة الوقت)، بإحداثيات الجهاز نفسها: المواقيت لمكانك بالضبط */
-    private JSONObject nearest(double lat,double lon)throws Exception{
+    private JSONObject nearest(double lat,double lon,double max)throws Exception{
         if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180))return null;
-        double best=1.5;String[] row=null;
+        // max: موقع الجهاز 3 درجات (مواقع بعيدة في الصحراء، حقل السرير مثلاً، تاخذ اسم أقرب مدينة والمواقيت بإحداثياتها هي)،
+        // ورمز الدولة من عنوان النت 1.5 بس (نفس الكمبيوتر: قرب الحدود ما ناخذوش دولة الجيران)
+        double best=max;String[] row=null;
         try(BufferedReader reader=cities()){
             String line;
             while((line=reader.readLine())!=null){
@@ -244,7 +257,7 @@ final class WeatherPanel {
         if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||name.isEmpty()||country.isEmpty())throw new IOException();
         // الرد المجاني الجديد يعطي اسم الدولة («Libya») مش رمزها: الرمز من أقرب مدينة في قائمتنا
         // (طريقة حساب المواقيت تختار حسب الرمز: LY = الهيئة المصرية)
-        if(!country.matches("[A-Z]{2}")){JSONObject n=nearest(lat,lon);if(n!=null)country=n.optString("country",country);}
+        if(!country.matches("[A-Z]{2}")){JSONObject n=nearest(lat,lon,1.5);if(n!=null)country=n.optString("country",country);}
         JSONObject c=new JSONObject().put("en",name).put("country",country).put("zone",value(raw,"timezone")).put("approx",true)
                 .put("lat",Math.round(lat*100)/100d).put("lon",Math.round(lon*100)/100d);
         // الخدمة تعطي الاسم بالإنجليزية: الاسم العربي من أقرب مدينة في قائمتنا المحلية
@@ -415,24 +428,45 @@ final class WeatherPanel {
             days.addView(v);
         }
     }
+    /** الشريط: الشرط اللي يقرره NavBar.fit (الشريط ضيّق = تختفي بدل ما تغطي الأزرار) */
+    boolean prayerRoom=true;
+    /** فيه صلاة جاية نعرضوها (مدينة معروفة ومش عروض قطبية) */
+    boolean prayerWanted;
+    /** الصلاة الجاية في الشريط العلوي: الاسم، وتحته «باقي 1:24» أو «باقي 25 دقيقة» (يتحدث مع الساعة كل دقيقة). */
+    private void nextPrayer(JSONObject c,long now){
+        if(prayer==null)return;
+        long[] up=c==null?null:Prayer.next(a,c,now);
+        prayerWanted=up!=null;
+        if(up==null){prayer.setVisibility(View.GONE);return;}
+        prayerName.setText(en?Prayer.EN[(int)up[0]]:Prayer.AR[(int)up[0]]);
+        prayerLeft.setText(left(up[1]-now));
+        prayer.setVisibility(prayerRoom?View.VISIBLE:View.GONE);
+    }
+    /** الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2:42» (نفس حساب اللي يطرح بعقله) */
+    String left(long ms){
+        long m=Math.max(1,(ms+59_999)/60_000);
+        if(m>=60)return t("باقي ","In ")+String.format(Locale.US,"%d:%02d",m/60,m%60);
+        if(en)return "In "+m+" min";
+        return "باقي "+(m==1?"دقيقة":m==2?"دقيقتين":m<=10?m+" دقايق":m+" دقيقة");
+    }
     /** المواقيت الستة؛ الصلاة الجاية بلون ذهبي و«باقي» عليها */
     private void prayers(NatDialog d,JSONObject c){
         LinearLayout row=d.findViewById(R.id.wx_prayers);
         TextView next=d.findViewById(R.id.wx_next);
         row.removeAllViews();
         long now=System.currentTimeMillis();
-        long[] t=c==null?null:Prayer.times(c.optDouble("lat"),c.optDouble("lon"),c.optString("country"),now);
-        row.setVisibility(t==null?View.GONE:View.VISIBLE);next.setVisibility(row.getVisibility());
+        long[] t=c==null?null:Prayer.today(a,c,now);
+        TextView src=d.findViewById(R.id.wx_prayer_src);
+        row.setVisibility(t==null?View.GONE:View.VISIBLE);next.setVisibility(row.getVisibility());src.setVisibility(row.getVisibility());
         if(t==null)return;
+        src.setText(Prayer.source(a,c,en)); // مرجع المواقيت (ليبيا: جدول الأوقاف لأقرب مدينة، والنسب المطلوب CC BY)
         // الجاية: أول أذان بعد الآن (اليوم أو بكرة بالتقويم)؛ لو مش اليوم ما نلوّنوش مربع اليوم
-        long[] up=Prayer.next(c.optDouble("lat"),c.optDouble("lon"),c.optString("country"),now);
+        long[] up=Prayer.next(a,c,now);
         int coming=up!=null&&up[1]==t[(int)up[0]]?(int)up[0]:-1;
         String head=t("🕌  مواقيت الصلاة في "+town(c),"🕌  Prayer times in "+town(c));
         if(up!=null){
             String name=en?Prayer.EN[(int)up[0]]:Prayer.AR[(int)up[0]];
-            long left=Math.max(0,up[1]-now)/60000;
-            String rest=left>=60?String.format(Locale.US,"%d:%02d",left/60,left%60):left+t(" دقيقة"," min");
-            head+=t("  ·  الجاية "+name+" بعد "+rest,"  ·  Next: "+name+" in "+rest);
+            head+="  ·  "+t("الجاية "+name+" · ","Next: "+name+" · ")+left(up[1]-now); // نفس عدّاد الشريط
         }
         next.setText(head);
         for(int i=0;i<6;i++){
@@ -441,7 +475,7 @@ final class WeatherPanel {
             boolean on=i==coming;
             if(on){GradientDrawable g=new GradientDrawable();g.setColor(0x33FFD36B);g.setCornerRadius(dp(14));g.setStroke(dp(2),0xFFFFD36B);box.setBackground(g);}
             box.setPadding(0,dp(6),0,dp(6));
-            String[] texts={en?Prayer.EN[i]:Prayer.AR[i],t[i]==Long.MIN_VALUE?"--":time(t[i])};
+            String[] texts={en?Prayer.EN[i]:Prayer.AR[i],t[i]==PrayerCalc.NONE?"--":prayerTime(t[i],c)};
             for(int k=0;k<2;k++){
                 int st=k==0?R.style.NatText:R.style.NatText_ExtraBold;
                 TextView v=new TextView(new ContextThemeWrapper(a,st),null,0,st);

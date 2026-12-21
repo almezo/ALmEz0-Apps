@@ -6,7 +6,8 @@
 body.platform-electron,body.desktop-device-mode {--u:var(--pu)}
 
 /* ===== الشريط العلوي ===== */
-#app-scaler #dashboard-nav:not(.hidden) {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:calc(20*var(--u));
+/* عمود الأزرار ما يصغرش على أزراره: لو الساعة عريضة تتزحزح ناحية الشعار (فيه فراغ) بدل ما تركب على الأزرار */
+#app-scaler #dashboard-nav:not(.hidden) {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr);align-items:center;gap:calc(20*var(--u));
     padding:calc(16*var(--u)) calc(40*var(--u))}
 #dashboard-nav .nav-left-custom {min-width:0}
 #dashboard-nav .logo-custom {gap:calc(14*var(--u));min-width:0}
@@ -27,9 +28,19 @@ body.platform-electron,body.desktop-device-mode {--u:var(--pu)}
 #mzWeather svg {width:calc(62*var(--u));height:calc(62*var(--u));flex-shrink:0}
 #mzWeather b {display:block;font-size:calc(40*var(--u));font-weight:800;line-height:1;direction:ltr;text-align:start}
 #mzWeather:empty {display:none}
+/* الصلاة الجاية وعدّاد تنازلي (نفس شريط أندرويد): تختفي لو الشريط ضيّق على الأزرار */
+#mzPrayer {display:flex;flex-direction:column;justify-content:center;border-inline-start:1px solid #ffffff4d;padding-inline-start:calc(20*var(--u));min-height:calc(66*var(--u))}
+/* مع الصلاة: فراغات الساعة أضيق شوية باش تساع في شاشة 1366 بدون ما ينقص اسم السيرفر */
+#app-scaler #dashboard-nav #mzClock.mzP {gap:calc(14*var(--u));padding-inline:calc(16*var(--u))}
+#mzClock.mzP :is(#mzWeather,#mzPrayer) {padding-inline-start:calc(14*var(--u))}
+#mzPrayer[hidden],#dashboard-nav.mzTight #mzPrayer {display:none}
+#app-scaler #dashboard-nav.mzTight #mzClock.mzP {gap:calc(20*var(--u));padding-inline:calc(24*var(--u))}
+#dashboard-nav.mzTight #mzClock.mzP #mzWeather {padding-inline-start:calc(20*var(--u))}
+#mzPrayer b {display:block;font-size:calc(30*var(--u));font-weight:800;line-height:1.1;text-align:start}
+#mzPrayer span {display:block;margin-top:calc(6*var(--u));font-size:calc(17*var(--u));font-weight:800;color:#ffd36b;text-align:start;font-variant-numeric:tabular-nums}
 body.screen-is-dashboard #dashboard-nav {background:none!important;border:0!important;box-shadow:none!important}
 body:not(.screen-is-dashboard) #navThemes {display:none!important}
-/* الأصلي والكلاسيكي: كل زر بلونه الأول (هوية الميزو). ثيمات الصور (mz-mono): أزرار موحّدة والمختار أبيض */
+/* الكلاسيكي بس: كل زر بلونه الأول (هوية الميزو). العصري وثيمات الصور (mz-mono): أزرار موحّدة والمختار أبيض */
 #dashboard-nav .nav-action-btn {width:calc(52*var(--u));height:calc(52*var(--u));font-size:calc(20*var(--u));transform:none}
 body.mz-mono #dashboard-nav .nav-action-btn {background:#0a0e16c7!important;border:1px solid #ffffff33!important;color:#fff!important;box-shadow:none!important;transition:background .15s,color .15s}
 body.mz-mono #dashboard-nav .nav-action-btn:is(:hover,:focus-visible,.focused,.tv-focused) {background:#fff!important;color:#0a0e16!important;outline:0!important;transform:none!important}
@@ -78,7 +89,9 @@ body.mz-mono.screen-is-dashboard .mz-player-fab-row .mz-notif-fab {background:#0
 body.mz-mono.screen-is-dashboard .mz-player-fab-row .mz-notif-fab:is(:hover,:focus-visible,.tv-focused) {background:#fff;color:#0a0e16;transform:none;box-shadow:none}
 
 /* ===== شاشة الدخول: خلفية الثيم المختار ===== */
-body.mz-skin #app-scaler:has(.auth-container:not(.hidden)) {background:linear-gradient(#04060ba6,#04060bcc),var(--mz-wall) center/cover no-repeat!important}
+body.mz-skin:not(.mz-mine) #app-scaler:has(.auth-container:not(.hidden)) {background:linear-gradient(#04060ba6,#04060bcc),var(--mz-wall) center/cover no-repeat!important}
+/* خصوصية: صورة العميل الشخصية ما تبانش في شاشة الدخول (خلفية البوسترات العادية) */
+body.mz-mine #app-scaler:has(.auth-container:not(.hidden)) {background:linear-gradient(#04060ba6,#04060bcc),url("photo/player-bg.jpg") center/cover no-repeat!important}
 
 /* ===== اللوحات: مكتبة الثيمات والطقس (بعرض الشاشة) ===== */
 #mxPanel {position:fixed;inset:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;border:0;padding:0;box-sizing:border-box;overflow:hidden auto;direction:rtl;

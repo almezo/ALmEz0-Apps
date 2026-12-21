@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- خانة «ثيم من صورتك» في مكتبة الثيمات: إطار صورة و«+» (نفس مقاس المصغّرات 16:9) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="135dp"
+    android:viewportWidth="480"
+    android:viewportHeight="270">
+    <path
+        android:fillColor="#FF16202E"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="4"
+        android:pathData="M30,2 H450 A28,28 0 0 1 478,30 V240 A28,28 0 0 1 450,268 H30 A28,28 0 0 1 2,240 V30 A28,28 0 0 1 30,2 Z" />
+    <!-- صورة صغيرة: جبل وشمس -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M150,190 L205,120 L245,165 L270,140 L330,190 Z" />
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M300,92 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0" />
+    <!-- «+» -->
+    <path
+        android:fillColor="#FF0A0E16"
+        android:pathData="M330,190 m-46,0 a46,46 0 1,0 92,0 a46,46 0 1,0 -92,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M323,165 H337 V183 H355 V197 H337 V215 H323 V197 H305 V183 H323 Z" />
+</vector>

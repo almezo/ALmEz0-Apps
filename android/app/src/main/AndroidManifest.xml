@@ -128,6 +128,13 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- «ثيم من صورتك»: شاشة شفافة تفتح منتقي الصور وترجّع الصورة (nat.PhotoPick) -->
+        <activity
+            android:name=".nat.PhotoPick"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- تذكير "ذكّرني" قبل المباراة بـ15 دقيقة (nat.MatchReminder) -->
         <receiver
             android:name=".nat.MatchReminder$Receiver"
@@ -210,6 +217,15 @@
 
     <!-- Queries for Android 11+ Package Visibility (WhatsApp, Facebook, Browser, Phone) -->
     <queries>
+        <!-- «ثيم من صورتك»: نعرفو إذا الجهاز فيه برنامج يختار الصور (أندرويد 11+ يخفيه بلا هذا) -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="image/*" />
+        </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.facebook.katana" />

@@ -20,21 +20,11 @@ import com.almezo.servers.R;
 import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
-import java.util.Locale;
-import java.util.TimeZone;
 import java.util.function.Consumer;
 
 /**
  * مواقيت الصلاة لموقع الزبون (مدينة الطقس)، وتنبيهات داخل المشغل فقط: قبل الأذان بربع ساعة ووقت الأذان.
- *
- * الحساب فلكي (نفس معادلات PrayTimes.org). ليبيا: طريقة الهيئة المصرية العامة للمساحة (الفجر 19.5°، العشاء 17.5°)،
- * والعصر بظل مثل الشيء (المالكي والجمهور)، والظهر بعد الزوال بدقيقة. قارنّاها بجداول طرابلس المنشورة ليوم
- * 21/12/2026: الفجر 06:30، الشروق 08:06، الظهر 13:06، العصر 15:47، المغرب 18:05، العشاء 19:31 — نفس الدقيقة.
- * خارج ليبيا: رابطة العالم الإسلامي (18° / 17°)، والسعودية أم القرى (18.5° والعشاء بعد المغرب بساعة ونص).
- * نفس الحساب في برنامج الكمبيوتر (player-extras.js).
+ * الحساب نفسه في PrayerCalc (ليبيا: جداول الأوقاف الرسمية، برّا ليبيا: طريقة كل دولة)، طبق الأصل من player-extras.js.
  */
 public final class Prayer {
     private Prayer() {}
@@ -42,110 +32,67 @@ public final class Prayer {
     static final String[] AR = {"الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء"};
     static final String[] EN = {"Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"};
     /** الصلوات اللي لها أذان (الشروق لا) */
-    static final int[] ADHAN = {0, 2, 3, 4, 5};
+    static final int[] ADHAN = PrayerCalc.ADHAN;
     static final long PRE_MS = 15 * 60_000L;
 
-    // ------------------------------------------------------------------ الحساب
-    private static double rad(double d) { return d * Math.PI / 180; }
-    private static double deg(double r) { return r * 180 / Math.PI; }
-    private static double fix(double a, double b) { a = a - b * Math.floor(a / b); return a < 0 ? a + b : a; }
+    // ------------------------------------------------------------------ الحساب (PrayerCalc)
+    private static volatile PrayerCalc.LyData ly;
+    private static volatile boolean lyFailed;
 
-    /** {الميل، معادلة الزمن} للشمس في اليوم اليولياني jd */
-    private static double[] sun(double jd) {
-        double d = jd - 2451545.0;
-        double g = fix(357.529 + 0.98560028 * d, 360), q = fix(280.459 + 0.98564736 * d, 360);
-        double l = fix(q + 1.915 * Math.sin(rad(g)) + 0.020 * Math.sin(rad(2 * g)), 360);
-        double e = 23.439 - 0.00000036 * d;
-        double ra = fix(deg(Math.atan2(Math.cos(rad(e)) * Math.sin(rad(l)), Math.cos(rad(l)))) / 15, 24);
-        return new double[]{deg(Math.asin(Math.sin(rad(e)) * Math.sin(rad(l)))), q / 15 - ra};
+    /** جداول ليبيا من assets (مرة وحدة، حوالي 270 كيلو). لو فشلت نرجعو للحساب الفلكي بدل ما تختفي المواقيت */
+    static PrayerCalc.LyData ly(android.content.Context a) {
+        PrayerCalc.LyData d = ly;
+        if (d != null || lyFailed || a == null) return d;
+        synchronized (Prayer.class) {
+            if (ly == null && !lyFailed) {
+                try (java.io.Reader r = new java.io.InputStreamReader(a.getApplicationContext().getAssets().open("prayer-ly.txt"), java.nio.charset.StandardCharsets.UTF_8)) {
+                    ly = PrayerCalc.parse(r);
+                } catch (Throwable t) {
+                    lyFailed = true;
+                    android.util.Log.w("Prayer", "Libya table failed", t);
+                }
+            }
+            return ly;
+        }
+    }
+
+    private static boolean libya(JSONObject c) { return "LY".equals(PrayerCalc.code(c.optString("country"))); }
+
+    /** المواقيت الستة ليوم المدينة ymd (NONE = ما فيش، عروض قطبية) */
+    static long[] times(android.content.Context a, JSONObject c, int[] ymd) {
+        return PrayerCalc.times(libya(c) ? ly(a) : null, c.optDouble("lat"), c.optDouble("lon"), c.optString("country"), c.optString("zone"), ymd);
+    }
+
+    /** مواقيت اليوم بتاريخ المدينة */
+    static long[] today(android.content.Context a, JSONObject c, long now) {
+        return times(a, c, PrayerCalc.cityDay(c.optString("zone"), now));
+    }
+
+    /** {رقم الصلاة، وقتها} لأول أذان بعد now، أو null */
+    static long[] next(android.content.Context a, JSONObject c, long now) {
+        return PrayerCalc.next(libya(c) ? ly(a) : null, c.optDouble("lat"), c.optDouble("lon"), c.optString("country"), c.optString("zone"), now);
+    }
+
+    /** مرجع المواقيت المعروض تحتها (ليبيا: اسم المدينة اللي جدولها مستعمل، والنسب كامل حسب رخصة CC BY 4.0) */
+    static String source(android.content.Context a, JSONObject c, boolean en) {
+        PrayerCalc.LyData d = libya(c) ? ly(a) : null;
+        if (d != null) {
+            String[] n = d.names.get(PrayerCalc.nearest(d, c.optDouble("lat"), c.optDouble("lon")));
+            return en ? "Times for " + n[2] + " from the Libyan General Authority of Awqaf and Islamic Affairs, via Dhikr · dhikr.ly/prayer-times, CC BY 4.0 (creativecommons.org/licenses/by/4.0). Reformatted, times unchanged."
+                    : "مواقيت " + n[1] + " من الهيئة العامة للأوقاف والشؤون الإسلامية، عن موقع «ذكر»، أُعيد تنسيقها بدون تغيير المواقيت · dhikr.ly/prayer-times · CC BY 4.0 creativecommons.org/licenses/by/4.0";
+        }
+        PrayerCalc.Method m = PrayerCalc.methodOf(c.optString("country"));
+        return en ? "Calculated with the " + m.en + " method" : "محسوبة بطريقة " + m.ar;
     }
 
     /**
-     * المواقيت الستة (الفجر، الشروق، الظهر، العصر، المغرب، العشاء) بالمللي ثانية لليوم المحلي اللي فيه dayMs
-     * (حسب منطقة الجهاز). NaN = ما فيش وقت (عروض قطبية).
+     * المكان في مفتاح التنبيه: تبديل المدينة في نفس اليوم ما يمنعش أذان المدينة الجديدة. ليبيا = اسم جدول الأوقاف،
+     * وغيرها خانة عشرية وحدة (حوالي 11 كم)، باش تحديث بسيط لموقع الجهاز ما يعاودش نفس التكبير
      */
-    public static long[] times(double lat, double lon, String country, long dayMs) {
-        Calendar c = Calendar.getInstance(TimeZone.getDefault());
-        c.setTimeInMillis(dayMs);
-        int y = c.get(Calendar.YEAR), m = c.get(Calendar.MONTH) + 1, d = c.get(Calendar.DAY_OF_MONTH);
-        // نفس التاريخ المحلي كبداية يوم UTC (مش منتصف الليل المحلي + فرق الظهر): يوم تغيير الساعة الصيفية يبقى مضبوط
-        Calendar u = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-        u.clear(); u.set(y, m - 1, d);
-        long utc0 = u.getTimeInMillis();
-        country = code(country);
-        double fajrAngle = 18, ishaAngle = 17, ishaAfter = 0;
-        if ("LY".equalsIgnoreCase(country) || "EG".equalsIgnoreCase(country)) { fajrAngle = 19.5; ishaAngle = 17.5; }
-        else if ("SA".equalsIgnoreCase(country)) { fajrAngle = 18.5; ishaAfter = 90; }
-        int yy = m <= 2 ? y - 1 : y, mm = m <= 2 ? m + 12 : m;
-        int a = yy / 100, b = 2 - a + a / 4;
-        double jd = Math.floor(365.25 * (yy + 4716)) + Math.floor(30.6001 * (mm + 1)) + d + b - 1524.5 - lon / (15 * 24);
-        double[] t = {5 / 24.0, 6 / 24.0, 12 / 24.0, 13 / 24.0, 18 / 24.0, 18 / 24.0};
-        for (int i = 0; i < 2; i++) {
-            t = new double[]{
-                    angle(jd, lat, fajrAngle, t[0], true) / 24, angle(jd, lat, 0.833, t[1], true) / 24, noon(jd, t[2]) / 24,
-                    asr(jd, lat, t[3]) / 24, angle(jd, lat, 0.833, t[4], false) / 24, angle(jd, lat, ishaAngle, t[5], false) / 24};
-        }
-        long[] out = new long[6];
-        for (int i = 0; i < 6; i++) {
-            double utcHours = t[i] * 24 - lon / 15;
-            if (Double.isNaN(utcHours)) { out[i] = Long.MIN_VALUE; continue; }
-            // ساعات UTC من بداية اليوم → وقت فعلي؛ الظهر دقيقة بعد الزوال. تقريب واحد لأقرب دقيقة (نفس JS)
-            double ms = utc0 + utcHours * 3600_000.0 + (i == 2 ? 60_000 : 0);
-            out[i] = Math.round(ms / 60_000.0) * 60_000L;
-        }
-        if (ishaAfter > 0 && out[4] != Long.MIN_VALUE) out[5] = out[4] + Math.round(ishaAfter * 60_000L);
-        return out;
-    }
-
-    /** رمز الدولة؛ مدينة محفوظة من نسخة قديمة فيها اسم الدولة («Libya») من رد ipapi المجاني */
-    static String code(String country) {
-        String c = country == null ? "" : country.trim();
-        if (c.length() == 2) return c.toUpperCase(Locale.US);
-        switch (c.toLowerCase(Locale.US)) {
-            case "libya": return "LY";
-            case "egypt": return "EG";
-            case "saudi arabia": return "SA";
-            default: return c;
-        }
-    }
-
-    /** نفس الساعة بعد/قبل days أيام بالتقويم (مش 24 ساعة ثابتة: أيام تغيير الساعة) */
-    static long shift(long ms, int days) {
-        Calendar c = Calendar.getInstance();
-        c.setTimeInMillis(ms);
-        c.add(Calendar.DAY_OF_MONTH, days);
-        return c.getTimeInMillis();
-    }
-
-    /** {رقم الصلاة، وقتها} لأول أذان بعد now (اليوم أو بكرة)، أو null لو ما فيش (عروض قطبية) */
-    static long[] next(double lat, double lon, String country, long now) {
-        for (int day = 0; day < 2; day++) {
-            long[] t = times(lat, lon, country, shift(now, day));
-            for (int i : ADHAN) if (t[i] != Long.MIN_VALUE && t[i] > now) return new long[]{i, t[i]};
-        }
-        return null;
-    }
-
-    private static double noon(double jd, double t) { return fix(12 - sun(jd + t)[1], 24); }
-
-    private static double angle(double jd, double lat, double a, double t, boolean before) {
-        double decl = sun(jd + t)[0];
-        double v = (-Math.sin(rad(a)) - Math.sin(rad(decl)) * Math.sin(rad(lat))) / (Math.cos(rad(decl)) * Math.cos(rad(lat)));
-        if (v < -1 || v > 1) return Double.NaN;
-        double h = deg(Math.acos(v)) / 15;
-        return noon(jd, t) + (before ? -h : h);
-    }
-
-    private static double asr(double jd, double lat, double t) {
-        double decl = sun(jd + t)[0];
-        return angle(jd, lat, -deg(Math.atan(1 / (1 + Math.tan(rad(Math.abs(lat - decl)))))), t, false);
-    }
-
-    /** مواقيت مدينة الطقس المحفوظة، أو null لو ما فيش مدينة */
-    static long[] today(Activity a, long now) {
-        JSONObject c = city(a);
-        if (c == null) return null;
-        return times(c.optDouble("lat"), c.optDouble("lon"), c.optString("country"), now);
+    static String place(android.content.Context a, JSONObject c) {
+        PrayerCalc.LyData d = libya(c) ? ly(a) : null;
+        if (d != null) return d.names.get(PrayerCalc.nearest(d, c.optDouble("lat"), c.optDouble("lon")))[0];
+        return Math.round(c.optDouble("lat") * 10) / 10d + "," + Math.round(c.optDouble("lon") * 10) / 10d;
     }
 
     static JSONObject city(android.content.Context a) {
@@ -188,6 +135,10 @@ public final class Prayer {
         if (n.contains("Intro")) return;
         current = new WeakReference<>(a);
         UI.postDelayed(TICK, 1500);
+        if (ly == null && !lyFailed) { // الجدول يتحمّل في الخلفية قبل ما تحتاجه الشاشة
+            android.content.Context app = a.getApplicationContext();
+            new Thread(() -> ly(app), "prayer-ly").start();
+        }
     }
 
     /** من onPause */
@@ -206,26 +157,27 @@ public final class Prayer {
         JSONObject c = city(a);
         if (c == null) return;
         SharedPreferences seen = a.getSharedPreferences("prayer-alerts", 0);
-        SimpleDateFormat fmt = new SimpleDateFormat("yyyyMMdd", Locale.US);
         boolean en = Lang.isEnglish(a);
-        // أمس واليوم وبكرة: عشاء بعد نص الليل (عروض عالية صيفاً) وفجر قريب من منتصف الليل ما يضيعوش
+        int[] today = PrayerCalc.cityDay(c.optString("zone"), now);
+        // أمس واليوم وبكرة (بتاريخ المدينة): عشاء بعد نص الليل (عروض عالية صيفاً) وفجر قريب من منتصف الليل ما يضيعوش
         for (int off = -1; off <= 1; off++) {
-            long dayMs = shift(now, off);
-            long[] t = times(c.optDouble("lat"), c.optDouble("lon"), c.optString("country"), dayMs);
-            String day = fmt.format(new Date(dayMs));
+            int[] ymd = PrayerCalc.addDay(today, off);
+            long[] t = times(a, c, ymd);
+            String day = PrayerCalc.ymdKey(ymd);
             for (int i : ADHAN) {
                 if (t[i] == Long.MIN_VALUE) continue;
                 for (int kind = 0; kind < 2; kind++) {
                     long at = kind == 0 ? t[i] - PRE_MS : t[i];
                     // نافذة 3 دقايق (دقيقتين للأذان): اللي فتح البرنامج بعد الوقت بكثير ما يطلعلوش تنبيه قديم
                     if (now < at || now >= at + (kind == 0 ? 180_000L : 120_000L)) continue;
-                    String key = day + "." + i + "." + kind;
+                    String where = "." + place(a, c);
+                    String key = day + "." + i + "." + kind + where;
                     if (seen.getBoolean(key, false)) continue;
                     // كل مفاتيح اليوم تتخلى (تداخل نافذتين ما يرجّعش تنبيه قديم)؛ القديم أكثر من يومين ينمسح
                     SharedPreferences.Editor e = seen.edit();
-                    String keep = fmt.format(new Date(shift(now, -2)));
+                    String keep = PrayerCalc.ymdKey(PrayerCalc.addDay(today, -2));
                     for (String k : seen.getAll().keySet()) if (k.length() < 8 || k.substring(0, 8).compareTo(keep) < 0) e.remove(k);
-                    e.putBoolean(key, true).putBoolean(day + "." + i + ".0", true).apply();
+                    e.putBoolean(key, true).putBoolean(day + "." + i + ".0" + where, true).apply();
                     String name = en ? EN[i] : AR[i];
                     long left = Math.max(1, (t[i] - now + 59_999L) / 60_000L);
                     String text = kind == 0

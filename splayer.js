@@ -7739,22 +7739,45 @@ window.MizoConnHealth = (function () {
         return played > 3 && dec > p.dec0 ? (dec - p.dec0) * 8 / played / 1e6 : st.need;
     }
 
-    /* سرعة التحميل نفسها: من hls.js أو VHS إن وُجدا، وإلا من نمو المخزن × معدل القناة */
+    /*
+     * سرعة التحميل نفسها، من بعد أول صورة بس (بيانات الفتح ما تدخلش):
+     * hls.js: من قطع الفيديو اللي بدا تحميلها بعد أول صورة (حجم القطعة ÷ وقت وصولها من أول بايت لآخر بايت).
+     * VHS: vhs.bandwidth (سرعة تحميل القطعة؛ throughput فيها وقت المعالجة). وإلا: تقدير من نمو المخزن (≈).
+     */
+    function hookHls(v) {
+        const hls = window.hlsInstance;
+        if (!hls || hls.media !== v || st.hooked === hls || !window.Hls) return;
+        const mine = st;
+        mine.hooked = hls;
+        hls.on(window.Hls.Events.FRAG_LOADED, (e, d) => {
+            try {
+                if (st !== mine || !mine.startedPerf) return;
+                const f = d.frag, s = (f && f.stats) || d.stats;
+                if (!s || (f && f.type && f.type !== 'main')) return;
+                const first = s.loading.first || s.loading.start, end = s.loading.end;
+                if (s.loading.start < mine.startedPerf || !(end > first) || !(s.loaded > 0)) return;
+                mine.frags.push({ bytes: s.loaded, ms: end - first, at: end });
+                while (mine.frags.length > 8) mine.frags.shift();
+            } catch (err) { }
+        });
+    }
     function measureMbps(player, v) {
-        try {
-            const hls = window.hlsInstance;
-            // قبل أول قطعة hls.js يرجّع تقديره الافتراضي (0.5) مش قياس حقيقي: نتجاهلوه
-            if (hls && hls.media === v && hls.bandwidthEstimate > 0) {
-                const def = hls.config && hls.config.abrEwmaDefaultEstimate;
-                if (hls.bandwidthEstimate !== def) return hls.bandwidthEstimate / 1e6;
-                return st.mbps > 0 ? st.mbps : -1;
-            }
-        } catch (e) { }
+        if (!st.startedPerf) return -1;
+        hookHls(v);
+        const hls = window.hlsInstance;
+        if (hls && hls.media === v) {
+            const now = performance.now(), fr = st.frags.filter(f => now - f.at < 60000);
+            const b = fr.reduce((x, f) => x + f.bytes, 0), ms = fr.reduce((x, f) => x + f.ms, 0);
+            st.approx = false;
+            return fr.length >= 2 && ms > 0 ? b * 8 / ms / 1000 : -1;
+        }
         try {
             const tech = player.tech && player.tech({ IWillNotUseThisInPlugins: true });
             const vhs = tech && tech.vhs;
-            if (vhs && vhs.throughput > 0) return vhs.throughput / 1e6;
+            if (vhs && vhs.bandwidth > 0 && st.vhsSeen !== undefined && vhs.bandwidth !== st.vhsSeen) { st.approx = false; return vhs.bandwidth / 1e6; }
+            if (vhs && st.vhsSeen === undefined) st.vhsSeen = vhs.bandwidth; // قيمة الفتح: نستنو قياس جديد بعدها
         } catch (e) { }
+        st.approx = true;
         // بلا hls.js: من فترات نمو المخزن فقط (لما المتصفح يوقف التحميل لأن المخزن مليان ما نحسبوهاش)
         let grown = 0, secs = 0;
         for (let i = 1; i < st.ends.length; i++) {
@@ -7766,14 +7789,24 @@ window.MizoConnHealth = (function () {
 
     /*
      * قداش ثانية فيديو توصل في كل ثانية حقيقية (من نمو نهاية المخزن، مستقلة عن التشغيل والتوقيف).
-     * أقل من 1 = النت أبطأ من اللي تحتاجه القناة. نافذة 20 ثانية لأن قطع HLS توصل دفعات.
+     * أقل من 1 = النت أبطأ من اللي تحتاجه القناة. قطع HLS توصل دفعات (قطعة 8 ثواني كل 8 ثواني)، فالحساب
+     * من وصول قطعة لوصول قطعة (مش من لحظة عشوائية بين دفعتين، كانت تطلّع 0.55 لبث سليم):
+     * 3 دفعات على الأقل و12 ثانية. ولو الدفعة الجاية تأخرت بزايد عن العادة، التأخير يدخل في الحساب.
      */
     function arrivalRatio() {
-        if (!st || st.ends.length < 2) return -1;
-        const a = st.ends[0], b = st.ends[st.ends.length - 1];
+        if (!st || st.ends.length < 3) return -1;
+        const jumps = [];
+        for (let i = 1; i < st.ends.length; i++) {
+            if (st.ends[i].end - st.ends[i - 1].end > 0.05) jumps.push(st.ends[i]);
+        }
+        if (jumps.length < 3) return -1;
+        const a = jumps[0], b = jumps[jumps.length - 1];
         const span = (b.t - a.t) / 1000;
         if (span < 12) return -1;
-        return Math.max(0, b.end - a.end) / span;
+        let r = Math.max(0, b.end - a.end) / span;
+        const gap = (Date.now() - b.t) / 1000, usual = span / (jumps.length - 1);
+        if (gap > usual * 2 + 2) r = Math.min(r, Math.max(0, b.end - a.end) / (span + gap));
+        return r;
     }
 
     function track(v) {
@@ -7781,55 +7814,105 @@ window.MizoConnHealth = (function () {
         const t = v.currentTime;
         // نهاية المخزن لحساب نسبة الوصول
         const end = t + bufferedAhead(v);
-        if (!v.seeking && end > 0) {
-            st.ends.push({ t: now, end: end });
-            while (st.ends.length > 2 && now - st.ends[0].t > 20000) st.ends.shift();
-        }
-
+        const held = v.playbackRate === 0; // وضع النت الضعيف يجمّع احتياطي عمداً: مش تقطيع جديد
         if (v.paused || v.ended) {
-            // المشترك وقّف بنفسه أو انتهى الفيديو: مش تقطيع
+            // المشترك وقّف بنفسه أو انتهى الفيديو: مش تقطيع، ونسبة الوصول تبدا من جديد بعد الرجوع
             closeEp(now);
             st.waitingSince = 0;
             st.lastT = t; st.lastAdvanceAt = now;
+            st.ends = [];
             return;
         }
+        if (!v.seeking && end > 0) {
+            st.ends.push({ t: now, end: end });
+            while (st.ends.length > 3 && now - st.ends[0].t > 25000) st.ends.shift();
+        }
+        // قفزة كبيرة (استكمال من مكان محفوظ، تقديم، قفزة للمباشر) مش تشغيل: الصورة ما طلعتش بعد
+        if (v.seeking || t - st.lastT > 3) { st.lastT = t; return; }
         // تحرك فعلي (مش دفعات hls.js الصغيرة 0.1 ثانية اللي يحاول بيها يفك التعليق)
-        if (t - st.lastT >= 0.2) {
+        if (t - st.lastT >= 0.2 && v.readyState >= 2) {
             if (!st.played) { try { if (window.MizoStreamStats) window.MizoStreamStats.firstFrame(); } catch (e) { } }
+            if (!st.played && !st.startedAt) { // القياس يبدا مع أول صورة، مش وقت الفتح: قياسات الفتح تنمسح
+                st.startedAt = now; st.startedPerf = performance.now(); st.frags = []; st.vhsSeen = undefined;
+                st.mbps = -1; st.ends = []; st.prog = { t0: null };
+            }
             st.played = true;
+            st.seekWait = false;
             st.lastT = t; st.lastAdvanceAt = now;
             st.waitingSince = 0;
             closeEp(now);
             return;
         }
         if (t < st.lastT - 0.5) st.lastT = t;
-        // انتظار ما بعد التقديم أو قفزة المباشر يُحسب تقطيعاً لو طوّل أكثر من 2.5 ثانية
-        if (!st.played || now - st.lastSeek < 2500) return;
+        // تحميل ما بعد التقديم (لين الصورة ترجع تمشي) مش تقطيع، ولا تجميع الاحتياطي المقصود
+        if (!st.played || st.seekWait || held || now - st.lastSeek < 2500) {
+            if (held || st.seekWait) st.lastAdvanceAt = now;
+            return;
+        }
         // الصورة واقفة: انتظار بيانات أكثر من 0.7 ثانية، أو الوقت ما تحركش 1.5 ثانية (يشمل احتياطي النت الضعيف)
         if (st.waitingSince && now - st.waitingSince >= 700) openEp(st.waitingSince);
         else if (now - st.lastAdvanceAt >= 1500) openEp(st.lastAdvanceAt);
     }
 
-    /**
-     * 2 = أحمر: الصورة واقفة الآن، أو رجعت تمشي من أقل من 5 ثوانٍ، أو 3 تقطيعات في دقيقة.
-     * 1 = أصفر: تقطيع خلال آخر 30 ثانية، أو المخزن أقل من ثانيتين، أو النت أبطأ من القناة.
-     * 0 = أخضر.
+    /*
+     * درجات المؤشر (طلب المالك 21/12/2026، نفس ConnectionHealth في أندرويد): القياس يبدا مع أول صورة
+     * للحلقة/الفيلم/القناة نفسها، والتقطيع اللي صار في محتوى قبلها ما يدخلش في حكمها.
+     * -2 جاري الفتح، -1 جاري القياس (أول 4 ثواني)، 0 ممتاز، 1 متوسط، 2 متذبذب، 3 ضعيف، 4 يقطّع الآن.
      */
-    function verdict(v) {
-        if (!navigator.onLine) return 2;
-        if (stallingNow() || sinceLastEnd() < 5000 || stallsWithin(60000) >= 3) return 2;
-        if (sinceLastEnd() < 30000) return 1;
-        if (!st.played && !v.paused) return 1; // لسه يفتح
+    const OPENING = -2, MEASURING = -1, MEASURE_MS = 4000, RAISE_AFTER_MS = 8000;
+    function sessionStalls(ms) {
+        const from = Math.max(Date.now() - ms, st.sessionFrom);
+        let n = 0;
+        for (const e of episodes) if (e.start >= from) n++;
+        return n;
+    }
+    function rawVerdict(v) {
+        const now = Date.now();
+        if (stallingNow() && st.startedAt) return 4;
+        if (!st.startedAt) return OPENING;
+        if (!navigator.onLine) return 3; // النت طاح والصورة لسه تمشي من الاحتياطي
+        if (now - st.startedAt < MEASURE_MS) return MEASURING;
+        const recent = sessionStalls(120000);
+        const last = sinceLastEnd(), justEnded = last < 5000 && now - last > st.sessionFrom;
+        if (recent >= 3) return 3;
         const buf = bufferedAhead(v);
-        if (!v.paused && buf < 2) return 1;
         const r = arrivalRatio();
-        if (st.live && r >= 0 && r < 0.9 && buf < 8) return 1;
-        if (!st.live && buf < 15 && st.mbps > 0 && st.need > 0 && st.mbps < st.need * 1.2) return 1;
+        // أبطأ من اللي يحتاجه المحتوى والاحتياطي ما يكفيش = بيقطّع قريب
+        if (st.live && r >= 0 && r < 0.9 && buf < 8) return 3;
+        // السرعة التقديرية (≈ من نمو المخزن) ما نحكموا بيها: الحكم وقتها من الاحتياطي والتقطيع بس.
+        // التشغيل الأسرع (×1.5، ×2) يحتاج نت أكثر بنفس النسبة
+        const exact = !st.approx, need = st.need > 0 ? st.need * Math.max(1, v.playbackRate || 1) : -1;
+        if (!st.live && exact && buf < 15 && st.mbps > 0 && need > 0 && st.mbps < need) return 3;
+        if (recent >= 1 || justEnded) return 2;
+        // يمشي بلا تقطيع، لكن الفرق صغير: أي هبوط في النت يبان
+        // «ممتاز» يحتاج دليل: احتياطي مريّح (الأفلام 8 ثواني فما فوق) والسرعة فوق الحاجة بمرة ونص،
+        // أو المباشر يوصل بسرعة القناة (0.97 لأن HLS يوصل دفعات)
+        if (!v.paused && buf < 2) return 1;
+        if (st.live && r >= 0 && r < 0.97) return 1;
+        // المباشر بلا قياس وصول صالح (بعد توقيف أو تقديم): بلا دليل ما نعطوش «ممتاز»، تبقى الكلمة اللي قبل
+        if (st.live && r < 0) {
+            if (st.shown >= 0 && st.shown < 4) return st.shown;
+            if (now - st.startedAt < 20000) return MEASURING; // أول قياس للمباشر يحتاج 3 دفعات
+            return buf >= 8 ? 0 : 1;
+        }
+        if (!st.live && !v.paused && buf < 8) return 1;
+        if (!st.live && exact && buf < 30 && st.mbps > 0 && need > 0 && st.mbps < need * 1.5) return 1;
         return 0;
     }
+    /* تسوء فوراً وتتحسن بس لما الدرجة الأحسن تثبت 8 ثواني (ما ترمشش بين كلمتين) */
+    function verdict(v) {
+        const k = rawVerdict(v), now = Date.now();
+        // «يقطّع الآن» تختفي أول ما الصورة ترجع تمشي
+        if (k < 0 || st.shown < 0 || st.shown === 4 || k >= st.shown) { st.shown = st.better = k; st.betterSince = now; }
+        else {
+            if (k !== st.better) { st.better = k; st.betterSince = now; }
+            if (now - st.betterSince >= RAISE_AFTER_MS) st.shown = k;
+        }
+        return st.shown;
+    }
 
-    const LABELS = ['ممتاز', 'متذبذب', 'ضعيف · تقطيع'];
-    const COLORS = ['#22c55e', '#eab308', '#ef4444'];
+    const LABELS = ['ممتاز', 'متوسط', 'متذبذب', 'ضعيف', 'يقطّع الآن'];
+    const COLORS = ['#22c55e', '#a3e635', '#eab308', '#f97316', '#ef4444'];
     const num = (x) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
 
     function explain() {
@@ -7874,18 +7957,18 @@ window.MizoConnHealth = (function () {
             if (window.MizoStreamStats) window.MizoStreamStats.tick(st.played && !v.paused && !v.ended && !stallingNow(),
                 !!(window.MizoWatchMode && window.MizoWatchMode.isWeak()), !!window.mpegtsInstance, st.live ? r : -1);
         } catch (e) { }
-        // لسه يفتح: علامة رمادية «جاري الفتح» بدل «متذبذب»/«ممتاز» قبل ما تطلع أول صورة
-        // (وبعد 12 ثانية من غير تشغيل نرجعوا للحكم العادي)
-        const opening = k !== 2 && !st.played
-            && (v.readyState < 2 || (!v.paused && Date.now() - st.openAt < 12000));
+        // لسه يفتح أو يقيس: علامة رمادية بلا رقم
+        const opening = k < 0;
+        const measured = st.startedAt && Date.now() - st.startedAt >= MEASURE_MS;
         let sp = '';
-        if (st.live && r >= 0 && st.need > 0) {
+        if (opening || !measured) sp = '';
+        else if (st.live && r >= 0 && st.need > 0) {
             sp = `يوصل <bdi>${num(Math.min(r, 1.5) * st.need)}</bdi> من <bdi>${num(st.need)} Mbps</bdi>`;
         } else if (st.mbps > 0) {
-            sp = `<bdi>${num(st.mbps)} Mbps</bdi>`;
+            sp = `<bdi>${st.approx ? '≈' : ''}${num(st.mbps)} Mbps</bdi>`;
         }
         const col = opening ? '#94a3b8' : COLORS[k];
-        const lab = opening ? 'جاري الفتح…' : LABELS[k];
+        const lab = k === OPENING ? 'جاري الفتح…' : k === MEASURING ? 'جاري القياس…' : LABELS[k];
         const html = `<i style="color:${col}; font-size: 13px; text-shadow: 0 0 6px ${col};">●</i> ${lab}${sp ? ' · ' + sp : ''}`;
         if (html !== st.html) { el.innerHTML = html; st.html = html; }
         if (!el.onclick) {
@@ -7909,16 +7992,19 @@ window.MizoConnHealth = (function () {
         if (!player || /^(file|blob):/i.test(String(url || ''))) return;
         st = {
             player, live: !!live, played: false, waitingSince: 0, lastSeek: Date.now(), lastT: 0, lastAdvanceAt: Date.now(),
-            mbps: -1, need: -1, prog: { t0: null }, ends: [], html: '', openAt: Date.now()
+            mbps: -1, need: -1, prog: { t0: null }, ends: [], html: '', openAt: Date.now(),
+            sessionFrom: Date.now(), startedAt: 0, startedPerf: 0, frags: [], hooked: null, approx: false,
+            shown: OPENING, better: OPENING, betterSince: 0
         };
         const mine = st;
         const on = (ev, fn) => player.on(ev, () => { if (st === mine) fn(); });
         const resetFlow = () => { mine.ends = []; mine.waitingSince = 0; mine.lastAdvanceAt = Date.now(); closeEp(Date.now()); };
-        on('seeking', () => { mine.lastSeek = Date.now(); resetFlow(); });
-        on('loadstart', () => { mine.lastSeek = Date.now(); mine.openAt = Date.now(); mine.played = false; mine.mbps = -1; mine.prog = { t0: null }; resetFlow(); });
+        on('seeking', () => { mine.lastSeek = Date.now(); if (mine.played) mine.seekWait = true; resetFlow(); });
+        // إعادة اتصال لنفس المحتوى: «جاري الفتح» لين ترجع الصورة، وتقطيع الجلسة يبقى في الحكم
+        on('loadstart', () => { mine.lastSeek = Date.now(); mine.openAt = Date.now(); mine.played = false; mine.startedAt = 0; mine.startedPerf = 0; mine.mbps = -1; mine.prog = { t0: null }; resetFlow(); });
         on('waiting', () => {
             const now = Date.now();
-            if (!mine.waitingSince && mine.played && now - mine.lastSeek > 2500 && !player.paused()) mine.waitingSince = now;
+            if (!mine.waitingSince && mine.played && !mine.seekWait && now - mine.lastSeek > 2500 && !player.paused()) mine.waitingSince = now;
         });
         on('dispose', detach);
         timer = setInterval(render, 500);

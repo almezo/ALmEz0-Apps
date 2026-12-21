@@ -95,6 +95,17 @@
                 android:id="@+id/lib_star"
                 style="@style/NatPanelButton" />
 
+            <!-- ثيم من صورة العميل: تبديل صورة بطاقة، وحذف الثيم -->
+            <TextView
+                android:id="@+id/lib_edit"
+                style="@style/NatPanelButton"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/lib_delete"
+                style="@style/NatPanelButton"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/lib_status"
                 style="@style/NatText"

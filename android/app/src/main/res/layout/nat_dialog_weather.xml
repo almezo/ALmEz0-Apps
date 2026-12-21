@@ -120,12 +120,23 @@
         android:id="@+id/wx_prayers"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
         android:background="@drawable/nat_glass"
         android:baselineAligned="false"
         android:orientation="horizontal"
         android:paddingTop="8dp"
         android:paddingBottom="8dp" />
+
+    <!-- مرجع المواقيت: ليبيا = جدول الأوقاف لأقرب مدينة (النسب مطلوب برخصة CC BY 4.0)، وإلا طريقة حساب الدولة -->
+    <TextView
+        android:id="@+id/wx_prayer_src"
+        style="@style/NatText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:paddingBottom="12dp"
+        android:maxLines="2"
+        android:textColor="#FFC4D6EA"
+        android:textSize="14dp" />
 
     <LinearLayout
         android:id="@+id/wx_buttons"

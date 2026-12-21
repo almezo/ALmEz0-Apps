@@ -242,12 +242,14 @@ public class PlayerActivity extends AppCompatActivity {
         @Override
         public void run() {
             try {
-                connHealth.tick();
+                connHealth.tick(player != null && player.isLoading());
                 if (player != null) {
                     boolean playingReady = player.getPlaybackState() == Player.STATE_READY && player.getPlayWhenReady();
                     connHealth.sample(player.getTotalBufferedDuration(), playingReady,
                             player.getPlaybackParameters().speed, player.isLoading());
                     connHealth.onFrames(renderedFrames(), playingReady);
+                    // محتوى بلا صورة (صوت بس، أو «بدون صورة»): القياس يبدا لما يشتغل
+                    if (playingReady && (codec != null && !codec.hasVideo || videoTurnedOff())) connHealth.started();
                     // أرقام جودة البث الحقيقية (مركز العملاء ← جودة البث)
                     com.almezo.servers.nat.StreamStats.content(PlayerActivity.this, statsKind(), currentTitle());
                     com.almezo.servers.nat.StreamStats.tick(playingReady, isWeakMode(),
@@ -257,7 +259,9 @@ public class PlayerActivity extends AppCompatActivity {
                     if (isInPipNow()) updatePipActions(false);
                     presenceAndBanTick(playingReady);
                 }
+                // الدرجة تنحسب كل ثانية حتى والأزرار مخفية: لما العميل يفتحها يلقى الحالة الحالية مش قديمة
                 if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) renderConnHealth();
+                else connVerdict();
                 maybeSuggestWeakMode();
             } catch (Throwable t) {
                 Log.w(TAG, "connHealth error", t);
@@ -345,6 +349,17 @@ public class PlayerActivity extends AppCompatActivity {
         } catch (Throwable ignored) { }
     }
 
+    private int connVerdict() {
+        if (player == null) return ConnectionHealth.OPENING;
+        int bitrate = 0;
+        try {
+            androidx.media3.common.Format f = player.getVideoFormat();
+            if (f != null && f.bitrate > 0) bitrate = f.bitrate;
+        } catch (Throwable ignored) { }
+        return connHealth.verdict(player.getTotalBufferedDuration(), player.getPlayWhenReady(), bitrate, isLiveStream,
+                player.getPlaybackParameters().speed);
+    }
+
     private void renderConnHealth() {
         if (tvConnHealth == null) return;
         // ملف منزّل على الجهاز: لا يوجد اتصال نقيسه
@@ -352,15 +367,12 @@ public class PlayerActivity extends AppCompatActivity {
             tvConnHealth.setVisibility(View.GONE);
             return;
         }
-        int bitrate = 0;
-        try {
-            androidx.media3.common.Format f = player.getVideoFormat();
-            if (f != null && f.bitrate > 0) bitrate = f.bitrate;
-        } catch (Throwable ignored) { }
-        int v = connHealth.verdict(player.getTotalBufferedDuration(), player.getPlayWhenReady(), bitrate, isLiveStream);
+        int v = connVerdict();
         String text;
         float got = connHealth.arrivalMbps(), need = connHealth.neededMbps();
-        if (isLiveStream && got > 0 && need > 0) {
+        if (v < ConnectionHealth.GOOD || !connHealth.measured()) {
+            text = "● " + ConnectionHealth.label(v); // لسه يفتح/يقيس: بلا رقم
+        } else if (isLiveStream && got > 0 && need > 0) {
             // المباشر: السيرفر يبعت قد ما تحتاج القناة بس، فنوروا الاثنين: الواصل والمطلوب
             text = "● " + ConnectionHealth.label(v) + " · يوصل ⁦" + ConnectionHealth.num(got) + "⁩ من ⁦"
                     + ConnectionHealth.num(need) + " Mbps⁩";
@@ -1958,6 +1970,7 @@ public class PlayerActivity extends AppCompatActivity {
 
         videoUrl = videoUrl.trim();
         originalUrl = videoUrl;
+        connHealth.content(originalUrl); // مؤشر الاتصال: جلسة المحتوى تبدا من هنا
         // يوقف أي تنزيل ويغلق اتصاله قبل أن يفتح المشغل اتصاله بالسيرفر
         if (!countedOpen) { countedOpen = true; openPlayers++; }
         playerVisible = true;
@@ -2080,6 +2093,11 @@ public class PlayerActivity extends AppCompatActivity {
 
             player.addListener(new Player.Listener() {
                 @Override
+                public void onIsLoadingChanged(boolean isLoading) {
+                    connHealth.onLoading(isLoading); // سرعة التحميل من وقت التحميل الفعلي
+                }
+
+                @Override
                 public void onPlaybackStateChanged(int playbackState) {
                     try {
                         // بطء الإنترنت: علامة التحميل وحدها، وزر التشغيل يختفي في هذه اللحظة فقط
@@ -2124,6 +2142,7 @@ public class PlayerActivity extends AppCompatActivity {
 
                 @Override
                 public void onRenderedFirstFrame() {
+                    connHealth.started(); // القياس يبدا مع أول صورة، مش وقت الفتح
                     onPicture();
                     com.almezo.servers.nat.StreamStats.firstFrame();
                 }
@@ -2810,6 +2829,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (resumeChip != null) resumeChip.setVisibility(View.GONE);
         videoUrl = e.url;
         originalUrl = e.url;
+        connHealth.content(originalUrl);
         contentKey = e.key;
         syncDownloadPause();
         resumeChecked = false;

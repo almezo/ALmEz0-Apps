@@ -26,7 +26,15 @@ import java.util.Iterator;
  */
 final class ConnectionHealth implements TransferListener {
 
-    static final int GOOD = 0, FAIR = 1, POOR = 2;
+    /**
+     * درجات المؤشر (طلب المالك 21/12/2026: القياس يبدا مع الحلقة/الفيلم/القناة نفسها، والوصف صحيح):
+     * قبل أول صورة «جاري الفتح»، وأول 4 ثواني بعدها «جاري القياس»، وبعدين خمس درجات.
+     */
+    static final int OPENING = -2, MEASURING = -1, GOOD = 0, OK = 1, SHAKY = 2, POOR = 3, STALL = 4;
+    /** ثواني القياس بعد أول صورة قبل ما نحكموا ونوروا رقم. */
+    private static final long MEASURE_MS = 4000;
+    /** الحالة تتحسن على الشاشة بس لو الدرجة الأحسن ثبتت المدة هذي (ما ترمشش)، وتسوء فوراً. */
+    private static final long RAISE_AFTER_MS = 8000;
 
     private static final String TAG = "MZNET";
     /** نافذة نسبة الوصول وسرعة القناة. */
@@ -36,13 +44,20 @@ final class ConnectionHealth implements TransferListener {
 
     // ---- قياس البايتات (يُستدعى من خيط التحميل) ----
     private long bytes;
-    private int active;
-    private long activeSince;
-    private long activeMs;
 
     // ---- نوافذ القياس (الخيط الرئيسي) ----
-    private final ArrayDeque<long[]> samples = new ArrayDeque<>(); // {bytes, activeMs}
+    /**
+     * {bytes, ms} لكل ثانية كان المشغل فيها يحمّل من أولها لآخرها. الاتصال يقعد مفتوح والمخزن مليان
+     * (التحميل واقف)، فحساب «وقت الاتصال المفتوح» كان يطلّع السرعة أقل من الحقيقة: نحسبوا بس الثواني
+     * اللي التحميل فيها شغال، وهذي البايتات فيها = سرعة الوصول من السيرفر فعلاً.
+     */
+    private final ArrayDeque<long[]> samples = new ArrayDeque<>();
+    private static final int SPEED_WINDOW = 10;
     private float lastMbps = -1f;
+    /** وقت التحميل الفعلي من انتقالات onIsLoadingChanged (مش فحص أول الثانية وآخرها بس). */
+    private boolean loadingNow;
+    private long loadingSince, loadingAccum;
+    private long prevTickWall;
     /** {bytes, arrivedMediaMs, wallMs, valid(1/0)} لكل ثانية. */
     private final ArrayDeque<long[]> arrivals = new ArrayDeque<>();
     private long prevBuffered = -1;
@@ -61,11 +76,17 @@ final class ConnectionHealth implements TransferListener {
     private long frozenSince;
     private boolean freezeOpen;
 
+    // ---- جلسة المحتوى الحالي: الحكم على الشاشة يخص الحلقة/القناة هذي بس ----
+    private String contentId;
+    /** وقت اختيار المحتوى: التقطيع قبله (في قناة ثانية) ما يدخلش في حكمها. */
+    private long sessionFrom;
+    /** أول صورة فعلية (0 = لسه يفتح). إعادة الاتصال لنفس المحتوى ما تصفّرهاش. */
+    private long startedAt;
+    private int shown = OPENING, better = OPENING;
+    private long betterSince;
+
     @Override
-    public synchronized void onTransferStart(DataSource source, DataSpec dataSpec, boolean isNetwork) {
-        if (!isNetwork) return;
-        if (active++ == 0) activeSince = SystemClock.elapsedRealtime();
-    }
+    public void onTransferStart(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
 
     @Override
     public synchronized void onBytesTransferred(DataSource source, DataSpec dataSpec, boolean isNetwork, int n) {
@@ -73,30 +94,43 @@ final class ConnectionHealth implements TransferListener {
     }
 
     @Override
-    public synchronized void onTransferEnd(DataSource source, DataSpec dataSpec, boolean isNetwork) {
-        if (!isNetwork || active == 0) return;
-        if (--active == 0) activeMs += SystemClock.elapsedRealtime() - activeSince;
-    }
+    public void onTransferEnd(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
 
     @Override
     public void onTransferInitializing(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
 
-    /** يُستدعى كل ثانية: يأخذ ما تجمّع منذ آخر مرة ويحدّث متوسط آخر 5 ثوانٍ. */
-    void tick() {
-        long b, ms;
-        synchronized (this) {
-            long now = SystemClock.elapsedRealtime();
-            if (active > 0) { activeMs += now - activeSince; activeSince = now; }
-            b = bytes; ms = activeMs;
-            bytes = 0; activeMs = 0;
-        }
+    /** من onIsLoadingChanged: نجمعوا وقت التحميل الفعلي بالملّي ثانية. */
+    void onLoading(boolean loading) {
+        long now = SystemClock.elapsedRealtime();
+        if (loadingNow && !loading) loadingAccum += now - loadingSince;
+        if (!loadingNow && loading) loadingSince = now;
+        loadingNow = loading;
+    }
+
+    /**
+     * يُستدعى كل ثانية: البايتات منذ آخر مرة ÷ الوقت اللي المشغل كان يحمّل فيه فعلاً في الثانية هذي
+     * (البايتات ما توصلش إلا وقت التحميل). بعد أول صورة بس (بيانات الفتح ما تدخلش).
+     * السرعة = آخر 10 عيّنات، ومن ثانيتين تحميل فما فوق.
+     */
+    void tick(boolean loadingCheck) {
+        // احتياط: لو فاتنا حدث (مشغل جديد بعد إعادة الاتصال) الحالة الحقيقية تصلّحها
+        if (loadingCheck != loadingNow) onLoading(loadingCheck);
+        long b;
+        synchronized (this) { b = bytes; bytes = 0; }
+        long now = SystemClock.elapsedRealtime();
         lastTickBytes = b;
-        samples.addLast(new long[]{b, ms});
-        while (samples.size() > 5) samples.removeFirst();
-        long sb = 0, sms = 0;
-        for (long[] s : samples) { sb += s[0]; sms += s[1]; }
-        // أقل من ربع ثانية تحميل = المخزن ممتلئ والتحميل متوقف؛ نُبقي آخر قياس صحيح
-        if (sms >= 250) lastMbps = sb * 8f / sms / 1000f;
+        long wall = prevTickWall > 0 ? now - prevTickWall : 0;
+        long busy = loadingAccum + (loadingNow ? now - loadingSince : 0);
+        loadingAccum = 0;
+        if (loadingNow) loadingSince = now;
+        if (startedAt > 0 && wall > 0 && wall < 3000 && busy >= 100 && b > 0) {
+            samples.addLast(new long[]{b, Math.min(busy, wall)});
+            while (samples.size() > SPEED_WINDOW) samples.removeFirst();
+            long sb = 0, sms = 0;
+            for (long[] s : samples) { sb += s[0]; sms += s[1]; }
+            if (sms >= 2000) lastMbps = sb * 8f / sms / 1000f;
+        }
+        prevTickWall = now;
     }
 
     /** سرعة التحميل وقت ما يكون شغال (ميجابت)، أو -1 قبل أول قياس. في الأفلام = سرعة الوصول من السيرفر. */
@@ -130,6 +164,16 @@ final class ConnectionHealth implements TransferListener {
     }
 
     /** سرعة وصول البايتات على نفس النافذة (ميجابت)، أو -1. */
+    /**
+     * المباشر: التحميل وقف في النافذة (المشغل لحق آخر البث وينتظر القطعة الجاية) = النت أسرع من القناة.
+     * هذا دليل إيجابي، ونسبة الوصول وقتها -1 لأن العيّنات فيها وقت بلا تحميل.
+     */
+    private boolean idleInWindow() {
+        if (arrivals.size() < 4) return false;
+        for (long[] s : arrivals) if (s[3] == 0) return true;
+        return false;
+    }
+
     float arrivalMbps() {
         if (arrivals.size() < 4) return -1f;
         long b = 0, w = 0;
@@ -181,9 +225,41 @@ final class ConnectionHealth implements TransferListener {
         prevBuffered = -1;
     }
 
+    /**
+     * المحتوى المعروض (رابط الحلقة/القناة الأصلي). محتوى جديد = جلسة جديدة: «جاري الفتح» لين أول صورة،
+     * والتقطيع اللي صار قبل ما يدخلش في حكمه. نفس المحتوى (إعادة اتصال) يكمل نفس الجلسة.
+     */
+    void content(String id) {
+        if (id == null || id.equals(contentId)) return;
+        contentId = id;
+        sessionFrom = SystemClock.elapsedRealtime();
+        startedAt = 0;
+        shown = better = OPENING;
+        betterSince = 0;
+    }
+
+    /** أول صورة طلعت (أو صوت يشتغل لمحتوى بلا صورة): من هنا يبدا القياس، وقياسات الفتح تنمسح. */
+    void started() {
+        if (startedAt != 0) return;
+        startedAt = SystemClock.elapsedRealtime();
+        samples.clear();
+        arrivals.clear();
+        lastMbps = -1f;
+        prevBuffered = -1;
+        loadingAccum = 0;
+        if (loadingNow) loadingSince = SystemClock.elapsedRealtime();
+    }
+
+    /** القياس شغال من 4 ثواني على الأقل بعد أول صورة: الرقم يبان. */
+    boolean measured() {
+        return startedAt > 0 && SystemClock.elapsedRealtime() - startedAt >= MEASURE_MS;
+    }
+
     /** فيديو جديد: القياسات السابقة لا تخص هذا الرابط. تاريخ التقطيع يبقى (يخص النت). */
     void reset() {
-        synchronized (this) { bytes = 0; activeMs = 0; if (active > 0) activeSince = SystemClock.elapsedRealtime(); }
+        synchronized (this) { bytes = 0; }
+        loadingAccum = 0;
+        if (loadingNow) loadingSince = SystemClock.elapsedRealtime();
         samples.clear();
         arrivals.clear();
         prevBuffered = -1;
@@ -251,22 +327,61 @@ final class ConnectionHealth implements TransferListener {
         return openEpisodeStart() > 0;
     }
 
-    /** الحالة الحالية: لحظية، تتغير خلال ثواني من تغيّر النت. */
-    int verdict(long bufferedAheadMs, boolean playWhenReady, int videoBitrate, boolean live) {
+    /**
+     * الدرجة على الشاشة: تسوء فوراً وتتحسن بس لما الأحسن يثبت 8 ثواني (ما ترمشش بين كلمتين).
+     * videoBitrate = معدل الصيغة لو معروف (0 لو لا)، وإلا نحسبوه من البايتات وثواني الفيديو اللي وصلت.
+     */
+    int verdict(long bufferedAheadMs, boolean playWhenReady, int videoBitrate, boolean live, float speed) {
+        int now = rawVerdict(bufferedAheadMs, playWhenReady, videoBitrate, live, speed);
+        long t = SystemClock.elapsedRealtime();
+        // «يقطّع الآن» تختفي أول ما الصورة ترجع تمشي، و«جاري الفتح/القياس» كذلك
+        if (now < GOOD || shown < GOOD || shown == STALL || now >= shown) {
+            shown = better = now;
+            betterSince = t;
+        } else {
+            if (now != better) { better = now; betterSince = t; }
+            if (t - betterSince >= RAISE_AFTER_MS) shown = now;
+        }
+        return shown;
+    }
+
+    private int rawVerdict(long bufferedAheadMs, boolean playWhenReady, int videoBitrate, boolean live, float speed) {
         long now = SystemClock.elapsedRealtime();
         prune(now);
-        if (stallingNow()) return POOR;
-        // أول تحميل بعد الفتح/التقديم: مش تقطيع، بس مازال ما وصلش
-        boolean loadingNow = playWhenReady && bufferingSince > 0 && now - bufferingSince > 700 && now - lastSeekAt > 2000;
-        if (lastStallEnd > 0 && now - lastStallEnd < 5000) return POOR;
-        if (stallsWithin(60_000) >= 3) return POOR;
-        if (loadingNow) return FAIR;
-        if (lastStallEnd > 0 && now - lastStallEnd < 30_000) return FAIR;
-        if (playWhenReady && wasReady && bufferedAheadMs >= 0 && bufferedAheadMs < 2000) return FAIR;
+        if (stallingNow() && startedAt > 0) return STALL;
+        if (startedAt == 0) return OPENING;
+        if (now - startedAt < MEASURE_MS) return MEASURING;
+        int recent = sessionStalls(120_000);
+        boolean justEnded = lastStallEnd > sessionFrom && now - lastStallEnd < 5000;
+        if (recent >= 3) return POOR;
+        // أبطأ من اللي يحتاجه المحتوى والاحتياطي ما يكفيش = بيقطّع قريب
         float r = arrivalRatio();
-        if (live && r >= 0 && r < 0.9f && bufferedAheadMs < 8000) return FAIR;
-        if (!live && videoBitrate > 0 && lastMbps > 0 && lastMbps * 1_000_000f < videoBitrate * 1.2f) return FAIR;
+        // التشغيل الأسرع (×1.5، ×2) يحتاج نت أكثر بنفس النسبة
+        float need = (videoBitrate > 0 ? videoBitrate / 1e6f : neededMbps()) * Math.max(1f, speed);
+        if (live && r >= 0 && r < 0.9f && bufferedAheadMs < 8000) return POOR;
+        if (!live && need > 0 && lastMbps > 0 && lastMbps < need && bufferedAheadMs < 15_000) return POOR;
+        if (recent >= 1 || justEnded) return SHAKY;
+        // يمشي بلا تقطيع، لكن الفرق صغير: أي هبوط في النت يبان. «ممتاز» يحتاج دليل: احتياطي مريّح
+        // (الأفلام 8 ثواني فما فوق) والسرعة فوق الحاجة بمرة ونص، أو المباشر يوصل بسرعة القناة (0.97 لأن HLS دفعات)
+        if (playWhenReady && bufferedAheadMs >= 0 && bufferedAheadMs < 2000) return OK;
+        if (live && r >= 0 && r < 0.97f) return OK;
+        // المباشر بلا دليل (لا نسبة وصول صالحة ولا تحميل واقف لأنه لاحق البث): ما نعطوش «ممتاز»
+        if (live && r < 0 && !idleInWindow()) {
+            if (shown >= GOOD && shown < STALL) return shown;
+            if (now - startedAt < 20_000) return MEASURING;
+            return bufferedAheadMs >= 8000 ? GOOD : OK;
+        }
+        if (!live && bufferedAheadMs >= 0 && bufferedAheadMs < 8000) return OK;
+        if (!live && need > 0 && lastMbps > 0 && lastMbps < need * 1.5f && bufferedAheadMs < 30_000) return OK;
         return GOOD;
+    }
+
+    /** تقطيعات الجلسة الحالية في آخر windowMs (التقطيع في محتوى قبلها ما يتحسبش). */
+    private int sessionStalls(long windowMs) {
+        long from = Math.max(SystemClock.elapsedRealtime() - windowMs, sessionFrom);
+        int n = 0;
+        for (long[] e : episodes) if (e[0] >= from) n++;
+        return n;
     }
 
     /**
@@ -295,16 +410,23 @@ final class ConnectionHealth implements TransferListener {
 
     static String label(int v) {
         switch (v) {
-            case POOR: return "ضعيف · تقطيع";
-            case FAIR: return "متذبذب";
+            case OPENING: return "جاري الفتح…";
+            case MEASURING: return "جاري القياس…";
+            case STALL: return "يقطّع الآن";
+            case POOR: return "ضعيف";
+            case SHAKY: return "متذبذب";
+            case OK: return "متوسط";
             default: return "ممتاز";
         }
     }
 
     static int color(int v) {
         switch (v) {
-            case POOR: return 0xFFEF4444;
-            case FAIR: return 0xFFEAB308;
+            case OPENING: case MEASURING: return 0xFF94A3B8;
+            case STALL: return 0xFFEF4444;
+            case POOR: return 0xFFF97316;
+            case SHAKY: return 0xFFEAB308;
+            case OK: return 0xFFA3E635;
             default: return 0xFF22C55E;
         }
     }

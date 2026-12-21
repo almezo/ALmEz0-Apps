@@ -54,7 +54,7 @@ async function locate() {
         }
     }
     const city={en:String(d.city).slice(0,60),country:String(country).slice(0,40),zone:d.timezone||'',
-        lat:+lat.toFixed(2),lon:+lon.toFixed(2)};
+        lat:round2(lat),lon:round2(lon)};
     // الخدمة تعطي الاسم بالإنجليزية: نأخذ الاسم العربي من أقرب مدينة في قائمتنا المحلية
     const q=norm(city.en); let best,score=0.5;
     for(const row of await cities()) {
@@ -79,16 +79,19 @@ function windowsPosition() {
         }));
 }
 // أقرب مدينة في قائمتنا لإحداثيات الجهاز (الأسماء والمنطقة)، والإحداثيات نفسها للطقس والمواقيت
+// تقريب لخانتين بنفس طريقة أندرويد (Math.round): على حدّ النص toFixed يختلف، وتتبدل مدينة جدول الصلاة الليبي
+const round2=x=>Math.round(x*100)/100;
 async function device() {
     const p=await windowsPosition();
     if(!p) return null;
-    let best=null,score=1.5;
+    // 3 درجات: مواقع بعيدة في الصحراء (حقل السرير مثلاً) تاخذ اسم أقرب مدينة، والمواقيت والطقس بإحداثياتها هي
+    let best=null,score=3;
     for(const row of await cities()) {
         const [en,ar,country,zone,a,b]=row.split('\t');
         const far=Math.hypot(a-p.lat,(b-p.lon)*Math.cos(p.lat*Math.PI/180));
         if(far<score){score=far;best={en,ar,country,zone}}
     }
-    return best&&{...best,lat:+p.lat.toFixed(2),lon:+p.lon.toFixed(2),device:true};
+    return best&&{...best,lat:round2(p.lat),lon:round2(p.lon),device:true};
 }
 async function forecast(city) {
     if(!(Number.isFinite(city.lat)&&Number.isFinite(city.lon)&&Math.abs(city.lat)<=90&&Math.abs(city.lon)<=180)) throw Error('city');
@@ -169,6 +172,14 @@ function service(dir,local) {
         if(op==='device') return device();
         if(op==='catalog') return catalog(arg===true);
         if(op==='installed') return (await fs.readdir(dir).catch(()=>[])).filter(x=>hash.test(x));
+        // «ثيم من صورتك»: صورة WebP بناها البرنامج من صورة العميل، تتحفظ باسم بصمتها (في الجهاز بس)
+        if(op==='put') {
+            const bytes=Buffer.from(arg instanceof Uint8Array?arg:new Uint8Array(0));
+            if(bytes.length<12||bytes.length>1100000||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WEBP') throw Error('image');
+            const id=sum(bytes);
+            await save(path.join(dir,id),bytes);
+            return {id,size:bytes.length};
+        }
         if(typeof arg!=='string'||!hash.test(arg)) throw Error('asset');
         const file=path.join(dir,arg);
         if(op==='remove') return fs.rm(file,{force:true});

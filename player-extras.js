@@ -74,8 +74,9 @@ window.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('pointerdown',()=>{keys=false},true);
 const bundled='photo/player/';
-const defs={id:'default',name:'الميزو الأصلي',en:'ALmEz0 Original',accent:'#c01f3c',
-    note:'الخلفية اللي تعرفها، بترتيب جديد',noteEn:'The look you know, with a new layout'};
+// «الميزو العصري» (كان اسمه الأصلي): صور حقيقية داخل البرنامج وأزرار بلون واحد. الكلاسيكي هو اللي يظهر أول مرة
+const defs={id:'default',name:'الميزو العصري',en:'ALmEz0 Modern',accent:'#c01f3c',
+    note:'صور حقيقية وشكل عصري',noteEn:'Real photos with a modern look'};
 // «الكلاسيكي»: شكل الميزو قبل 2.2.3 (خلفية البوسترات، البطاقات الملوّنة، الأزرار الملوّنة). داخل البرنامج بلا تنزيل
 const classic={id:'mz-classic',name:'الكلاسيكي',en:'Classic',accent:'#c01f3c',
     note:'ألوان الميزو الأولى: بطاقات ملوّنة وخلفية البوسترات',noteEn:'The first ALmEz0 colors: colored cards and the poster background'};
@@ -88,7 +89,7 @@ const parts=(t,small=lite())=>{
     const k=small?'lite':'full';
     return [t[k][0],...t.cards[k],...(t.logo?[t.logo]:[])];
 };
-const tabs={all:['الكل','All'],sport:['الأندية','Clubs'],movie:['الأفلام','Movies'],series:['المسلسلات','Series'],design:['أماكن','Places'],nature:['طبيعة','Nature'],star:['المفضلة','Favorites']};
+const tabs={all:['الكل','All'],sport:['الأندية','Clubs'],movie:['الأفلام','Movies'],series:['المسلسلات','Series'],design:['أماكن','Places'],nature:['طبيعة','Nature'],mine:['صوري','My photos'],star:['المفضلة','Favorites']};
 let group='all',skinEpoch=0,applied='default';
 const badge=el('img');
 badge.id='themeBadge';badge.hidden=true;badge.alt='';
@@ -98,13 +99,14 @@ const vars=['--mz-wall','--mz-live','--mz-movie','--mz-series'];
 async function apply(t,small) {
     const id=++skinEpoch,css=document.body.style;
     const clear=()=>{
-        document.body.classList.remove('mz-skin','mz-mono','mz-classic');
+        document.body.classList.remove('mz-skin','mz-mono','mz-classic','mz-mine');
         for(const k of [...vars,'--mz-a'])css.removeProperty(k);
         badge.hidden=true;badge.removeAttribute('src');applied='default';
     };
-    // ثيم من النسخة التجريبية القديمة (بلا صور بطاقات) يرجع للأصلي
-    if(t?.id===classic.id){clear();document.body.classList.add('mz-classic');applied=classic.id;return true}
-    if(!t?.cards){clear();return true}
+    const toClassic=()=>{clear();document.body.classList.add('mz-classic');applied=classic.id};
+    // ما اختارش حتى شي (أو ثيم قديم بلا صور بطاقات) = الكلاسيكي. العصري محفوظ باسمه {id:'default'}
+    if(t?.id===defs.id){clear();document.body.classList.add('mz-mono');return true}
+    if(!t?.cards){toClassic();return true}
     try {
         const pics=await Promise.all(parts(t,small).map(p=>native('image',p.id)));
         if(id!==skinEpoch)return null;
@@ -113,13 +115,136 @@ async function apply(t,small) {
         badge.hidden=!pics[4];
         if(pics[4])badge.src=pics[4];
         document.body.classList.remove('mz-classic');
-        document.body.classList.add('mz-skin','mz-mono');applied=t.id;
+        document.body.classList.add('mz-skin','mz-mono');document.body.classList.toggle('mz-mine',isMine(t));applied=t.id;
         return true;
-    }catch{if(id!==skinEpoch)return null;clear();return false}
+    }catch{if(id!==skinEpoch)return null;toClassic();return false}
 }
-const restore=()=>{const a=get('active',null);return apply(a?.theme,a?.small)};
+const restore=()=>{
+    // 2.2.3–2.2.5 كانت تحفظ اختيار «الأصلي» (العصري توا) كـ null: اختاره بنفسه، فيبقى عليه مش الكلاسيكي
+    try{if(localStorage.getItem('mx.active')==='null')save('active',{theme:{id:defs.id},small:lite()})}catch{}
+    const a=get('active',null);return apply(a?.theme,a?.small);
+};
+
+// ===== «ثيم من صورتك» (طلب المالك 21/12/2026، نفس PhotoTheme في أندرويد) =====
+// صورة وحدة → خلفية + ثلاث قصّات للبطاقات (الأماكن اللي فيها تفاصيل أكثر) + اللون الغالب في الصورة.
+// الصور تتحفظ في جهاز العميل بس (مجلد الثيمات، باسم بصمتها)، وما تطلعش لأي سيرفر.
+const MINE_MAX=3;
+const isMine=t=>!!t&&String(t.id||'').startsWith('mine-');
+const mineList=()=>get('mine',[]).filter(isMine);
+const addT={id:'add-photo',group:'mine',name:'ثيم من صورتك',en:'Theme from your photo',
+    note:'اختار صورة من جهازك (نادي، عيلة، منظر…) ونبنيو منها الخلفية والبطاقات والألوان. الصورة تقعد في جهازك بس.',
+    noteEn:'Pick a photo (a club, family, a view…). We build the background, cards and colors from it. It stays on this device only.'};
+const ADD_SVG='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect x="2" y="2" width="476" height="266" rx="28" fill="#16202e" stroke="#ffffff66" stroke-width="4"/><path d="M150 190l55-70 40 45 25-25 60 50z" fill="#ffffff33"/><circle cx="300" cy="92" r="18" fill="#ffffff4d"/><circle cx="330" cy="190" r="46" fill="#0a0e16"/><path d="M323 165h14v18h18v14h-18v18h-14v-18h-18v-14h18z" fill="#fff"/></svg>');
+function pickFile() {
+    return new Promise(res=>{
+        const i=el('input');i.type='file';i.accept='image/*';
+        i.onchange=()=>res(i.files[0]||null);i.addEventListener('cancel',()=>res(null));
+        i.click();
+    });
+}
+async function loadPhoto(file) {
+    if(!file||file.size>40e6) throw Error('photo');
+    const b=await createImageBitmap(file,{imageOrientation:'from-image'});
+    const k=Math.min(1,2400/Math.max(b.width,b.height));
+    const c=new OffscreenCanvas(Math.max(1,Math.round(b.width*k)),Math.max(1,Math.round(b.height*k)));
+    c.getContext('2d').drawImage(b,0,0,c.width,c.height);b.close();
+    return c;
+}
+function hsv(r,g,b) {
+    const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
+    let h=0;
+    if(d)h=max===r?((g-b)/d+6)%6:max===g?(b-r)/d+2:(r-g)/d+4;
+    return [h*60,max?d/max:0,max/255];
+}
+function rgbOf(h,s,v) {
+    const f=n=>{const k=(n+h/60)%6;return Math.round(255*(v-v*s*Math.max(0,Math.min(k,4-k,1))))};
+    return [f(5),f(3),f(1)];
+}
+const hexOf=([r,g,b])=>'#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('');
+/* اللون الغالب الحيّ (مش الرمادي ولا الأسود)، بدرجة تنفع مع الكتابة البيضاء */
+function accentOf(src) {
+    const w=64,h=Math.max(1,Math.round(64*src.height/src.width)),c=new OffscreenCanvas(w,h),x=c.getContext('2d');
+    x.drawImage(src,0,0,w,h);
+    const d=x.getImageData(0,0,w,h).data,bins=new Array(24).fill(0);
+    for(let i=0;i<d.length;i+=4){const [hh,ss,vv]=hsv(d[i],d[i+1],d[i+2]);if(ss>=.28&&vv>=.25)bins[Math.floor(hh/15)%24]+=ss*vv}
+    let best=-1;bins.forEach((v,i)=>{if(v>0&&(best<0||v>bins[best]))best=i});
+    return best<0||bins[best]<2?[192,31,60]:rgbOf(best*15+7.5,.78,.7);
+}
+/* خريطة التفاصيل (حواف + ألوان حيّة + ميل خفيف للنص) ثم أحسن نافذة بالنسبة المطلوبة بعيدة عن اللي قبلها */
+function energy(src) {
+    const work=160,w=src.width>=src.height?work:Math.max(8,Math.round(work*src.width/src.height)),h=src.width>=src.height?Math.max(8,Math.round(work*src.height/src.width)):work;
+    const c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.drawImage(src,0,0,w,h);
+    const d=x.getImageData(0,0,w,h).data,lum=new Float32Array(w*h),sat=new Float32Array(w*h);
+    for(let i=0;i<w*h;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];lum[i]=.299*r+.587*g+.114*b;const [,ss,vv]=hsv(r,g,b);sat[i]=ss*vv}
+    const W=w+1,sum=new Float64Array(W*(h+1));
+    for(let y=0;y<h;y++){let row=0;for(let xx=0;xx<w;xx++){
+        const gx=Math.abs(lum[y*w+Math.min(w-1,xx+1)]-lum[y*w+Math.max(0,xx-1)]),gy=Math.abs(lum[Math.min(h-1,y+1)*w+xx]-lum[Math.max(0,y-1)*w+xx]);
+        const dx=(xx+.5)/w-.5,dy=(y+.5)/h-.45,bias=1-.5*Math.hypot(dx,dy);
+        row+=(gx+gy+40*sat[y*w+xx])*bias;sum[(y+1)*W+xx+1]=sum[y*W+xx+1]+row;
+    }}
+    const sx=src.width/w,sy=src.height/h;
+    const area=(x0,y0,ww,hh)=>sum[(y0+hh)*W+x0+ww]-sum[y0*W+x0+ww]-sum[(y0+hh)*W+x0]+sum[y0*W+x0];
+    const toSrc=(x0,y0,ww,hh)=>({x:Math.round(x0*sx),y:Math.round(y0*sy),w:Math.min(src.width,Math.round(ww*sx)),h:Math.min(src.height,Math.round(hh*sy))});
+    const over=(a,b)=>{const iw=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),ih=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);return iw<=0||ih<=0?0:iw*ih/Math.min(a.w*a.h,b.w*b.h)};
+    return {best(aspect,avoid=[],zoom=1){
+        let hh=Math.round(Math.min(h,w/aspect)/zoom),ww=Math.round(hh*aspect);
+        hh=Math.max(4,Math.min(h,hh));ww=Math.max(4,Math.min(w,ww));
+        const step=Math.max(1,Math.floor(Math.min(w,h)/40));let best=null,score=-1;
+        for(let y=0;y+hh<=h;y+=step)for(let x0=0;x0+ww<=w;x0+=step){
+            const r=toSrc(x0,y,ww,hh),o=avoid.reduce((m,a)=>Math.max(m,over(r,a)),0);
+            const v=area(x0,y,ww,hh)/(ww*hh)*(1-.85*o);
+            if(v>score){score=v;best=r}
+        }
+        return best||toSrc((w-ww)>>1,(h-hh)>>1,ww,hh);
+    }};
+}
+const shiftHue=(rgb,deg)=>{const [h,s,v]=hsv(...rgb);return rgbOf((h+deg+360)%360,s,v)};
+async function cut(src,r,w,h,tint) {
+    const c=new OffscreenCanvas(w,h),x=c.getContext('2d');
+    x.imageSmoothingQuality='high';x.drawImage(src,r.x,r.y,r.w,r.h,0,0,w,h);
+    if(tint){x.fillStyle=`rgba(${tint.join(',')},.16)`;x.fillRect(0,0,w,h)}
+    let q=.84,blob;
+    do{blob=await c.convertToBlob({type:'image/webp',quality:q});q-=.12}while(blob.size>1e6&&q>.5);
+    return native('put',new Uint8Array(await blob.arrayBuffer()));
+}
+const cardTint=(accent,i)=>shiftHue(accent,i===0?0:i===1?32:-32);
+async function createMine(file) {
+    const list=mineList();
+    if(list.length>=MINE_MAX) throw Error('max');
+    const src=await loadPhoto(file),e=energy(src),accent=accentOf(src);
+    const bg=e.best(1920/1080),taken=[],cards=[];
+    for(const z of [1,1.6,1]){const r=e.best(640/760,taken,z);taken.push(r);cards.push(r)}
+    let n=1;while(list.some(t=>t.name==='صورتي '+n))n++;
+    const t={id:'mine-'+Date.now(),group:'mine',name:'صورتي '+n,en:'My photo '+n,
+        note:'ثيم من صورتك، محفوظ في جهازك بس',noteEn:'Made from your photo, kept on this device only',
+        accent:hexOf(accent),colors:[hexOf(accent),'#1b2230',hexOf(accent)],
+        full:[await cut(src,bg,1920,1080)],lite:[await cut(src,bg,1280,720)],thumb:await cut(src,bg,480,270),
+        cards:{full:[],lite:[]}};
+    for(let i=0;i<3;i++){
+        t.cards.full.push(await cut(src,cards[i],640,760,cardTint(accent,i)));
+        t.cards.lite.push(await cut(src,cards[i],400,475,cardTint(accent,i)));
+    }
+    return t; // مسودّة: تتحفظ لما يضغط «استعمل الثيم»
+}
+const mineFiles=t=>[...(t.full||[]),...(t.lite||[]),...(t.cards?[...t.cards.full,...t.cards.lite]:[]),t.thumb].filter(Boolean).map(p=>p.id);
+async function dropUnused(old,keep=[]) {
+    const used=new Set([...mineList(),...keep].flatMap(mineFiles)),a=get('active',null)?.theme;
+    if(a)mineFiles(a).forEach(x=>used.add(x));
+    for(const x of old)if(!used.has(x))await native('remove',x).catch(()=>{});
+}
+async function replaceMine(t,card,file) {
+    const src=await loadPhoto(file),r=energy(src).best(640/760),tint=cardTint(hsvHex(t.accent),card);
+    const next=JSON.parse(JSON.stringify(t));
+    next.cards.full[card]=await cut(src,r,640,760,tint);
+    next.cards.lite[card]=await cut(src,r,400,475,tint);
+    save('mine',mineList().map(x=>x.id===t.id?next:x));
+    return next;
+}
+function hsvHex(h){const m=/^#?([0-9a-f]{6})$/i.exec(h||'');const n=m?parseInt(m[1],16):0xc01f3c;return [n>>16&255,n>>8&255,n&255]}
 // المصغّرات مرفقة مع البرنامج؛ ثيم أضيف بعد التثبيت تنزل مصغّرته من الموقع
 function showThumb(img,t) {
+    if(t===addT){img.onerror=null;img.src=ADD_SVG;return}
+    if(isMine(t)){img.onerror=null;native('image',t.thumb.id).then(x=>{img.src=x}).catch(()=>{});return}
     img.onerror=!t.thumb?null:async()=>{
         img.onerror=null;
         try{img.src=await native('image',t.thumb.id)}
@@ -127,7 +252,10 @@ function showThumb(img,t) {
     };
     img.src=t.thumb?'player-data/thumbs/'+t.thumb.id+'.webp':bundled+(t===classic?'classic.webp':'thumb.webp');
 }
+// المكتبة من شاشة الدخول: صور العميل الشخصية ما تبانش ولا تتعدّل (أي واحد ماسك الجهاز يقدر يفتحها)
+let fromAuth=false;
 async function gallery() {
+    const priv=fromAuth||!!document.querySelector('.auth-container:not(.hidden)');
     const {id,tools}=start('mxLib',tr('ثيمات الميزو','ALmEz0 themes'));
     group='all';
     let installed=[],items=[],sel,timer=0,busy=false;
@@ -138,12 +266,28 @@ async function gallery() {
         const list=get('stars',[]);
         save('stars',list.includes(sel.id)?list.filter(x=>x!==sel.id):[...list,sel.id]);show();
     });
+    // ثيم من صورة العميل: تبديل صورة بطاقة (مباشر/أفلام/مسلسلات) وحذف
+    let confirmDelete=false,draft=null; // draft = ثيم من صورة لسه في المعاينة (ما اعتمدهوش)
+    const mineShown=()=>priv?[]:[...(draft?[draft]:[]),...mineList()];
+    panel.addEventListener('close',()=>{if(draft){const d=draft;draft=null;dropUnused(mineFiles(d))}},{once:true});
+    const edits=[['صورة المباشر','Live photo'],['صورة الأفلام','Movies photo'],['صورة المسلسلات','Series photo']]
+        .map(([ar,e],i)=>button(go,tr(ar,e),()=>replaceCard(i)));
+    const remove=button(go,'',()=>deleteMine());
     const tabRow=el('div',null,'mxTabs',panel),rail=el('div',null,'mxRail',panel);
     const current=()=>applied; // المعروض فعلاً: ثيم محفوظ ناقصة صوره يقدر الزبون يعاود ينزّله
-    const missing=t=>parts(t).filter(p=>!installed.includes(p.id));
+    // صور العميل في جهازه (مش من الموقع): ما تنزلش أبداً، حتى لو قائمة «installed» قديمة
+    const missing=t=>isMine(t)?[]:parts(t).filter(p=>!installed.includes(p.id));
     const size=l=>{const kb=l.reduce((s,p)=>s+p.size,0)/1024;return kb<1000?Math.ceil(kb)+' KB':(kb/1024).toFixed(1)+' MB'};
     function show() {
         name.textContent=title(sel);text.textContent=note(sel);
+        const own=isMine(sel);
+        edits.forEach(b=>b.hidden=!own);remove.hidden=!own;
+        remove.textContent=confirmDelete?tr('اضغط مرة ثانية للحذف','Press again to delete'):tr('احذف','Delete');
+        if(sel===addT){
+            use.textContent=tr('اختار صورة','Pick a photo');use.classList.remove('mxNow');star.hidden=true;
+            for(const b of rail.children)b.classList.toggle('mxOn',b.theme===sel);
+            return;
+        }
         const left=missing(sel),on=sel.id===current();
         use.textContent=on?tr('هذا ثيمك الحالي','Current theme'):left.length?tr('نزّل واستعمل','Download & use')+' · '+size(left):tr('استعمل الثيم','Use theme');
         use.classList.toggle('mxNow',on);
@@ -154,13 +298,15 @@ async function gallery() {
     // الخلفية الكبيرة: لون ناعم من المصغّرة فوراً، ثم الصورة الواضحة لمّا يثبت الاختيار
     function select(t) {
         if(busy||sel===t)return;
+        if(sel!==t)confirmDelete=false;
         sel=t;show();
         showThumb(soft,t);sharp.classList.remove('mxIn');
         clearTimeout(timer);
         timer=setTimeout(async()=>{
             try{
                 let src=t===classic?'photo/player-bg.jpg':bundled+'bg.webp';
-                if(t!==defs&&t!==classic){
+                if(isMine(t))src=await native('image',parts(t)[0].id);
+                else if(t!==defs&&t!==classic&&t!==addT){
                     const want=parts(t)[0],p=installed.includes(want.id)?want:t.lite[0];
                     if(!installed.includes(p.id)){await native('download',p.id);installed.push(p.id)}
                     src=await native('image',p.id);
@@ -175,6 +321,8 @@ async function gallery() {
     async function install() {
         const t=sel;
         if(busy)return;
+        if(t===addT)return pickNew();
+        if(draft&&t===draft){save('mine',[draft,...mineList()]);draft=null} // المعاينة عجبته: تتحفظ
         if(t.id===current()){close();return}
         busy=true;
         try{
@@ -184,10 +332,10 @@ async function gallery() {
                 await native('download',p.id);installed.push(p.id);
                 if(id!==epoch)return;
             }
-            const small=lite(),done=await apply(t===defs?null:t,small);
+            const small=lite(),done=await apply(t,small);
             if(done===null)return;
             if(!done)throw Error('image');
-            save('active',t===defs?null:{theme:t,small});
+            save('active',{theme:t===defs?{id:defs.id}:t,small});
             if(id===epoch)close();
         }catch{
             restore();
@@ -196,18 +344,76 @@ async function gallery() {
             native('installed').then(x=>{installed=x;if(id===epoch)show()}).catch(()=>{});
         }finally{busy=false;if(id===epoch)show()}
     }
+    const again=t=>{const f=[...mineShown(),...items].find(x=>x.id===t.id)||classic;sel=null;render();select(f);rail.querySelector('.mxOn')?.scrollIntoView({inline:'center',block:'nearest'})};
+    async function pickNew() {
+        const file=await pickFile();
+        if(!file||id!==epoch)return;
+        busy=true;status(tr('جاري تجهيز الثيم من صورتك…','Building your theme…'));
+        try{
+            const t=await createMine(file),old=draft;
+            if(id!==epoch){busy=false;await dropUnused(mineFiles(t));return} // المكتبة تسكّرت وهو يتبني
+            draft=t;
+            if(old)await dropUnused(mineFiles(old),[t]); // معاينة قبلها ما اعتمدهاش
+            installed=await native('installed');
+            busy=false;if(id!==epoch)return;
+            again(t);use.focus();
+            status(tr('جاهز! هذي معاينة ثيمك. اضغط «استعمل الثيم» لو عجبك.','Ready! This is a preview. Press «Use theme» if you like it.'));
+        }catch(e){
+            busy=false;if(id!==epoch)return;
+            status(e?.message==='max'?tr('عندك 3 ثيمات من صورك. احذف وحدة باش تزيد.','You already have 3 photo themes. Delete one first.')
+                :tr('ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.','Couldn\'t read this photo. Try another one.'),true);
+        }
+    }
+    async function replaceCard(card) {
+        const t=sel;
+        if(!isMine(t)||busy)return;
+        const file=await pickFile();
+        if(!file||id!==epoch)return;
+        busy=true;status(tr('جاري تبديل الصورة…','Changing the photo…'));
+        try{
+            const next=await replaceMine(t,card,file);
+            const wasDraft=draft&&draft.id===t.id;
+            if(wasDraft)draft=next;
+            // المكتبة تسكّرت وهو يبدّل: مسودّة = صورها الجديدة تنمسح (المحفوظ صوره محمية)
+            if(id!==epoch&&!mineList().some(x=>x.id===t.id)){busy=false;await dropUnused([...mineFiles(t),...mineFiles(next)]);return}
+            if(current()===t.id){ // الثيم مستعمل: الشاشة الرئيسية تتبدّل معاه
+                const small=lite();await apply(next,small);save('active',{theme:next,small});
+            }
+            await dropUnused(mineFiles(t),[next,...(draft?[draft]:[])]);
+            installed=await native('installed');
+            busy=false;if(id!==epoch)return;
+            again(next);status(tr('تبدّلت الصورة.','Photo changed.'));
+        }catch{
+            busy=false;if(id===epoch)status(tr('ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.','Couldn\'t read this photo. Try another one.'),true);
+        }
+    }
+    async function deleteMine() {
+        const t=sel;
+        if(!isMine(t)||busy)return;
+        if(!confirmDelete){confirmDelete=true;show();return}
+        confirmDelete=false;
+        if(draft&&draft.id===t.id)draft=null;
+        save('mine',mineList().filter(x=>x.id!==t.id));
+        save('stars',get('stars',[]).filter(x=>x!==t.id));
+        if(current()===t.id){localStorage.removeItem('mx.active');await apply(null)} // يرجع للكلاسيكي
+        await dropUnused(mineFiles(t),draft?[draft]:[]);
+        installed=await native('installed');
+        if(id!==epoch)return;
+        again(classic);status(tr('انحذف الثيم وصوره من جهازك.','Theme and its photos deleted from this device.'));
+    }
     function render() {
         const fav=get('stars',[]);
         tabRow.replaceChildren();rail.replaceChildren();
-        for(const [k,label] of Object.entries(tabs)) button(tabRow,tr(...label),()=>{group=k;render();tabRow.querySelector('.mxOn').focus()},k===group);
-        const list=[defs,classic,...items].filter(t=>group==='all'||t!==defs&&(t.group===group||group==='star'&&fav.includes(t.id)));
+        for(const [k,label] of Object.entries(tabs)) if(!(priv&&k==='mine'))button(tabRow,tr(...label),()=>{group=k;render();tabRow.querySelector('.mxOn').focus()},k===group);
+        const mine=mineShown();
+        const list=[classic,defs,...mine,...(!priv&&mine.length<MINE_MAX?[addT]:[]),...items].filter(t=>group==='all'||t!==defs&&(t.group===group||group==='star'&&fav.includes(t.id)));
         for(const t of list) {
             // الضغط بالماوس يعرض الثيم، وبالكيبورد التنقل يعرضه والضغط يستعمله
             const b=button(rail,null,()=>{if(sel===t&&keys)return install();select(t)});
             b.className='mxTile'+(t===sel?' mxOn':'');b.theme=t;
             const img=el('img',null,'',b);img.alt='';img.loading='lazy';showThumb(img,t);
             el('b',title(t),'',b);
-            el('small',t.id===current()?tr('الحالي','Current'):t===classic?tr('من الميزو','By ALmEz0'):tr(...(tabs[t.group]||['الأصلي','Original'])),'',b);
+            el('small',t.id===current()?tr('الحالي','Current'):t===addT?tr('جديد','New'):t===classic||t===defs?tr('من الميزو','By ALmEz0'):tr(...(tabs[t.group]||['من الميزو','By ALmEz0'])),'',b);
             b.onfocus=()=>{if(keys){select(t);b.scrollIntoView({inline:'center',block:'nearest'})}};
         }
         if(!list.length)el('p',tr('ما اخترتش ثيمات مفضلة لتوا','No favorites yet'),'',rail);
@@ -222,7 +428,7 @@ async function gallery() {
         if(refresh&&mark(next)===mark(items))return;
         const keep=refresh?sel.id:current(),focused=rail.contains(document.activeElement);
         items=next;sel=null;
-        const t=keep===classic.id?classic:items.find(t=>t.id===keep)||defs;
+        const t=keep===defs.id?defs:[...mineShown(),...items].find(t=>t.id===keep)||classic;
         render();select(t);
         if(focused||!refresh)(refresh?rail.querySelector('.mxOn'):use)?.focus({preventScroll:true});
         rail.querySelector('.mxOn')?.scrollIntoView({inline:'center',block:'nearest'});
@@ -230,8 +436,11 @@ async function gallery() {
     // نمسح صور الثيمات اللي ما عادش في المكتبة، ونخلي ثيم الزبون الحالي دائماً
     async function clean() {
         const a=get('active',null)?.theme,all=t=>[...(t.full||[]),...(t.lite||[]),...(t.cards?[...t.cards.full,...t.cards.lite]:[]),t.logo,t.thumb].filter(Boolean);
-        const keep=new Set([...items,...(a?[a]:[])].flatMap(all).map(p=>p.id));
-        for(const x of installed.filter(x=>!keep.has(x)))await native('remove',x);
+        const keep=new Set([...items,...mineList(),...(draft?[draft]:[]),...(a?[a]:[])].flatMap(all).map(p=>p.id));
+        for(const x of installed.filter(x=>!keep.has(x))){
+            if(busy||id!==epoch)return; // ثيم من صورة يتبني الآن: نوقفو التنظيف
+            await native('remove',x);
+        }
     }
     try{await load(false)}catch{if(id===epoch){render();select(defs);status(tr('تعذّر فتح المكتبة','Library unavailable'),true)}}
     load(true).then(()=>{if(items.length)return clean()}).catch(()=>{});
@@ -248,7 +457,7 @@ function credits(items) {
     }
 }
 function link(parent,name,url){
-    if(!/^https?:\/\/(commons\.wikimedia\.org|creativecommons\.org|www\.geonames\.org|api\.met\.no)\//.test(url))return;
+    if(!/^https?:\/\/(commons\.wikimedia\.org|creativecommons\.org|www\.geonames\.org|api\.met\.no|dhikr\.ly)\//.test(url))return;
     const a=el('a',name,'',parent);a.href=url;a.onclick=e=>{e.preventDefault();window.electronAPI.openExternal(url)};
 }
 
@@ -298,12 +507,13 @@ function cityText(c) {
     try{country=new Intl.DisplayNames([en()?'en':'ar'],{type:'region'}).of(c.country)}catch{}
     return town(c)+(country?tr('، ',', ')+country:'');
 }
-function format(options,date=new Date(),locale=en()?'en-GB':'ar-LY-u-nu-latn') {
-    if(prefs.cityTime&&prefs.city?.zone)try{return new Intl.DateTimeFormat(locale,{...options,timeZone:prefs.city.zone}).format(date)}catch{}
+function format(options,date=new Date(),locale=en()?'en-GB':'ar-LY-u-nu-latn',zone) {
+    if(zone)try{return new Intl.DateTimeFormat(locale,{...options,timeZone:zone}).format(date)}catch{}
     return new Intl.DateTimeFormat(locale,options).format(date);
 }
-function hourMinute(date=new Date()) {
-    const [h,m]=format({hourCycle:'h23',hour:'2-digit',minute:'2-digit'},date,'en-GB').split(':');
+// zone: وقت صلاة بساعة المدينة نفسها (مدينة في منطقة زمنية غير الجهاز تطلع مواقيتها كيف أهلها يشوفوها)
+function hourMinute(date=new Date(),zone) {
+    const [h,m]=format({hourCycle:'h23',hour:'2-digit',minute:'2-digit'},date,'en-GB',zone).split(':');
     return [(prefs.h24?h:String(+h%12||12).padStart(2,'0'))+':'+m,prefs.h24?'':+h<12?tr('صباحاً','AM'):tr('مساءً','PM')];
 }
 function recent(){return prefs.city&&weather?.key===key(prefs.city)&&Date.now()-weather.time<21600000}
@@ -323,6 +533,14 @@ function tick() {
             if(w)el('b',temp(w.temp),'',t);
             el('span',c?town(c):finding?tr('نحدد في مدينتك…','Finding your city…'):tr('اختار مدينتك','Choose your city'),'',t).id='mzPlace';
         }
+    }
+    nextPrayerBar(c,!native); // الصلاة تبقى حتى لو الزبون خبّى الطقس من الشريط (نفس أندرويد)
+    const pw=c&&document.querySelector('.mxPrayerWrap'); // لوحة الطقس مفتوحة: العدّاد والصلاة المميزة يتحدثو كل دقيقة
+    if(pw?.isConnected){
+        const fresh=document.createElement('div');prayerBox(fresh,c);
+        pw.querySelector('.mxPrayerLive')?.replaceWith(fresh.querySelector('.mxPrayerLive'));
+        const src=pw.querySelector('.mxPrayerSrc'),nsrc=fresh.querySelector('.mxPrayerSrc');
+        if(src&&nsrc&&src.textContent!==nsrc.textContent)src.replaceWith(nsrc); // المصدر بس لو تبدل (جدول ليبيا كمّل تحميله)
     }
     timer=setTimeout(tick,60100-Date.now()%60000);
     const home=!document.hidden&&!$('dashboard-nav').classList.contains('hidden')&&!document.body.matches('.in-live-fullscreen');
@@ -411,7 +629,7 @@ function settings(){
             el('span',temp(d.max),'',r);
         });
     }
-    if(c)prayerBox(panel,c);
+    if(c)prayerBox(el('div',null,'mxPrayerWrap',panel),c);
     const foot=el('p',(w?(Date.now()>w.until?tr('بيانات محفوظة، آخر تحديث ','Saved data, updated '):tr('آخر تحديث ','Updated '))+hourMinute(new Date(w.time)).join(' ')+' · ':'')+
         (c?.approx?tr('المدينة تقريبية حسب خط النت، فعّل الموقع في ويندوز أو اختارها بيدك · ','City is approximate, based on your connection · '):''),'mxFoot',panel);
     link(foot,'MET Norway','https://api.met.no/');link(foot,'GeoNames','https://www.geonames.org/');link(foot,'CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
@@ -446,62 +664,202 @@ function cityPicker() {
     el('p',tr('التحديد التلقائي من خدمة الموقع في ويندوز لو مفعّلة، وإلا تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.','Detection uses Windows location when enabled, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city.'),'mxFoot',panel);
     input.focus();
 }
-/* ===== مواقيت الصلاة وتنبيه الأذان (نفس حساب Prayer.java في أندرويد) =====
-   ليبيا ومصر: الهيئة المصرية العامة للمساحة (الفجر 19.5°، العشاء 17.5°)، العصر بظل مثل الشيء، الظهر بعد الزوال بدقيقة.
-   مطابقة لجداول طرابلس المنشورة 21/12/2026 بالدقيقة. غير هكي رابطة العالم الإسلامي، والسعودية أم القرى. */
+/* ===== مواقيت الصلاة وتنبيه الأذان (نفس Prayer.java في أندرويد، أي تعديل هنا يتعدّل هناك) =====
+   ليبيا: الجداول الرسمية للهيئة العامة للأوقاف والشؤون الإسلامية لأقرب مدينة من 122 (player-data/prayer-ly.js،
+   CC BY 4.0 عن dhikr.ly). الحساب الفلكي ما يطابقهاش (فروق 3-20 دقيقة في بعض المدن)، فالجدول هو المرجع.
+   برّا ليبيا: طريقة كل دولة (الجدول METHODS)، وفوق خط عرض عالي قاعدة الزاوية (الفجر والعشاء ما يختفوش صيفاً).
+   اليوم = تاريخ المدينة نفسها (منطقتها الزمنية)، مش تاريخ الجهاز. */
 const PRAYER_AR=['الفجر','الشروق','الظهر','العصر','المغرب','العشاء'],PRAYER_EN=['Fajr','Sunrise','Dhuhr','Asr','Maghrib','Isha'],ADHAN=[0,2,3,4,5];
 // مدينة محفوظة من نسخة قديمة فيها اسم الدولة («Libya») من رد ipapi المجاني
 function code(country) {
     const c=String(country||'').trim();
     return c.length===2?c.toUpperCase():({libya:'LY',egypt:'EG','saudi arabia':'SA'})[c.toLowerCase()]||c;
 }
-// نفس الساعة بعد days أيام بالتقويم (مش 24 ساعة: أيام تغيير الساعة)
-const shiftDay=(ms,days)=>{const d=new Date(ms);d.setDate(d.getDate()+days);return d};
-// أول أذان بعد now (اليوم أو بكرة) → [رقم الصلاة، الوقت]، أو null (عروض قطبية)
-function nextPrayer(c,now) {
-    for(const day of [0,1]){
-        const t=prayerTimes(c,shiftDay(now,day));
-        const i=ADHAN.find(i=>Number.isFinite(t[i])&&t[i]>now);
-        if(i!==undefined)return [i,t[i]];
+// f/i = زاوية الفجر/العشاء، im = العشاء بعد المغرب بالدقايق (ram في رمضان)، o = دقايق تعديل [فجر، شروق، ظهر، عصر، مغرب، عشاء]، h = عصر حنفي
+const METHODS={
+    MWL:{ar:'رابطة العالم الإسلامي',en:'Muslim World League',f:18,i:17},
+    EG:{ar:'الهيئة المصرية العامة للمساحة',en:'Egyptian General Authority of Survey',f:19.5,i:17.5,o:[0,0,1,0,0,0]},
+    UQ:{ar:'تقويم أم القرى',en:'Umm al-Qura',f:18.5,im:90,ram:120},
+    AE:{ar:'الهيئة العامة للشؤون الإسلامية والأوقاف',en:'UAE Awqaf',f:18.2,i:18.2,o:[0,-3,3,3,3,0]},
+    QA:{ar:'وزارة الأوقاف القطرية',en:'Qatar Awqaf',f:18,im:90},
+    KW:{ar:'وزارة الأوقاف الكويتية',en:'Kuwait Awqaf',f:18,i:17.5},
+    BH:{ar:'التقويم البحريني',en:'Bahrain calendar',f:18,i:18},
+    OM:{ar:'وزارة الأوقاف العمانية',en:'Oman Awqaf',f:18,i:18,o:[0,0,5,5,5,0]},
+    JO:{ar:'وزارة الأوقاف الأردنية',en:'Jordan Awqaf',f:18,i:18,o:[0,0,0,0,5,0]},
+    TN:{ar:'وزارة الشؤون الدينية التونسية',en:'Tunisia',f:18,i:18},
+    DZ:{ar:'وزارة الشؤون الدينية الجزائرية',en:'Algeria',f:18,i:17,o:[0,0,0,0,3,0]},
+    MA:{ar:'وزارة الأوقاف المغربية',en:'Morocco Habous',f:19,i:17,o:[0,-3,5,0,5,0]},
+    TR:{ar:'رئاسة الشؤون الدينية التركية',en:'Diyanet',f:18,i:17,o:[0,-7,5,4,7,0]},
+    NA:{ar:'الجمعية الإسلامية لأمريكا الشمالية',en:'ISNA',f:15,i:15},
+    FR:{ar:'اتحاد مسلمي فرنسا',en:'Musulmans de France',f:12,i:12},
+    EU:{ar:'ديانت أوروبا',en:'Diyanet Europe',f:18,i:16},
+    SA_ASIA:{ar:'جامعة العلوم الإسلامية بكراتشي',en:'Karachi',f:18,i:18,h:1},
+    SEA:{ar:'هيئة الشؤون الإسلامية',en:'JAKIM / MUIS',f:20,i:18}
+};
+const COUNTRY_METHOD={EG:'EG',SD:'EG',SA:'UQ',YE:'UQ',AE:'AE',QA:'QA',KW:'KW',BH:'BH',OM:'OM',JO:'JO',TN:'TN',DZ:'DZ',MA:'MA',TR:'TR',
+    US:'NA',CA:'NA',FR:'FR',DE:'EU',AT:'EU',CH:'EU',SE:'EU',NO:'EU',DK:'EU',FI:'EU',PK:'SA_ASIA',AF:'SA_ASIA',IN:'SA_ASIA',BD:'SA_ASIA',
+    MY:'SEA',SG:'SEA',ID:'SEA',BN:'SEA'};
+const methodOf=c=>METHODS[COUNTRY_METHOD[code(c.country)]]||METHODS.MWL;
+// تاريخ المدينة [سنة، شهر، يوم] في لحظة ms (منطقتها الزمنية لو معروفة، وإلا الجهاز)
+function cityDay(c,ms=Date.now()) {
+    if(c&&c.zone)try{
+        const p={};for(const x of new Intl.DateTimeFormat('en-CA',{timeZone:c.zone,year:'numeric',month:'numeric',day:'numeric'}).formatToParts(new Date(ms)))p[x.type]=+x.value;
+        if(p.year&&p.month&&p.day)return [p.year,p.month,p.day];
+    }catch{}
+    const d=new Date(ms);return [d.getFullYear(),d.getMonth()+1,d.getDate()];
+}
+const addDay=([y,m,d],n)=>{const x=new Date(Date.UTC(y,m-1,d+n));return [x.getUTCFullYear(),x.getUTCMonth()+1,x.getUTCDate()]};
+const ymdKey=([y,m,d])=>y+String(m).padStart(2,'0')+String(d).padStart(2,'0');
+// ----- ليبيا: جداول الأوقاف (تتحمّل أول مرة تنحتاج)
+const lyDecoded={};
+// null = لسه يتحمّل (المواقيت «--» ولا تنبيه: الحساب المؤقت يطلع قبل الرسمي بدقايق ويحرق مفتاح التنبيه)، false = فشل نهائي
+function lyData() {
+    if(window.MZ_PRAYER_LY)return window.MZ_PRAYER_LY;
+    if(lyData.failed)return false;
+    if(!lyData.s){
+        const s=lyData.s=document.createElement('script');s.src='player-data/prayer-ly.js';
+        s.onload=()=>{if(!window.MZ_PRAYER_LY)return s.onerror();try{tick()}catch{}}; // ملف تالف: نفس الفشل
+        s.onerror=()=>{s.remove();lyData.tries=(lyData.tries||0)+1;if(lyData.tries>=3)lyData.failed=true;else lyData.s=null;try{tick()}catch{}};
+        document.head.appendChild(s);
     }
     return null;
 }
-function prayerTimes(c,day=new Date()) {
+function lyNearest(data,lat,lon) {
+    let best=0,bd=Infinity;
+    data.cities.forEach((x,i)=>{const dy=x[3]-lat,dx=(x[4]-lon)*Math.cos(lat*Math.PI/180),d=dx*dx+dy*dy;if(d<bd){bd=d;best=i}});
+    return best;
+}
+function lyTimes(data,i,[y,m,d]) {
+    let t=lyDecoded[i];
+    if(!t){
+        t=lyDecoded[i]=[];
+        for(let p=0;p<6;p++){const a=new Int16Array(366),s=data.days[i];a[0]=data.first[i][p];for(let k=1;k<366;k++)a[k]=a[k-1]+s.charCodeAt(p*365+k-1)-102;t.push(a)}
+    }
+    const k=[0,31,60,91,121,152,182,213,244,274,305,335][m-1]+d-1; // ترتيب سنة كبيسة: السنة العادية تتخطى 29 فبراير
+    return t.map(a=>Date.UTC(y,m-1,d)+(a[k]-120)*60000); // بتوقيت ليبيا (UTC+2 طول السنة)
+}
+// ----- الحساب الفلكي (معادلات PrayTimes.org)
+function hijriMonth([y,m,d]) {
+    try{return +new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{month:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(y,m-1,d,12)))}catch{return 0}
+}
+function calcTimes(c,[Y,M,D],P) {
     const rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI,fix=(a,b)=>{a-=b*Math.floor(a/b);return a<0?a+b:a};
-    const sun=jd=>{const D=jd-2451545,g=fix(357.529+.98560028*D,360),q=fix(280.459+.98564736*D,360),L=fix(q+1.915*Math.sin(rad(g))+.02*Math.sin(rad(2*g)),360),e=23.439-.00000036*D;
+    const sun=jd=>{const DD=jd-2451545,g=fix(357.529+.98560028*DD,360),q=fix(280.459+.98564736*DD,360),L=fix(q+1.915*Math.sin(rad(g))+.02*Math.sin(rad(2*g)),360),e=23.439-.00000036*DD;
         return [deg(Math.asin(Math.sin(rad(e))*Math.sin(rad(L)))),q/15-fix(deg(Math.atan2(Math.cos(rad(e))*Math.sin(rad(L)),Math.cos(rad(L))))/15,24)]};
-    const lat=+c.lat,lon=+c.lon,cc=code(c.country);
-    let fajr=18,isha=17,after=0;
-    if(cc==='LY'||cc==='EG'){fajr=19.5;isha=17.5}else if(cc==='SA'){fajr=18.5;after=90}
-    let y=day.getFullYear(),m=day.getMonth()+1;const d=day.getDate();if(m<=2){y--;m+=12}
-    const A=Math.floor(y/100),jd=Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+2-A+Math.floor(A/4)-1524.5-lon/360;
+    const lat=+c.lat,lon=+c.lon;
+    let y=Y,m=M;if(m<=2){y--;m+=12}
+    const A=Math.floor(y/100),jd=Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+D+2-A+Math.floor(A/4)-1524.5-lon/360;
     const noon=t=>fix(12-sun(jd+t)[1],24);
     const ang=(a,t,before)=>{const dec=sun(jd+t)[0],v=(-Math.sin(rad(a))-Math.sin(rad(dec))*Math.sin(rad(lat)))/(Math.cos(rad(dec))*Math.cos(rad(lat)));
         if(v<-1||v>1)return NaN;const h=deg(Math.acos(v))/15;return noon(t)+(before?-h:h)};
-    const asr=t=>{const dec=sun(jd+t)[0];return ang(-deg(Math.atan(1/(1+Math.tan(rad(Math.abs(lat-dec)))))),t)};
+    const asr=t=>{const dec=sun(jd+t)[0];return ang(-deg(Math.atan(1/((P.h?2:1)+Math.tan(rad(Math.abs(lat-dec)))))),t)};
     let t=[5,6,12,13,18,18].map(h=>h/24);
-    for(let i=0;i<2;i++)t=[ang(fajr,t[0],1),ang(.833,t[1],1),noon(t[2]),asr(t[3]),ang(.833,t[4]),ang(isha,t[5])].map(h=>h/24);
-    // ساعات UTC من بداية اليوم المحلي → وقت فعلي بتوقيت الجهاز (يشمل التوقيت الصيفي)
-    const utc0=Date.UTC(day.getFullYear(),day.getMonth(),d);
-    const out=t.map(h=>Number.isFinite(h)?utc0+(h*24-lon/15)*3600000:NaN);
-    out[2]+=60000;
-    if(after&&Number.isFinite(out[4]))out[5]=out[4]+after*60000;
-    return out.map(x=>Number.isFinite(x)?Math.round(x/60000)*60000:NaN);
+    for(let i=0;i<2;i++)t=[ang(P.f,t[0],1),ang(.833,t[1],1),noon(t[2]),asr(t[3]),ang(.833,t[4]),P.im?NaN:ang(P.i,t[5])].map(h=>h/24);
+    let h=t.map(x=>x*24);
+    // خط عرض عالي: الفجر/العشاء ما يبعدوش عن الشروق/الغروب أكثر من (الزاوية÷60) من الليل (قاعدة الزاوية)
+    if(Number.isFinite(h[1])&&Number.isFinite(h[4])){
+        const night=24-(h[4]-h[1]);
+        const fp=P.f/60*night;if(!Number.isFinite(h[0])||h[1]-h[0]>fp)h[0]=h[1]-fp;
+        if(!P.im){const ip=P.i/60*night;if(!Number.isFinite(h[5])||h[5]-h[4]>ip)h[5]=h[4]+ip}
+    }
+    const utc0=Date.UTC(Y,M-1,D),o=P.o||[0,0,0,0,0,0];
+    const out=h.map((x,i)=>Number.isFinite(x)?utc0+(x-lon/15)*3600000+o[i]*60000:NaN);
+    if(P.im&&Number.isFinite(out[4]))out[5]=out[4]+(P.ram&&hijriMonth([Y,M,D])===9?P.ram:P.im)*60000;
+    const r=out.map(x=>Number.isFinite(x)?Math.round(x/60000)*60000:NaN);
+    // يوم قطبي (الشمس ما تشرقش أو ما تغيبش) أو ترتيب مقلوب (عصر بعد المغرب): ما نعرضوش مواقيت غلط، اليوم كله «--»
+    let bad=!Number.isFinite(r[1])||!Number.isFinite(r[4]);
+    for(let k=1;k<6&&!bad;k++)if(Number.isFinite(r[k])&&Number.isFinite(r[k-1])&&r[k]<=r[k-1])bad=true;
+    return bad?r.map(()=>NaN):r;
+}
+// المواقيت الستة (وقت فعلي بالملّي ثانية، NaN = ما فيش) ليوم المدينة ymd
+function prayerTimes(c,ymd=cityDay(c)) {
+    if(code(c.country)==='LY'){
+        const data=lyData();
+        if(data)return lyTimes(data,lyNearest(data,+c.lat,+c.lon),ymd);
+        if(data===null)return [NaN,NaN,NaN,NaN,NaN,NaN];
+    }
+    const P=methodOf(c);let t=calcTimes(c,ymd,P);
+    // قرب خط التاريخ الدولي (ساموا، تونغا): يوم الشمس غير يوم الساعة، فنحسبو اليوم اللي يقع فعلاً في تاريخ المدينة
+    if(c.zone&&Number.isFinite(t[2])){
+        const d=cityDay(c,t[2]),diff=Math.round((Date.UTC(d[0],d[1]-1,d[2])-Date.UTC(ymd[0],ymd[1]-1,ymd[2]))/864e5);
+        if(diff)t=calcTimes(c,addDay(ymd,-diff),P);
+    }
+    return t;
+}
+// مرجع المواقيت المعروض في لوحة الطقس
+function prayerSource(c) {
+    const data=code(c.country)==='LY'&&lyData();
+    if(data){const x=data.cities[lyNearest(data,+c.lat,+c.lon)];return tr('مواقيت '+x[1]+' من الهيئة العامة للأوقاف والشؤون الإسلامية، عن «ذكر»','Times for '+x[2]+' from the Libyan General Authority of Awqaf and Islamic Affairs, via Dhikr')}
+    if(data===null)return tr('جارٍ تحميل تقويم الأوقاف…','Loading the Awqaf calendar…');
+    const P=methodOf(c);return tr('محسوبة بطريقة '+P.ar,'Calculated with the '+P.en+' method');
+}
+// المكان في مفتاح التنبيه (نفس Prayer.place): ليبيا = اسم جدول الأوقاف، وغيرها خانة عشرية وحدة (~11 كم)،
+// باش تحديث بسيط لموقع الجهاز ما يعاودش نفس التكبير
+function prayerPlace(c) {
+    const data=code(c.country)==='LY'&&lyData();
+    return data?data.cities[lyNearest(data,+c.lat,+c.lon)][0]:Math.round(c.lat*10)/10+','+Math.round(c.lon*10)/10;
+}
+// أول أذان بعد now (من أمس لبعد بكرة: عشاء بعد نص الليل ما يضيعش) → [رقم الصلاة، الوقت]، أو null
+function nextPrayer(c,now) {
+    const today=cityDay(c,now);let best=null;
+    for(const off of [-1,0,1,2]){
+        const t=prayerTimes(c,addDay(today,off));
+        for(const i of ADHAN)if(Number.isFinite(t[i])&&t[i]>now&&(!best||t[i]<best[1]))best=[i,t[i]];
+    }
+    return best;
+}
+// الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2:42» (نفس Java)
+function prayerLeft(ms) {
+    const m=Math.max(1,Math.ceil(ms/60000));
+    if(m>=60)return tr('باقي ','In ')+Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+    if(en())return 'In '+m+' min';
+    return 'باقي '+(m===1?'دقيقة':m===2?'دقيقتين':m<=10?m+' دقايق':m+' دقيقة');
+}
+// الشريط العلوي: اسم الصلاة الجاية وتحته الباقي عليها. لو الشريط ضيّق (الأزرار أو الاسم يتغطّوا) تختفي
+function nextPrayerBar(c,off) {
+    const box=$('mzPrayer'),clock=$('mzClock');if(!box||!clock)return;
+    const up=!off&&c?nextPrayer(c,Date.now()):null;
+    box.hidden=!up;clock.classList.toggle('mzP',!!up);
+    if(!up)return;
+    box.firstChild.textContent=(en()?PRAYER_EN:PRAYER_AR)[up[0]];
+    box.lastChild.textContent=prayerLeft(up[1]-Date.now());
+    requestAnimationFrame(fitPrayer); // كل دقيقة نعاودو نقيسو: العدّاد يتبدل عرضه
+}
+// الصلاة في الشريط تختفي لو الساعة تركب على الأزرار أو تقص اسم السيرفر. القياس والقرار في نفس الإطار: ما فيش رمشة
+function fitPrayer() {
+    const nav=$('dashboard-nav'),clock=$('mzClock'),box=$('mzPrayer');
+    if(!nav||!clock||!box||box.hidden||nav.classList.contains('hidden'))return;
+    nav.classList.remove('mzTight');
+    const r=clock.getBoundingClientRect();
+    if(!r.width)return;
+    const hit=[...nav.querySelectorAll('.nav-right > *, .logo-custom > *')].some(x=>{
+        const b=x.getBoundingClientRect();
+        return b.width&&b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top;
+    });
+    const cut=[...nav.querySelectorAll('.nav-right, .logo-text-custom')].some(x=>x.offsetWidth&&x.scrollWidth>x.clientWidth+1);
+    if(hit||cut)nav.classList.add('mzTight');
 }
 function prayerBox(parent,c) {
     const now=Date.now(),t=prayerTimes(c),names=en()?PRAYER_EN:PRAYER_AR,up=nextPrayer(c,now);
     const next=up&&up[1]===t[up[0]]?up[0]:-1;
     let head=tr('مواقيت الصلاة في '+town(c),'Prayer times in '+town(c));
     if(up){
-        const left=Math.max(0,Math.floor((up[1]-now)/60000)),rest=left>=60?Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):left+tr(' دقيقة',' min');
-        head+=tr('  ·  الجاية '+names[up[0]]+' بعد '+rest,'  ·  Next: '+names[up[0]]+' in '+rest);
+        head+='  ·  '+tr('الجاية '+names[up[0]]+' · ','Next: '+names[up[0]]+' · ')+prayerLeft(up[1]-now); // نفس عدّاد الشريط
     }
+    parent=el('div',null,'mxPrayerLive',parent); // هذا بس يتجدد كل دقيقة (tick)، المصدر وروابطه تحت ما يتمسحوش
     el('p','🕌  '+head,'mxNext',parent);
     const row=el('div',null,'mxPrayers',parent);
     t.forEach((x,i)=>{
         const box=el('div',null,i===next?'mxOn':'',row);
-        el('span',names[i],'',box);el('b',Number.isFinite(x)?hourMinute(new Date(x)).join(' '):'--','',box);
+        el('span',names[i],'',box);el('b',Number.isFinite(x)?hourMinute(new Date(x),c.zone).join(' '):'--','',box);
     });
+    // المرجع (وصاحب الجدول الليبي حسب رخصته CC BY 4.0)
+    const src=el('p',prayerSource(c),'mxFoot mxPrayerSrc',parent.parentNode);
+    if(code(c.country)==='LY'&&window.MZ_PRAYER_LY){
+        src.append(' · ');link(src,'dhikr.ly','https://dhikr.ly/prayer-times');
+        src.append(tr('، برخصة ',', ')); link(src,'CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
+        src.append(tr('. أُعيد تنسيق البيانات بدون تغيير المواقيت.','. Reformatted, times unchanged.'));
+    }
 }
 let adhanAudio=null,unduck=null;
 function prayerNotice(text,takbir) {
@@ -528,7 +886,6 @@ function prayerNotice(text,takbir) {
     audio.onended=audio.onerror=back;
     audio.play().catch(back);
 }
-const dayKey=d=>d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
 async function prayerCheck() {
     const c=prefs.city,mode=prefs.adhan||'takbir';
     if(!c||mode==='off'||document.hidden)return;
@@ -536,17 +893,17 @@ async function prayerCheck() {
     const now=Date.now(),seen=get('adhanSeen',{});
     // أمس واليوم وبكرة: عشاء بعد نص الليل وفجر قريب منه ما يضيعوش
     for(const off of [-1,0,1]){
-        const day=shiftDay(now,off),t=prayerTimes(c,day),key=dayKey(day);
+        const ymd=addDay(cityDay(c,now),off),t=prayerTimes(c,ymd),key=ymdKey(ymd);
         for(const i of ADHAN)for(const kind of [0,1]){
             if(!Number.isFinite(t[i]))continue;
             const at=t[i]-(kind?0:900000);
             if(!(now>=at&&now<at+(kind?120000:180000)))continue; // نافذة قصيرة: ما يطلعش تنبيه قديم لمّا يفتح البرنامج متأخر
-            const k=key+'.'+i+'.'+kind;
+            const where='.'+prayerPlace(c),k=key+'.'+i+'.'+kind+where; // تبديل المدينة ما يمنعش أذان الجديدة
             if(seen[k])continue;
             // كل مفاتيح اليوم تتخلى (تداخل نافذتين ما يرجّعش تنبيه قديم)، والأقدم من يومين ينمسح
-            const keep=dayKey(shiftDay(now,-2)),next={};
+            const keep=ymdKey(addDay(cityDay(c,now),-2)),next={};
             for(const x in seen)if(x.slice(0,8)>=keep)next[x]=1;
-            save('adhanSeen',{...next,[k]:1,[key+'.'+i+'.0']:1});
+            save('adhanSeen',{...next,[k]:1,[key+'.'+i+'.0'+where]:1});
             const name=(en()?PRAYER_EN:PRAYER_AR)[i],left=Math.max(1,Math.ceil((t[i]-now)/60000));
             prayerNotice(kind?tr('حان موعد أذان '+name,'It is time for the '+name+' adhan'):tr('باقي '+left+' دقيقة على أذان '+name,left+' minutes until the '+name+' adhan'),
                 kind===1&&mode==='takbir'&&now<t[i]+60000); // التكبير في أول دقيقة بس
@@ -556,11 +913,18 @@ async function prayerCheck() {
 }
 if(native){
     setInterval(prayerCheck,15000);setTimeout(prayerCheck,3000);
-    $('authThemes').onclick=$('navThemes').onclick=()=>gallery();
+    $('authThemes').onclick=()=>{fromAuth=true;gallery()};
+    $('navThemes').onclick=()=>{fromAuth=false;gallery()};
     $('mzClock').onclick=()=>{retry=0;settings();tick()};
     restore();
     document.addEventListener('visibilitychange',tick);
-    new MutationObserver(tick).observe($('dashboard-nav'),{attributes:true,attributeFilter:['class']});
+    // الشريط ظهر أو تبدل حجمه (نافذة جديدة، رجوع للرئيسية): نعاودو نشوفو المكان فوراً
+    const nav=$('dashboard-nav');
+    if(nav&&window.ResizeObserver){const ro=new ResizeObserver(()=>requestAnimationFrame(fitPrayer));for(const x of [nav,...nav.querySelectorAll('.nav-right, .logo-custom')])ro.observe(x)} // أزرار أو شارة ثيم تبدلت
+    let fitT=0;addEventListener('resize',()=>{clearTimeout(fitT);fitT=setTimeout(()=>requestAnimationFrame(fitPrayer),300)}); // بعد ما يستقر الحجم (القياس وسط التكبير يغلط)
+    // ظهور/اختفاء الشريط بس (mzTight من fitPrayer نفسها ما تعاودش tick، وإلا تدور بلا نهاية)
+    let navHidden=null;
+    new MutationObserver(()=>{const h=$('dashboard-nav').classList.contains('hidden');if(h!==navHidden){navHidden=h;tick()}}).observe($('dashboard-nav'),{attributes:true,attributeFilter:['class']});
 }else {
     // المشغل في المتصفح: الثيمات للبرنامج فقط، فيبقى الزر لاختيار نمط الجهاز كما كان
     for(const b of [$('authThemes'),$('navThemes')]) {
