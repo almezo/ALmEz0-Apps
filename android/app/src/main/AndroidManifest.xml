@@ -136,6 +136,13 @@
         <receiver
             android:name=".nat.ApkInstaller$Result"
             android:exported="false" />
+        <!-- إشعار «التحديث جاهز للتثبيت»: يفتح شاشة تثبيت أندرويد مرة وحدة (بلا واجهة، تتسكّر فوراً) -->
+        <activity
+            android:name=".nat.ApkInstaller$ConfirmOpen"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- بعد أي تحديث للبرنامج: إشعار "تم تحديث مشغل الميزو" باسمه وشعاره -->
         <receiver
             android:name=".nat.ApkInstaller$Updated"

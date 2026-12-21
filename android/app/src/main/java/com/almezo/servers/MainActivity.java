@@ -437,6 +437,10 @@ public class MainActivity extends BridgeActivity {
         // يمنع تشغيل خيطي تنزيل متوازيين على نفس الملف
         private volatile boolean isApkDownloadRunning = false;
         private volatile String lastApkUrl = null;
+        /** يزيد مع الإلغاء: طلب تنزيل مؤجَّل من قبل الإلغاء ما يبداش التنزيل */
+        private volatile int apkGen = 0;
+        /** أوامر الإيقاف/الاستئناف/الإلغاء تجي من خيط الصفحة، والاستئناف المؤجَّل من خيط ثاني: نفس القفل */
+        private final Object apkLock = new Object();
         private volatile long lastApkTotal = 0;
         private android.os.PowerManager.WakeLock apkWakeLock = null;
 
@@ -461,7 +465,11 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void pauseUpdateDownload() {
-            isApkDownloadPaused = true; // الخيط يغلق الاتصال ويخرج
+            synchronized (apkLock) {
+                isApkDownloadPaused = true; // الخيط يغلق الاتصال ويخرج
+                // استئناف مؤجَّل (الخيط القديم لسه يسكّر اتصاله) ما يبداش بعد هذا الإيقاف (مراجعة GPT الثانية)
+                apkGen++;
+            }
         }
 
         @JavascriptInterface
@@ -471,7 +479,10 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void cancelUpdateDownload() {
-            isApkDownloadCancelled = true;
+            synchronized (apkLock) {
+                isApkDownloadCancelled = true;
+                apkGen++;
+            }
             new Thread(() -> {
                 try { Thread.sleep(400); } catch (InterruptedException ignored) { }
                 if (!isApkDownloadRunning) apkPart().delete();
@@ -514,6 +525,8 @@ public class MainActivity extends BridgeActivity {
                 android.util.Log.w("MainActivity", "Rejected untrusted update URL");
                 return;
             }
+            // نعرفوا لو العميل خرج من البرنامج أثناء التنزيل (شاشة التثبيت تستنى رجوعه)
+            runOnUiThread(() -> com.almezo.servers.nat.ApkInstaller.watch(MainActivity.this));
             startApkDownload(apkUrl.trim(), true);
         }
 
@@ -531,12 +544,21 @@ public class MainActivity extends BridgeActivity {
         }
 
         private void startApkDownload(String apkUrl, boolean fresh) {
+            startApkDownload(apkUrl, fresh, -1);
+        }
+
+        /** expectGen: طلب مؤجَّل يبدا بس لو ما صارش إيقاف أو إلغاء من وقتها (-1 = طلب من العميل الآن). */
+        private void startApkDownload(String apkUrl, boolean fresh, int expectGen) {
+          synchronized (apkLock) {
+            if (expectGen != -1 && expectGen != apkGen) return; // العميل وقّف أو لغى في الأثناء
             if (isApkDownloadRunning) {
-                // خيط سابق ما زال يُغلق اتصاله بعد الإيقاف: نعيد المحاولة بعد لحظة
-                if (!fresh && isApkDownloadPaused) {
+                // خيط سابق ما زال يُغلق اتصاله بعد الإيقاف أو الإلغاء: نعيد المحاولة بعد لحظة
+                // (كان بعد الإلغاء يتجاهل التنزيل الجديد، والصندوق يستنى تنزيل ما بداش)
+                if (isApkDownloadPaused || isApkDownloadCancelled) {
+                    final int g = apkGen;
                     new Thread(() -> {
                         try { Thread.sleep(500); } catch (InterruptedException ignored) { }
-                        startApkDownload(apkUrl, false);
+                        startApkDownload(apkUrl, fresh, g); // العميل وقّف أو لغى في الأثناء: لا (الفحص داخل القفل)
                     }).start();
                 }
                 return;
@@ -550,9 +572,9 @@ public class MainActivity extends BridgeActivity {
                 apkFile().delete();
                 lastApkTotal = 0;
             }
+          }
 
             new Thread(() -> {
-                java.net.HttpURLConnection conn = null;
                 try {
                     try {
                         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -563,6 +585,57 @@ public class MainActivity extends BridgeActivity {
                         }
                     } catch (Throwable ignored) { }
 
+                    // انقطاع لحظي: نكمّلوا وحدنا من حيث وقف (حتى 5 مرات) قبل ما نطلّعوا «انقطع التنزيل»
+                    java.io.File apk = null;
+                    for (int tries = 0; ; tries++) {
+                        try {
+                            apk = fetchApkOnce(apkUrl);
+                            break;
+                        } catch (Throwable t) {
+                            android.util.Log.w("MainActivity", "APK download try " + tries + " failed", t);
+                            if (isApkDownloadPaused || isApkDownloadCancelled) return;
+                            if (com.almezo.servers.nat.UpdateDialog.noSpace(t)) throw t; // إعادة المحاولة ما تفيدش
+                            if (tries >= APK_AUTO_RESUME_MS.length) throw t;
+                            // انتظار على دفعات: الإيقاف أو الإلغاء يوقفه على طول
+                            for (long w = 0; w < APK_AUTO_RESUME_MS[tries] && !isApkDownloadPaused && !isApkDownloadCancelled; w += 250) Thread.sleep(250);
+                            if (isApkDownloadPaused || isApkDownloadCancelled) return;
+                        }
+                    }
+                    if (apk == null) return; // إيقاف مؤقت أو إلغاء
+
+                    final long finalBytes = apk.length();
+                    final java.io.File done = apk;
+                    jsUpdate("if (typeof window.onAndroidUpdateProgress === 'function') window.onAndroidUpdateProgress({ percent: 100, downloadedBytes: " + finalBytes + ", totalBytes: " + finalBytes + " });"
+                            + "if (typeof window.onAndroidUpdateComplete === 'function') window.onAndroidUpdateComplete();");
+                    runOnUiThread(() -> installDownloadedApk(done));
+
+                } catch (Throwable t) {
+                    android.util.Log.e("MainActivity", "APK download failed", t);
+                    if (isApkDownloadPaused || isApkDownloadCancelled) return;
+                    final String msg = com.almezo.servers.nat.UpdateDialog.noSpace(t) ? "NOSPACE"
+                            : t.getMessage() != null ? t.getMessage() : "Download error";
+                    // quote: رسالة خطأ فيها سطر جديد (أخطاء الشهادات مثلاً) كانت تكسر الكود والصندوق يقعد معلّق
+                    jsUpdate("if (typeof window.onAndroidUpdateError === 'function') window.onAndroidUpdateError("
+                            + org.json.JSONObject.quote(msg) + ");");
+                } finally {
+                    isApkDownloadRunning = false;
+                    try {
+                        if (apkWakeLock != null && apkWakeLock.isHeld()) {
+                            apkWakeLock.release();
+                            apkWakeLock = null;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }).start();
+        }
+
+        private final long[] APK_AUTO_RESUME_MS = {2000, 4000, 8000, 15000, 30000};
+
+        /** محاولة وحدة تكمل الملف الجزئي: ترجع الملف الكامل، أو null لو العميل وقّف/لغى. */
+        private java.io.File fetchApkOnce(String apkUrl) throws Exception {
+            java.net.HttpURLConnection conn = null;
+            try {
+                for (int restart = 0; ; restart++) {
                     java.io.File part = apkPart();
                     long have = part.exists() ? part.length() : 0;
 
@@ -580,11 +653,18 @@ public class MainActivity extends BridgeActivity {
                         if (code >= 300 && code < 400) {
                             String loc = conn.getHeaderField("Location");
                             conn.disconnect();
+                            conn = null;
                             if (loc == null || loc.isEmpty()) throw new java.io.IOException("redirect without location");
                             currentUrl = new java.net.URL(new java.net.URL(currentUrl), loc).toString();
                             continue;
                         }
                         break;
+                    }
+                    if (conn == null) throw new java.io.IOException("too many redirects");
+                    if (code == 416) {
+                        // الجزء المحفوظ مكتمل أو أكبر من الملف: كان يرجع نفس الخطأ مع كل «إعادة المحاولة»
+                        part.delete();
+                        throw new java.io.IOException("HTTP 416");
                     }
 
                     long total;
@@ -595,25 +675,35 @@ public class MainActivity extends BridgeActivity {
                         if (range != null && range.lastIndexOf('/') >= 0) {
                             try { t = Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()); } catch (Exception ignored) { }
                         }
-                        if (lastApkTotal > 0 && t != lastApkTotal) {
+                        if (com.almezo.servers.nat.UpdateDialog.rangeStart(range) != have) {
+                            // السيرفر بعث من مكان غير اللي طلبناه: نكمّلوا عليه يخرب الملف. من الصفر
+                            part.delete();
+                            throw new java.io.IOException("range mismatch");
+                        }
+                        if (lastApkTotal > 0 && t != lastApkTotal && restart == 0) {
                             // الملف الجزئي من إصدار آخر: من الصفر
                             conn.disconnect();
+                            conn = null;
                             part.delete();
                             lastApkTotal = 0;
-                            isApkDownloadRunning = false;
-                            startApkDownload(apkUrl, false);
-                            return;
+                            continue;
                         }
                         total = t;
                         append = true;
                     } else if (code == java.net.HttpURLConnection.HTTP_OK) {
                         total = conn.getContentLengthLong();
+                        // التنزيل يبدا من الصفر (أول مرة، أو السيرفر ما يكمّلش من النص، أو الجزء انمسح):
+                        // النسبة في الصندوق لازم ترجع، كانت تقعد على القديمة (مثلاً 100% والتنزيل الجديد 2%)
+                        jsUpdate("if (typeof window.onAndroidUpdateRestart === 'function') window.onAndroidUpdateRestart();");
                         have = 0;
                         append = false;
+                        // الجزء القديم ما ينفعش: مساحته ترجع قبل فحص المساحة
+                        part.delete();
                     } else {
                         throw new java.io.IOException("HTTP error: " + code);
                     }
                     lastApkTotal = total;
+                    com.almezo.servers.nat.UpdateDialog.ensureSpace(part.getParentFile(), total > 0 ? total - have : 0);
 
                     try (java.io.InputStream in = conn.getInputStream();
                          java.io.FileOutputStream out = new java.io.FileOutputStream(part, append)) {
@@ -632,49 +722,36 @@ public class MainActivity extends BridgeActivity {
                             if (isApkDownloadPaused || isApkDownloadCancelled) break;
                         }
                     }
-                    conn.disconnect();
-                    conn = null;
 
                     if (isApkDownloadCancelled) {
                         part.delete();
-                        return;
+                        return null;
                     }
-                    if (isApkDownloadPaused) return; // الاستئناف يكمل من حجم الملف الجزئي
+                    if (isApkDownloadPaused) return null; // الاستئناف يكمل من حجم الملف الجزئي
 
                     if (total > 0 && part.length() < total) throw new java.io.IOException("incomplete");
 
                     java.io.File apk = apkFile();
                     apk.delete();
                     if (!part.renameTo(apk)) throw new java.io.IOException("save failed");
-
-                    final long finalBytes = apk.length();
-                    jsUpdate("if (typeof window.onAndroidUpdateProgress === 'function') window.onAndroidUpdateProgress({ percent: 100, downloadedBytes: " + finalBytes + ", totalBytes: " + finalBytes + " });"
-                            + "if (typeof window.onAndroidUpdateComplete === 'function') window.onAndroidUpdateComplete();");
-                    runOnUiThread(() -> installDownloadedApk(apk));
-
-                } catch (Throwable t) {
-                    android.util.Log.e("MainActivity", "APK download failed", t);
-                    if (isApkDownloadPaused || isApkDownloadCancelled) return;
-                    final String msg = t.getMessage() != null ? t.getMessage().replace("\\", "").replace("'", "") : "Download error";
-                    jsUpdate("if (typeof window.onAndroidUpdateError === 'function') window.onAndroidUpdateError('" + msg + "');");
-                } finally {
-                    if (conn != null) {
-                        try { conn.disconnect(); } catch (Throwable ignored) { }
-                    }
-                    isApkDownloadRunning = false;
-                    try {
-                        if (apkWakeLock != null && apkWakeLock.isHeld()) {
-                            apkWakeLock.release();
-                            apkWakeLock = null;
-                        }
-                    } catch (Throwable ignored) { }
+                    return apk;
                 }
-            }).start();
+            } finally {
+                if (conn != null) {
+                    try { conn.disconnect(); } catch (Throwable ignored) { }
+                }
+            }
         }
 
         private void installDownloadedApk(java.io.File apkFile) {
             try {
-                if (apkFile == null || !apkFile.exists()) return;
+                if (apkFile == null || !apkFile.exists()) {
+                    // الملف اختفى بين نهاية التنزيل والتثبيت: الصندوق كان يقعد على 100% بلا أي زر.
+                    // نص «ناقص أو خربان»: الصفحة تنزّله من جديد وحدها مرة وحدة
+                    jsUpdate("if (typeof window.onAndroidInstallState === 'function') window.onAndroidInstallState('redownload',"
+                            + org.json.JSONObject.quote(com.almezo.servers.nat.ApkInstaller.REDOWNLOAD_TEXT) + ");");
+                    return;
+                }
                 // التثبيت بجلسة PackageInstaller: الاسم والشعار صحيحان بدل com.almezo.servers وأيقونة أندرويد.
                 // كل تغيّر في حالة التثبيت يصل لصندوق التحديث في الصفحة (onAndroidInstallState).
                 com.almezo.servers.nat.ApkInstaller.install(MainActivity.this, apkFile, (state, text) ->
@@ -682,6 +759,8 @@ public class MainActivity extends BridgeActivity {
                                 + org.json.JSONObject.quote(state) + "," + org.json.JSONObject.quote(text) + ");"));
             } catch (Throwable t) {
                 android.util.Log.e("MainActivity", "Install APK failed", t);
+                jsUpdate("if (typeof window.onAndroidInstallState === 'function') window.onAndroidInstallState('failed',"
+                        + org.json.JSONObject.quote("تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو نزّله عبر المتصفح.") + ");");
             }
         }
     }

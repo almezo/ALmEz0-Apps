@@ -3,6 +3,7 @@ const path = require('path');
 const https = require('https');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const { pipeline } = require('stream');
 const { readMachineDeviceId, ARG_PREFIX: DEVICE_ID_ARG } = require('./device-id');
 
 // معرّف الجهاز الثابت يُقرأ مرة واحدة عند الإقلاع ويُمرَّر لملف التمهيد (انظر device-id.js)
@@ -431,6 +432,10 @@ if (!gotTheLock) {
     let updateUrl = '';
     let updateTotal = 0;
     let updateState = 'idle'; // idle | running | paused | done
+    // انقطاع لحظي: نكمّلوا وحدنا من حيث وقف قبل ما نطلّعوا «انقطع التنزيل» (21/12/2026)
+    const AUTO_RESUME_MS = [2000, 4000, 8000, 15000, 30000];
+    let autoTries = 0;
+    let autoTimer = null;
 
     function sendUpdate(channel, data) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data || {});
@@ -445,6 +450,40 @@ if (!gotTheLock) {
             try { updateReq.destroy(); } catch (e) { }
             updateReq = null;
         }
+    }
+
+    let updateOut = null;        // الكتابة على القرص للطلب الحالي
+    let restartPending = false;  // التنزيل رجع من الصفر: الصندوق يصفّر النسبة (كانت تقعد على القديمة)
+    // رقم الأمر الحالي (تنزيل/استئناف/إيقاف/إلغاء): أي خطوة مؤجلة من أمر قديم ما تتنفذش. كان «إيقاف ← استئناف ←
+    // إلغاء ← تنزيل جديد» بسرعة يخلي الاستئناف القديم يكمّل على ملف قديم فيطلع ملف مخلوط (مراجعة GPT الثانية)
+    let updateGen = 0;
+    // الجزء المحفوظ لازم ينمسح قبل أي طلب (تنزيل جديد أو إلغاء). منفصل عن updateGen: «إلغاء ← تنزيل ← إيقاف
+    // ← استئناف» بسرعة كان يلغي خطوة المسح ويكمّل على الملف القديم (مراجعة GPT الثالثة). يبقى لين المسح ينجح.
+    let discardPart = false;
+
+    /** يمسح الجزء القديم. false = ما انمسحش (مثلاً ملف مقفول)، فما نكمّلوش عليه. */
+    function dropPartNow() {
+        try { fs.unlinkSync(UPDATE_PART()); } catch (e) { if (!e || e.code !== 'ENOENT') return false; }
+        discardPart = false;
+        updateTotal = 0;
+        return true;
+    }
+
+    /**
+     * الاستئناف يقرأ حجم الملف بعد ما تكمل أي كتابة سابقة على القرص. كان الإيقاف يقطع الشبكة بس،
+     * ودفعة معلّقة تنكتب بعد ما نقراو الحجم، فيتكرر جزء والملف يطلع أكبر من الصحيح ويتشغل (مراجعة GPT 21/12/2026).
+     */
+    function afterWriterClosed(fn) {
+        const w = updateOut;
+        if (!w || w.closed) return fn();
+        w.once('close', fn);
+    }
+
+    function restartFromZero(res) {
+        res.resume();
+        try { fs.unlinkSync(UPDATE_PART()); } catch (e) { }
+        updateTotal = 0;
+        return requestUpdate(updateUrl, 0, 0);
     }
 
     function requestUpdate(url, from, redirects) {
@@ -462,16 +501,21 @@ if (!gotTheLock) {
             }
             let have = from;
             let append = false;
+            if (res.statusCode === 416) {
+                // الجزء المحفوظ مكتمل أو أكبر من الملف: كان يرجع نفس الخطأ مع كل «إعادة المحاولة».
+                // من الصفر مرة وحدة بس؛ 416 بلا Range (سيرفر/بروكسي غلط) يمشي للمحاولات المحدودة بدل حلقة بلا نهاية
+                if (from > 0) return restartFromZero(res);
+                res.resume();
+                return failUpdate('HTTP 416');
+            }
             if (res.statusCode === 206 && from > 0) {
+                const startM = /bytes\s+(\d+)-/.exec(res.headers['content-range'] || '');
+                // السيرفر بعث من مكان غير اللي طلبناه: نكمّلوا عليه يخرب الملف. من الصفر
+                if (!startM || parseInt(startM[1], 10) !== from) return restartFromZero(res);
                 const m = /\/(\d+)\s*$/.exec(res.headers['content-range'] || '');
                 const total = m ? parseInt(m[1], 10) : from + parseInt(res.headers['content-length'] || '0', 10);
                 // الملف الجزئي من إصدار آخر (الحجم الكلي تغيّر): نبدأ من الصفر
-                if (updateTotal > 0 && total !== updateTotal) {
-                    res.resume();
-                    try { fs.unlinkSync(UPDATE_PART()); } catch (e) { }
-                    updateTotal = 0;
-                    return requestUpdate(updateUrl, 0, 0);
-                }
+                if (updateTotal > 0 && total !== updateTotal) return restartFromZero(res);
                 updateTotal = total;
                 append = true;
             } else if (res.statusCode === 200) {
@@ -481,53 +525,81 @@ if (!gotTheLock) {
                 res.resume();
                 return failUpdate(`HTTP ${res.statusCode}`);
             }
+            if (!append) restartPending = true; // من الصفر (أول مرة أو بعد إعادة): النسبة في الصندوق ترجع
 
             const out = fs.createWriteStream(UPDATE_PART(), { flags: append ? 'a' : 'w' });
+            updateOut = out;
             let lastSent = 0;
             res.on('data', (chunk) => {
                 have += chunk.length;
                 const now = Date.now();
-                if (now - lastSent > 250) {
+                if (now - lastSent > 250 || restartPending) {
                     lastSent = now;
                     sendUpdate('update-download-progress', {
                         percent: updateTotal > 0 ? Math.min(100, Math.floor(have * 100 / updateTotal)) : -1,
-                        downloadedBytes: have, totalBytes: updateTotal
+                        downloadedBytes: have, totalBytes: updateTotal, restarted: restartPending
                     });
+                    restartPending = false;
                 }
             });
-            res.pipe(out);
-            let ended = false;
-            const finish = (err) => {
-                if (ended) return;
-                ended = true;
-                out.end(() => {
-                    if (req !== updateReq || updateState !== 'running') return; // أُوقف أو أُلغي
-                    updateReq = null;
-                    const size = partSize();
-                    if (err || (updateTotal > 0 && size < updateTotal)) {
-                        return failUpdate(err ? err.message : 'incomplete');
-                    }
-                    completeUpdate();
-                });
-            };
-            res.on('end', () => finish(null));
-            res.on('aborted', () => finish(new Error('aborted')));
-            res.on('error', finish);
-            out.on('error', finish);
+            // pipeline: النتيجة بعد ما تكمل الكتابة على القرص فعلاً، ومعاها أي خطأ كتابة (كان «ما فيش مساحة»
+            // في آخر دفعة يضيع، وبلا حجم معروف يتحسب التنزيل مكتمل ويتشغل الملف الناقص)
+            pipeline(res, out, (err) => {
+                if (updateOut === out) updateOut = null;
+                if (req !== updateReq || updateState !== 'running') return; // أُوقف أو أُلغي
+                updateReq = null;
+                if (err) return failUpdate(err.message, err);
+                const size = partSize();
+                if (updateTotal > 0 && size !== updateTotal) {
+                    // أكبر من الصحيح = خربان: من الصفر
+                    if (size > updateTotal) { try { fs.unlinkSync(UPDATE_PART()); } catch (e) { } }
+                    return failUpdate('incomplete');
+                }
+                completeUpdate();
+            });
         });
         req.setTimeout(30000, () => req.destroy(new Error('timeout')));
         req.on('error', (err) => {
             if (req !== updateReq || updateState !== 'running') return;
             updateReq = null;
-            failUpdate(err.message);
+            failUpdate(err.message, err);
         });
         updateReq = req;
     }
 
-    function failUpdate(message) {
+    function failUpdate(message, err) {
         updateReq = null;
+        const noSpace = !!(err && (err.code === 'ENOSPC' || /ENOSPC|no space/i.test(String(err.message || ''))));
+        // انقطاع في النت: نكمّلوا وحدنا من حيث وقف (حتى 5 مرات) قبل ما نوريوا الخطأ
+        if (!noSpace && updateState === 'running' && autoTries < AUTO_RESUME_MS.length && message !== 'save failed') {
+            const wait = AUTO_RESUME_MS[autoTries++];
+            const gen = updateGen;
+            clearTimeout(autoTimer);
+            autoTimer = setTimeout(() => {
+                autoTimer = null;
+                if (gen === updateGen && updateState === 'running' && !updateReq) afterWriterClosed(() => {
+                    if (gen === updateGen && updateState === 'running' && !updateReq) requestUpdate(updateUrl, partSize(), 0);
+                });
+            }, wait);
+            return;
+        }
         updateState = 'idle'; // الملف الجزئي يبقى: إعادة المحاولة تكمل من حيث توقف
-        sendUpdate('update-download-error', { error: message || 'Download failed', partial: partSize() });
+        sendUpdate('update-download-error', { error: noSpace ? 'nospace' : (message || 'Download failed'), partial: partSize() });
+    }
+
+    /** ملف تثبيت ويندوز حقيقي؟ (يبدا بـ MZ وحجمه معقول) — صفحة أو ملف ناقص ما يتشغلش. */
+    function looksLikeInstaller(file) {
+        try {
+            const st = fs.statSync(file);
+            if (st.size < 5 * 1024 * 1024) return false;
+            const fd = fs.openSync(file, 'r');
+            const b = Buffer.alloc(2);
+            fs.readSync(fd, b, 0, 2, 0);
+            fs.closeSync(fd);
+            return b[0] === 0x4d && b[1] === 0x5a;
+        } catch (e) {
+            return false;
+        }
     }
 
     function completeUpdate() {
@@ -537,6 +609,11 @@ if (!gotTheLock) {
             fs.renameSync(UPDATE_PART(), UPDATE_FILE());
         } catch (e) {
             return failUpdate('save failed');
+        }
+        if (!looksLikeInstaller(UPDATE_FILE())) {
+            try { fs.unlinkSync(UPDATE_FILE()); } catch (e) { }
+            updateState = 'idle';
+            return sendUpdate('update-download-error', { error: 'badfile' });
         }
         sendUpdate('update-download-progress', { percent: 100, downloadedBytes: updateTotal, totalBytes: updateTotal });
         sendUpdate('update-download-complete', { filePath: UPDATE_FILE() });
@@ -571,14 +648,23 @@ if (!gotTheLock) {
             return;
         }
         abortUpdateRequest();
+        clearTimeout(autoTimer);
+        autoTimer = null;
+        autoTries = 0;
         updateUrl = url || updateUrl;
         if (!updateUrl) return;
-        if (fresh) {
-            try { fs.unlinkSync(UPDATE_PART()); } catch (e) { }
-            updateTotal = 0;
-        }
+        const gen = ++updateGen;
+        if (fresh) discardPart = true;
         updateState = 'running';
-        requestUpdate(updateUrl, partSize(), 0);
+        // المسح والقراءة بعد ما تكمل الكتابة السابقة (ويندوز ما يمسحش ملف مفتوح)
+        afterWriterClosed(() => {
+            if (gen !== updateGen || updateState !== 'running' || updateReq) return;
+            if (discardPart && !dropPartNow()) {
+                updateState = 'idle';
+                return sendUpdate('update-download-error', { error: 'save failed' });
+            }
+            requestUpdate(updateUrl, partSize(), 0);
+        });
     }
 
     // بدء تنزيل جديد (من زر "تنزيل وتثبيت التحديث الآن")
@@ -588,6 +674,8 @@ if (!gotTheLock) {
     ipcMain.on('pause-update-download', () => {
         if (updateState !== 'running') return;
         updateState = 'paused';
+        updateGen++;
+        clearTimeout(autoTimer);
         abortUpdateRequest();
     });
 
@@ -595,8 +683,12 @@ if (!gotTheLock) {
 
     ipcMain.on('cancel-update-download', () => {
         updateState = 'idle';
+        const gen = ++updateGen;
+        discardPart = true;
+        clearTimeout(autoTimer);
         abortUpdateRequest();
-        setTimeout(() => { try { fs.unlinkSync(UPDATE_PART()); } catch (e) { } }, 300);
+        // المسح بعد ما تكمل الكتابة؛ ولو بدا تنزيل جديد في الأثناء هو اللي يمسح (discardPart باقي)
+        afterWriterClosed(() => { if (gen === updateGen && updateState === 'idle') dropPartNow(); });
     });
 
     app.whenReady().then(() => {

@@ -1323,7 +1323,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.2.3';
+    const CURRENT_APP_VERSION = '2.2.4';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -2055,6 +2055,9 @@
 
         function showError(message) {
             isDownloadRunning = false;
+            // أزرار التثبيت تخص ملفاً سليماً: مع الخطأ (أو تنزيل جديد) تختفي، كان «ثبّت يدوياً» يقعد ظاهر
+            if (btnInstallNow) btnInstallNow.classList.add('hidden');
+            if (btnInstallManual) btnInstallManual.classList.add('hidden');
             progressBox.classList.add('hidden');
             errorBox.classList.remove('hidden');
             if (btnLater) btnLater.classList.remove('hidden');
@@ -2073,17 +2076,24 @@
         function bindNativeCallbacks() {
             if (isElectron && window.electronAPI && typeof window.electronAPI.startUpdateDownload === 'function') {
                 window.electronAPI.onUpdateProgress((data) => {
+                    // السيرفر ما كمّلش من النص وبدا من الصفر: النسبة كانت تقعد واقفة على القديمة
+                    if (data && data.restarted) resetProgressGuards();
                     const pct = data.percent !== undefined && data.percent >= 0 ? data.percent : 0;
                     setProgress(pct, data.downloadedBytes, data.totalBytes);
                 });
                 window.electronAPI.onUpdateComplete(() => {
                     markUpdateInstalling();
-                    onDownloadDone('اكتمل التنزيل ✅ حيفتح برنامج التثبيت والبرنامج يتسكّر. كمّل خطوات التثبيت، وبعدها البرنامج يفتح وحده بالنسخة الجديدة.');
+                    onDownloadDone('اكتمل التنزيل ✅ حيفتح برنامج التثبيت والبرنامج يتسكّر. كمّل خطوات التثبيت، وفي آخر شاشة خلّي خانة تشغيل البرنامج مختارة (مختارة من نفسها) واضغط «Finish»، فيفتح البرنامج بالنسخة الجديدة.');
                 });
                 window.electronAPI.onUpdateError((data) => {
+                    const why = data && data.error ? String(data.error) : '';
                     showError(data && data.install
-                        ? 'تعذر تشغيل ملف التثبيت. نزّل التحديث عبر المتصفح وثبّته يدوياً.'
-                        : 'انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
+                        ? 'تعذر تشغيل ملف التثبيت (ممكن برنامج الحماية منعه). نزّل التحديث عبر المتصفح وثبّته فوق البرنامج.'
+                        : why === 'nospace'
+                            ? 'ما فيش مساحة كافية في الكمبيوتر لتنزيل التحديث. فضّي شوية مساحة واضغط "إعادة المحاولة".'
+                            : why === 'badfile'
+                                ? 'ملف التحديث وصل خربان وانمسح. اضغط "إعادة المحاولة" باش يتنزّل من جديد.'
+                                : 'انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
                 });
                 return 'electron';
             }
@@ -2099,6 +2109,19 @@
                 };
                 // حالة التثبيت من أندرويد: صامت (البرنامج يتسكّر وحده)، شاشة تأكيد، تأخر، إلغاء، أو فشل
                 window.onAndroidInstallState = (state, text) => {
+                    if (state === 'redownload') {
+                        // الملف وصل ناقص أو خربان وانمسح (فحص قبل التثبيت أو رفض أندرويد): تنزيل جديد وحده مرة وحدة
+                        if (btnInstallNow) btnInstallNow.classList.add('hidden');
+                        if (btnInstallManual) btnInstallManual.classList.add('hidden');
+                        // «نفس نسختك» أو «مش ملفنا»: تنزيل ثاني ما يفيدش، السبب على طول
+                    if (text.indexOf('ناقص أو خربان') < 0) { showError(text); return; }
+                    if (redownloadedOnce) { showError('ملف التحديث وصل خربان مرة ثانية. اضغط "إعادة المحاولة"، أو نزّله عبر المتصفح.'); return; }
+                        redownloadedOnce = true;
+                        isDownloadRunning = false;
+                        startDownload(false);
+                        if (progressStatus) progressStatus.textContent = text;
+                        return;
+                    }
                     if (progressStatus) {
                         if (state === 'working') {
                             // العميل ضغط «تحديث» في شاشة أندرويد: التثبيت جاري لين البرنامج يتسكّر
@@ -2106,8 +2129,8 @@
                             progressStatus.appendChild(document.createTextNode(text));
                         } else progressStatus.textContent = text;
                     }
-                    const again = state === 'cancelled' || state === 'failed';
-                    const manual = (state === 'slow' || state === 'failed') &&
+                    const again = state === 'cancelled' || state === 'failed' || state === 'slow';
+                    const manual = (state === 'slow' || state === 'failed' || state === 'manual') &&
                         typeof window.AndroidNativeBridge.installUpdateManually === 'function';
                     if (btnInstallNow) btnInstallNow.classList.toggle('hidden', !again);
                     if (btnInstallManual) btnInstallManual.classList.toggle('hidden', !manual);
@@ -2115,14 +2138,22 @@
                     const target = again ? btnInstallNow : (manual ? btnInstallManual : null);
                     if (target) { try { target.focus(); } catch (e) { } }
                 };
-                window.onAndroidUpdateError = () => {
-                    showError('انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
+                window.onAndroidUpdateError = (msg) => {
+                    showError(msg === 'NOSPACE'
+                        ? 'ما فيش مساحة كافية في الجهاز لتنزيل التحديث (يحتاج حوالي 50 ميجا). فضّي شوية مساحة واضغط "إعادة المحاولة".'
+                        : 'انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
+                };
+                // السيرفر ما كمّلش من النص وبدا من الصفر: النسبة كانت تقعد واقفة على القديمة (مثلاً 84%)
+                window.onAndroidUpdateRestart = () => {
+                    resetProgressGuards();
+                    setProgress(0, 0, 0);
                 };
                 return 'android';
             }
             return '';
         }
 
+        let redownloadedOnce = false;
         /** resume=true: إعادة المحاولة تكمل من الملف الجزئي بدل البدء من الصفر. */
         function startDownload(resume) {
             // منع بدء تنزيلين متوازيين على نفس الملف (كل واحد بعدّاده الخاص)،
@@ -2134,6 +2165,7 @@
             resetPauseButton();
             if (btnCancelDl) btnCancelDl.classList.remove('hidden');
             if (btnInstallNow) btnInstallNow.classList.add('hidden');
+            if (btnInstallManual) btnInstallManual.classList.add('hidden');
             setDownloadingUi(true);
             if (!resume) setProgress(0, 0, 0);
             progressStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري تنزيل التحديث داخلياً...';
@@ -2189,7 +2221,7 @@
         if (btnInstallNow) btnInstallNow.addEventListener('click', () => {
             const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installDownloadedUpdate === 'function'
                 && window.AndroidNativeBridge.installDownloadedUpdate();
-            if (!ok) { showError('ملف التحديث غير موجود، اضغط "إعادة المحاولة" لتنزيله.'); return; }
+            if (!ok) { showError('ملف التحديث مش موجود أو انمسح لأنه خربان. اضغط "إعادة المحاولة" باش يتنزّل من جديد.'); return; }
             btnInstallNow.classList.add('hidden');
             if (btnInstallManual) btnInstallManual.classList.add('hidden');
             progressStatus.textContent = 'جاري تثبيت التحديث…';
@@ -2197,7 +2229,7 @@
         if (btnInstallManual) btnInstallManual.addEventListener('click', () => {
             const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installUpdateManually === 'function'
                 && window.AndroidNativeBridge.installUpdateManually();
-            if (!ok) showError('ملف التحديث غير موجود، اضغط "إعادة المحاولة" لتنزيله.');
+            if (!ok) showError('ما قدرناش نفتحوا ملف التحديث (يا انمسح لأنه خربان، يا جهازك ما فتحش المثبّت). اضغط "إعادة المحاولة"، أو نزّل التحديث عبر المتصفح وثبّته فوق البرنامج بدون ما تمسحه.');
         });
 
         function markUpdateInstalling() {

@@ -43,6 +43,8 @@ public final class UpdateDialog {
 
     // حالة التنزيل
     private static volatile boolean dlRunning, dlPaused, dlCancelled;
+    /** يزيد مع الإلغاء: طلب تنزيل مؤجَّل (500ms) من قبل الإلغاء ما يبداش التنزيل من جديد */
+    private static volatile int dlGen;
 
     private UpdateDialog() { }
 
@@ -61,6 +63,11 @@ public final class UpdateDialog {
             final boolean tester = isBetaTester(a, info.optJSONObject("beta"));  // PBKDF2 خارج خيط الواجهة
             ui.post(() -> { if (!a.isFinishing()) evaluate(a, fi, tester); });
         }, "update-check").start();
+    }
+
+    /** التثبيت ما كملش والصندوق مسكّر: فحص جديد أول ما يرجع للشاشة الرئيسية، باش الصندوق يطلع مرة ثانية. */
+    static void recheckSoon() {
+        lastCheckAt = 0L;
     }
 
     /** ملف الإصدار (version.json) من أول مصدر يرد، أو null. يُنادى خارج خيط الواجهة. */
@@ -116,6 +123,9 @@ public final class UpdateDialog {
             return false;
         }
         welcomeBusy = true;
+        // التحديث تم: ملف التنزيل (حوالي 20 ميجا) ما عادش له لزوم، والبوكسات مساحتها قليلة. كان يتمسح بس من
+        // صفحة الموقع (takeUpdateResult)، والمشغل الأصلي يفتح بدونها فالملف يقعد للأبد
+        if (!dlRunning) ApkInstaller.deleteDownloads(a);
         final String saved = name.equals(p.getString("pend_ver", "")) ? p.getString("pend_notes", "") : "";
         new Thread(() -> {
             String notes = notesFor(fetchInfo(), name);
@@ -458,7 +468,7 @@ public final class UpdateDialog {
         turn.setRepeatCount(android.view.animation.Animation.INFINITE);
         turn.setInterpolator(new android.view.animation.LinearInterpolator());
         working.addView(spin, new LinearLayout.LayoutParams(Math.round(46 * dp), Math.round(46 * dp)));
-        TextView wTitle = text(a, "جاري تثبيت التحديث…", 18, 0xFFFFFFFF, true);
+        final TextView wTitle = text(a, "جاري تثبيت التحديث…", 18, 0xFFFFFFFF, true);
         wTitle.setPadding(0, Math.round(10 * dp), 0, Math.round(4 * dp));
         working.addView(wTitle);
         final TextView wText = text(a, "", 14, 0xFFCBD5E1, false);
@@ -467,20 +477,34 @@ public final class UpdateDialog {
         wlp.topMargin = Math.round(16 * dp);
         box.addView(working, wlp);
 
+        // الملف وصل خربان: تنزيل جديد وحده مرة وحدة، وبعدها صندوق الخطأ (إعادة المحاولة / المتصفح)
+        final Runnable[] redownload = {null};
+        final String[] redoText = {ApkInstaller.REDOWNLOAD_TEXT};
         final ApkInstaller.Listener installState = (state, text) -> {
             boolean busy = ApkInstaller.STATE_WORKING.equals(state);
             working.setVisibility(busy ? View.VISIBLE : View.GONE);
             if (busy) spin.startAnimation(turn); else spin.clearAnimation();
             prog.setVisibility(busy ? View.GONE : View.VISIBLE);
             if (busy) {
+                // رجع من غير ما نعرفوا لو وافق: ما نقولوش «جاري التثبيت» (ممكن ما ضغطش «تحديث»)
+                wTitle.setText(ApkInstaller.LEFT_WAIT_TEXT.equals(text) ? "نستنى نتيجة التثبيت…" : "جاري تثبيت التحديث…");
                 wText.setText(text);
                 d.setCancelable(false); // ما يتسكّرش بالرجوع وسط التثبيت
             } else {
                 d.setCancelable(!mandatory);
             }
             status.setText(text);
-            boolean again = ApkInstaller.STATE_CANCELLED.equals(state) || ApkInstaller.STATE_FAILED.equals(state);
-            boolean man = ApkInstaller.STATE_SLOW.equals(state) || ApkInstaller.STATE_FAILED.equals(state);
+            if (ApkInstaller.STATE_REDOWNLOAD.equals(state)) {
+                installNow.setVisibility(View.GONE);
+                manual.setVisibility(View.GONE);
+                redoText[0] = text;
+                if (redownload[0] != null) redownload[0].run();
+                return;
+            }
+            boolean again = ApkInstaller.STATE_CANCELLED.equals(state) || ApkInstaller.STATE_FAILED.equals(state)
+                    || ApkInstaller.STATE_SLOW.equals(state);
+            boolean man = ApkInstaller.STATE_SLOW.equals(state) || ApkInstaller.STATE_FAILED.equals(state)
+                    || ApkInstaller.STATE_MANUAL.equals(state);
             installNow.setVisibility(again ? View.VISIBLE : View.GONE);
             manual.setVisibility(man ? View.VISIBLE : View.GONE);
             if (again) installNow.requestFocus();
@@ -491,7 +515,7 @@ public final class UpdateDialog {
         final LinearLayout err = new LinearLayout(a);
         err.setOrientation(LinearLayout.VERTICAL);
         err.setVisibility(View.GONE);
-        TextView em = text(a, "⚠  تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.", 13.5f, 0xFFFCA5A5, false);
+        final TextView em = text(a, "⚠  تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.", 13.5f, 0xFFFCA5A5, false);
         err.addView(em);
         final TextView retry = button(a, "↻  إعادة المحاولة", 0xFF16A34A, dp);
         err.addView(retry, btnLp(dp, 44, 10));
@@ -524,6 +548,8 @@ public final class UpdateDialog {
             }
             @Override public void done(File apkFile) {
                 ui.post(() -> {
+                    // الصندوق تسكّر (رجوع) والتنزيل كمّل في نفس اللحظة: ما نفتحوش التثبيت لصندوق مسكّر
+                    if (!d.isShowing() || a.isFinishing()) return;
                     pct.setText("100%");
                     status.setText("✅ اكتمل التنزيل");
                     pause.setVisibility(View.GONE);
@@ -534,9 +560,34 @@ public final class UpdateDialog {
                     ApkInstaller.install(a, apkFile, installState);
                 });
             }
-            @Override public void failed() {
-                ui.post(() -> { prog.setVisibility(View.GONE); err.setVisibility(View.VISIBLE); start.setVisibility(View.GONE); });
+            @Override public void failed(String why) {
+                ui.post(() -> {
+                    installNow.setVisibility(View.GONE);
+                    manual.setVisibility(View.GONE);
+                    em.setText("space".equals(why)
+                            ? "⚠  ما فيش مساحة كافية في الجهاز لتنزيل التحديث (يحتاج حوالي 50 ميجا). فضّي شوية مساحة واضغط «إعادة المحاولة»."
+                            : "⚠  تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.");
+                    prog.setVisibility(View.GONE); err.setVisibility(View.VISIBLE); start.setVisibility(View.GONE);
+                });
             }
+        };
+
+        final boolean[] redownloaded = {false};
+        redownload[0] = () -> {
+            // الملف «ناقص/خربان»: تنزيل جديد مرة وحدة. «نفس نسختك» أو «مش ملفنا»: تنزيل ثاني ما يفيدش، السبب على طول
+            if (redownloaded[0] || !ApkInstaller.REDOWNLOAD_TEXT.equals(redoText[0])) {
+                em.setText("⚠  " + (ApkInstaller.REDOWNLOAD_TEXT.equals(redoText[0]) ? ApkInstaller.BROKEN_AGAIN_TEXT : redoText[0]));
+                installNow.setVisibility(View.GONE);
+                manual.setVisibility(View.GONE);
+                prog.setVisibility(View.GONE);
+                err.setVisibility(View.VISIBLE);
+                return;
+            }
+            redownloaded[0] = true;
+            pause.setVisibility(View.VISIBLE);
+            cancel.setVisibility(View.VISIBLE);
+            speedRef[0] = 0;
+            download(a, apk, true, listener);
         };
 
         final String notesText = notes == null ? "" : notes;
@@ -606,34 +657,60 @@ public final class UpdateDialog {
             }
             beginDownload.run();
         });
+        // الإيقاف حسب اختيار العميل (مش حسب الخيط): ضغط «إيقاف ← استئناف ← إيقاف» بسرعة والخيط القديم لسه
+        // يسكّر اتصاله كان يخلّي استئناف مؤجَّل يكمّل التنزيل والصندوق مكتوب فيه «متوقف» (مراجعة GPT الثانية)
+        final boolean[] userPaused = {false};
         retry.setOnClickListener(v -> {
+            userPaused[0] = false;
+            pause.setText("⏸  إيقاف مؤقت");
             err.setVisibility(View.GONE);
+            installNow.setVisibility(View.GONE);
+            manual.setVisibility(View.GONE);
             prog.setVisibility(View.VISIBLE);
+            pause.setVisibility(View.VISIBLE);
+            cancel.setVisibility(View.VISIBLE);
+            status.setText("جاري تنزيل التحديث داخلياً...");
             download(a, apk, false, listener);
         });
         browser.setOnClickListener(v -> {
-            try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk))); } catch (Throwable ignored) { }
+            try {
+                a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk)));
+            } catch (Throwable t) {
+                // بعض البوكسات والريسيفرات ما فيهاش متصفح: كان الزر ما يدير شي
+                em.setText("⚠  ما لقيناش متصفح في جهازك يفتح رابط التحديث. اضغط «إعادة المحاولة»، أو ثبّت متصفح ونزّل التحديث من موقع almezo.store وثبّته فوق البرنامج (بدون ما تمسحه).");
+            }
         });
         pause.setOnClickListener(v -> {
-            if (dlRunning && !dlPaused) {
+            if (!userPaused[0]) {
+                userPaused[0] = true;
                 dlPaused = true;
+                dlGen++; // استئناف مؤجَّل من قبل ما يبداش
                 pause.setText("▶  استئناف");
                 status.setText("⏸ التنزيل متوقف مؤقتاً");
             } else {
+                userPaused[0] = false;
                 pause.setText("⏸  إيقاف مؤقت");
                 status.setText("جاري تنزيل التحديث داخلياً...");
                 download(a, apk, false, listener);
             }
         });
-        cancel.setOnClickListener(v -> { dlCancelled = true; d.dismiss(); });
+        cancel.setOnClickListener(v -> { dlCancelled = true; dlGen++; d.dismiss(); });
         later.setOnClickListener(v -> { dismissedVersion = version; d.dismiss(); });
         installNow.setOnClickListener(v -> {
             installNow.setVisibility(View.GONE);
+            manual.setVisibility(View.GONE);
             status.setText("جاري تثبيت التحديث…");
             ApkInstaller.install(a, apkFile(a), installState);
         });
         manual.setOnClickListener(v -> {
-            if (!ApkInstaller.installManually(a, apkFile(a))) {
+            File f = apkFile(a);
+            boolean had = f.exists();
+            if (!ApkInstaller.installManually(a, f)) {
+                // الملف انمسح لأنه خربان، أو جهازك ما فتحش المثبّت: نقولوا السبب الصحيح
+                em.setText("⚠  " + (had && f.exists() ? ApkInstaller.NO_INSTALLER_TEXT
+                        : "ملف التحديث خربان وانمسح. اضغط «إعادة المحاولة» باش يتنزّل من جديد."));
+                installNow.setVisibility(View.GONE);
+                manual.setVisibility(View.GONE);
                 prog.setVisibility(View.GONE);
                 err.setVisibility(View.VISIBLE);
             }
@@ -655,8 +732,11 @@ public final class UpdateDialog {
             int maxW = Ui.screenW(a) - Math.round(24 * dp);
             d.getWindow().setLayout(Math.min(Math.round(520 * dp), maxW), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        d.setOnDismissListener(x -> { if (showing == d) showing = null; });
+        d.setOnDismissListener(x -> { if (showing == d) showing = null; ApkInstaller.detach(installState); });
+        // الرجوع يسكّر الصندوق (التحديث الاختياري): نفس «إلغاء»، كان التنزيل يكمّل في الخلفية ويفتح التثبيت بعدين
+        d.setOnCancelListener(x -> { dlCancelled = true; dlGen++; });
         showing = d;
+        ApkInstaller.watch(a); // نعرفوا لو العميل خرج من البرنامج أثناء التنزيل
         d.show();
         start.requestFocus();
     }
@@ -666,7 +746,7 @@ public final class UpdateDialog {
     private interface Listener {
         void progress(long have, long total);
         void done(File apk);
-        void failed();
+        void failed(String why);
     }
 
     private static File apkDir(Activity a) {
@@ -674,14 +754,22 @@ public final class UpdateDialog {
         return d != null ? d : a.getFilesDir();
     }
 
-    private static File apkFile(Activity a) { return new File(apkDir(a), "ALmEz0.apk"); }
+    /*
+     * اسم خاص بهذا الصندوق: صندوق التحديث في صفحة الموقع داخل البرنامج (MainActivity) ينزّل في ALmEz0.apk.
+     * كانوا نفس الاسم، فلو العميل بدا التحديث من الاثنين، الخيطين يكتبوا في نفس الملف ويخربوه.
+     */
+    private static File apkFile(Activity a) { return new File(apkDir(a), "ALmEz0-update.apk"); }
 
-    private static File apkPart(Activity a) { return new File(apkDir(a), "ALmEz0.apk.part"); }
+    private static File apkPart(Activity a) { return new File(apkDir(a), "ALmEz0-update.apk.part"); }
+
+    /** مهلة قبل كل استئناف تلقائي بعد انقطاع (التنزيل يكمل من حيث وقف). */
+    private static final long[] AUTO_RESUME_MS = {2000, 4000, 8000, 15000, 30000};
 
     private static void download(final Activity a, final String url, final boolean fresh, final Listener l) {
         if (dlRunning) {
-            // خيط سابق ما زال يغلق اتصاله بعد الإيقاف: إعادة المحاولة بعد لحظة
-            new Handler(Looper.getMainLooper()).postDelayed(() -> download(a, url, fresh, l), 500);
+            // خيط سابق ما زال يغلق اتصاله بعد الإيقاف: إعادة المحاولة بعد لحظة (إلا لو العميل لغى في الأثناء)
+            final int g = dlGen;
+            new Handler(Looper.getMainLooper()).postDelayed(() -> { if (g == dlGen) download(a, url, fresh, l); }, 500);
             return;
         }
         dlRunning = true;
@@ -689,77 +777,142 @@ public final class UpdateDialog {
         dlCancelled = false;
         if (fresh) { apkPart(a).delete(); apkFile(a).delete(); }
         new Thread(() -> {
-            java.net.HttpURLConnection conn = null;
             try {
-                File part = apkPart(a);
-                long have = part.exists() ? part.length() : 0;
-                String cur = url;
-                int code = -1;
-                for (int r = 0; r < 8; r++) {
-                    conn = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
-                    conn.setRequestProperty("User-Agent", "ALmEz0-Android-App");
-                    conn.setRequestProperty("Accept-Encoding", "identity");
-                    if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(20000);
-                    conn.setReadTimeout(30000);
-                    code = conn.getResponseCode();
-                    if (code >= 300 && code < 400) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        if (loc == null || loc.isEmpty()) throw new java.io.IOException("redirect");
-                        cur = new java.net.URL(new java.net.URL(cur), loc).toString();
-                        continue;
-                    }
-                    break;
-                }
-                long total;
-                boolean append;
-                if (code == java.net.HttpURLConnection.HTTP_PARTIAL && have > 0) {
-                    String range = conn.getHeaderField("Content-Range");
-                    total = have + conn.getContentLengthLong();
-                    if (range != null && range.lastIndexOf('/') >= 0) {
-                        try { total = Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()); } catch (Exception ignored) { }
-                    }
-                    append = true;
-                } else if (code == java.net.HttpURLConnection.HTTP_OK) {
-                    total = conn.getContentLengthLong();
-                    have = 0;
-                    append = false;
-                } else {
-                    throw new java.io.IOException("HTTP " + code);
-                }
-                long lastReport = 0;
-                try (java.io.InputStream in = conn.getInputStream();
-                     java.io.FileOutputStream out = new java.io.FileOutputStream(part, append)) {
-                    byte[] buf = new byte[32768];
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        have += n;
-                        long now = System.currentTimeMillis();
-                        if (now - lastReport > 250) { lastReport = now; l.progress(have, total); }
-                        if (dlPaused || dlCancelled) break;
+                /*
+                 * انقطاع لحظي في النت (شائع في البوكسات والواي فاي الضعيف) كان يوقف التنزيل ويطلع صندوق خطأ،
+                 * والعميل يحسب التحديث علق. توا نكمّلوا وحدنا من حيث وقف حتى 5 مرات، وبعدها بس نطلّعوا الخطأ.
+                 */
+                for (int tries = 0; ; tries++) {
+                    try {
+                        File apk = fetchOnce(a, url, l);
+                        if (apk == null) return; // إيقاف مؤقت أو إلغاء
+                        l.progress(apk.length(), apk.length());
+                        l.done(apk);
+                        return;
+                    } catch (Throwable t) {
+                        android.util.Log.w("UpdateDialog", "APK download try " + tries + " failed", t);
+                        if (dlPaused || dlCancelled) return;
+                        if (noSpace(t)) { l.failed("space"); return; } // إعادة المحاولة ما تفيدش
+                        if (tries >= AUTO_RESUME_MS.length) throw t;
+                        // انتظار على دفعات: الإيقاف أو الإلغاء يوقفه على طول (كان الخيط ينام 30 ثانية والتنزيل الجديد يستنى)
+                        for (long w = 0; w < AUTO_RESUME_MS[tries] && !dlPaused && !dlCancelled; w += 250) Thread.sleep(250);
+                        if (dlPaused || dlCancelled) return;
                     }
                 }
-                conn.disconnect();
-                conn = null;
-                if (dlCancelled) { part.delete(); return; }
-                if (dlPaused) return;
-                if (total > 0 && part.length() < total) throw new java.io.IOException("incomplete");
-                File apk = apkFile(a);
-                apk.delete();
-                if (!part.renameTo(apk)) throw new java.io.IOException("save failed");
-                l.progress(apk.length(), apk.length());
-                l.done(apk);
             } catch (Throwable t) {
                 android.util.Log.w("UpdateDialog", "APK download failed", t);
-                if (!dlPaused && !dlCancelled) l.failed();
+                if (!dlPaused && !dlCancelled) l.failed("net");
             } finally {
-                if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) { }
                 dlRunning = false;
             }
         }, "update-download").start();
+    }
+
+    /** «bytes 100-199/200» → 100، و-1 لو ما فيش. */
+    public static long rangeStart(String range) {
+        if (range == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("bytes\\s+(\\d+)-").matcher(range);
+        return m.find() ? Long.parseLong(m.group(1)) : -1;
+    }
+
+    /** ما فيش مساحة للتنزيل (+ نسخة التثبيت اللي أندرويد ياخذها في الذاكرة الداخلية). */
+    public static final class NoSpace extends java.io.IOException {
+        NoSpace() { super("no space"); }
+    }
+
+    public static void ensureSpace(File dir, long need) throws NoSpace {
+        if (dir == null || need <= 0) return;
+        long margin = 5L * 1024 * 1024;
+        if (dir.getUsableSpace() < need + margin) throw new NoSpace();
+    }
+
+    public static boolean noSpace(Throwable t) {
+        if (t instanceof NoSpace) return true;
+        String m = String.valueOf(t.getMessage());
+        return m.contains("ENOSPC") || m.contains("No space left");
+    }
+
+    /** محاولة وحدة: تكمل الملف الجزئي. ترجع الملف الكامل، أو null لو العميل وقّف/لغى. */
+    private static File fetchOnce(Activity a, String url, Listener l) throws Exception {
+        java.net.HttpURLConnection conn = null;
+        try {
+            File part = apkPart(a);
+            long have = part.exists() ? part.length() : 0;
+            String cur = url;
+            int code = -1;
+            for (int r = 0; r < 8; r++) {
+                conn = (java.net.HttpURLConnection) new java.net.URL(cur).openConnection();
+                conn.setRequestProperty("User-Agent", "ALmEz0-Android-App");
+                conn.setRequestProperty("Accept-Encoding", "identity");
+                if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.isEmpty()) throw new java.io.IOException("redirect");
+                    cur = new java.net.URL(new java.net.URL(cur), loc).toString();
+                    continue;
+                }
+                break;
+            }
+            if (conn == null) throw new java.io.IOException("too many redirects");
+            if (code == 416) {
+                // الجزء المحفوظ أكبر من الملف أو مكتمل وما انحفظش: كان يرجع نفس الخطأ مع كل «إعادة المحاولة»
+                part.delete();
+                throw new java.io.IOException("HTTP 416");
+            }
+            long total;
+            boolean append;
+            if (code == java.net.HttpURLConnection.HTTP_PARTIAL && have > 0) {
+                String range = conn.getHeaderField("Content-Range");
+                total = have + conn.getContentLengthLong();
+                if (range != null && range.lastIndexOf('/') >= 0) {
+                    try { total = Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()); } catch (Exception ignored) { }
+                }
+                if (rangeStart(range) != have) {
+                    // السيرفر بعث من مكان غير اللي طلبناه: نكمّلوا عليه يخرب الملف. من الصفر
+                    part.delete();
+                    throw new java.io.IOException("range mismatch " + range);
+                }
+                append = true;
+            } else if (code == java.net.HttpURLConnection.HTTP_OK) {
+                total = conn.getContentLengthLong();
+                have = 0;
+                append = false;
+                // السيرفر بعث الملف من الأول: الجزء القديم ما ينفعش، ومساحته ترجع قبل فحص المساحة
+                // (كان 15MB قديمة + 18MB فاضية يطلع «ما فيش مساحة» لتحديث 20MB)
+                part.delete();
+            } else {
+                throw new java.io.IOException("HTTP " + code);
+            }
+            ensureSpace(part.getParentFile(), total > 0 ? total - have : 0);
+            long lastReport = 0;
+            try (java.io.InputStream in = conn.getInputStream();
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(part, append)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                    have += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastReport > 250) { lastReport = now; l.progress(have, total); }
+                    if (dlPaused || dlCancelled) break;
+                }
+            }
+            if (dlCancelled) { part.delete(); return null; }
+            if (dlPaused) return null;
+            if (total > 0 && part.length() < total) throw new java.io.IOException("incomplete");
+            File apk = apkFile(a);
+            apk.delete();
+            if (!part.renameTo(apk)) throw new java.io.IOException("save failed");
+            return apk;
+        } finally {
+            if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) { }
+        }
     }
 
     // ------------------------------------------------------------------ المجرّبون (نفس حساب app-bridge.js)

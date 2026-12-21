@@ -700,28 +700,41 @@ async function saveUserToFirestore(userData, uid) {
  * @param {string} uid - معرّف المستخدم من Firebase Auth
  * @returns {Promise<Object|null>} بيانات الملف الشخصي أو null
  */
-async function fetchUserProfile(uid) {
+/*
+ * ملف الحساب (والرتبة) من فايربيس. القراءتين (العميل + المدير) تمشوا مع بعض في نفس اللحظة، وكانوا
+ * وحدة ورا الثانية. وصفحات اللوحات (المندوب، المبيعات) كانت تطلب الملف مرتين في نفس الوقت (هنا وفي
+ * staff.js)، فالمندوب على نت ضعيف يستنى أربع رحلات للسيرفر قدام «جاري التحقق» (بلاغ 21/12/2026).
+ * توا الطلب المتزامن لنفس الحساب يشترك في رحلة وحدة، وكل واحد ياخذ نسخته. التحقق نفسه مازال من السيرفر.
+ */
+var __mzProfileInflight = Object.create(null); // بلا prototype: uid مثل «constructor» ما يلقاش دالة جاهزة
+function fetchUserProfile(uid) {
+    if (!__mzProfileInflight[uid]) {
+        __mzProfileInflight[uid] = fetchUserProfileOnce(uid);
+        __mzProfileInflight[uid].then(function () { delete __mzProfileInflight[uid]; });
+    }
+    return __mzProfileInflight[uid].then(function (p) { return p ? Object.assign({}, p) : p; });
+}
+
+async function fetchUserProfileOnce(uid) {
     try {
         let profile = { uid };
         let exists = false;
 
-        const docRef = db.collection('customers').doc(uid);
-        const snapshot = await docRef.get();
+        const both = await Promise.all([
+            db.collection('customers').doc(uid).get(),
+            // غير المدير يرجعله «ممنوع»: عادي، ما يوقفش قراءة ملفه
+            db.collection('admins').doc(uid).get().catch(function () { return null; })
+        ]);
+        const snapshot = both[0], adminDoc = both[1];
         if (snapshot.exists) {
             profile = { ...profile, ...snapshot.data() };
             exists = true;
             // ما رآه العميل من الإشعارات على أي جهاز، حتى لا تتكرر عليه
             if (window.mzSetAccountSeenBroadcasts) window.mzSetAccountSeenBroadcasts(profile.seenBroadcasts || []);
         }
-
-        try {
-            const adminDoc = await db.collection('admins').doc(uid).get();
-            if (adminDoc.exists) {
-                profile.role = 'admin';
-                exists = true;
-            }
-        } catch (e) {
-            // Ignore permission errors if not admin
+        if (adminDoc && adminDoc.exists) {
+            profile.role = 'admin';
+            exists = true;
         }
 
         return exists ? profile : null;
