@@ -825,19 +825,25 @@ function nextPrayerBar(c,off) {
     box.lastChild.textContent=prayerLeft(up[1]-Date.now());
     requestAnimationFrame(fitPrayer); // كل دقيقة نعاودو نقيسو: العدّاد يتبدل عرضه
 }
-// الصلاة في الشريط تختفي لو الساعة تركب على الأزرار أو تقص اسم السيرفر. القياس والقرار في نفس الإطار: ما فيش رمشة
+// الصلاة في الشريط: لو الساعة تركب على الأزرار أو تقص اسم السيرفر، الساعة تصغر شوية (zoom لين 0.8، نفس أندرويد)،
+// ولو برضو ما وسعتش الصلاة تختفي. القياس والقرار في نفس الإطار: ما فيش رمشة
 function fitPrayer() {
     const nav=$('dashboard-nav'),clock=$('mzClock'),box=$('mzPrayer');
-    if(!nav||!clock||!box||box.hidden||nav.classList.contains('hidden'))return;
-    nav.classList.remove('mzTight');
-    const r=clock.getBoundingClientRect();
-    if(!r.width)return;
-    const hit=[...nav.querySelectorAll('.nav-right > *, .logo-custom > *')].some(x=>{
-        const b=x.getBoundingClientRect();
-        return b.width&&b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top;
-    });
-    const cut=[...nav.querySelectorAll('.nav-right, .logo-text-custom')].some(x=>x.offsetWidth&&x.scrollWidth>x.clientWidth+1);
-    if(hit||cut)nav.classList.add('mzTight');
+    if(!nav||!clock||!box||nav.classList.contains('hidden'))return;
+    nav.classList.remove('mzTight');clock.style.zoom='';
+    if(box.hidden)return;
+    const bad=()=>{
+        const r=clock.getBoundingClientRect();
+        if(!r.width)return false;
+        const hit=[...nav.querySelectorAll('.nav-right > *, .logo-custom > *')].some(x=>{
+            const b=x.getBoundingClientRect();
+            return b.width&&b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top;
+        });
+        return hit||[...nav.querySelectorAll('.nav-right, .logo-text-custom')].some(x=>x.offsetWidth&&x.scrollWidth>x.clientWidth+1);
+    };
+    if(!bad())return;
+    for(const z of [.95,.9,.85,.8]){clock.style.zoom=z;if(!bad())return}
+    clock.style.zoom='';nav.classList.add('mzTight');
 }
 function prayerBox(parent,c) {
     const now=Date.now(),t=prayerTimes(c),names=en()?PRAYER_EN:PRAYER_AR,up=nextPrayer(c,now);

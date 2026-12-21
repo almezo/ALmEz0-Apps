@@ -45,6 +45,8 @@ body:not(.screen-is-dashboard) #navThemes {display:none!important}
 body.mz-mono #dashboard-nav .nav-action-btn {background:#0a0e16c7!important;border:1px solid #ffffff33!important;color:#fff!important;box-shadow:none!important;transition:background .15s,color .15s}
 body.mz-mono #dashboard-nav .nav-action-btn:is(:hover,:focus-visible,.focused,.tv-focused) {background:#fff!important;color:#0a0e16!important;outline:0!important;transform:none!important}
 #dashboard-nav .nav-btn-logout i {transform:none}
+/* زر الثيمات في الأزرار الملونة (الكلاسيكي): أيقونة بنفسجية على دايرة هادية، نفس أندرويد (nat_nav_btn_device + #8B5CF6) */
+body:not(.mz-mono) #dashboard-nav #navThemes.nav-btn-device-mode i {color:#8b5cf6!important}
 
 /* ===== الخلفية والبطاقات ===== */
 body.screen-is-dashboard:not(.mz-classic) #app-scaler {background:linear-gradient(#04060bc7 0,#04060b59 24%,#04060b1f 50%,#04060b80 80%,#04060be0),var(--mz-wall) center/cover no-repeat!important}
