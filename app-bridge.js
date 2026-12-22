@@ -1324,7 +1324,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.2.10';
+    const CURRENT_APP_VERSION = '2.2.11';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }

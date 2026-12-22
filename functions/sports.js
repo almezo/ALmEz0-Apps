@@ -38,6 +38,20 @@ const LEAGUES = [
     { c: "ita.1", ar: "الدوري الإيطالي", ch: "", base: 5 },
     { c: "ger.1", ar: "الدوري الألماني", ch: "", base: 5 },
     { c: "fra.1", ar: "الدوري الفرنسي", ch: "", base: 4 },
+    // الكؤوس المحلية والسوبر (2026-12-22: سوبر إيطاليا إنتر×لاتسيو ما طلعش لأن البطولة ما كانتش في القائمة)
+    { c: "uefa.europa.conf", ar: "دوري المؤتمر الأوروبي", ch: "beIN SPORTS", base: 4 },
+    { c: "ita.super_cup", ar: "كأس السوبر الإيطالي", ch: "", base: 8 },
+    { c: "esp.super_cup", ar: "كأس السوبر الإسباني", ch: "", base: 8 },
+    { c: "eng.charity", ar: "درع المجتمع الإنجليزي", ch: "", base: 6 },
+    { c: "ger.super_cup", ar: "كأس السوبر الألماني", ch: "", base: 5 },
+    { c: "fra.super_cup", ar: "كأس السوبر الفرنسي", ch: "", base: 5 },
+    { c: "esp.copa_del_rey", ar: "كأس ملك إسبانيا", ch: "", base: 6 },
+    { c: "ita.coppa_italia", ar: "كأس إيطاليا", ch: "", base: 5 },
+    { c: "eng.fa", ar: "كأس الاتحاد الإنجليزي", ch: "", base: 5 },
+    { c: "eng.league_cup", ar: "كأس الرابطة الإنجليزية", ch: "", base: 5 },
+    { c: "ger.dfb_pokal", ar: "كأس ألمانيا", ch: "", base: 4 },
+    { c: "fra.coupe_de_france", ar: "كأس فرنسا", ch: "", base: 3 },
+    { c: "ksa.kings.cup", ar: "كأس خادم الحرمين الشريفين", ch: "SSC", base: 5 },
     { c: "ksa.1", ar: "الدوري السعودي", ch: "SSC", base: 5 },
     { c: "caf.champions", ar: "دوري أبطال أفريقيا", ch: "beIN SPORTS", base: 5 },
     { c: "caf.confed", ar: "كأس الكونفدرالية الأفريقية", ch: "", base: 3 },
@@ -353,7 +367,7 @@ module.exports = function (deps) {
             const stSnap = await db().collection("sports_meta").doc("state").get();
             const state = stSnap.exists ? stSnap.data() : {};
             const stale = !state.fullAt || now - state.fullAt > FULL_REFRESH_MS || state.day !== libyaDay(now);
-            // بعد فشل ESPN لا نعيد 72 طلباً كل 5 دقائق: ننتظر 20 دقيقة
+            // بعد فشل ESPN لا نعيد كل الطلبات (4 لكل بطولة) كل 5 دقائق: ننتظر 20 دقيقة
             const backoff = state.failedAt && now - state.failedAt < 20 * 60 * 1000;
             if (stale && !backoff) await fullRefresh(now);
             else if (!stale) await liveRefresh(now, state);

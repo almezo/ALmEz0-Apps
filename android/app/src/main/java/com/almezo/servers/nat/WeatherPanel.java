@@ -442,10 +442,14 @@ final class WeatherPanel {
         prayerLeft.setText(left(up[1]-now));
         prayer.setVisibility(prayerRoom?View.VISIBLE:View.GONE);
     }
-    /** الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2:42» (نفس حساب اللي يطرح بعقله) */
+    /** الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس player-extras.js) */
     String left(long ms){
         long m=Math.max(1,(ms+59_999)/60_000);
-        if(m>=60)return t("باقي ","In ")+String.format(Locale.US,"%d:%02d",m/60,m%60);
+        if(m>=60){
+            long h=m/60,mm=m%60;
+            if(en)return "In "+h+"h"+(mm>0?" "+mm+"m":"");
+            return "باقي "+h+" س"+(mm>0?" و "+mm+" د":"");
+        }
         if(en)return "In "+m+" min";
         return "باقي "+(m==1?"دقيقة":m==2?"دقيقتين":m<=10?m+" دقايق":m+" دقيقة");
     }

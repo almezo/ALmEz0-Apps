@@ -808,10 +808,10 @@ function nextPrayer(c,now) {
     }
     return best;
 }
-// الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2:42» (نفس Java)
+// الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس Java)
 function prayerLeft(ms) {
     const m=Math.max(1,Math.ceil(ms/60000));
-    if(m>=60)return tr('باقي ','In ')+Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+    if(m>=60){const h=Math.floor(m/60),mm=m%60;return en()?'In '+h+'h'+(mm?' '+mm+'m':''):'باقي '+h+' س'+(mm?' و '+mm+' د':'');}
     if(en())return 'In '+m+' min';
     return 'باقي '+(m===1?'دقيقة':m===2?'دقيقتين':m<=10?m+' دقايق':m+' دقيقة');
 }
