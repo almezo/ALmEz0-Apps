@@ -508,12 +508,32 @@ public class DashboardActivity extends BaseActivity {
         // بعد تثبيت نسخة جديدة: «تم تحديث الميزو بنجاح» مرة واحدة، وإلا صندوق التحديث داخل المشغل
         if (!UpdateDialog.showUpdatedIfNeeded(this)) UpdateDialog.check(this);
         scheduleTour();
+        ui.removeCallbacks(updateTicker);
+        ui.postDelayed(updateTicker, UPDATE_TICK_MS);
     }
+
+    /**
+     * صندوق التحديث وانت قاعد في الرئيسية (طلب المالك 2026-12-22): كان يفحص بس عند الدخول للرئيسية، فلازم
+     * تخش لشاشة وترجع باش يطلع. توا كل دقيقة نسألو check — هو بروحه ما يطلبش ملف الإصدار إلا كل 30 دقيقة،
+     * أو فوراً لو رقم دخول المجرّب وصل بعد الفحص الأول (saveSiteLogin يصفّر المهلة).
+     * ما يطلعش فوق جولة المشغل ولا فوق نافذة مفتوحة.
+     */
+    private static final long UPDATE_TICK_MS = 60_000L;
+    private final Runnable updateTicker = new Runnable() {
+        @Override public void run() {
+            if (isFinishing()) return;
+            if (hasWindowFocus() && !UpdateDialog.busy() && !PlayerTour.isShowing(DashboardActivity.this)) {
+                UpdateDialog.check(DashboardActivity.this);
+            }
+            ui.postDelayed(this, UPDATE_TICK_MS);
+        }
+    };
 
     @Override
     protected void onPause() {
         super.onPause();
         ui.removeCallbacks(tourStart);
+        ui.removeCallbacks(updateTicker);
         if (nav != null) nav.stop();
         ui.removeCallbacks(statusTicker);
     }
