@@ -134,8 +134,9 @@ final class ThemeGallery {
      */
     static void paintButtons(Activity a,boolean colorful){
         android.content.res.ColorStateList onPill=a.getResources().getColorStateList(R.color.nat_on_pill);
-        Object[][] nav={{R.id.nav_btn_home,R.drawable.nat_nav_btn_home,R.color.nat_nav_home},{R.id.nav_btn_accounts,R.drawable.nat_nav_btn_accounts,R.color.nat_nav_accounts},
-                {R.id.nav_btn_downloads,R.drawable.nat_nav_btn_downloads,0xFFFFFFFF},{R.id.nav_btn_device,R.drawable.nat_nav_btn_device,0xFF8B5CF6},
+        // المتجر (عربة) أبيض، والتنزيلات خذت الأخضر (طلب المالك 2026-12-22)؛ سهم الرجوع يبقى أخضر
+        Object[][] nav={{R.id.nav_btn_home,R.drawable.nat_nav_btn_downloads,0xFFFFFFFF},{R.id.nav_btn_accounts,R.drawable.nat_nav_btn_accounts,R.color.nat_nav_accounts},
+                {R.id.nav_btn_downloads,R.drawable.nat_nav_btn_home,R.color.nat_nav_home},{R.id.nav_btn_device,R.drawable.nat_nav_btn_device,0xFF8B5CF6},
                 {R.id.nav_btn_profile,R.drawable.nat_nav_btn_profile,R.color.nat_nav_profile},{R.id.nav_btn_logout,R.drawable.nat_nav_btn_logout,R.color.nat_nav_logout},
                 {R.id.nav_btn_back,R.drawable.nat_nav_btn_home,R.color.nat_nav_home}};
         for(Object[] b:nav){

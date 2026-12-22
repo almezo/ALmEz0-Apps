@@ -173,6 +173,11 @@ public class AuthActivity extends BaseActivity {
         if (icon == 0) return;
         back.setImageResource(icon);
         back.setContentDescription(description);
+        // زر المتجر أبيض، وسهم الرجوع يبقى أخضر
+        boolean store = icon == R.drawable.fa_cart_shopping;
+        back.setBackgroundResource(store ? R.drawable.nat_btn_store_circle : R.drawable.nat_btn_back_circle);
+        androidx.core.widget.ImageViewCompat.setImageTintList(back, android.content.res.ColorStateList.valueOf(
+                store ? 0xFFFFFFFF : getResources().getColor(R.color.nat_nav_home)));
     }
 
     private void showCodeStep() {
@@ -181,7 +186,7 @@ public class AuthActivity extends BaseActivity {
         // خطوة الكود هي الشاشة الأولى: زر الهوم يفتح الموقع للتصفح (زر الرجوع في الجهاز يبقى ضغطتين
         // للخروج). عند إضافة حساب من لوحة المشغل يبقى سهم الرجوع إليها.
         if (addingAccount) setBackButton(R.drawable.fa_arrow_right, "الرجوع للمشغل");
-        else setBackButton(R.drawable.fa_house, "الرجوع للرئيسية");
+        else setBackButton(R.drawable.fa_cart_shopping, "المتجر");
         logo.setImageResource(R.drawable.almezo_logo);
         title.setText("مشغل الميزو - ALmEz0");
         // لا نفتح لوحة المفاتيح تلقائياً: التركيز على الزر، والحقل يُفتح عند اختيار المستخدم له

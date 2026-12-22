@@ -217,14 +217,14 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- زر الهوم (تصفح الموقع): مخفي افتراضياً، وتُظهره الشاشة الرئيسية للمشغل وحدها -->
+        <!-- زر المتجر (يفتح الموقع): عربة تسوق بيضاء. مخفي افتراضياً، وتُظهره الشاشة الرئيسية للمشغل وحدها -->
         <ImageButton
             android:id="@+id/nav_btn_home"
             style="@style/NatNavButton"
             android:layout_marginStart="0dp"
             android:background="@drawable/nat_pill"
-            android:contentDescription="الرجوع للرئيسية"
-            android:src="@drawable/fa_house"
+            android:contentDescription="المتجر"
+            android:src="@drawable/fa_cart_shopping"
             android:visibility="gone"
             app:tint="@color/nat_on_pill" />
 

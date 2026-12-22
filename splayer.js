@@ -1224,8 +1224,9 @@ function showScreen(screenId, isBackNavigation = false) {
                 if (isDashboard) {
                     returnBtn.href = 'index.html?site=1';
                     returnBtn.onclick = null;
-                    returnBtn.title = 'الرجوع للموقع الرئيسي';
-                    returnBtn.innerHTML = '<i class="fas fa-home"></i>';
+                    returnBtn.title = 'المتجر';
+                    returnBtn.classList.remove('is-back');
+                    returnBtn.innerHTML = '<i class="fas fa-cart-shopping"></i>';
                 } else {
                     returnBtn.href = '#';
                     returnBtn.onclick = (e) => {
@@ -1233,6 +1234,7 @@ function showScreen(screenId, isBackNavigation = false) {
                         goBack();
                     };
                     returnBtn.title = 'الرجوع للشاشة الرئيسية للمشغل';
+                    returnBtn.classList.add('is-back');
                     returnBtn.innerHTML = '<i class="fas fa-arrow-left"></i>';
                 }
             }

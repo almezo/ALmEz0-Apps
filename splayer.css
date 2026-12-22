@@ -9695,3 +9695,43 @@ body.tv-mode .vod-card .mz-cont-del:focus {
 #playingChannelEpg { display: none; color: #fbbf24; font-size: 0.8em; margin-inline-start: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55vw; }
 #tvOsdEpg { display: none; color: #fbbf24; font-size: 0.85em; margin-top: 2px; }
 .mz-tour-replay-wrap { text-align: center; }
+
+/* زر المتجر (عربة تسوق) أبيض، والأخضر صار لزر التنزيلات — طلب المالك 2026-12-22. سهم الرجوع (نفس الزر
+   في الشاشات الداخلية، is-back) وسهم شاشة الكود يبقوا أخضر */
+.nav-btn-home:not(.is-back) {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.4) !important;
+    color: #fff !important;
+    box-shadow: none;
+}
+.nav-btn-home:not(.is-back):hover {
+    color: #fff !important;
+    border-color: #fff !important;
+    background: rgba(255, 255, 255, 0.2) !important;
+    box-shadow: 0 0 18px rgba(255, 255, 255, 0.45);
+}
+.nav-btn-downloads {
+    background: rgba(76, 175, 80, 0.15) !important;
+    border: 1.5px solid rgba(76, 175, 80, 0.65) !important;
+    color: #4caf50 !important;
+    box-shadow: 0 0 12px rgba(76, 175, 80, 0.35);
+}
+.nav-btn-downloads:hover {
+    color: #00ff66 !important;
+    border-color: #00ff66 !important;
+    background: rgba(76, 175, 80, 0.3) !important;
+    box-shadow: 0 0 25px rgba(0, 255, 102, 0.85);
+}
+.btn-home-return.btn-home-store {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.75) !important;
+    color: #fff !important;
+    box-shadow: 0 0 16px rgba(255, 255, 255, 0.25);
+}
+.btn-home-return.btn-home-store i { color: #fff !important; }
+.btn-home-return.btn-home-store:hover {
+    color: #fff !important;
+    border-color: #fff !important;
+    background: rgba(255, 255, 255, 0.22) !important;
+    box-shadow: 0 0 28px rgba(255, 255, 255, 0.6) !important;
+}

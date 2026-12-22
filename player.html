@@ -17,7 +17,7 @@
 
     <!-- Custom CSS -->
     <script src="site-performance.js?v=6"></script>
-    <link href="splayer.css?v=26.9" rel="stylesheet" />
+    <link href="splayer.css?v=27.0" rel="stylesheet" />
     <link rel="stylesheet" href="player-extras.css?v=2">
     <!-- Font Awesome -->
     <!-- نسخ محلية من المكتبات: المشغل يشتغل للملفات المنزّلة بلا إنترنت -->
@@ -25,7 +25,7 @@
     <!-- Screen Intelligence & App Bridge for Mobile & Desktop -->
     <script src="screen-adapter.js?v=4071.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4117.0"></script>
+    <script src="app-bridge.js?v=4118.0"></script>
     <!-- Firebase SDK & Security Tracker -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -232,8 +232,8 @@
         <div class="app-screen-container auth-container" id="auth1-screen" dir="rtl">
             <div class="auth-card auto-style-1" dir="rtl">
                 <!-- زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل (الرجوع في المشغل لا يذهب للموقع) -->
-                <a href="index.html?site=1" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" title="الرجوع للرئيسية" class="btn-home-return auto-style-2">
-                    <i class="fas fa-home"></i>
+                <a href="index.html?site=1" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" title="المتجر" class="btn-home-return btn-home-store auto-style-2">
+                    <i class="fas fa-cart-shopping"></i>
                 </a>
                 <!-- زرين دائريين أعلى يسار البطاقة للحسابات المحفوظة ونمط الجهاز بدون أسماء -->
                 <div class="auth-top-actions-left">
@@ -321,9 +321,9 @@
             <!-- الجهة اليسرى: الأزرار متساوية الحجم وبترتيبك المطلوب -->
             <div class="nav-right">
                 <div class="nav-user nav-user-custom">
-                    <!-- 1. زر الهوم في لوحة المشغل (يفتح الموقع للتصفح)، وسهم رجوع للوحة في الشاشات الداخلية -->
-                    <a href="index.html?site=1" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" class="nav-action-btn nav-btn-home" id="navReturnBtn" title="الرجوع للرئيسية">
-                        <i class="fas fa-home"></i>
+                    <!-- 1. زر المتجر (عربة، أبيض) في لوحة المشغل يفتح الموقع، وسهم رجوع أخضر للوحة في الشاشات الداخلية -->
+                    <a href="index.html?site=1" onclick="if (window.AlMeZ0App) { if (typeof window.AlMeZ0App.setImmersiveFullscreen === 'function') window.AlMeZ0App.setImmersiveFullscreen(false); if (typeof window.AlMeZ0App.lockPortrait === 'function') window.AlMeZ0App.lockPortrait(); }" class="nav-action-btn nav-btn-home" id="navReturnBtn" title="المتجر">
+                        <i class="fas fa-cart-shopping"></i>
                     </a>
                     <!-- 2. زر قوائم التشغيل والسيرفرات (تعدد الحسابات) -->
                     <button onclick="openPlaylistsModal()" class="nav-action-btn nav-btn-accounts" id="navAccountsBtn"
@@ -977,7 +977,7 @@
             <script src="vendor/mpegts.min.js"></script>
             <!-- Custom Logic -->
             <script src="player-lang.js?v=1.4"></script>
-            <script src="splayer.js?v=37.6"></script>
+            <script src="splayer.js?v=37.7"></script>
             <script src="downloads-ui.js?v=4109.0"></script>
             <script src="matches.js?v=1.1"></script>
             <script src="player-tour.js?v=1.0"></script>

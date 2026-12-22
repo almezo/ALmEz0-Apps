@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/cart-shopping) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<!-- زر المتجر (يفتح الموقع): عربة تسوق زي المواقع العالمية بدل البيت (طلب المالك 2026-12-22) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27.00dp"
+    android:height="24dp"
+    android:viewportWidth="576"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0 24Q2 2 24 0H70Q104 2 120 32H531Q551 33 563 48Q574 63 570 82L529 235Q522 259 503 273Q484 288 459 288H171L176 317Q181 335 200 336H488Q510 338 512 360Q510 382 488 384H200Q173 384 154 367Q134 351 129 326L77 55Q76 48 70 48H24Q2 46 0 24ZM128 464Q129 437 152 422Q176 410 200 422Q223 437 224 464Q223 491 200 506Q176 518 152 506Q129 491 128 464ZM464 416Q491 417 506 440Q518 464 506 488Q491 511 464 512Q437 511 422 488Q410 464 422 440Q437 417 464 416Z"/>
+</vector>

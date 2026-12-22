@@ -184,6 +184,20 @@ function resizePic(l,k){
   const now=Math.round((img||l.el).getBoundingClientRect().width)||80
   return change(()=>{if(d.blocks[key])d.blocks[key].pic=String(Math.max(12,Math.min(1600,Math.round(now*k))))})
  }
+ // شعارات البطاقات الرئيسية بحجم واحد (طلب المالك 2026-12-22): أكبر/أصغر على أي شعار يغيّرهم كلهم معاً،
+ // والبداية من الحجم الموحّد الظاهر (الشعار العريض يبان أعرض منه شوية حسب شكله)
+ if(/^index\.card\.[\w-]+\.image$/.test(l.key)){
+  const base=parseFloat(l.el.dataset.mzUnified)||Math.round(l.el.getBoundingClientRect().width)||80
+  const v=String(Math.max(40,Math.min(160,Math.round(base*k))))
+  const dev=deviceOnly&&$('device').value
+  return change(()=>{
+   for(const x of layers)if(/^index\.card\.[\w-]+\.image$/.test(x.key)){
+    let rec=d.elements[x.key]??={}
+    if(dev)rec=rec[dev]??={}
+    rec.pic=v
+   }
+  },false)
+ }
  const now=Math.round(l.el.getBoundingClientRect().width)||80
  setProp('pic',String(Math.max(12,Math.min(1600,Math.round(now*k)))),true)
 }
@@ -521,7 +535,7 @@ function mediaPanel(){
  refreshFiles().catch(report)
  title('صور الموقع')
  const tiles=node('div','','tiles')
- const images=new Set([...Object.values(d.elements),...Object.values(d.blocks)].map(e=>e.src).concat(products().map(p=>p.logo),['photo/logo.ico','photo/mizo-cube.webp','photo/iptv-badge.webp','photo/smart-badge.webp','photo/devices-badge.webp','photo/vip-badge.webp']))
+ const images=new Set([...Object.values(d.elements),...Object.values(d.blocks)].map(e=>e.src).concat(products().map(p=>p.logo),['photo/logo.ico','photo/mizo-player-logo.webp','photo/mizo-cube.webp','photo/iptv-badge.webp','photo/smart-badge.webp','photo/devices-badge.webp','photo/vip-badge.webp']))
  for(const src of images)if(C.safe(src,true)){
   const b=btn('',()=>use(src),tiles);node('img',null,'',b).src=src;b.title=src.startsWith('data:')?'صورة مرفوعة':src
  }

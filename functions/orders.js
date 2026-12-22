@@ -458,6 +458,43 @@ module.exports = function (deps) {
         };
     });
 
+    // ------------------------------------------------------------------ الزبون: «طلباتي»
+    // الزبون ما يقراش مجموعة الطلبات مباشرة (فيها ملاحظة المدير ورقم المندوب)، فالسيرفر يرجّعله طلباته
+    // هو بس، آخر MY_ORDERS_MAX، وبالحقول اللي تخصه. الترتيب يحتاج فهرس (uid + createdAt)؛ لو لسه
+    // ما انبناش نجيبوا أول 300 ونرتبوهم هنا حتى ما تطيحش الصفحة.
+
+    const MY_ORDERS_MAX = 30;
+    const toMs = (t) => (t && typeof t.toMillis === "function") ? t.toMillis() : (typeof t === "number" ? t : null);
+
+    const myOrders = onCall({ timeoutSeconds: 20 }, async (request) => {
+        if (!request.auth) throw new HttpsError("unauthenticated", "سجّل الدخول أولاً.");
+        const uid = request.auth.uid;
+        const col = db().collection(ORDERS);
+        let docs;
+        try {
+            docs = (await col.where("uid", "==", uid).orderBy("createdAt", "desc").limit(MY_ORDERS_MAX).get()).docs;
+        } catch (e) {
+            if (!(e && (e.code === 9 || /index/i.test(String(e.message || ""))))) throw e;
+            logger.warn("myOrders: index (uid, createdAt) missing, using fallback");
+            docs = (await col.where("uid", "==", uid).limit(300).get()).docs
+                .sort((a, b) => ((b.get("createdAt") || 0) - (a.get("createdAt") || 0)))
+                .slice(0, MY_ORDERS_MAX);
+        }
+        const orders = docs.map((d) => {
+            const o = d.data() || {};
+            const cust = o.customer || {};
+            return {
+                ref: o.ref || d.id, status: ["new", "paid", "done", "cancelled"].indexOf(o.status) === -1 ? "new" : o.status,
+                productId: o.productId || "", productName: o.productName || "", duration: o.duration || "",
+                priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
+                method: o.method || "", methodLabel: o.methodLabel || "",
+                createdAt: toMs(o.createdAt), updatedAt: toMs(o.linkedAt) || toMs(o.updatedAt),
+                customer: { name: cust.name || "", phone: cust.phone || "", city: cust.city || "" }
+            };
+        });
+        return { orders: orders };
+    });
+
     // ------------------------------------------------------------------ المدير: ربط يدوي (إصلاح)
 
     // مبيعة مسجلة بدون رقم الطلب (نسخة قديمة، أو المندوب نسي): المدير يربطها. تتسجل في المبيعة والطلب معاً.
@@ -565,7 +602,7 @@ module.exports = function (deps) {
 
     return {
         anonymizeCustomerOrders,
-        functions: { createOrder, orderAlertSend, orderAlertRetry, lookupOrderByRef, adminLinkOrderSale, orderUnlinkOnSaleDelete },
+        functions: { createOrder, orderAlertSend, orderAlertRetry, lookupOrderByRef, myOrders, adminLinkOrderSale, orderUnlinkOnSaleDelete },
         _test: { deliver, planDurationKey, planPriceNumber, computePrice, normalizeRef, maskPhone, isVipProduct, newRef, adminAlertText, samePrice }
     };
 };

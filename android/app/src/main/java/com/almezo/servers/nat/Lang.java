@@ -191,6 +191,7 @@ public final class Lang {
         put("الرجوع", "Back");
         put("رجوع", "Back");
         put("الرجوع للرئيسية", "Back to home");
+        put("المتجر", "Store");
         put("الرجوع لكود السيرفر", "Back to server code");
         put("الصعود للأعلى", "Back to top");
         put("إغلاق", "Close");

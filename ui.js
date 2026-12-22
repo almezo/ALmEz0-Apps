@@ -4205,7 +4205,7 @@ function renderHomeCards() {
                 <input type="text" id="edit-home-name-' + key + '" value="' + escEdit(card.name || '') + '" class="edit-input" placeholder="اسم القسم">\
                 <input type="text" id="edit-home-image-' + key + '" value="' + escEdit(card.image || '') + '" class="edit-input" placeholder="رابط الصورة (اختياري للمشغل)">\
                 <div class="logo-size-row">\
-                    <div class="logo-size-preview"><img id="edit-home-preview-' + key + '" src="' + escEdit(card.image || 'photo/mizo-cube.webp') + '" alt="" style="' + cardImageStyle(card) + '"></div>\
+                    <div class="logo-size-preview"><img id="edit-home-preview-' + key + '" src="' + escEdit(card.image || 'photo/mizo-player-logo.webp') + '" alt="" style="' + cardImageStyle(card) + '"></div>\
                     <div class="logo-size-controls">\
                         <label for="edit-home-size-' + key + '">حجم الشعار: <b id="edit-home-size-val-' + key + '">' + cardImageSize(card) + '</b> بكسل</label>\
                         <input type="range" id="edit-home-size-' + key + '" min="40" max="160" step="2" value="' + cardImageSize(card) + '" oninput="previewHomeCardSize(\'' + key + '\')">\
@@ -4223,8 +4223,8 @@ function renderHomeCards() {
         } else if (!isEnabled) {
             // === القسم متوقف: يبان بس معطل مع رسالة "غير متوفر حالياً"، مع الحفاظ على نفس كلاس التصميم/التوسيط الأصلي ===
             var disabledMedia = card.image
-                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">'
-                : (isPlayer ? '<div class="web-player-icon-wrapper mizo-cube-wrap" style="' + cardImageStyle(card) + ' opacity:0.5;"><img src="photo/mizo-cube.webp" alt="مشغل الميزو" class="mizo-cube-img"></div>' : '');
+                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">'
+                : (isPlayer ? '<img src="photo/mizo-player-logo.webp" alt="مشغل الميزو" class="category-card-img mz-player-logo" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">' : '');
             var disabledClassKey = isPlayer ? 'web-player' : key; // يحافظ على كلاس web-player عشان قاعدة التوسيط في style.css تفضل شغالة
             html += '\
             <div class="main-category-card ' + disabledClassKey + ' disabled-card" title="هذا القسم متوقف حالياً" style="cursor:not-allowed; pointer-events:none; opacity:0.75;">\
@@ -4235,8 +4235,8 @@ function renderHomeCards() {
         } else if (isPlayer) {
             // === كارت مشغل الميزو: يحتفظ بمنطق التحقق من تسجيل الدخول الخاص به ===
             var playerMedia = card.image
-                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + '">'
-                : '<div class="web-player-icon-wrapper mizo-cube-wrap" style="' + cardImageStyle(card) + '"><img src="photo/mizo-cube.webp" alt="مشغل الميزو" class="mizo-cube-img"></div>';
+                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + '">'
+                : '<img src="photo/mizo-player-logo.webp" alt="مشغل الميزو" class="category-card-img mz-player-logo" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + '" onerror="this.onerror=null;this.src=\'photo/logo-512.png\'">';
             html += '\
             <a href="' + link + '" class="main-category-card web-player" id="mainWebPlayerCard" onclick="return handlePlayerCardClick(event)">\
                 ' + playerMedia + '\
@@ -4246,7 +4246,7 @@ function renderHomeCards() {
             // === الوضع العادي لباقي الكروت ===
             html += '\
             <a href="' + link + '" class="main-category-card ' + key + '">\
-                <img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + '" onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
+                <img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + '" onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
                 <h3>' + escEdit(card.name) + '</h3>\
             </a>';
         }
@@ -4258,8 +4258,11 @@ function renderHomeCards() {
     renderKeepingEdits(container, html);
     if (isRepeatRender) container.classList.add('cards-no-entrance');
     if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
+    // شعارات البطاقات بحجم واحد (الدالة في studio-render.js، تشتغل هنا وفي معاينة الاستوديو)
+    if (typeof window.mzNormalizeHomeLogos === 'function') window.mzNormalizeHomeLogos();
     homeCardsReveal();
 }
+
 
 /** البطاقات اترسمت بإعداداتها: بوابة «home» في سكربت mz-studio-wait (رأس index.html). */
 function homeCardsReveal() {
@@ -4771,7 +4774,7 @@ function injectModals() {
         '    <div id="checkoutOrderDone" class="order-summary mz-order-done" style="display:none;">',
         '      <p class="mz-order-done-title">✅ تم تسجيل طلبك</p>',
         '      <p>🧾 رقم الطلب: <strong id="checkoutOrderRef" dir="ltr"></strong></p>',
-        '      <p class="mz-order-done-hint">ابعت الرسالة في واتساب، ولو ما انفتحش اضغط الزر تحت.</p>',
+        '      <p class="mz-order-done-hint">ابعت الرسالة في واتساب، ولو ما انفتحش اضغط الزر تحت. وتقدر تتابع حالته من «طلباتي» في حسابك.</p>',
         '      <div class="mz-order-done-actions">',
         '        <button type="button" class="confirm-btn" id="checkoutReopenWa"><i class="fab fa-whatsapp"></i> افتح واتساب</button>',
         '        <button type="button" class="confirm-btn mz-copy-btn" id="checkoutCopyMsg"><i class="fas fa-copy"></i> نسخ الرسالة</button>',
@@ -4949,6 +4952,16 @@ function injectModals() {
         '          </div>',
         '          <i class="fas fa-chevron-left arrow-icon"></i>',
         '        </button>',
+        '        <button type="button" class="account-btn my-orders-btn" id="openMyOrdersBtn">',
+        '          <div class="account-btn-content">',
+        '            <div class="btn-icon"><i class="fas fa-receipt"></i></div>',
+        '            <div class="account-btn-text">',
+        '              <span class="btn-title">طلباتي</span>',
+        '              <span class="btn-desc">رقم كل طلب وحالته</span>',
+        '            </div>',
+        '          </div>',
+        '          <i class="fas fa-chevron-left arrow-icon"></i>',
+        '        </button>',
         '        <button type="button" class="account-btn logout-btn" id="logoutConfirmBtn">',
         '          <div class="account-btn-content">',
         '            <div class="btn-icon"><i class="fas fa-sign-out-alt"></i></div>',
@@ -4960,6 +4973,19 @@ function injectModals() {
         '          <i class="fas fa-chevron-left arrow-icon"></i>',
         '        </button>',
         '      </div>',
+        '    </div>',
+        '    <!-- طلباتي: طلبات الزبون من الموقع (myOrders من السيرفر) -->',
+        '    <div id="accountOrdersView" class="account-view" style="display:none;">',
+        '      <button type="button" class="account-back-btn" id="backFromOrdersBtn" title="رجوع للخيارات" aria-label="رجوع">',
+        '        <i class="fas fa-arrow-right"></i>',
+        '      </button>',
+        '      <span class="close-btn" id="closeOrdersBtn" tabindex="0" role="button" aria-label="إغلاق">&times;</span>',
+        '      <div class="account-orders-icon-box">',
+        '        <i class="fas fa-receipt"></i>',
+        '      </div>',
+        '      <h2>طلباتي</h2>',
+        '      <p class="modal-subtitle">طلباتك من الموقع برقمها وحالتها</p>',
+        '      <div id="myOrdersList" class="my-orders-list" aria-live="polite"></div>',
         '    </div>',
         '    <!-- 2. واجهة نموذج تغيير كلمة المرور -->',
         '    <div id="accountChangePassView" class="account-view" style="display:none;">',
@@ -5054,6 +5080,19 @@ function injectModals() {
             switchAccountView('main');
         });
     }
+    if (document.getElementById('openMyOrdersBtn')) {
+        document.getElementById('openMyOrdersBtn').addEventListener('click', function () {
+            switchAccountView('orders');
+        });
+    }
+    if (document.getElementById('backFromOrdersBtn')) {
+        document.getElementById('backFromOrdersBtn').addEventListener('click', function () {
+            switchAccountView('main', 'openMyOrdersBtn');
+        });
+    }
+    if (document.getElementById('closeOrdersBtn')) {
+        document.getElementById('closeOrdersBtn').addEventListener('click', closeLogoutModal);
+    }
     if (document.getElementById('cancelChangePassBtn')) {
         document.getElementById('cancelChangePassBtn').addEventListener('click', function () {
             switchAccountView('main');
@@ -5133,14 +5172,31 @@ injectModals();
 // دوال نافذة إدارة الحساب وتغيير كلمة المرور
 // =============================================
 
-function switchAccountView(view) {
+function switchAccountView(view, focusId) {
     var mainView = document.getElementById('accountMainView');
     var changePassView = document.getElementById('accountChangePassView');
+    var ordersView = document.getElementById('accountOrdersView');
     if (!mainView || !changePassView) return;
 
     clearChangePassErrorsAndInputs();
+    if (ordersView) ordersView.style.display = 'none';
+    if (view !== 'orders') mzMyOrdersSeq = (mzMyOrdersSeq | 0) + 1;   // رد قديم يوصل بعد ما سكّر الشاشة ما يكتبش فيها
 
-    if (view === 'changePass') {
+    if (view === 'orders' && ordersView) {
+        mainView.style.display = 'none';
+        changePassView.style.display = 'none';
+        ordersView.style.display = 'block';
+        mzLoadMyOrders();
+        var backBtn = document.getElementById('backFromOrdersBtn');
+        if (backBtn) {
+            setTimeout(function () {
+                var oldTv = document.querySelectorAll('.tv-focused');
+                oldTv.forEach(function (el) { el.classList.remove('tv-focused'); });
+                backBtn.focus();
+                backBtn.classList.add('tv-focused');
+            }, 50);
+        }
+    } else if (view === 'changePass') {
         mainView.style.display = 'none';
         changePassView.style.display = 'block';
         var currInput = document.getElementById('currentPasswordInput');
@@ -5155,7 +5211,7 @@ function switchAccountView(view) {
     } else {
         changePassView.style.display = 'none';
         mainView.style.display = 'block';
-        var passBtn = document.getElementById('openChangePassBtn');
+        var passBtn = document.getElementById(focusId || 'openChangePassBtn');
         if (passBtn) {
             setTimeout(function () {
                 var oldTv = document.querySelectorAll('.tv-focused');
@@ -5165,6 +5221,165 @@ function switchAccountView(view) {
             }, 50);
         }
     }
+}
+
+// =============================================
+// «طلباتي»: طلبات الزبون من الموقع برقمها وحالتها (السيرفر myOrders يرجّع طلباته هو بس)
+// =============================================
+var mzMyOrdersSeq = 0;
+var MZ_MY_ORDER_STATUS = {
+    'new': { label: 'قيد المراجعة', icon: 'fa-hourglass-half', hint: 'وصلنا طلبك. لو ما كمّلتش الدفع، كمّله في واتساب.' },
+    'paid': { label: 'تم استلام الدفع', icon: 'fa-money-bill-wave', hint: 'استلمنا الدفع وجاري تجهيز طلبك.' },
+    'done': { label: 'تم التسليم', icon: 'fa-check-circle', hint: 'طلبك اكتمل.' },
+    'cancelled': { label: 'ملغي', icon: 'fa-times-circle', hint: 'الطلب هذا ملغي. لو في غلط تواصل معنا.' }
+};
+
+function mzMyOrdersEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+}
+
+function mzMyOrderDate(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    if (isNaN(d.getTime())) return '';
+    var o = { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+    try {
+        o.timeZone = 'Africa/Tripoli';
+        return d.toLocaleString('ar-LY', o);
+    } catch (e) {
+        try { delete o.timeZone; return d.toLocaleString('ar-LY', o); } catch (e2) { return d.toLocaleString(); }
+    }
+}
+
+function mzMyOrderPrice(o) {
+    if (o.priceNum !== null && o.priceNum !== undefined) return o.priceNum + ' د.ل';
+    return o.priceText ? o.priceText + ' (السعر يتأكد معاك)' : '';
+}
+
+function mzMyOrdersMessage(listEl, text, icon, retry) {
+    listEl.textContent = '';
+    var box = mzMyOrdersEl('div', 'my-orders-empty');
+    var i = mzMyOrdersEl('i', 'fas ' + icon);
+    box.appendChild(i);
+    box.appendChild(mzMyOrdersEl('p', '', text));
+    if (retry) {
+        var b = mzMyOrdersEl('button', 'my-order-btn', 'عاود المحاولة');
+        b.type = 'button';
+        b.addEventListener('click', mzLoadMyOrders);
+        box.appendChild(b);
+    }
+    listEl.appendChild(box);
+}
+
+function mzCopyText(text, okMsg) {
+    var ok = function () { if (typeof showToast === 'function') showToast(okMsg, 'success'); };
+    var fallback = function () {
+        if (typeof mzCopyFallback === 'function' && mzCopyFallback(text)) ok();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, fallback);
+    } else fallback();
+}
+
+function mzRenderMyOrders(listEl, orders) {
+    listEl.textContent = '';
+    if (!orders.length) {
+        mzMyOrdersMessage(listEl, 'ما عندكش طلبات لسه. لما تطلب من الموقع، طلبك يبان هنا برقمه وحالته.', 'fa-box-open', false);
+        return;
+    }
+    var canWa = typeof mzCustomerWaLink === 'function';
+    orders.forEach(function (o) {
+        var st = MZ_MY_ORDER_STATUS[o.status] || MZ_MY_ORDER_STATUS['new'];
+        var card = mzMyOrdersEl('div', 'my-order-card st-' + (MZ_MY_ORDER_STATUS[o.status] ? o.status : 'new'));
+
+        var top = mzMyOrdersEl('div', 'my-order-top');
+        var badge = mzMyOrdersEl('span', 'my-order-status');
+        badge.appendChild(mzMyOrdersEl('i', 'fas ' + st.icon));
+        badge.appendChild(document.createTextNode(' ' + st.label));
+        top.appendChild(badge);
+        var ref = mzMyOrdersEl('span', 'my-order-ref', o.ref);
+        ref.setAttribute('dir', 'ltr');
+        top.appendChild(ref);
+        card.appendChild(top);
+
+        card.appendChild(mzMyOrdersEl('div', 'my-order-product', o.productName || '—'));
+        var meta = [o.duration, mzMyOrderPrice(o), o.methodLabel].filter(function (x) { return !!x; }).join(' · ');
+        if (meta) card.appendChild(mzMyOrdersEl('div', 'my-order-meta', meta));
+        var date = mzMyOrderDate(o.createdAt);
+        if (date) card.appendChild(mzMyOrdersEl('div', 'my-order-date', 'تاريخ الطلب: ' + date));
+        card.appendChild(mzMyOrdersEl('div', 'my-order-hint', st.hint));
+
+        var actions = mzMyOrdersEl('div', 'my-order-actions');
+        if (canWa && o.status !== 'done') {
+            var waText;
+            if (o.status === 'new' && typeof mzOrderMessage === 'function' && o.customer) {
+                waText = mzOrderMessage(o);
+            } else if (o.status === 'cancelled') {
+                waText = 'السلام عليكم، عندي سؤال على طلبي رقم ' + o.ref + ' (' + (o.productName || '') + ') اللي تلغى.';
+            } else {
+                waText = 'السلام عليكم، نبي نتابع طلبي رقم ' + o.ref + ' (' + (o.productName || '') + (o.duration ? ' - ' + o.duration : '') + ').';
+            }
+            var wa = mzMyOrdersEl('button', 'my-order-btn wa');
+            wa.type = 'button';
+            wa.appendChild(mzMyOrdersEl('i', 'fab fa-whatsapp'));
+            wa.appendChild(document.createTextNode(o.status === 'new' ? ' كمّل في واتساب' : ' تواصل في واتساب'));
+            wa.addEventListener('click', function () { window.location.href = mzCustomerWaLink(waText); });
+            actions.appendChild(wa);
+        }
+        var cp = mzMyOrdersEl('button', 'my-order-btn');
+        cp.type = 'button';
+        cp.appendChild(mzMyOrdersEl('i', 'fas fa-copy'));
+        cp.appendChild(document.createTextNode(' نسخ الرقم'));
+        cp.addEventListener('click', function () { mzCopyText(o.ref, 'تم نسخ رقم الطلب'); });
+        actions.appendChild(cp);
+        card.appendChild(actions);
+
+        listEl.appendChild(card);
+    });
+}
+
+function mzLoadMyOrders() {
+    var listEl = document.getElementById('myOrdersList');
+    if (!listEl) return;
+    var seq = mzMyOrdersSeq = (mzMyOrdersSeq | 0) + 1;
+    var still = function () {
+        var v = document.getElementById('accountOrdersView');
+        return seq === mzMyOrdersSeq && !!v && v.style.display !== 'none';
+    };
+    if (typeof auth === 'undefined' || !auth || !auth.currentUser) {
+        mzMyOrdersMessage(listEl, 'ادخل لحسابك عشان تشوف طلباتك.', 'fa-user-lock', false);
+        return;
+    }
+    if (typeof functions === 'undefined' || !functions || typeof functions.httpsCallable !== 'function') {
+        mzMyOrdersMessage(listEl, 'ما قدرناش نجيب طلباتك. حدّث الصفحة وعاود.', 'fa-exclamation-triangle', false);
+        return;
+    }
+    listEl.textContent = '';
+    var loading = mzMyOrdersEl('div', 'my-orders-empty');
+    loading.appendChild(mzMyOrdersEl('i', 'fas fa-spinner fa-spin'));
+    loading.appendChild(mzMyOrdersEl('p', '', 'جاري تحميل طلباتك...'));
+    listEl.appendChild(loading);
+    var uidAtStart = auth.currentUser.uid;
+    functions.httpsCallable('myOrders', { timeout: 15000 })({}).then(function (res) {
+        if (!still()) return;
+        // الحساب تبدّل أثناء الانتظار: ما نعرضوش طلبات الحساب القديم
+        if (!auth.currentUser || auth.currentUser.uid !== uidAtStart) { mzLoadMyOrders(); return; }
+        var orders = (res && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
+        mzRenderMyOrders(listEl, orders);
+    }).catch(function (err) {
+        if (!still()) return;
+        var code = String((err && err.code) || '').replace('functions/', '');
+        if (code === 'unauthenticated') {
+            mzMyOrdersMessage(listEl, 'جلستك انتهت. ادخل لحسابك مرة ثانية.', 'fa-user-lock', false);
+        } else if (code === 'not-found') {
+            mzMyOrdersMessage(listEl, 'صفحة الطلبات مش جاهزة لسه. عاود بعد شوية.', 'fa-tools', true);
+        } else {
+            mzMyOrdersMessage(listEl, 'ما قدرناش نجيب طلباتك. تأكد من النت وعاود.', 'fa-wifi', true);
+        }
+    });
 }
 
 function clearChangePassErrorsAndInputs() {

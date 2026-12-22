@@ -282,6 +282,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   if(type==='صورة'){
    if(safe(config.src,true)&&el.getAttribute('src')!==config.src){el.removeAttribute('onerror');el.src=config.src}
    if(config.alt!=null)el.alt=config.alt
+   // حجم الصورة من الاستوديو (مع حجم المقاس الحالي لو متخصص): شعارات البطاقات الرئيسية تتوحّد منه (ui.js)
+   let pic=config.pic
+   for(const [device,query] of Object.entries(breaks))if(config[device]&&config[device].pic&&doc.defaultView&&doc.defaultView.matchMedia(query).matches)pic=config[device].pic
+   if(+pic>=12)el.dataset.mzPic=pic;else delete el.dataset.mzPic
   }
   if(type==='بطاقة'&&config.disabled){
    el.removeAttribute('href');el.removeAttribute('onclick');el.classList.add('disabled-card')
@@ -363,9 +367,40 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
  let style=doc.getElementById('mz-content-css')
  if(!style){style=doc.createElement('style');style.id='mz-content-css';doc.head.append(style)}
  style.textContent=css.join('\n')
+ normalizeHomeLogos(doc)
  tick(doc)
  return layers
 }
+/**
+ * شعارات البطاقات الرئيسية بحجم واحد (طلب المالك 2026-12-22): كانت كل بطاقة بحجمها، والشعار العريض
+ * (شاشة «مشغلات IPTV») يبان أصغر من جيرانه. الحجم الموحّد = أكبر حجم محطوط لأي شعار (من الاستوديو
+ * data-mz-pic، وإلا من إعدادات البطاقة data-mz-size في ui.js)، وكل شعار يتظبط حسب شكله: مساحته نفس
+ * مساحة المربع (العريض أعرض شوية وأقصر شوية). أكبر/أصغر في الاستوديو يغيّرهم كلهم معاً (studio.js).
+ * تشتغل في الموقع (ui.js بعد رسم البطاقات) وفي معاينة الاستوديو (بعد apply).
+ */
+function normalizeHomeLogos(doc){
+ const grid=doc&&doc.getElementById('homeCategoriesGrid')
+ if(!grid)return
+ const imgs=[...grid.querySelectorAll('.main-category-card > img.category-card-img')]
+ let size=0
+ for(const img of imgs){const n=parseFloat(img.getAttribute('data-mz-pic')||img.getAttribute('data-mz-size'));if(n>size)size=n}
+ if(!size)return
+ size=Math.max(40,Math.min(160,size))
+ for(const img of imgs){
+  const fit=()=>{
+   const w=img.naturalWidth,h=img.naturalHeight
+   const r=w>0&&h>0?Math.max(0.6,Math.min(1.8,w/h)):1
+   img.style.setProperty('width',Math.round(size*Math.sqrt(r))+'px','important')
+   img.style.setProperty('height',Math.round(size/Math.sqrt(r))+'px','important')
+   img.style.setProperty('max-width','100%','important')
+   img.style.setProperty('object-fit','contain','important')
+   img.setAttribute('data-mz-unified',String(size))
+  }
+  fit()
+  if(!(img.complete&&img.naturalWidth))img.addEventListener('load',fit)
+ }
+}
+window.mzNormalizeHomeLogos=()=>normalizeHomeLogos(document)
 window.MZContent={catalogTypes,catalogType,deviceGroups,pages,categories,details,themes,sizes,safe,fill,apply,tick}
 
 // Published Studio content reaches every visitor from studioPublished/current.

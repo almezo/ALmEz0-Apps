@@ -1637,6 +1637,174 @@ input[type="tel"] {
     box-shadow: 0 5px 20px rgba(33, 150, 243, 0.22);
 }
 
+/* «طلباتي» */
+.my-orders-btn {
+    background: rgba(255, 179, 0, 0.08);
+    border-color: rgba(255, 179, 0, 0.28);
+    color: #fff8e1;
+}
+
+.my-orders-btn .btn-icon {
+    background: rgba(255, 179, 0, 0.16);
+    color: var(--yellow-accent);
+    border: 1px solid rgba(255, 179, 0, 0.35);
+}
+
+.my-orders-btn:hover {
+    background: rgba(255, 179, 0, 0.16);
+    border-color: var(--yellow-accent);
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px var(--yellow-glow);
+}
+
+.account-orders-icon-box {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 14px auto;
+    border-radius: 50%;
+    background: rgba(255, 179, 0, 0.12);
+    border: 2px solid rgba(255, 179, 0, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.9rem;
+    color: var(--yellow-accent);
+    box-shadow: 0 0 20px var(--yellow-glow);
+}
+
+.my-orders-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: right;
+}
+
+.my-orders-empty {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 18px 8px;
+}
+
+.my-orders-empty i {
+    font-size: 1.8rem;
+    opacity: 0.7;
+    margin-bottom: 10px;
+}
+
+.my-orders-empty p {
+    margin: 0 0 12px 0;
+    line-height: 1.7;
+}
+
+.my-order-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-color);
+    border-right: 4px solid var(--yellow-accent);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+}
+
+.my-order-card.st-paid { border-right-color: var(--blue-accent); }
+.my-order-card.st-done { border-right-color: var(--green-accent); }
+.my-order-card.st-cancelled { border-right-color: var(--red-accent); opacity: 0.8; }
+
+.my-order-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.my-order-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 20px;
+    background: rgba(255, 179, 0, 0.15);
+    color: var(--yellow-accent);
+}
+
+.st-paid .my-order-status { background: rgba(33, 150, 243, 0.15); color: #64b5f6; }
+.st-done .my-order-status { background: rgba(76, 175, 80, 0.15); color: #81c784; }
+.st-cancelled .my-order-status { background: rgba(229, 57, 53, 0.15); color: #ef9a9a; }
+
+.my-order-ref {
+    font-family: Consolas, 'Courier New', monospace;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--text-primary);
+    -webkit-user-select: all;
+    user-select: all;
+}
+
+.my-order-product {
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+}
+
+.my-order-meta,
+.my-order-date {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+.my-order-hint {
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    opacity: 0.85;
+    margin-top: 6px;
+}
+
+.my-order-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.my-order-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm, 8px);
+    border: 1px solid var(--border-color);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.my-order-btn:hover,
+.my-order-btn:focus-visible,
+.my-order-btn.tv-focused {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: var(--green-accent);
+    outline: none;
+}
+
+.my-order-btn.wa {
+    background: rgba(37, 211, 102, 0.14);
+    border-color: rgba(37, 211, 102, 0.45);
+    color: #b9f6ca;
+}
+
+.my-order-btn.wa:hover,
+.my-order-btn.wa:focus-visible,
+.my-order-btn.wa.tv-focused {
+    background: rgba(37, 211, 102, 0.26);
+}
+
 .logout-btn {
     background: rgba(229, 57, 53, 0.08);
     border-color: rgba(229, 57, 53, 0.28);
@@ -3032,6 +3200,11 @@ input[type="tel"] {
 }
 
 /* رقم طلب الموقع في لوحة المندوب */
+/* خانة رقم الطلب في لوحة المندوب: مخفية لما نظام الطلبات مطفي من لوحة المدير */
+#saleOrderGroup.is-off {
+    display: none;
+}
+
 .sale-order-card {
     margin-top: 8px;
     padding: 10px 12px;
@@ -9797,6 +9970,22 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
 .main-category-card.web-player:focus-visible .mizo-cube-img {
     filter: drop-shadow(0 0 22px rgba(52, 240, 138, 0.75)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.6));
     transform: translateY(-2px);
+}
+
+/* ===== شعار مشغل الميزو الجديد (نفس أيقونة البرنامج في الأندرويد والكمبيوتر) ===== */
+.main-category-card .category-card-img.mz-player-logo {
+    background: transparent;
+    border: 0;
+    border-radius: 22%;
+    object-fit: contain;
+    filter: drop-shadow(0 0 12px rgba(76, 175, 80, 0.38)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+    transition: filter 0.35s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.main-category-card.web-player:hover .mz-player-logo,
+.main-category-card.web-player:focus .mz-player-logo,
+.main-category-card.web-player:focus-visible .mz-player-logo {
+    filter: drop-shadow(0 0 20px rgba(76, 175, 80, 0.7)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.6));
+    transform: translateY(-3px) scale(1.03);
 }
 
 /* ===== سجل الإشعارات والتنبيهات الأمنية (للمدير) ===== */

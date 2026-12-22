@@ -165,7 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const isIbr = isCurrentStaffIbrahim();
         const pointsInput = document.getElementById('salePoints');
         if (pointsInput) {
-            pointsInput.placeholder = isIbr ? 'اختياري لمندوب ابراهيم' : 'اختر المنتج والمدة';
+            pointsInput.placeholder = isIbr ? 'اختار المنتج والمدة، أو سجّل مبيعة مباشرة' : 'اختر المنتج والمدة';
         }
         if (typeof window.updateSalePoints === 'function') window.updateSalePoints();
         updateWithdrawalWalletOptions();
@@ -1057,7 +1057,7 @@ document.addEventListener('DOMContentLoaded', () => {
         /**
          * النقاط تنكتب وحدها من جدول القوانين (getSalePoints) والخانة مقفلة، فلا يغلط فيها المندوب بالسهو.
          * زر «تعديل» يفتحها للمبيعة هذي فقط (مواسم التخفيضات)، وترجع تنقفل مع تغيير المنتج أو بعد التسجيل.
-         * مفتوحة من الأول في حالتين: باقة ما لهاش نقاط في الجدول، ومندوب ابراهيم (نقاطه اختيارية).
+         * مفتوحة من الأول بس لباقة ما لهاش نقاط في الجدول. نفس القاعدة لكل المناديب (ابراهيم كمان، طلب المالك 2026-12-22).
          */
         let pointsManual = false;
         const pointsToggle = document.getElementById('salePointsToggle');
@@ -1096,19 +1096,20 @@ document.addEventListener('DOMContentLoaded', () => {
             };
 
             if (!cat || !product || !duration) {
-                if (changed || !isIbr) input.value = '';
-                input.readOnly = !isIbr;
+                // بدون منتج ما فيش نقاط تنخصم (مبيعة مباشرة أو لسه ما اختارش): الخانة فاضية ومقفولة
+                input.value = '';
+                input.readOnly = true;
                 showToggle(false);
-                setHint('', 'النقاط تنكتب وحدها حسب المنتج والمدة');
+                setHint('', isIbr ? 'النقاط تنكتب وحدها حسب المنتج والمدة. وتقدر تسجّل بدون منتج: «مبيعة مباشرة» وما ينخصم شي من المخزن'
+                    : 'النقاط تنكتب وحدها حسب المنتج والمدة');
                 return;
             }
             const r = window.getSalePoints(cat, product, duration);
             if (r.points !== null) {
-                // ابراهيم: لا نكتب فوق رقم عدّله بنفسه ما دام المنتج والمدة لم يتغيرا
-                const open = isIbr || pointsManual;
-                if (changed || !open) input.value = r.points;
-                input.readOnly = !open;
-                showToggle(!isIbr);
+                // مقفولة على نقاط الجدول لكل المناديب؛ «تعديل» يفتحها للمبيعة هذي (زي السعر)
+                if (changed || !pointsManual) input.value = r.points;
+                input.readOnly = !pointsManual;
+                showToggle(true);
                 if (pointsManual) setHint('warn', 'النقاط العادية: ' + r.points + ' — اكتب النقاط بعد التخفيض');
                 else setHint('ok', 'النقاط اللي تنخصم من المخزن: ' + r.points);
             } else {
@@ -1452,6 +1453,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (orderInput && !keepInput) orderInput.value = '';
             const pi = document.getElementById('salePrice');
             if (pi) { delete pi.dataset.orderFor; if (had) { pi.dataset.autoFor = ''; updateSalePrice(); } }
+            if (MizoOrder.applyVisibility) MizoOrder.applyVisibility();
         }
         MizoOrder.clear = clearOrder;
 
@@ -1538,11 +1540,30 @@ document.addEventListener('DOMContentLoaded', () => {
                     MizoOrder.busy = false;
                     if (orderFetchBtn) orderFetchBtn.disabled = false;
                     if (!MizoOrder.pending) orderInput.readOnly = false;
+                    if (MizoOrder.applyVisibility) MizoOrder.applyVisibility();
                 }
             }
         }
         if (orderFetchBtn) orderFetchBtn.addEventListener('click', fetchOrder);
         if (orderInput) orderInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fetchOrder(); } });
+
+        // خانة رقم الطلب تبان بس لما المدير مشغّل نظام الطلبات من لوحته (systemSettings/orders.enabled)،
+        // وتتحدث مباشرة لو شغّله أو طفّاه. طلب مربوط أو بحث شغال يخليها ظاهرة لين يكمل أو يتلغى.
+        // قراءة فاشلة (النت مثلاً): تبان، حتى ما يضيعش ربط طلب سجّله زبون قبل الإيقاف.
+        (function () {
+            const group = document.getElementById('saleOrderGroup');
+            if (!group) return;
+            let on = false;
+            const apply = () => { group.classList.toggle('is-off', !(on || MizoOrder.pending || MizoOrder.busy)); };
+            MizoOrder.applyVisibility = apply;
+            if (typeof db === 'undefined' || !db) { on = true; apply(); return; }
+            apply();
+            if (typeof window.__mzOrdersFlagUnsub === 'function') window.__mzOrdersFlagUnsub();
+            window.__mzOrdersFlagUnsub = db.collection('systemSettings').doc('orders').onSnapshot(snap => {
+                on = !!(snap.exists && snap.data() && snap.data().enabled === true);
+                apply();
+            }, () => { on = true; apply(); });
+        })();
 
         let saleInFlight = false;
         document.getElementById('btnRecordSale').addEventListener('click', async () => {
@@ -1725,10 +1746,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 // النقاط من جدول القوانين مباشرة، لا من الخانة. الخانة تُقرأ فقط لما يفتحها المندوب بزر «تعديل»،
-                // أو لباقة بلا نقاط محددة، أو لمندوب ابراهيم (يدعم الأعداد الصحيحة والكسور مثل 10.50)
+                // أو لباقة بلا نقاط محددة (يدعم الأعداد الصحيحة والكسور مثل 10.50)
                 const pointsInput = document.getElementById('salePoints');
                 const tablePoints = isProductSpecified ? window.getSalePoints(cat, product, duration).points : null;
-                const pointsRaw = (tablePoints !== null && !isIbrahimUser && !pointsManualAtPress)
+                const pointsRaw = (tablePoints !== null && !pointsManualAtPress)
                     ? String(tablePoints)
                     : pointsTypedAtPress;
                 let pointsToDeduct = 0;
