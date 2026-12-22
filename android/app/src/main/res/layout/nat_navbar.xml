@@ -262,9 +262,11 @@
             android:src="@drawable/fa_r_circle_user"
             app:tint="@color/nat_on_pill" />
 
+        <!-- زر تسجيل الخروج من السيرفر مخفي دايماً (قرار المالك 2026-12-22): الحذف والإضافة من «قوائم التشغيل» -->
         <ImageButton
             android:id="@+id/nav_btn_logout"
             style="@style/NatNavButton"
+            android:visibility="gone"
             android:background="@drawable/nat_pill"
             android:contentDescription="تسجيل الخروج"
             android:src="@drawable/fa_right_from_bracket"

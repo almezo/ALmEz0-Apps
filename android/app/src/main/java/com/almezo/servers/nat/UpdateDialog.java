@@ -944,8 +944,12 @@ public final class UpdateDialog {
         try {
             String v = login == null ? "" : login.replaceAll("[^0-9]", "");
             android.content.SharedPreferences sp = c.getSharedPreferences(SITE_PREFS, android.content.Context.MODE_PRIVATE);
+            String before = sp.getString(SITE_LOGIN_KEY, "");
             if (v.length() >= 6 && v.length() <= 15) sp.edit().putString(SITE_LOGIN_KEY, v).apply();
-            else sp.edit().remove(SITE_LOGIN_KEY).apply();
+            else { sp.edit().remove(SITE_LOGIN_KEY).apply(); v = ""; }
+            // الرقم وصل بعد ما الفحص صار (الصفحة تسجّل الدخول بعد ما المشغل يفتح): فحص جديد أول رجوع للرئيسية
+            // بدل ما يستنى 30 دقيقة
+            if (!v.equals(before)) lastCheckAt = 0L;
         } catch (Throwable ignored) { }
     }
 

@@ -22,8 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * جولة المشغل (2026-12-22، قرار المالك): مرة وحدة لكل جهاز في الشاشة الرئيسية بعد التحديث اللي جابها
- * (وللزبون الجديد أول ما يوصل الرئيسية بأول سيرفر)، بعدها ما ترجعش إلا من زر «عاود الجولة» في الملف الشخصي.
+ * جولة المشغل (2026-12-22، قرار المالك): مرة وحدة في الشاشة الرئيسية بعد كل تحديث للبرنامج، وترجع تطلع
+ * لما تتبدل خطواتها (STEPS_VERSION). في نفس النسخة ما ترجعش إلا من زر «عاود الجولة» في الملف الشخصي.
  *
  * - الشاشة تغمق، والجزء المشروح يبان منور بإطار أخضر، وجنبه فقاعة فيها الشرح وزرين «التالي» و«تخطي».
  * - الريموت: الشاشة اللي ورا الجولة مقفولة على التركيز (FOCUS_BLOCK_DESCENDANTS)، فـ Fx.move ما يلقى إلا
@@ -34,17 +34,29 @@ import java.util.List;
 public final class PlayerTour extends FrameLayout {
 
     private static final String PREFS = "mz_player_tour";
-    private static final String KEY_DONE = "done_v1";
+    /** قرار المالك (2026-12-22): الجولة تطلع مرة وحدة بعد كل تحديث للبرنامج، وترجع تطلع لما تتبدل خطواتها.
+     *  أي تعديل في الخطوات أو كلامها = زيد STEPS_VERSION هنا وفي player-tour.js (نفس الرقم). */
+    private static final int STEPS_VERSION = 1;
+    private static final String KEY_DONE_FOR = "done_for";
 
     /** الضغط على «عاود الجولة» في الملف الشخصي: الرئيسية تبداها أول ما ترجع. */
     private static boolean replayRequested = false;
 
+    /** «رقم النسخة:رقم الخطوات» — لو تبدل واحد منهم الجولة تطلع مرة ثانية. */
+    private static String doneStamp(Context c) {
+        String ver = "";
+        try { ver = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Throwable ignored) { }
+        return (ver == null ? "" : ver) + ":" + STEPS_VERSION;
+    }
+
     public static boolean isDone(Context c) {
-        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DONE, false);
+        String saved = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DONE_FOR, null);
+        return doneStamp(c).equals(saved);
     }
 
     private static void markDone(Context c) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, true).apply();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_DONE_FOR, doneStamp(c)).remove("done_v1").apply();
     }
 
     /** زر «عاود الجولة»: الجولة تطلع مرة ثانية أول ما الزبون يرجع للرئيسية. */

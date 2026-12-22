@@ -371,11 +371,12 @@ public class MainActivity extends BridgeActivity {
             com.almezo.servers.nat.AiClient.saveRefreshToken(MainActivity.this, refreshToken);
         }
 
-        /** خروج المستخدم أو انتهاء جلسته في الموقع: تُمسح جلسة المساعد في المشغل الأصلي. */
+        /** خروج المستخدم أو انتهاء جلسته في الموقع: تُمسح جلسة المساعد في المشغل الأصلي.
+         *  رقم الدخول للمجرّبين ما يتمسحش هنا (الانقطاع العابر كان يمسحه فصندوق التحديث التجريبي ما يطلعش
+         *  في المشغل بالنقالات)؛ الخروج الصريح يمسحه بـ setSiteLogin("") من firebase-config.js. */
         @JavascriptInterface
         public void clearFirebaseSession() {
             com.almezo.servers.nat.AiClient.clearSession(MainActivity.this);
-            com.almezo.servers.nat.UpdateDialog.saveSiteLogin(MainActivity.this, null);
         }
 
         /** رقم الدخول للموقع (أرقام فقط): يميّز أجهزة المجرّبين في صندوق التحديث الأصلي (UpdateDialog). */

@@ -609,8 +609,21 @@ async function logoutUser() {
         // لو الجلسة كانت ميتة من قبل، signOut ما يبلّغش بأي تغيير: كان الاسم وأزرار المدير يقعدوا لين الريفرش
         window.__almezo_explicit_logout = true;
         currentAuthUser = null;
+        mzForgetSiteLogin();
         if (typeof updateHeaderLoginState === 'function') updateHeaderLoginState();
     }
+}
+
+/** خروج صريح بس: رقم الدخول (اللي يميّز أجهزة المجرّبين) يتمسح من الصفحة ومن المشغل الأصلي.
+ *  انقطاع الجلسة لحظة (onAuthStateChanged(null) العابر) ما يمسحوش — كان يخلي صندوق التحديث التجريبي
+ *  يطلع في المتجر وما يطلعش في المشغل في النقالات. */
+function mzForgetSiteLogin() {
+    try { localStorage.removeItem('mz_site_login'); } catch (e) { }
+    try {
+        if (window.AndroidNativeBridge && typeof window.AndroidNativeBridge.setSiteLogin === 'function') {
+            window.AndroidNativeBridge.setSiteLogin('');
+        }
+    } catch (e) { }
 }
 
 /**
@@ -1323,6 +1336,7 @@ auth.onAuthStateChanged(async function (firebaseUser) {
                 window.AndroidNativeBridge.clearFirebaseSession();
             }
         } catch (e) { }
+        if (window.__almezo_explicit_logout) mzForgetSiteLogin();
         if (authSessionUnsubscribe) {
             authSessionUnsubscribe();
             authSessionUnsubscribe = null;

@@ -1,6 +1,6 @@
 /* جولة المشغل — برنامج الكمبيوتر (نفس خطوات وكلام PlayerTour.java في أندرويد؛ أي تعديل هنا يتعدل هناك).
- * مرة وحدة لكل جهاز في الشاشة الرئيسية بعد التحديث اللي جابها (وللزبون الجديد أول ما يوصل الرئيسية)،
- * وبعدها من زر «عاود جولة المشغل» في الملف الشخصي بس.
+ * مرة وحدة في الشاشة الرئيسية بعد كل تحديث للبرنامج، وترجع تطلع لما تتبدل الخطوات (STEPS_VERSION)،
+ * وفي نفس النسخة ما ترجعش إلا من زر «عاود جولة المشغل» في الملف الشخصي.
  * - الكيبورد/الريموت: الأسهم بين «التالي» و«تخطي»، Enter يضغط، Escape/رجوع = تخطي. المفاتيح تتمسك قبل محرك
  *   تنقل الريموت في splayer.js (capture على document) فما توصلش للشاشة اللي ورا.
  * - ما نستعملوش inert على الصفحة (علقة inert = البرنامج «يتجمد» للماوس، شوف ملاحظات Electron).
@@ -8,12 +8,23 @@
  */
 (function () {
     'use strict';
-    var KEY = 'mz_player_tour_done_v1';
+    // قرار المالك (2026-12-22): مرة وحدة بعد كل تحديث للبرنامج، وترجع تطلع لما تتبدل الخطوات.
+    // أي تعديل في الخطوات أو كلامها = زيد STEPS_VERSION هنا وفي PlayerTour.java (نفس الرقم).
+    var STEPS_VERSION = 1;
+    var KEY = 'mz_player_tour_done_for';
+    var OLD_KEY = 'mz_player_tour_done_v1';
     var REPLAY = 'mz_player_tour_replay';
 
     function en() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
-    function isDone() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return true; } }
-    function markDone() { try { localStorage.setItem(KEY, '1'); sessionStorage.removeItem(REPLAY); } catch (e) { } }
+    function stamp() {
+        var ver = '';
+        try { ver = (window.electronAPI && window.electronAPI.appVersion) || window.MZ_APP_VERSION || ''; } catch (e) { }
+        return String(ver) + ':' + STEPS_VERSION;
+    }
+    function isDone() { try { return localStorage.getItem(KEY) === stamp(); } catch (e) { return true; } }
+    function markDone() {
+        try { localStorage.setItem(KEY, stamp()); localStorage.removeItem(OLD_KEY); sessionStorage.removeItem(REPLAY); } catch (e) { }
+    }
     function replayWanted() { try { return sessionStorage.getItem(REPLAY) === '1'; } catch (e) { return false; } }
 
     var STEPS = [
