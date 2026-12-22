@@ -122,12 +122,185 @@ async function sendAdminNotification(orderData) {
 // =============================================
 // العملية المرئية: تأكيد الطلب والتحويل للواتساب
 // =============================================
+// الطريقة الجديدة: السيرفر (createOrder) يسجّل الطلب برقم (MZ-7K4P9X) وسعر يحسبه هو، ويبعت تنبيه
+// المدير بنفسه. الرسالة اللي تنفتح في واتساب فيها رقم الطلب والسعر والمدينة. لو خدمة الطلبات
+// واقفة أو مطفية من المدير، يرجع للطريقة القديمة كما هي (بدون رقم) حتى ما يضيعش بيع.
+
+function mzCustomerWaLink(text) {
+    return 'https://wa.me/' + ADMIN + '?text=' + encodeURIComponent(text);
+}
+
+/** الطريقة القديمة بالضبط (مع المدينة وسعر الطريقة لو معروف). */
+function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
+    var ck = window.mzCheckout || null;
+    var methodPrice = (ck && typeof mzMethodPrice === 'function') ? mzMethodPrice(ck, mzMethodKey(paymentMethod)) : null;
+    var orderData = {
+        customerName: ((user.firstName || '') + ' ' + (user.lastName || '')).trim(),
+        phone: user.phone || '',
+        city: user.city || '',
+        product: currentProduct,
+        duration: currentDuration + (ck && ck.productId && (methodPrice !== ck.base || methodPrice === null)
+            ? ' (بـ' + paymentMethod + ': ' + (methodPrice !== null ? methodPrice + ' د.ل' : 'السعر يحتاج تأكيد') + ')' : ''),
+        paymentMethod: paymentMethod
+    };
+
+    sendAdminNotification(orderData).catch(function (e) {
+        console.warn('خطأ في إشعار المدير:', e);
+    });
+
+    if (typeof logActivity === 'function') {
+        logActivity({
+            action: 'order_confirmed_whatsapp',
+            category: 'order',
+            severity: 'success',
+            title: 'تأكيد طلب شراء: ' + currentProduct,
+            details: orderData
+        });
+    }
+
+    var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
+    var customerMsg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
+        '● المنتج: ' + currentProduct + '\n' +
+        '● المدة/السعر: ' + orderData.duration + '\n' +
+        '● طريقة الدفع: ' + paymentMethod + '\n' +
+        '● الاسم: ' + fullName + '\n' +
+        '● رقم الهاتف: ' + (user.phone || '') + '\n' +
+        (user.city ? '● المدينة: ' + user.city + '\n' : '') + '\n' +
+        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+
+    window.location.href = mzCustomerWaLink(customerMsg);
+
+    setTimeout(function () {
+        closeModal();
+        btn.innerHTML = originalHTML;
+        btn.disabled = false;
+    }, 2500);
+}
+
+function mzOrderMessage(o) {
+    var price = (o.priceNum !== null && o.priceNum !== undefined) ? o.priceNum + ' د.ل' : ((o.priceText || '') + ' (السعر يحتاج تأكيد)').trim();
+    return 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
+        '● رقم الطلب: ' + o.ref + '\n' +
+        '● المنتج: ' + o.productName + ' (رقم المنتج: ' + o.productId + ')\n' +
+        '● المدة: ' + o.duration + '\n' +
+        '● السعر: ' + price + '\n' +
+        '● طريقة الدفع: ' + o.methodLabel + '\n' +
+        '● الاسم: ' + (o.customer.name || '') + '\n' +
+        '● رقم الهاتف: ' + (o.customer.phone || '') + '\n' +
+        '● المدينة: ' + (o.customer.city || '') + '\n\n' +
+        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+}
+
+/** بعد نجاح الطلب: الرقم يبان في النافذة مع زر «افتح واتساب» و«نسخ الرسالة»، ثم نفتح واتساب. */
+function mzShowOrderDone(o, btn, originalHTML) {
+    var msg = mzOrderMessage(o);
+    var link = mzCustomerWaLink(msg);
+    var box = document.getElementById('checkoutOrderDone');
+    var refEl = document.getElementById('checkoutOrderRef');
+    if (refEl) refEl.textContent = o.ref;
+    if (box) box.style.display = '';
+    btn.style.display = 'none';
+    btn.innerHTML = originalHTML;
+    btn.disabled = false;
+    var methodGroup = document.getElementById('paymentMethodWrapper');
+    if (methodGroup && methodGroup.parentElement) methodGroup.parentElement.style.display = 'none';
+    var reopen = document.getElementById('checkoutReopenWa');
+    if (reopen) reopen.onclick = function () { window.location.href = link; };
+    var copy = document.getElementById('checkoutCopyMsg');
+    if (copy) copy.onclick = function () {
+        var ok = function () { showToast('تم نسخ الرسالة — الصقها في واتساب', 'success'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(msg).then(ok, function () { mzCopyFallback(msg) && ok(); });
+        } else if (mzCopyFallback(msg)) ok();
+    };
+    if (typeof logActivity === 'function') {
+        logActivity({
+            action: 'order_confirmed_whatsapp',
+            category: 'order',
+            severity: 'success',
+            title: 'تأكيد طلب شراء: ' + o.productName + ' — ' + o.ref,
+            details: { ref: o.ref, productId: o.productId, product: o.productName, duration: o.duration, price: o.priceNum, paymentMethod: o.methodLabel }
+        });
+    }
+    setTimeout(function () { window.location.href = link; }, 400);
+}
+
+function mzCopyFallback(text) {
+    try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+    } catch (e) { return false; }
+}
+
+function mzErrCode(err) { return String((err && err.code) || '').replace('functions/', ''); }
+
+/** الخدمة مش موجودة أكيد (ما انرفعتش) أو المدير طافيها: الطريقة القديمة كاملة. */
+function mzOrderServiceAbsent(err) {
+    var code = mzErrCode(err);
+    return code === 'not-found' || (code === 'failed-precondition' && String(err && err.message) === 'orders-off');
+}
+
+/** نتيجة مجهولة (النت قطع أو السيرفر تأخر): ممكن الطلب تسجل وضاع الرد، فنعاود بنفس المفتاح. */
+function mzOrderAmbiguous(err) {
+    var code = mzErrCode(err);
+    return !code || ['unavailable', 'internal', 'deadline-exceeded', 'unknown', 'cancelled', 'aborted'].indexOf(code) !== -1;
+}
+
+/**
+ * بعد كل المحاولات النتيجة لسه مجهولة: ما نبعتوش تنبيه ثاني للمدير (يمكن الأول وصل). الزبون يقدر يكمل
+ * في واتساب برسالة تقول إن رقم الطلب ما تأكدش، والمدير يشوفها في واتساب نفسه.
+ */
+function mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownPrice) {
+    var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
+    var ck = window.mzCheckout || null;
+    var priceNote = (ck && ck.productId && (shownPrice !== ck.base || shownPrice === null || shownPrice === undefined))
+        ? ' (بـ' + paymentMethod + ': ' + (shownPrice !== null && shownPrice !== undefined ? shownPrice + ' د.ل' : 'السعر يحتاج تأكيد') + ')' : '';
+    var msg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء (رقم الطلب ما تأكدش بسبب النت):\n' +
+        '● المنتج: ' + currentProduct + '\n' +
+        '● المدة/السعر: ' + currentDuration + priceNote + '\n' +
+        '● طريقة الدفع: ' + paymentMethod + '\n' +
+        '● الاسم: ' + fullName + '\n' +
+        '● رقم الهاتف: ' + (user.phone || '') + '\n' +
+        (user.city ? '● المدينة: ' + user.city + '\n' : '') + '\n' +
+        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+    btn.innerHTML = originalHTML;
+    btn.disabled = false;
+    // صندوق داخل النافذة نفسها (صفحات الشراء ما تحمّلش Swal)
+    var box = document.getElementById('checkoutUnconfirmed');
+    var wa = document.getElementById('checkoutUnconfirmedWa');
+    if (box && wa) {
+        box.style.display = '';
+        wa.onclick = function () { window.location.href = mzCustomerWaLink(msg); };
+    } else {
+        showToast('ما قدرناش نأكد رقم الطلب — عاود اضغط «تأكيد» بعد شوية (ما يتكررش طلبك)', 'error');
+    }
+}
+
+function mzOrderErrorText(err) {
+    var code = String((err && err.code) || '').replace('functions/', '');
+    var m = String((err && err.message) || '');
+    if (code === 'permission-denied') return 'حسابك موقوف، ما تقدرش تطلب. تواصل معنا لو في غلط.';
+    if (code === 'resource-exhausted') return m === 'daily' ? 'وصلت لحد الطلبات اليوم. تواصل معنا على واتساب مباشرة.' : 'استنى شوية وعاود اضغط تأكيد.';
+    if (code === 'failed-precondition' && m === 'no-profile') return 'بيانات حسابك ناقصة. اطلع وادخل مرة ثانية، ولو تكرر تواصل معنا.';
+    return 'المنتج أو السعر تغيّر. حدّث الصفحة وعاود اختار الباقة.';
+}
+
 document.addEventListener('DOMContentLoaded', function () {
 
     var confirmBtn = document.getElementById('confirmOrderBtn');
     if (!confirmBtn) return;
 
+    var orderCallable = (typeof functions !== 'undefined' && functions)
+        ? functions.httpsCallable('createOrder', { timeout: 15000 }) : null;
+    var inFlight = false;
+    var busyCk = null;
+
     confirmBtn.addEventListener('click', async function () {
+        if (inFlight) return;
         // التأكد من أن المستخدم مسجّل عبر Firebase Auth
         // getCurrentUser() يقرأ من currentAuthUser (firebase-config.js)
         var user = getCurrentUser();
@@ -152,52 +325,128 @@ document.addEventListener('DOMContentLoaded', function () {
         var originalHTML = btn.innerHTML;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري التحويل...';
         btn.disabled = true;
+        inFlight = true;
 
-        // === العملية 1 (خفية): إرسال إشعار للمدير في الخلفية عبر Cloud Function ===
-        var orderData = {
-            customerName: ((user.firstName || '') + ' ' + (user.lastName || '')).trim(),
-            phone: user.phone || '',
-            city: user.city || '',
-            product: currentProduct,
-            duration: currentDuration,
-            paymentMethod: paymentMethod
-        };
+        try {
+            // ui.js قديم في الكاش (بدون دوال الطلبات): الطريقة القديمة كما هي
+            if (typeof mzMethodKey !== 'function' || typeof mzOrdersState !== 'function' || typeof mzOrderKeyFor !== 'function') {
+                mzLegacyConfirm(user, paymentMethod, btn, originalHTML);
+                return;
+            }
+            var ck = window.mzCheckout || null;
+            var methodKey = mzMethodKey(paymentMethod);
+            // السعر اللي شافه الزبون لحظة الضغط (قبل أي انتظار) — هذا اللي يتأكد عليه
+            var shownAtPress = ck ? mzMethodPrice(ck, methodKey) : null;
+            // طريقة الدفع مقفولة لين يرجع الرد (ui.js selectPaymentMethod)
+            if (ck) ck.busy = true;
+            busyCk = ck;
+            var unBox = document.getElementById('checkoutUnconfirmed');
+            if (unBox) unBox.style.display = 'none';
+            // نفس النافذة ونفس الطريقة لسه مفتوحين؟ (الزبون ممكن يسكّر ويفتح منتج ثاني أثناء الانتظار)
+            var stillSame = function () {
+                var modal = document.getElementById('checkoutModal');
+                return window.mzCheckout === ck && (document.getElementById('paymentMethod') || {}).value === paymentMethod &&
+                    !!modal && modal.style.display !== 'none';
+            };
+            // محاولة سابقة ما انحسمتش (مفتاحها لسه محفوظ): ممكن الطلب تسجل وتنبيه المدير طلع. نسألوا السيرفر
+            // أولاً حتى لو الخدمة «مطفية» — هو يفحص المفتاح قبل ما يفحص إذا مطفية
+            var hadAttempt = !!(ck && ck.productId && methodKey && typeof mzOrderKeyPeek === 'function' && mzOrderKeyPeek(ck, methodKey));
+            // الخدمة «مطفية» أكيد = الطريقة القديمة. قراءة فاشلة ('unknown') = نجربوا السيرفر (هو يقول لو مطفية)
+            var flagState = (ck && ck.productId && methodKey && orderCallable) ? await mzOrdersState() : 'off';
+            if (ck && !stillSame()) { btn.innerHTML = originalHTML; btn.disabled = false; return; }
+            // الأسعار وصلت أثناء الانتظار وبدّلت اللي على الشاشة: يراجع ويضغط من جديد (قبل الطريقة القديمة كمان)
+            if (ck && mzMethodPrice(ck, methodKey) !== shownAtPress) {
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                if (typeof mzRefreshMethodPrices === 'function') mzRefreshMethodPrices();
+                showToast('السعر تحدّث — راجعه واضغط تأكيد مرة ثانية', 'info');
+                return;
+            }
+            if (flagState === 'off' && !(hadAttempt && orderCallable)) {
+                mzLegacyConfirm(user, paymentMethod, btn, originalHTML);
+                return;
+            }
 
-        // إطلاق الإرسال في الخلفية بدون انتظار الرد (fire-and-forget)
-        sendAdminNotification(orderData).catch(function (e) {
-            console.warn('خطأ في إشعار المدير:', e);
-        });
+            // جلسة Firebase حقيقية (مش الاسم المحفوظ في الجهاز)
+            if (typeof auth === 'undefined' || !auth || !auth.currentUser) {
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                showToast('جلستك انتهت. ادخل لحسابك مرة ثانية وكمّل الطلب', 'info');
+                if (typeof openLoginModal === 'function') openLoginModal();
+                return;
+            }
 
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'order_confirmed_whatsapp',
-                category: 'order',
-                severity: 'success',
-                title: 'تأكيد طلب شراء: ' + currentProduct,
-                details: orderData
-            });
+            var payload = {
+                productId: ck.productId, duration: ck.planDuration, method: methodKey, key: mzOrderKeyFor(ck, methodKey),
+                shownPrice: shownAtPress
+            };
+            var res = null, lastErr = null;
+            for (var attempt = 0; attempt < 3 && !res; attempt++) {
+                if (attempt) await new Promise(function (r) { setTimeout(r, 1500 * attempt); });
+                try {
+                    res = (await orderCallable(payload)).data;
+                } catch (e) {
+                    lastErr = e;
+                    // انقطع النت أو تأخر الرد: نعاود بنفس المفتاح (لو الطلب تسجل، السيرفر يرجّع نفسه)
+                    if (!mzOrderAmbiguous(e)) break;
+                }
+            }
+
+            // الزبون سكّر النافذة أو فتح منتج ثاني أثناء الانتظار: ما نكتبوش في نافذة غيرها. لو الطلب تسجل،
+            // مفتاحه يبقى محفوظ: يفتح نفس الباقة ويأكد → يرجع نفس الطلب ويفتح واتساب
+            if (!stillSame()) {
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                if (res && res.ok && res.order) showToast('تسجّل طلبك رقم ' + res.order.ref + ' — افتح نفس الباقة واضغط تأكيد عشان تبعته في واتساب', 'success', 9000);
+                return;
+            }
+
+            if (!res) {
+                var code = mzErrCode(lastErr);
+                if (code === 'unauthenticated') {
+                    btn.innerHTML = originalHTML; btn.disabled = false;
+                    showToast('ادخل لحسابك أولاً', 'info');
+                    if (typeof openLoginModal === 'function') openLoginModal();
+                    return;
+                }
+                if (mzOrderServiceAbsent(lastErr)) {
+                    console.warn('خدمة الطلبات مش شغالة، الطريقة القديمة:', code);
+                    mzOrdersFlagCache = { at: Date.now(), state: 'off' };
+                    // «مطفية» من السيرفر = المفتاح ما عندوش طلب (يفحصه قبل)، فالطريقة القديمة ما تكررش تنبيه.
+                    // الدالة مش موجودة بعد محاولة ما انحسمتش: بدون تنبيه ثاني، واتساب يدوي بس
+                    if (hadAttempt && code === 'not-found') { mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownAtPress); return; }
+                    if (ck && typeof mzOrderKeyDone === 'function') mzOrderKeyDone(ck, methodKey);
+                    mzLegacyConfirm(user, paymentMethod, btn, originalHTML);
+                    return;
+                }
+                if (mzOrderAmbiguous(lastErr)) {
+                    mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownAtPress);
+                    return;
+                }
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                showToast(mzOrderErrorText(lastErr), 'error');
+                return;
+            }
+
+            if (res.priceChanged) {
+                // السعر تغيّر (عرض بدا أو انتهى): نوري السعر الجديد، والضغطة الثانية تأكيد عليه
+                // السعر الجديد يتسجل للطريقة هذي ويبان على الشاشة (حتى لو بدّل الطريقة ورجع)
+                var newPrice = (res.priceNum === null || res.priceNum === undefined) ? null : res.priceNum;
+                ck.override = ck.override || {};
+                ck.override[methodKey] = newPrice;
+                ck.forceRow = true;   // السعر يبان في سطر الطريقة حتى لو كل الطرق صارت نفس السعر
+                if (typeof mzRefreshMethodPrices === 'function') mzRefreshMethodPrices();
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                showToast(newPrice !== null ? 'السعر تحدّث إلى ' + newPrice + ' د.ل — راجعه واضغط تأكيد مرة ثانية'
+                    : 'سعر الباقة هذي يحتاج تأكيد مع الإدارة — اضغط تأكيد مرة ثانية لو تبي تكمّل', 'info');
+                return;
+            }
+
+            ck.done = res.order;
+            mzOrderKeyDone(ck, methodKey);
+            mzShowOrderDone(res.order, btn, originalHTML);
+        } finally {
+            inFlight = false;
+            if (busyCk) busyCk.busy = false;
+            busyCk = null;
         }
-
-        // === العملية 2 (مرئية): تحويل المستخدم لواتساب المدير مع رسالة كاملة التفاصيل ===
-        var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
-
-        var customerMsg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
-            '● المنتج: ' + currentProduct + '\n' +
-            '● المدة/السعر: ' + currentDuration + '\n' +
-            '● طريقة الدفع: ' + paymentMethod + '\n' +
-            '● الاسم: ' + fullName + '\n' +
-            '● رقم الهاتف: ' + (user.phone || '') + '\n\n' +
-            '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
-
-        // فتح رابط واتساب مع الرسالة الجاهزة
-        window.location.href = 'https://wa.me/' + ADMIN + '?text=' + encodeURIComponent(customerMsg);
-
-        // إعادة حالة الزر بعد التحويل
-        setTimeout(function () {
-            closeModal();
-            btn.innerHTML = originalHTML;
-            btn.disabled = false;
-        }, 2500);
     });
 });
 

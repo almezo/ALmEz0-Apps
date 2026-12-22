@@ -1178,8 +1178,13 @@
     function staffUse() {
         const i = staff.checked;
         if (!i) return;
+        if (staff.busy) { toast('استنى لين تكمل المبيعة اللي قاعدة تتسجل', 'error'); return; }
+        if (window.MizoOrder && (window.MizoOrder.pending || window.MizoOrder.busy)) { toast('في رقم طلب موقع مربوط بالنموذج — ألغِ الربط قبل ما تستعمل كود شركة', 'error'); return; }
         const customer = String(el('ccStaffCustomer').value || '').trim();
         if (customer.length < 2) { toast('اكتب اسم الزبون أو رقمه', 'error'); el('ccStaffCustomer').focus(); return; }
+        // كود قبله معلّق: يتلغى أولاً، حتى ما ينتقلش سعره أو قفله للكود الجديد
+        if (staff.pending) clearPending();
+        const codePrice = (i.price !== undefined && i.price !== null && i.price !== '') ? i.price : '';
 
         const cat = el('saleProductCategory');
         setSelect(cat, i.category, i.category === 'vip' ? 'باقات VIP' : 'اشتراكات IPTV');
@@ -1196,7 +1201,7 @@
         setSelect(method, i.method);
         method.dispatchEvent(new Event('change'));
         const price = el('salePrice');
-        if (price && i.price) price.value = i.price;
+        if (price) { price.value = codePrice; price.dataset.typed = ''; }
 
         LOCK_IDS.forEach(id => { const s = el(id); if (s) { s.disabled = true; s.classList.add('cc-locked'); } });
         staff.pending = { info: i, customer, reqId: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
@@ -1204,7 +1209,10 @@
             ${esc(i.companyLabel)} — ${esc(i.serverLabel)} — ${esc(i.durationLabel)} — الزبون: ${esc(customer)}<br>
             <span class="cc-sub">تأكد من السعر (النقاط تنكتب وحدها، وزر «تعديل» يغيرها)، ومن بعدها اضغط "تسجيل المبيعة" — الكود يتحرق مع تسجيلها.</span></span>
             <button type="button" class="cc-btn gray small" id="ccStaffCancel">إلغاء</button></div>`;
-        el('ccStaffCancel').addEventListener('click', () => { clearPending(); toast('تم إلغاء البيع بالكود', 'info'); });
+        el('ccStaffCancel').addEventListener('click', () => { if (clearPending()) toast('تم إلغاء البيع بالكود', 'info'); });
+        // السعر من الكود: خانة السعر تنفتح (ما تتقفلش على سعر الموقع)
+        if (typeof window.updateSalePrice === 'function') window.updateSalePrice();
+        if (price) price.value = codePrice;
         el('ccStaffBody').style.display = 'none';
         el('ccStaffChev').className = 'fas fa-chevron-down';
         el('ccStaffResult').innerHTML = '';
@@ -1216,12 +1224,18 @@
         if (next) next.focus();
     }
 
-    function clearPending() {
-        if (!staff.pending) return;
+    function clearPending(force) {
+        if (!staff.pending) return false;
+        if (staff.busy && !force) { toast('استنى لين تكمل المبيعة اللي قاعدة تتسجل', 'error'); return false; }
         staff.pending = null;
+        // سعر الكود ما يبقاش: يرجع سعر الموقع، أو الخانة تتفضى لو ما فيش سعر واضح
+        const priceEl = el('salePrice');
+        if (priceEl) priceEl.dataset.typed = '';
         LOCK_IDS.forEach(id => { const s = el(id); if (s) { s.disabled = false; s.classList.remove('cc-locked'); } });
         const lock = el('ccStaffLock');
         if (lock) lock.innerHTML = '';
+        if (typeof window.updateSalePrice === 'function') window.updateSalePrice();
+        return true;
     }
 
     /** تسجيل المبيعة وحرق الكود معاً (من السيرفر). */
@@ -1239,7 +1253,7 @@
         } catch (e) {
             const msg = errText(e);
             // الكود استُعمل أو أُوقف في الأثناء: لا فائدة من بقاء النموذج مقفلاً عليه
-            if (/مستعمل|موقوف|غير موجود/.test(msg)) { clearPending(); throw new Error(msg); }
+            if (/مستعمل|موقوف|غير موجود/.test(msg)) { clearPending(true); throw new Error(msg); }
             // انقطاع اتصال: ربما سُجّلت المبيعة فعلاً — إعادة الضغط آمنة (نفس رقم الطلب يرجع نفس المبيعة)
             if (/تعذّر الاتصال|deadline|unavailable|network/i.test(msg + ' ' + (e && e.code || ''))) {
                 throw new Error('انقطع الاتصال. اضغط "تسجيل المبيعة" مرة ثانية — الكود ما يتحسبش مرتين.');
@@ -1272,7 +1286,9 @@
     window.MizoCodes = {
         get pending() { return staff.pending; },
         redeem,
-        clear: clearPending,
+        clear: (force) => clearPending(force),
+        // أثناء تسجيل مبيعة: ممنوع تبديل الكود أو إلغاؤه (بيانات المبيعة اتقرت من الكود الحالي)
+        setBusy: (on) => { staff.busy = !!on; },
         vipShare,
         _xlsx: { xlsxBlob, xlsxRows, companyFileBlob, rowsFromSheet, zipRead }
     };

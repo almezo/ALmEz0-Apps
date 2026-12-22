@@ -55,13 +55,22 @@ public final class UpdateDialog {
         long now = System.currentTimeMillis();
         if (lastCheckAt != 0L && now - lastCheckAt < CHECK_GAP_MS) return;
         lastCheckAt = now;
+        // الفحص شغّال: جولة المشغل تستنى نتيجته (لو فيه تحديث، صندوقه يطلع قبلها)
+        checkInFlight = true;
         final Handler ui = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            JSONObject info = fetchInfo();
-            if (info == null) { lastCheckAt = 0L; return; }
-            final JSONObject fi = info;
-            final boolean tester = isBetaTester(a, info.optJSONObject("beta"));  // PBKDF2 خارج خيط الواجهة
-            ui.post(() -> { if (!a.isFinishing()) evaluate(a, fi, tester); });
+            try {
+                JSONObject info = fetchInfo();
+                if (info == null) { lastCheckAt = 0L; ui.post(() -> checkInFlight = false); return; }
+                final JSONObject fi = info;
+                final boolean tester = isBetaTester(a, info.optJSONObject("beta"));  // PBKDF2 خارج خيط الواجهة
+                ui.post(() -> {
+                    try { if (!a.isFinishing()) evaluate(a, fi, tester); }
+                    finally { checkInFlight = false; }
+                });
+            } catch (Throwable t) {
+                ui.post(() -> checkInFlight = false);
+            }
         }, "update-check").start();
     }
 
@@ -91,6 +100,12 @@ public final class UpdateDialog {
 
     private static final String SEEN_PREFS = "almezo_update_seen";
     private static boolean welcomeBusy = false;
+
+    /** «تم تحديث الميزو» يتجهز (يستنى النت) أو صندوق تحديث مفتوح: جولة المشغل تستنى. */
+    private static volatile boolean checkInFlight = false;
+    static boolean busy() {
+        return welcomeBusy || checkInFlight || (showing != null && showing.isShowing());
+    }
 
     /**
      * أول فتح للشاشة الرئيسية بعد تثبيت نسخة أحدث: صندوق «تم تحديث الميزو بنجاح» مع «ما الجديد»، مرة واحدة.

@@ -31,6 +31,7 @@ self.addEventListener('fetch', (event) => {
         url.includes('firebaseio.com') ||
         url.includes('googleapis.com') ||
         url.includes('gstatic.com') ||
+        url.includes('/cdn-cgi/trace') || // فحص الاتصال في صندوق «غير متاح»: يقيس نت الزبون مباشرة
         event.request.method !== 'GET' ||
         event.request.headers.get('range')
     ) {
@@ -161,20 +162,49 @@ const OFFLINE_HTML = `<!DOCTYPE html>
         <div class="offline-footer">سيرفرات الميزو - ALmEz0</div>
     </div>
     <script>
-        // الصفحة تظهر كلما فشل طلب الصفحة، وأغلب ذلك توقف سيرفر الاستضافة لا انقطاع إنترنت الزائر
-        // (انقطاع 29/9/2026 ظهر للجميع كـ "لا يوجد إنترنت"). نصف الإنترنت المقطوع فقط حين يقوله المتصفح.
-        if (navigator.onLine === false) {
-            document.title = 'لا يوجد اتصال بالإنترنت | سيرفرات الميزو';
-            document.getElementById('offTitle').textContent = 'لا يوجد اتصال بالإنترنت';
-            document.getElementById('offDesc').textContent = 'يبدو أن جهازك غير متصل بالإنترنت حالياً. يرجى التحقق من اتصال شبكة Wi-Fi أو بيانات الهاتف، وسيُفتح الموقع تلقائياً فور عودة الاتصال.';
+        // الصفحة تظهر كلما فشل طلب الصفحة. قبل ما نقولوا للزبون شي، نجربوا: موقعنا، وجوجل وكلاودفلير.
+        // موقعنا رد = نعاود التحميل. موقعنا لا والإنترنت يوصل لغيرنا = العيب عندنا (الاستضافة).
+        // حتى حاجة ما ردت = النت عند الزبون. (انقطاع 29/9/2026 ظهر للكل «لا يوجد إنترنت» والعيب كان في الاستضافة)
+        var T = document.getElementById('offTitle'), D = document.getElementById('offDesc'), B = document.getElementById('offBtn');
+        function say(title, desc, tab) { T.textContent = title; D.textContent = desc; document.title = tab + ' | سيرفرات الميزو'; }
+        var SITE = ['الموقع غير متاح مؤقتاً', 'سيرفر الموقع متوقف لحظياً، والمشكلة مش من عندك. غالباً يرجع خلال دقائق، والصفحة تعاود المحاولة وحدها.', 'الموقع غير متاح مؤقتاً'];
+        var NET = ['تعذّر الاتصال بالإنترنت', 'النت في جهازك ضعيف أو مقطوع حالياً. جرّب تبدّل بين الواي فاي وبيانات الهاتف، أو تأكد من الرصيد والتغطية، والموقع يفتح وحده أول ما يرجع الاتصال.', 'لا يوجد اتصال بالإنترنت'];
+        function probe(url, opts) {
+            return new Promise(function (resolve) {
+                var done = false, ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+                var t = setTimeout(function () { if (!done) { done = true; if (ctl) ctl.abort(); resolve(false); } }, 7000);
+                var o = { cache: 'no-store' }; for (var k in opts) o[k] = opts[k]; if (ctl) o.signal = ctl.signal;
+                fetch(url, o).then(function (r) { if (!done) { done = true; clearTimeout(t); resolve(r.type === 'opaque' || r.ok); } })
+                    .catch(function () { if (!done) { done = true; clearTimeout(t); resolve(false); } });
+            });
         }
+        var checking = false;
+        function check() {
+            if (checking) return; checking = true;
+            if (navigator.onLine === false) { say(NET[0], NET[1], NET[2]); checking = false; return; }
+            probe('/version.json?_=' + Date.now(), {}).then(function (siteOk) {
+                if (siteOk) {
+                    // الموقع رد: نعاود التحميل، لكن مش أكثر من مرة كل 15 ثانية (لو الصفحة نفسها ترجع خطأ ما ندوروش)
+                    var last = 0; try { last = +sessionStorage.getItem('mzOffReload') || 0; } catch (e) { }
+                    if (Date.now() - last > 15000) { try { sessionStorage.setItem('mzOffReload', String(Date.now())); } catch (e) { } window.location.reload(); return; }
+                    say(SITE[0], SITE[1], SITE[2]); return;
+                }
+                return Promise.all([
+                    probe('https://www.gstatic.com/generate_204', { mode: 'no-cors' }),
+                    probe('https://1.1.1.1/cdn-cgi/trace', { mode: 'no-cors' })
+                ]).then(function (r) {
+                    if (r[0] || r[1]) say(SITE[0], SITE[1], SITE[2]); else say(NET[0], NET[1], NET[2]);
+                });
+            }).then(function () { checking = false; }, function () { checking = false; });
+        }
+        say('جاري التحقق من الاتصال…', 'لحظة، نشوفوا المشكلة من الموقع ولا من النت عندك.', 'جاري التحقق');
+        check();
         window.addEventListener('online', function () { window.location.reload(); });
         var left = 20;
-        var btn = document.getElementById('offBtn');
         setInterval(function () {
             left--;
-            if (left <= 0) { window.location.reload(); return; }
-            btn.textContent = 'إعادة المحاولة (' + left + ')';
+            if (left <= 0) { left = 20; check(); }
+            B.textContent = 'إعادة المحاولة (' + left + ')';
         }, 1000);
     </script>
 </body>
@@ -182,7 +212,14 @@ const OFFLINE_HTML = `<!DOCTYPE html>
 
     // باقي الطلبات العادية (HTML, CSS, JS, صور)
     event.respondWith(
-        fetch(event.request).catch(() => {
+        fetch(event.request).then((res) => {
+            // الاستضافة ردت بخطأ سيرفر (503/508 ...) على صفحة: صندوقنا الواضح بدل صفحة Apache
+            const isNavigate = event.request.mode === 'navigate' || event.request.destination === 'document';
+            if (isNavigate && res.status >= 500) {
+                return new Response(OFFLINE_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+            }
+            return res;
+        }).catch(() => {
             const isNavigate = event.request.mode === 'navigate' || event.request.destination === 'document';
             if (isNavigate) {
                 return new Response(OFFLINE_HTML, {

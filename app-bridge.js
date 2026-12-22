@@ -1266,7 +1266,8 @@
 
         // الاستماع المباشر لكافة أزرار الريموت ولوحة المفاتيح في المتصفح والـ WebView
         window.addEventListener('keydown', function (e) {
-            if (document.getElementById('mzDisplaySupport')) return;
+            // جولة المشغل (player-tour.js) تمسك مفاتيحها بنفسها: الرجوع فيها = تخطي، مش رجوع للشاشة اللي قبل
+            if (document.getElementById('mzDisplaySupport') || document.getElementById('mzTour')) return;
             // 1. زر الرجوع في الريموت
             if (e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 27 || e.keyCode === 4) {
                 var handled = handleUniversalBackButton(e);
@@ -1323,7 +1324,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.2.7';
+    const CURRENT_APP_VERSION = '2.2.8';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }

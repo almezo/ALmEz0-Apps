@@ -236,7 +236,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (data.category === 'iptv' || data.category === 'smartApps' || data.category === 'vip') {
                     window.allProductsData[data.category].push({
                         name: data.name,
-                        price: data.price
+                        price: data.price,
+                        plans: Array.isArray(data.plans) ? data.plans : []
                     });
                 }
             });
@@ -1050,6 +1051,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 saleSplitContainer.classList.add('hidden-group');
             }
             updateSalePoints();
+            updateSalePrice();
         }
 
         /**
@@ -1120,13 +1122,113 @@ document.addEventListener('DOMContentLoaded', () => {
         window.updateSalePoints = updateSalePoints;
 
         /**
+         * السعر ينكتب وحده من أسعار الموقع (خطط المنتج في products) حسب المنتج والمدة، والخانة مقفلة
+         * زي النقاط. زر «تعديل» يفتحها للمبيعة هذي (تخفيض أو سعر خاص)، وترجع تنقفل مع تغيير المنتج
+         * أو المدة أو بعد التسجيل، والسعر المعدّل يبان للمدير في سجل النشاط.
+         * مفتوحة من الأول لو الباقة ما لهاش سعر في الموقع، وفي البيع بكود شركة (سعره من الكود).
+         */
+        let priceManual = false;
+        const priceToggle = document.getElementById('salePriceToggle');
+        if (priceToggle) {
+            priceToggle.addEventListener('click', () => {
+                priceManual = !priceManual;
+                const pi = document.getElementById('salePrice');
+                if (!priceManual && pi) pi.dataset.typed = '';
+                updateSalePrice();
+                const input = document.getElementById('salePrice');
+                if (priceManual && input) { input.focus(); input.select(); }
+            });
+        }
+
+        // «typed» = المندوب كتب السعر بيده: ما يتبدلش بسعر الموقع لين يتغير المنتج/المدة أو يضغط «رجّعه»
+        (function () {
+            const pi = document.getElementById('salePrice');
+            if (pi) pi.addEventListener('input', () => { if (!pi.readOnly) pi.dataset.typed = '1'; });
+        })();
+        function updateSalePrice() {
+            const input = document.getElementById('salePrice');
+            const hint = document.getElementById('salePriceHint');
+            if (!input) return;
+            const cat = selectCategory ? selectCategory.value : '';
+            const product = selectItem ? selectItem.value : '';
+            const duration = selectDuration ? selectDuration.value : '';
+            const key = [cat, product, duration].join('|');
+            const changed = input.dataset.autoFor !== key;
+            input.dataset.autoFor = key;
+            if (changed) { priceManual = false; input.dataset.typed = ''; }
+            // سعر مكتوب باليد لنفس المنتج والمدة يبقى مفتوح وما يتبدلش، حتى لو وصل سعر موقع جديد
+            if (!changed && input.dataset.typed === '1') priceManual = true;
+            const showToggle = (on) => {
+                if (!priceToggle) return;
+                priceToggle.hidden = !on;
+                priceToggle.querySelector('span').textContent = priceManual ? 'رجّعه' : 'تعديل';
+                priceToggle.querySelector('i').className = priceManual ? 'fas fa-undo' : 'fas fa-pen';
+            };
+            const setHint = (cls, text) => {
+                if (!hint) return;
+                hint.className = 'sale-points-hint' + (cls ? ' ' + cls : '');
+                hint.textContent = text;
+            };
+            input.dataset.sitePrice = '';
+            // بيع برقم طلب الموقع: السعر من الطلب (السيرفر حسبه للطريقة اللي اختارها الزبون)، والمندوب
+            // يقدر يعدّله (تخفيض)، والفرق يبان للمدير في سجل النشاط
+            const order = window.MizoOrder && window.MizoOrder.pending;
+            if (order) {
+                if (input.dataset.orderFor !== order.ref) {
+                    input.dataset.orderFor = order.ref;
+                    input.value = order.priceNum !== null && order.priceNum !== undefined ? order.priceNum : '';
+                }
+                if (order.priceNum !== null && order.priceNum !== undefined) input.dataset.sitePrice = String(order.priceNum);
+                input.readOnly = false;
+                priceManual = false;
+                showToggle(false);
+                if (order.priceNum !== null && order.priceNum !== undefined) setHint('ok', 'سعر الطلب: ' + order.priceNum + ' د.ل');
+                else setHint('warn', 'سعر الطلب يحتاج تأكيد (' + (order.priceText || '') + ') — اكتب السعر اللي اتفقت عليه');
+                return;
+            }
+            // بيع بكود شركة: السعر من الكود والمندوب يقدر يعدله زي قبل
+            if (window.MizoCodes && window.MizoCodes.pending) {
+                input.readOnly = false;
+                priceManual = false;
+                showToggle(false);
+                setHint('', 'سعر البيع بالكود — تأكد منه قبل التسجيل');
+                return;
+            }
+            if (!cat || !product || !duration) {
+                if (changed) input.value = '';
+                input.readOnly = false;
+                showToggle(false);
+                setHint('', 'السعر ينكتب وحده من أسعار الموقع حسب المنتج والمدة');
+                return;
+            }
+            const sitePrice = window.MizoPlanPrice ? window.MizoPlanPrice(cat, product, duration) : null;
+            if (sitePrice !== null) {
+                input.dataset.sitePrice = String(sitePrice);
+                if (changed || !priceManual) input.value = sitePrice;
+                input.readOnly = !priceManual;
+                showToggle(true);
+                if (priceManual) setHint('warn', 'سعر الموقع: ' + sitePrice + ' د.ل — اكتب السعر الجديد');
+                else setHint('ok', 'سعر الموقع: ' + sitePrice + ' د.ل');
+            } else {
+                // سعر تلقائي قديم (الموقع شال السعر أو صار نص): يتمسح، ما يتسجلش بالغلط
+                if (changed || input.dataset.typed !== '1') input.value = '';
+                input.readOnly = false;
+                priceManual = false;
+                showToggle(false);
+                setHint('warn', 'الباقة هذي ما لهاش سعر في الموقع — اكتب السعر بيدك');
+            }
+        }
+        window.updateSalePrice = updateSalePrice;
+
+        /**
          * إعادة بناء القوائم مع الإبقاء على اختيار المندوب: تحديث المنتجات أو القوانين من السحابة أثناء
          * تعبئة النموذج كان يمسح المنتج والمدة. في بيع بكود شركة الاختيار ثابت، فيرجع ولو لم يكن في القائمة.
          */
         window.refreshSaleLists = function () {
             if (!selectCategory || !selectCategory.value) return;
             const item = selectItem.value, duration = selectDuration.value;
-            const byCode = !!(window.MizoCodes && window.MizoCodes.pending);
+            // بيع بكود شركة أو برقم طلب: الاختيار ثابت (يرجع ولو مش في القائمة)، والسعر ما يتبدلش
+            const byCode = !!(window.MizoCodes && window.MizoCodes.pending) || !!(window.MizoOrder && window.MizoOrder.pending);
             const restore = (sel, value) => {
                 if (!value) return false;
                 if (!Array.from(sel.options).some(o => o.value === value)) {
@@ -1138,11 +1240,26 @@ document.addEventListener('DOMContentLoaded', () => {
             };
             const input = document.getElementById('salePoints');
             const typed = input ? input.value : '', typedFor = input ? input.dataset.autoFor : '', wasManual = pointsManual;
+            // السعر يتحفظ قبل إعادة بناء القوائم: تغيير النوع يصفّر الخانة
+            const priceInput = document.getElementById('salePrice');
+            const typedPrice = priceInput ? priceInput.value : '', priceFor = priceInput ? priceInput.dataset.autoFor : '', priceWasManual = priceManual,
+                priceWasTyped = !!(priceInput && priceInput.dataset.typed === '1');
             selectCategory.dispatchEvent(new Event('change'));
             if (!restore(selectItem, item)) return;
             populateDurations(selectCategory.value, item);
             restore(selectDuration, duration);
             updateSalePoints();
+            updateSalePrice();
+            // سعر كتبه بيده لنفس المنتج والمدة: ما يتمسحش مع تحديث المنتجات من السحابة
+            if (priceInput && priceInput.dataset.autoFor === priceFor && !byCode) {
+                if (priceWasTyped) {
+                    priceInput.dataset.typed = '1';
+                    updateSalePrice();
+                    priceInput.value = typedPrice;
+                } else if (priceWasManual) { priceManual = true; updateSalePrice(); }
+            } else if (priceInput && byCode && priceInput.dataset.autoFor === priceFor) {
+                priceInput.value = typedPrice; // سعر الكود يبقى كما هو
+            }
             // نقاط كتبها بيده لنفس المنتج والمدة: ما تنمسحش
             if (input && input.dataset.autoFor === typedFor) {
                 if (wasManual) { pointsManual = true; updateSalePoints(); }
@@ -1150,6 +1267,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         };
         selectDuration.addEventListener('change', updateSalePoints);
+        selectDuration.addEventListener('change', updateSalePrice);
 
         function populateDurations(category, productName) {
             selectDuration.innerHTML = '<option value="" selected>اختر المدة / الباقة...</option>';
@@ -1174,6 +1292,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (o.value && window.getSalePoints(category, productName, o.value).reason === 'none') o.remove();
             });
             updateSalePoints();
+            updateSalePrice();
         }
 
         selectCategory.addEventListener('change', () => {
@@ -1202,6 +1321,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 selectItemContainer.classList.add('hidden-group');
             }
             updateSalePoints();
+            updateSalePrice();
         });
 
         selectItem.addEventListener('change', () => {
@@ -1273,9 +1393,161 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // --- تسجيل البيع (النسخة المحدثة بدعم النقاط وتوجيه المخزن) ---
+        // مبيعة وحدة في نفس الوقت: الضغط مرتين أثناء انتظار الجلسة كان يبعت طلبين
+        // =============================================
+        // رقم طلب الموقع (MZ-XXXXXX): المندوب يكتبه → السيرفر يرجّع الطلب (بيانات الزبون مخفية جزئياً) →
+        // المنتج والمدة يتعبّوا ويتقفلوا، والسعر من الطلب (يقدر يعدّله، والفرق يبان للمدير). المبيعة تقفل
+        // الطلب في نفس المعاملة (recordSaleAtomically)، والقوانين ترفض مبيعة ثانية لنفس الطلب.
+        // =============================================
+        // busy: البحث شغال (الخانة والتسجيل وكود الشركة مقفولين لين يرجع). lookupSeq: رد قديم يتجاهل.
+        const MizoOrder = { pending: null, busy: false };
+        window.MizoOrder = MizoOrder;
+        let orderLookupSeq = 0;
+        // نفس normalizeRef في السيرفر: 'mz7k4p9x' أو '7K4P9X' أو 'MZ - 7K4P9X' → 'MZ-7K4P9X' أو ''
+        function normOrderRef(v) {
+            let s = String(v == null ? '' : v).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).toUpperCase().replace(/[\s\-_.·]/g, '');
+            if (s.length === 8 && s.indexOf('MZ') === 0) s = s.slice(2);
+            return /^[A-Z0-9]{6}$/.test(s) ? 'MZ-' + s : '';
+        }
+        MizoOrder.normRef = normOrderRef;
+        const orderInput = document.getElementById('saleOrderRef');
+        const orderFetchBtn = document.getElementById('saleOrderFetch');
+        const orderCard = document.getElementById('saleOrderCard');
+        const ORDER_STATUS_AR = { new: 'جديد', paid: 'مدفوع', done: 'تم', cancelled: 'ملغي' };
+        const escOrder = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        function lockOrderFields(on) {
+            [selectCategory, selectItem].forEach(s => { if (s) s.disabled = !!on; });
+            if (selectDuration) selectDuration.disabled = !!(on && MizoOrder.pending && MizoOrder.pending.durationLocked);
+            if (orderInput) orderInput.readOnly = !!on;
+        }
+
+        function renderOrderCard(o, err) {
+            if (!orderCard) return;
+            if (!o && !err) { orderCard.hidden = true; orderCard.innerHTML = ''; return; }
+            orderCard.hidden = false;
+            if (err) {
+                orderCard.className = 'sale-order-card bad';
+                orderCard.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + escOrder(err);
+                return;
+            }
+            const price = o.priceNum !== null && o.priceNum !== undefined ? o.priceNum + ' د.ل' : (escOrder(o.priceText) + ' (السعر يحتاج تأكيد)');
+            orderCard.className = 'sale-order-card ok';
+            orderCard.innerHTML =
+                '<div class="sale-order-head"><b dir="ltr">' + escOrder(o.ref) + '</b> <span class="sale-order-status">' + escOrder(ORDER_STATUS_AR[o.status] || o.status) + '</span>' +
+                '<button type="button" class="sale-order-clear" id="saleOrderClear" title="إلغاء الربط"><i class="fas fa-times"></i> إلغاء الربط</button></div>' +
+                '<div>👤 ' + escOrder(o.customer && o.customer.name) + ' — <span dir="ltr">' + escOrder(o.customer && o.customer.phone) + '</span></div>' +
+                '<div>📦 ' + escOrder(o.productName) + ' — ' + escOrder(o.duration) + '</div>' +
+                '<div>💵 ' + price + ' — دفع في الموقع بـ: ' + escOrder(o.methodLabel) + '</div>' +
+                (o.durationLocked ? '' : '<div class="sale-order-warn">اختار المدة بيدك (مدة الطلب: ' + escOrder(o.duration) + ')</div>');
+            const clr = document.getElementById('saleOrderClear');
+            if (clr) clr.addEventListener('click', () => clearOrder(false));
+        }
+
+        function clearOrder(keepInput) {
+            const had = !!MizoOrder.pending;
+            MizoOrder.pending = null;
+            lockOrderFields(false);
+            renderOrderCard(null);
+            if (orderInput && !keepInput) orderInput.value = '';
+            const pi = document.getElementById('salePrice');
+            if (pi) { delete pi.dataset.orderFor; if (had) { pi.dataset.autoFor = ''; updateSalePrice(); } }
+        }
+        MizoOrder.clear = clearOrder;
+
+        function selectValue(sel, value) {
+            if (!sel || !value) return false;
+            if (!Array.from(sel.options).some(o => o.value === value)) sel.add(new Option(value, value));
+            sel.value = value;
+            return true;
+        }
+
+        async function fetchOrder() {
+            if (saleInFlight || !orderInput || MizoOrder.busy) return;
+            if (MizoOrder.pending) return;
+            if (window.MizoCodes && window.MizoCodes.pending) {
+                renderOrderCard(null, 'في كود شركة مستعمل في النموذج — كمّله أو ألغيه قبل ما تجيب الطلب');
+                return;
+            }
+            const raw = orderInput.value.trim();
+            if (!raw) { renderOrderCard(null, 'اكتب رقم الطلب اللي بعته الزبون'); orderInput.focus(); return; }
+            if (!normOrderRef(raw)) { renderOrderCard(null, 'رقم الطلب غلط — شكله: MZ-7K4P9X'); orderInput.focus(); return; }
+            if (typeof functions === 'undefined' || !functions) { renderOrderCard(null, 'خدمة السيرفر غير متاحة الآن'); return; }
+            // البحث شغال: الخانة والتسجيل وكود الشركة مقفولين لين يرجع الرد (ما يتبدلش الرقم في النص)
+            const seq = ++orderLookupSeq;
+            MizoOrder.busy = true;
+            orderInput.readOnly = true;
+            if (orderFetchBtn) orderFetchBtn.disabled = true;
+            renderOrderCard(null, 'جاري البحث عن الطلب...');
+            if (orderCard) orderCard.className = 'sale-order-card';
+            try {
+                const o = (await functions.httpsCallable('lookupOrderByRef', { timeout: 15000 })({ ref: raw })).data;
+                if (seq !== orderLookupSeq) return;                       // رد قديم
+                if (saleInFlight || MizoOrder.pending || (window.MizoCodes && window.MizoCodes.pending) ||
+                    normOrderRef(orderInput.value) !== o.ref) {
+                    renderOrderCard(null, 'النموذج تبدّل أثناء البحث — عاود اضغط «جيب الطلب»');
+                    return;
+                }
+                if (o.linked || o.status === 'done') { renderOrderCard(null, 'الطلب ' + o.ref + ' متسجّل قبل (تم). ما يتسجلش مرتين.'); return; }
+                if (o.status === 'cancelled') { renderOrderCard(null, 'الطلب ' + o.ref + ' ملغي من المدير.'); return; }
+                const cat = o.category === 'smart' ? 'smartApps' : o.category;
+                if (!selectCategory || !Array.from(selectCategory.options).some(x => x.value === cat)) {
+                    renderOrderCard(null, 'نوع المنتج في الطلب غير معروف: ' + (o.category || ''));
+                    return;
+                }
+                selectCategory.value = cat;
+                selectCategory.dispatchEvent(new Event('change'));
+                // اسم المنتج لازم يكون نفسه في قائمتك: المخزن والنقاط مربوطين بالاسم. لو المنتج تسمّى من
+                // جديد بعد الطلب، ما نضيفوش الاسم القديم (المبيعة تمشي بلا خصم من المخزن) — المدير يربطه
+                if (!Array.from(selectItem.options).some(x => x.value === o.productName)) {
+                    renderOrderCard(null, 'المنتج «' + (o.productName || '') + '» مش موجود بنفس الاسم في قائمتك (يمكن تبدّل اسمه) — سجّل المبيعة عادي (امسح رقم الطلب) وكلّم المدير يربطها من «طلبات الموقع»');
+                    return;
+                }
+                selectValue(selectItem, o.productName);
+                populateDurations(cat, o.productName);
+                // مدة الطلب ← نفس المدة في قائمة المندوب (بالمفتاح: «12 شهر (سنة)» = «12 شهر»).
+                // مدة ما تتعرفش: ما نربطوش من هنا (المبيعة لازم تكون نفس الباقة) — المدير يربطه يدوي.
+                let durOpt = null;
+                if (o.planKey && typeof _planDurationKey === 'function') {
+                    durOpt = Array.from(selectDuration.options).find(x => x.value && _planDurationKey(x.value) === o.planKey) || null;
+                }
+                if (!durOpt) {
+                    renderOrderCard(null, 'مدة الطلب «' + (o.duration || '') + '» مش موجودة في قائمة مددك — سجّل المبيعة عادي (امسح رقم الطلب) وكلّم المدير يربطها بالطلب من «طلبات الموقع»');
+                    return;
+                }
+                o.durationLocked = true;
+                MizoOrder.pending = o;
+                selectDuration.value = durOpt.value;
+                updateSalePoints();
+                updateSalePrice();
+                lockOrderFields(true);
+                renderOrderCard(o);
+                if (typeof showToast === 'function') showToast('تم جلب الطلب ' + o.ref + ' — اختار طريقة الدفع وسجّل', 'success');
+            } catch (e) {
+                if (seq !== orderLookupSeq) return;
+                MizoOrder.pending = null;
+                const code = String((e && e.code) || '').replace('functions/', '');
+                const msg = code === 'not-found' ? 'ما فيش طلب بالرقم هذا — تأكد منه مع الزبون'
+                    : code === 'invalid-argument' ? 'رقم الطلب غلط — شكله: MZ-7K4P9X'
+                    : code === 'resource-exhausted' ? 'بحثت برشا في الساعة هذي — استنى شوية'
+                    : code === 'permission-denied' ? 'البحث برقم الطلب للمناديب بس (أو حسابك موقوف)'
+                    : 'تعذّر جلب الطلب — تأكد من النت وعاود';
+                renderOrderCard(null, msg);
+            } finally {
+                if (seq === orderLookupSeq) {
+                    MizoOrder.busy = false;
+                    if (orderFetchBtn) orderFetchBtn.disabled = false;
+                    if (!MizoOrder.pending) orderInput.readOnly = false;
+                }
+            }
+        }
+        if (orderFetchBtn) orderFetchBtn.addEventListener('click', fetchOrder);
+        if (orderInput) orderInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fetchOrder(); } });
+
+        let saleInFlight = false;
         document.getElementById('btnRecordSale').addEventListener('click', async () => {
             const btn = document.getElementById('btnRecordSale');
-            if (btn && btn.disabled) return;
+            if (saleInFlight || (btn && btn.disabled)) return;
 
             const cat = selectCategory ? selectCategory.value : '';
             const product = selectItem ? selectItem.value : (document.getElementById('saleProductItem') ? document.getElementById('saleProductItem').value : '');
@@ -1310,6 +1582,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const priceInput = document.getElementById('salePrice');
             const price = priceInput ? parseFloat(priceInput.value) : NaN;
+            // سعر الموقع والكود لحظة الضغط: تحديث من السحابة أو تبديل كود أثناء الانتظار ما يغيرهمش
+            const sitePriceAtSale = priceInput ? parseFloat(priceInput.dataset.sitePrice || '') : NaN;
+            const codeSaleAtStart = window.MizoCodes ? window.MizoCodes.pending : null;
+            // طلب الموقع المربوط لحظة الضغط (ما يتبدلش أثناء الانتظار)
+            const orderAtStart = window.MizoOrder ? window.MizoOrder.pending : null;
+            if (orderAtStart && codeSaleAtStart) {
+                if (typeof showToast === 'function') showToast('ما تقدرش تسجل كود شركة ورقم طلب في نفس المبيعة — ألغِ واحد منهم', 'error');
+                return;
+            }
+            // رقم طلب مكتوب بس مش مربوط (البحث شغال، أو انرفض الربط لأن مندوب ثاني سبقك): ما تتسجلش
+            // مبيعة عادية بالغلط — لازم «جيب الطلب» من جديد، أو مسح الخانة صراحة لو المبيعة عادية
+            if (window.MizoOrder && window.MizoOrder.busy) {
+                if (typeof showToast === 'function') showToast('استنى لين يكمل جلب الطلب', 'error');
+                return;
+            }
+            const typedOrderRef = orderInput ? orderInput.value.trim() : '';
+            if (typedOrderRef && (!orderAtStart || normOrderRef(typedOrderRef) !== orderAtStart.ref)) {
+                if (typeof showToast === 'function') showToast('رقم الطلب مكتوب بس مش مربوط — اضغط «جيب الطلب»، أو امسح الخانة لو المبيعة عادية', 'error');
+                else showAlert('رقم الطلب مكتوب بس مش مربوط');
+                if (orderInput) orderInput.focus();
+                return;
+            }
+            // النقاط كما هي لحظة الضغط (الخانة ممكن تتغير أثناء الانتظار)
+            const pointsManualAtPress = pointsManual;
+            const pointsTypedAtPress = (document.getElementById('salePoints') || { value: '' }).value.trim();
             if (isNaN(price) || price <= 0) {
                 if (typeof showToast === 'function') showToast('يرجى إدخال سعر البيع بشكل صحيح', 'error');
                 else showAlert('يرجى إدخال سعر البيع');
@@ -1401,6 +1698,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             let currentStaffId = uid;
+            saleInFlight = true;
+            if (btn) btn.disabled = true;
+            if (window.MizoCodes && window.MizoCodes.setBusy) window.MizoCodes.setBusy(true);
             if (auth.currentUser) {
                 currentStaffId = auth.currentUser.uid;
                 try {
@@ -1411,6 +1711,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (!currentStaffId) {
+                saleInFlight = false;
+                if (btn) btn.disabled = false;
+                if (window.MizoCodes && window.MizoCodes.setBusy) window.MizoCodes.setBusy(false);
                 if (typeof showToast === 'function') showToast('انتهت الجلسة، يرجى تسجيل الدخول مجدداً', 'error');
                 return;
             }
@@ -1425,9 +1728,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 // أو لباقة بلا نقاط محددة، أو لمندوب ابراهيم (يدعم الأعداد الصحيحة والكسور مثل 10.50)
                 const pointsInput = document.getElementById('salePoints');
                 const tablePoints = isProductSpecified ? window.getSalePoints(cat, product, duration).points : null;
-                const pointsRaw = (tablePoints !== null && !isIbrahimUser && !pointsManual)
+                const pointsRaw = (tablePoints !== null && !isIbrahimUser && !pointsManualAtPress)
                     ? String(tablePoints)
-                    : (pointsInput ? pointsInput.value.trim() : '');
+                    : pointsTypedAtPress;
                 let pointsToDeduct = 0;
 
                 if (!isIbrahimUser) {
@@ -1475,8 +1778,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 const inventoryItemName = (isProductSpecified && pointsToDeduct > 0) ? inventoryItemFor(product, cat) : '';
 
                 // بيع بكود شركة: المبيعة وحرق الكود وخصم المخزن معاً من السيرفر (company-codes.js)
-                const codeSale = window.MizoCodes ? window.MizoCodes.pending : null;
+                const codeSale = codeSaleAtStart;
+                if ((window.MizoCodes ? window.MizoCodes.pending : null) !== codeSale) {
+                    throw new Error('الكود تغيّر أثناء التسجيل — راجع النموذج واضغط "تسجيل المبيعة" مرة ثانية');
+                }
                 let repeated = false;
+                if (orderAtStart) {
+                    if ((window.MizoOrder ? window.MizoOrder.pending : null) !== orderAtStart) {
+                        throw new Error('الطلب تغيّر أثناء التسجيل — راجع النموذج واضغط "تسجيل المبيعة" مرة ثانية');
+                    }
+                    // المبيعة لازم تكون نفس منتج وباقة الطلب (القوانين تتأكد من الثلاثة)
+                    if (saleData.product !== orderAtStart.productName || !orderAtStart.planKey) {
+                        throw new Error('المنتج في النموذج مش نفس منتج الطلب — ألغِ الربط وجيبه من جديد');
+                    }
+                    saleData.orderRef = orderAtStart.ref;
+                    saleData.orderProductId = String(orderAtStart.productId || '');
+                    saleData.orderPlanKey = String(orderAtStart.planKey);
+                }
                 if (codeSale) {
                     if (method !== codeSale.info.method) throw new Error('طريقة الدفع لازم تكون ' + codeSale.info.method + ' لمبيعة الكود');
                     const r = await window.MizoCodes.redeem({
@@ -1505,19 +1823,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     // المبيعة وخصم المخزن في معاملة وحدة: يا يتسجلوا الاثنين يا ولا واحد. كانا خطوتين
                     // منفصلتين، فإن فشل الخصم بقيت المبيعة مسجلة والمخزن ما نقصش ولا أحد يدري.
                     // رقم الطلب ثابت لنفس المبيعة: لو انقطع النت بعد التسجيل وعاد المندوب الضغط، لا تتكرر.
-                    repeated = await recordSaleAtomically(saleData, inventoryItemName, pointsToDeduct);
+                    try {
+                        repeated = await recordSaleAtomically(saleData, inventoryItemName, pointsToDeduct, orderAtStart);
+                    } catch (txErr) {
+                        // القوانين رفضت قفل الطلب: مندوب ثاني سجّله قبل، أو المدير بدّل حالته. المبيعة ما تسجلتش
+                        if (orderAtStart && txErr && txErr.code === 'permission-denied') {
+                            if (window.MizoOrder) window.MizoOrder.clear(true);
+                            throw new Error('الطلب ' + orderAtStart.ref + ' تسجّل قبل أو تبدلت حالته — جيبه من جديد. المبيعة ما تسجلتش');
+                        }
+                        throw txErr;
+                    }
                 }
 
                 // نقاط غير نقاط الجدول (تخفيض): تبان للمدير في سجل النشاط
-                const pointsNote = (tablePoints !== null && pointsToDeduct !== tablePoints)
+                let pointsNote = (tablePoints !== null && pointsToDeduct !== tablePoints)
                     ? ' — نقاط معدّلة: ' + pointsToDeduct + ' بدل ' + tablePoints : '';
+                if (!isNaN(sitePriceAtSale) && Math.abs(sitePriceAtSale - saleData.price) > 0.001) {
+                    pointsNote += ' — سعر معدّل: ' + saleData.price + ' بدل ' + sitePriceAtSale;
+                }
+                if (saleData.orderRef) pointsNote += ' — طلب الموقع: ' + saleData.orderRef;
                 if (!repeated && typeof logActivity === 'function') {
                     logActivity({
                         action: 'staff_sale',
                         category: 'sales',
                         severity: 'success',
                         title: 'تسجيل مبيعة مندوب: ' + (saleData.product || '') + pointsNote,
-                        details: { product: saleData.product, duration: saleData.duration, price: saleData.price, method: saleData.method, inventoryPointsDeducted: saleData.inventoryPointsDeducted, companyCode: saleData.companyCode || '' }
+                        details: { product: saleData.product, duration: saleData.duration, price: saleData.price, method: saleData.method, inventoryPointsDeducted: saleData.inventoryPointsDeducted, companyCode: saleData.companyCode || '', orderRef: saleData.orderRef || '' }
                     });
                 }
 
@@ -1526,17 +1857,21 @@ document.addEventListener('DOMContentLoaded', () => {
                         (saleData.companyCode ? 'تم تسجيل المبيعة وحرق الكود بنجاح' : 'تم تسجيل المبيعة بنجاح'), 'success');
                 }
                 pendingSale = null;
-                if (window.MizoCodes) window.MizoCodes.clear();
+                if (window.MizoCodes) window.MizoCodes.clear(true);
+                if (window.MizoOrder) window.MizoOrder.clear(false);
                 resetSaleForm();
 
                 const pointsInputAfter = document.getElementById('salePoints');
                 if (pointsInputAfter) pointsInputAfter.value = '';
                 updateSalePoints();
+                updateSalePrice();
 
             } catch (err) {
                 console.error('Error recording sale:', err);
                 if (typeof showToast === 'function') showToast('حدث خطأ أثناء تسجيل المبيعة: ' + (err.message || ''), 'error');
             } finally {
+                saleInFlight = false;
+                if (window.MizoCodes && window.MizoCodes.setBusy) window.MizoCodes.setBusy(false);
                 if (btn) {
                     btn.disabled = false;
                     btn.innerHTML = '<i class="fas fa-save"></i> تسجيل المبيعة';
@@ -2129,9 +2464,9 @@ function newSaleId() {
  * قبل (انقطع النت بعد نجاحها وأعاد المندوب الضغط)، فلا تُسجَّل ولا يُخصم شيء مرة ثانية.
  * صنف غير موجود في المخزن (لا يملك المندوب إنشاءه): المبيعة تُسجَّل بلا خصم، كما كانت دائماً.
  */
-async function recordSaleAtomically(saleData, invName, points) {
+async function recordSaleAtomically(saleData, invName, points, order) {
     const key = JSON.stringify([saleData.staffId, saleData.product, saleData.duration, saleData.category, saleData.price,
-        saleData.method, points, saleData.creditRecipientId || '', saleData.splitDetails || null]);
+        saleData.method, points, saleData.creditRecipientId || '', saleData.splitDetails || null, saleData.orderRef || '']);
     if (!pendingSale || pendingSale.key !== key) pendingSale = { key: key, id: newSaleId() };
     const saleRef = db.collection('transactions').doc(pendingSale.id);
     const invRef = invName ? db.collection('inventory').doc(invName) : null;
@@ -2150,6 +2485,17 @@ async function recordSaleAtomically(saleData, invName, points) {
             }
         }
         tx.set(saleRef, data);
+        // رقم طلب الموقع: الطلب ينقفل على المبيعة هذي في نفس المعاملة (المندوب ما يقراش الطلب؛ القوانين
+        // تتأكد إنه جديد/مدفوع وما عندهش مبيعة، وإن المبيعة جديدة وباسمه). مندوب ثاني سبق = المعاملة كلها ترفض.
+        if (order && saleData.orderRef === order.ref) {
+            tx.update(db.collection('orders').doc(order.ref), {
+                status: 'done',
+                statusBeforeDone: order.status === 'paid' ? 'paid' : 'new',
+                saleId: saleRef.id,
+                staffId: saleData.staffId,
+                linkedAt: FV.serverTimestamp()
+            });
+        }
         return false;
     });
 }
@@ -2316,3 +2662,164 @@ window.addEventListener('staffRulesChanged', () => {
         window.renderStaffHistory();
     }
 });
+// ------------------------------------------------------------------ قوائم الاختيار في الكمبيوتر
+// قائمة كروم الأصلية لخانة (select) عريضة واتجاهها يمين ليسار تطلع أحياناً برا الصندوق ونصوصها مقصوصة
+// (طريقة الدفع في تسجيل المبيعة — صورة المالك 2026-12-22). في الكمبيوتر (ماوس) نعرضوا قائمة منّا داخل
+// الشاشة دايماً: تحت الخانة أو فوقها حسب المكان، وتتمرر لو طويلة. نفس الخانة الأصلية تتبدّل قيمتها ويطلع
+// حدث change، فبقية الكود ما يتغيرش. في الهاتف/التلفزيون تبقى قائمة الجهاز نفسها.
+(function () {
+    'use strict';
+    var fine = false;
+    try { fine = window.matchMedia('(pointer: fine)').matches; } catch (e) { }
+    if (!fine) return;
+
+    var pop = null, owner = null, active = -1, items = [];
+
+    function css() {
+        if (document.getElementById('mzSelPopCss')) return;
+        var st = document.createElement('style');
+        st.id = 'mzSelPopCss';
+        st.textContent =
+            '.mz-sel-pop{position:fixed;z-index:2147483000;background:#151b26;border:1px solid rgba(255,255,255,.18);border-radius:10px;' +
+            'box-shadow:0 14px 36px rgba(0,0,0,.65);overflow-y:auto;padding:4px;box-sizing:border-box;font-family:inherit}' +
+            '.mz-sel-pop button{display:block;width:100%;box-sizing:border-box;text-align:start;background:transparent;border:0;' +
+            'color:#f0f6fc;font:inherit;font-size:.95rem;line-height:1.45;padding:8px 12px;border-radius:7px;cursor:pointer;white-space:normal}' +
+            '.mz-sel-pop button.on{background:rgba(59,130,246,.28)}' +
+            '.mz-sel-pop button.cur{font-weight:700;color:#7ee2b8}' +
+            '.mz-sel-pop button:disabled{opacity:.45;cursor:default}';
+        document.head.appendChild(st);
+    }
+
+    function usable(sel) {
+        return sel && sel.tagName === 'SELECT' && sel.classList.contains('staff-input') &&
+            !sel.disabled && !sel.multiple && !(sel.size > 1);
+    }
+
+    function close(refocus) {
+        if (!pop) return;
+        var s = owner;
+        if (pop.parentNode) pop.parentNode.removeChild(pop);
+        pop = null; owner = null; items = []; active = -1;
+        window.removeEventListener('resize', onWin, true);
+        window.removeEventListener('scroll', onScroll, true);
+        if (refocus && s) try { s.focus(); } catch (e) { }
+    }
+
+    function onWin() { close(false); }
+    function onScroll(e) { if (pop && !pop.contains(e.target)) close(false); }
+
+    function mark(i) {
+        if (!items.length) return;
+        i = Math.max(0, Math.min(items.length - 1, i));
+        // نتخطو الاختيارات المقفولة
+        var step = i >= active ? 1 : -1;
+        while (items[i] && items[i].btn.disabled) { i += step; if (i < 0 || i >= items.length) return; }
+        if (items[active]) items[active].btn.classList.remove('on');
+        active = i;
+        items[i].btn.classList.add('on');
+        items[i].btn.scrollIntoView({ block: 'nearest' });
+    }
+
+    function choose(i) {
+        var s = owner, it = items[i];
+        if (!s || !it || it.btn.disabled) return;
+        var changed = s.selectedIndex !== it.index;
+        s.selectedIndex = it.index;
+        close(true);
+        if (changed) {
+            s.dispatchEvent(new Event('input', { bubbles: true }));
+            s.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    function open(sel) {
+        close(false);
+        css();
+        owner = sel;
+        pop = document.createElement('div');
+        pop.className = 'mz-sel-pop';
+        pop.setAttribute('role', 'listbox');
+        var dir = getComputedStyle(sel).direction || 'rtl';
+        pop.dir = dir;
+        for (var i = 0; i < sel.options.length; i++) {
+            var o = sel.options[i];
+            if (o.hidden || o.style.display === 'none') continue;
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.tabIndex = -1;
+            b.textContent = o.textContent;
+            b.disabled = o.disabled;
+            if (i === sel.selectedIndex) b.classList.add('cur');
+            (function (n) {
+                b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+                b.addEventListener('click', function () { choose(n); });
+                b.addEventListener('mousemove', function () { if (active !== n) mark(n); });
+            })(items.length);
+            items.push({ btn: b, index: i });
+            pop.appendChild(b);
+        }
+        document.body.appendChild(pop);
+        place();
+        var cur = 0;
+        for (var k = 0; k < items.length; k++) if (items[k].index === sel.selectedIndex) cur = k;
+        mark(cur);
+        window.addEventListener('resize', onWin, true);
+        window.addEventListener('scroll', onScroll, true);
+    }
+
+    // داخل الشاشة دايماً: نفس عرض الخانة، تحتها لو فيه مكان وإلا فوقها، والطول على قد المكان
+    function place() {
+        var r = owner.getBoundingClientRect(), W = document.documentElement.clientWidth, H = window.innerHeight, m = 8;
+        var w = Math.min(Math.max(r.width, 180), W - 2 * m);
+        var left = Math.max(m, Math.min(r.left, W - m - w));
+        pop.style.width = w + 'px';
+        pop.style.left = left + 'px';
+        pop.style.maxHeight = 'none';
+        var need = pop.scrollHeight, below = H - r.bottom - m - 4, above = r.top - m - 4;
+        if (need <= below || below >= above) {
+            pop.style.top = (r.bottom + 4) + 'px';
+            pop.style.maxHeight = Math.max(120, below) + 'px';
+        } else {
+            var h = Math.min(need, above);
+            pop.style.top = (r.top - 4 - h) + 'px';
+            pop.style.maxHeight = h + 'px';
+        }
+    }
+
+    document.addEventListener('mousedown', function (e) {
+        if (pop && pop.contains(e.target)) return;
+        var sel = e.target && e.target.closest ? e.target.closest('select') : null;
+        if (e.button === 0 && usable(sel)) {
+            e.preventDefault();
+            if (owner === sel) { close(true); return; }
+            try { sel.focus(); } catch (err) { }
+            open(sel);
+            return;
+        }
+        close(false);
+    }, true);
+
+    document.addEventListener('keydown', function (e) {
+        if (pop) {
+            var k = e.key;
+            if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End' || k === 'Enter' || k === 'Escape' || k === ' ') {
+                e.preventDefault(); e.stopPropagation();
+                if (k === 'ArrowDown') mark(active + 1);
+                else if (k === 'ArrowUp') mark(active - 1);
+                else if (k === 'Home') mark(0);
+                else if (k === 'End') mark(items.length - 1);
+                else if (k === 'Escape') close(true);
+                else choose(active);
+                return;
+            }
+            if (k === 'Tab') close(false);
+            return;
+        }
+        var t = e.target;
+        // فتح القائمة من الكيبورد (Enter / مسافة / Alt+سهم / F4) بدل قائمة كروم
+        if (usable(t) && (e.key === 'Enter' || e.key === ' ' || e.key === 'F4' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')))) {
+            e.preventDefault();
+            open(t);
+        }
+    }, true);
+})();

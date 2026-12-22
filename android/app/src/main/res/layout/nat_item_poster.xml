@@ -67,7 +67,8 @@
             android:tint="@color/nat_gold"
             android:visibility="gone" />
 
-        <!-- «متابعة المشاهدة» فقط: ✕ يحذف العمل من القائمة (الريموت: ضغطة طويلة على OK أو زر القائمة) -->
+        <!-- «متابعة المشاهدة» فقط: ✕ يحذف العمل من القائمة. الريموت: سهم فوق من البطاقة ثم OK
+             (أو ضغطة طويلة على OK / زر القائمة). يصير قابلاً للتركيز في onBindViewHolder فقط في هذا القسم -->
         <ImageView
             android:id="@+id/poster_del"
             android:layout_width="36dp"
@@ -80,7 +81,7 @@
             android:focusable="false"
             android:padding="9dp"
             android:src="@drawable/fa_xmark"
-            android:tint="#FFFFFFFF"
+            android:tint="@color/nat_cont_del_tint"
             android:visibility="gone" />
     </com.almezo.servers.nat.RatioFrameLayout>
 

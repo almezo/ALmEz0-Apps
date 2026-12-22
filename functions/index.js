@@ -16,6 +16,10 @@ exports.sendWhatsAppNotification = onCall({ secrets: [CALLMEBOT_KEY] }, async (r
     // حد يومي لكل حساب: كان أي عميل مسجّل يستطيع إغراق رقم المدير برسائل بلا حد
     if (request.auth.uid !== "7Rfvdr6GpwPcY9uDQwX0fIuWeRv1") {
         const { getFirestore: fs, FieldValue } = require("firebase-admin/firestore");
+        // الحساب الموقوف ما يبعتش تنبيهات للمدير (نفس قاعدة createOrder)
+        if ((await fs().collection("banned_accounts").doc(request.auth.uid).get()).exists) {
+            throw new HttpsError("permission-denied", "banned");
+        }
         const day = new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 10);
         const ref = fs().collection("wa_usage").doc(request.auth.uid + "_" + day);
         const n = await fs().runTransaction(async (tx) => {
@@ -1736,6 +1740,16 @@ exports.deleteCustomer = onCall(async (request) => {
         logger.error("delete customer subscriptions failed", { target: target, error: subsError });
     }
 
+    // طلبات الموقع: تبقى للحسابات (المبيعات مربوطة بيها) لكن بدون بيانات الزبون (functions/orders.js)
+    let ordersCleared = 0;
+    let ordersError = "";
+    try {
+        ordersCleared = await siteOrders.anonymizeCustomerOrders(target);
+    } catch (e) {
+        ordersError = String((e && e.message) || e).slice(0, 200);
+        logger.error("delete customer orders cleanup failed", { target: target, error: ordersError });
+    }
+
     // 3) سجل الحركة
     await db.collection("activity_logs").add({
         action: "admin_delete_customer",
@@ -1744,7 +1758,7 @@ exports.deleteCustomer = onCall(async (request) => {
         severity: "danger",
         title: "حذف حساب عميل نهائياً: " + name + (phone ? " (" + phone + ")" : ""),
         details: { targetUid: target, name: name, phone: phone, city: String(data.city || ""), authDeleted: authDeleted,
-            subsDeleted: subsDeleted, subsError: subsError },
+            subsDeleted: subsDeleted, subsError: subsError, ordersCleared: ordersCleared, ordersError: ordersError },
         user: { uid: uid, name: "المدير", phone: "", role: "admin" },
         device: {},
         publicIp: logClientIp(request),
@@ -1756,7 +1770,8 @@ exports.deleteCustomer = onCall(async (request) => {
         clientTime: ""
     });
 
-    return { ok: true, name: name, authDeleted: authDeleted, subsDeleted: subsDeleted, subsError: subsError };
+    return { ok: true, name: name, authDeleted: authDeleted, subsDeleted: subsDeleted, subsError: subsError,
+        ordersCleared: ordersCleared, ordersError: ordersError };
 });
 
 // =============================================
@@ -1953,6 +1968,12 @@ Object.assign(exports, feedback.functions);
 // =============================================
 const companyCodes = require("./codes")({ AI_ADMIN_UID, logger });
 Object.assign(exports, companyCodes.functions);
+
+// =============================================
+// طلبات الشراء من الموقع: رقم طلب، سعر من السيرفر، تنبيه المدير بصندوق صادر، ربط مبيعة المندوب — orders.js
+// =============================================
+const siteOrders = require("./orders")({ AI_ADMIN_UID, logger, CALLMEBOT_KEY });
+Object.assign(exports, siteOrders.functions);
 
 // =============================================
 // أرقام جودة البث الحقيقية من المشغلات (مركز العملاء ← «جودة البث») — streamstats.js

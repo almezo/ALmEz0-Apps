@@ -215,7 +215,9 @@ function normalizePrice(text) {
     var t = normalizeDigits(text).trim();
     var m = t.match(/^(\d+(?:[.,]\d+)?)\s*(د\s*\.?\s*ل\s*\.?|دينار(\s*ليبي)?|ل\s*\.?\s*د\s*\.?|lyd)?$/i);
     if (!m) return t;
-    return m[1].replace(',', '.') + ' د.ل';
+    // 1,250 = ألف ومية وخمسين (فاصل آلاف)؛ 12,5 = اتناش ونص
+    var n = /^\d{1,3},\d{3}$/.test(m[1]) ? m[1].replace(',', '') : m[1].replace(',', '.');
+    return n + ' د.ل';
 }
 
 window.renderCurrentPage = function () {
@@ -348,7 +350,8 @@ function checkFABMode() {
                 };
                 if (liveFromStudio) setTimeout(function () { if (!isEditMode) editFab.onclick(); }, 0);
             }
-            fabContainerRight.appendChild(editFab);
+            // تعديل الموقع للمدير العام بس (طلب المالك 2026-12-22): المدراء الفرعيون ما يشوفوش القلم
+            if (user.uid === ADMIN_UID) fabContainerRight.appendChild(editFab);
             // زر استوديو الميزو — للمالك فقط
             if (ownerStudio) {
                 const studioFab = document.createElement('button');
@@ -1155,7 +1158,7 @@ window.deleteBroadcastNotification = async function (docId) {
                 if (typeof window.mzRefreshBellNotifs === 'function') window.mzRefreshBellNotifs();
                 var adminBox = document.getElementById('adminInboxList');
                 if (adminBox && window.MizoNotifCenter && window.MizoNotifCenter.renderInto) {
-                    window.MizoNotifCenter.renderInto(adminBox);
+                    window.MizoNotifCenter.renderInto(adminBox, true);
                 }
             }
         } catch (e) {
@@ -1893,7 +1896,11 @@ window.deleteCustomerAccount = async function (uid, name, phone) {
         renderUsersIntelContent();
         if (data.subsError) {
             showToast('تم حذف الحساب، لكن تعذر حذف بعض اشتراكاته المحفوظة: ' + data.subsError, 'error', 8000);
-        } else {
+        }
+        if (data.ordersError) {
+            showToast('تم حذف الحساب، لكن تعذر مسح بياناته من طلبات الموقع: ' + data.ordersError, 'error', 8000);
+        }
+        if (!data.subsError && !data.ordersError) {
             showToast('تم حذف حساب ' + (data.name || label) + ' نهائياً', 'success', 4000);
         }
         return true;
@@ -4216,31 +4223,31 @@ function renderHomeCards() {
         } else if (!isEnabled) {
             // === القسم متوقف: يبان بس معطل مع رسالة "غير متوفر حالياً"، مع الحفاظ على نفس كلاس التصميم/التوسيط الأصلي ===
             var disabledMedia = card.image
-                ? '<img src="' + card.image + '" alt="' + card.name + '" class="category-card-img" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">'
+                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">'
                 : (isPlayer ? '<div class="web-player-icon-wrapper mizo-cube-wrap" style="' + cardImageStyle(card) + ' opacity:0.5;"><img src="photo/mizo-cube.webp" alt="مشغل الميزو" class="mizo-cube-img"></div>' : '');
             var disabledClassKey = isPlayer ? 'web-player' : key; // يحافظ على كلاس web-player عشان قاعدة التوسيط في style.css تفضل شغالة
             html += '\
             <div class="main-category-card ' + disabledClassKey + ' disabled-card" title="هذا القسم متوقف حالياً" style="cursor:not-allowed; pointer-events:none; opacity:0.75;">\
                 ' + disabledMedia + '\
-                <h3 style="opacity:0.6;">' + card.name + '</h3>\
-                <span class="coming-soon" style="display:block; margin-top:8px;">' + (card.reason ? card.reason : 'غير متوفر حالياً') + '</span>\
+                <h3 style="opacity:0.6;">' + escEdit(card.name) + '</h3>\
+                <span class="coming-soon" style="display:block; margin-top:8px;">' + escEdit(card.reason ? card.reason : 'غير متوفر حالياً') + '</span>\
             </div>';
         } else if (isPlayer) {
             // === كارت مشغل الميزو: يحتفظ بمنطق التحقق من تسجيل الدخول الخاص به ===
             var playerMedia = card.image
-                ? '<img src="' + card.image + '" alt="' + card.name + '" class="category-card-img" style="' + cardImageStyle(card) + '">'
+                ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + '">'
                 : '<div class="web-player-icon-wrapper mizo-cube-wrap" style="' + cardImageStyle(card) + '"><img src="photo/mizo-cube.webp" alt="مشغل الميزو" class="mizo-cube-img"></div>';
             html += '\
             <a href="' + link + '" class="main-category-card web-player" id="mainWebPlayerCard" onclick="return handlePlayerCardClick(event)">\
                 ' + playerMedia + '\
-                <h3 dir="rtl">' + card.name + '</h3>\
+                <h3 dir="rtl">' + escEdit(card.name) + '</h3>\
             </a>';
         } else {
             // === الوضع العادي لباقي الكروت ===
             html += '\
             <a href="' + link + '" class="main-category-card ' + key + '">\
-                <img src="' + card.image + '" alt="' + card.name + '" class="category-card-img" style="' + cardImageStyle(card) + '" onerror="this.src=\'https://via.placeholder.com/300x180/141820/4caf50?text=AlMeZ0\'">\
-                <h3>' + card.name + '</h3>\
+                <img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" style="' + cardImageStyle(card) + '" onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
+                <h3>' + escEdit(card.name) + '</h3>\
             </a>';
         }
     });
@@ -4550,7 +4557,7 @@ window.addNewProduct = async function (categoryKey) {
         await db.collection('products').doc(id).set({
             category: categoryKey,
             name: name,
-            logo: 'photo/placeholder.png',
+            logo: 'photo/logo.png',
             plans: [{ duration: "سنة واحدة", price: "50 د.ل" }],
             sortOrder: newSortOrder
         });
@@ -4759,6 +4766,23 @@ function injectModals() {
         '    <div class="order-summary">',
         '      <p>📦 المنتج: <strong id="modalProductName"></strong></p>',
         '      <p>⏳ المدة / السعر: <strong id="modalProductDuration"></strong></p>',
+        '      <p id="modalMethodPriceRow" style="display:none;">💵 السعر بطريقة الدفع المختارة: <strong id="modalMethodPrice"></strong></p>',
+        '    </div>',
+        '    <div id="checkoutOrderDone" class="order-summary mz-order-done" style="display:none;">',
+        '      <p class="mz-order-done-title">✅ تم تسجيل طلبك</p>',
+        '      <p>🧾 رقم الطلب: <strong id="checkoutOrderRef" dir="ltr"></strong></p>',
+        '      <p class="mz-order-done-hint">ابعت الرسالة في واتساب، ولو ما انفتحش اضغط الزر تحت.</p>',
+        '      <div class="mz-order-done-actions">',
+        '        <button type="button" class="confirm-btn" id="checkoutReopenWa"><i class="fab fa-whatsapp"></i> افتح واتساب</button>',
+        '        <button type="button" class="confirm-btn mz-copy-btn" id="checkoutCopyMsg"><i class="fas fa-copy"></i> نسخ الرسالة</button>',
+        '      </div>',
+        '    </div>',
+        '    <div id="checkoutUnconfirmed" class="order-summary mz-order-unconfirmed" style="display:none;">',
+        '      <p class="mz-order-done-title">⚠️ ما قدرناش نأكد رقم الطلب</p>',
+        '      <p class="mz-order-done-hint">النت ضعيف أو السيرفر تأخر. عاود اضغط «تأكيد» بعد شوية (طلبك ما يتكررش)، ولا كمّل في واتساب مباشرة.</p>',
+        '      <div class="mz-order-done-actions">',
+        '        <button type="button" class="confirm-btn" id="checkoutUnconfirmedWa"><i class="fab fa-whatsapp"></i> كمّل في واتساب</button>',
+        '      </div>',
         '    </div>',
         '    <div id="loggedInUserInfo" class="order-summary" style="display:none;">',
         '      <p>👤 الاسم: <strong id="checkoutUserName"></strong></p>',
@@ -5840,6 +5864,17 @@ function renderProducts(categoryKey, containerId, categoryLabel) {
     container.innerHTML = html;
 }
 
+/** روابط تطبيقات الميزو الرسمية (آخر إصدار عام دائماً) — نفس صندوق التثبيت في الرئيسية. */
+var MZ_APP_DOWNLOADS = {
+    android: 'https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.apk',
+    windows: 'https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe'
+};
+
+/** روابط التحميل اللي تنعرض للعميل: روابط ويب بس (http/https)، أي نوع ثاني ما يتعرضش. */
+function safeWebLink(u) {
+    return typeof u === 'string' && /^https?:\/\/\S+$/i.test(u.trim()); // الرموز يحميها escEdit عند العرض
+}
+
 /** بطاقة تعديل منتج في القوائم: الاسم والشعار والحفظ والحذف والترتيب. */
 function editProductCardHtml(item, categoryKey, detailPageName, namePlaceholder) {
     var id = escEdit(item.id);
@@ -5872,10 +5907,10 @@ function renderIptvList(containerId) {
             html += editProductCardHtml(server, 'iptv', 'server-details.html', 'اسم السيرفر');
         } else {
             html += '\
-            <a href="server-details.html?id=' + server.id + '" class="product-card iptv-logo-card">\
-                <img src="' + server.logo + '" alt="' + server.name + '" class="server-logo"\
-                    onerror="this.src=\'https://via.placeholder.com/100x100/141820/4caf50?text=TV\'">\
-                <h3>' + server.name + '</h3>\
+            <a href="server-details.html?id=' + encodeURIComponent(server.id) + '" class="product-card iptv-logo-card">\
+                <img src="' + escEdit(server.logo) + '" alt="' + escEdit(server.name) + '" class="server-logo"\
+                    onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
+                <h3>' + escEdit(server.name) + '</h3>\
             </a>';
         }
     });
@@ -5900,10 +5935,10 @@ function renderLogoList(categoryKey, containerId, detailPageName) {
             html += editProductCardHtml(item, categoryKey, detailPageName, 'الاسم');
         } else {
             html += '\
-            <a href="' + detailPageName + '?id=' + item.id + '" class="product-card iptv-logo-card">\
-                <img src="' + item.logo + '" alt="' + item.name + '" class="server-logo"\
-                    onerror="this.src=\'https://via.placeholder.com/100x100/141820/4caf50?text=App\'">\
-                <h3>' + item.name + '</h3>\
+            <a href="' + detailPageName + '?id=' + encodeURIComponent(item.id) + '" class="product-card iptv-logo-card">\
+                <img src="' + escEdit(item.logo) + '" alt="' + escEdit(item.name) + '" class="server-logo"\
+                    onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
+                <h3>' + escEdit(item.name) + '</h3>\
             </a>';
         }
     });
@@ -5925,8 +5960,35 @@ function renderDetails(categoryKey) {
     var itemId = urlParams.get('id');
     if (!itemId) return;
 
-    var item = siteData[categoryKey].find(function (i) { return i.id === itemId; });
-    if (!item) return;
+    var item = (siteData[categoryKey] || []).find(function (i) { return i.id === itemId; });
+    if (!item) {
+        // المنتج انحذف أو انخفى والصفحة مفتوحة: ما نخلوش أسعار وزر شراء قديم
+        if (typeof isDataLoadedFromFirestore !== 'undefined' && isDataLoadedFromFirestore) {
+            var goneTitle = document.getElementById('detail-title-text') || document.getElementById('server-title-text');
+            if (goneTitle) goneTitle.innerText = 'هذا المنتج غير متوفر حالياً';
+            var gonePlans = document.getElementById('plans-container');
+            if (gonePlans) gonePlans.innerHTML = '';
+            var goneApps = document.getElementById('apps-grid-container');
+            var goneSection = goneApps && goneApps.closest('.apps-section');
+            if (goneSection) goneSection.style.display = 'none';
+            // نافذة الشراء المفتوحة وأي شراء/تجربة معلّقة بعد الدخول تخص المنتج هذا: تتلغى
+            var openCheckout = document.getElementById('checkoutModal');
+            if (openCheckout && openCheckout.style.display === 'flex') {
+                closeModal();
+                if (typeof showToast === 'function') showToast('هذا المنتج غير متوفر حالياً', 'info');
+            }
+            pendingPurchase = null;
+            pendingTrial = null;
+            var goneTrial = document.getElementById('trial-btn');
+            if (goneTrial) {
+                goneTrial.onclick = null;
+                goneTrial.disabled = true;
+                var goneTrialBox = goneTrial.closest('.trial-section');
+                if (goneTrialBox) goneTrialBox.style.display = 'none';
+            }
+        }
+        return;
+    }
 
     // تحديد العنوان حسب نوع التصنيف
     var titlePrefix = (categoryKey === 'iptv') ? 'تفاصيل ' :
@@ -5937,7 +5999,8 @@ function renderDetails(categoryKey) {
 
     if (titleEl) titleEl.innerText = titlePrefix + item.name;
     if (logoEl) {
-        logoEl.src = item.logo;
+        logoEl.onerror = function () { this.onerror = null; this.src = 'photo/logo.png'; };
+        logoEl.src = item.logo || 'photo/logo.png';
         logoEl.alt = item.name;
     }
 
@@ -6012,6 +6075,7 @@ function renderDetails(categoryKey) {
                 <!-- Android -->
                 <div class="edit-app-container" id="edit-app-android-container-${item.id}">
                     <h5><i class="fab fa-android" style="color: #a4c639;"></i> تطبيقات Android</h5>
+                    <p class="mz-own-app-note">العميل يشوف هنا ديما «تحميل مشغل الميزو (APK)»، الروابط تحت محفوظة بس ما تتعرضش.</p>
                     ${renderAppRows(androidApps)}
                     <button type="button" class="admin-add-app-btn" onclick="addAppRow('${item.id}', 'android')"><i class="fas fa-plus"></i> إضافة تطبيق</button>
                 </div>
@@ -6026,6 +6090,7 @@ function renderDetails(categoryKey) {
                 <!-- Windows -->
                 <div class="edit-app-container" id="edit-app-windows-container-${item.id}">
                     <h5><i class="fab fa-windows" style="color: #00a4ef;"></i> تطبيقات Windows</h5>
+                    <p class="mz-own-app-note">العميل يشوف هنا ديما «تحميل برنامج الميزو للكمبيوتر (EXE)»، الروابط تحت محفوظة بس ما تتعرضش.</p>
                     ${renderAppRows(windowsApps)}
                     <button type="button" class="admin-add-app-btn" onclick="addAppRow('${item.id}', 'windows')"><i class="fas fa-plus"></i> إضافة تطبيق</button>
                 </div>
@@ -6033,6 +6098,7 @@ function renderDetails(categoryKey) {
                 <!-- Smart (Downloader) -->
                 <div class="edit-app-container" id="edit-app-smart-codes-${item.id}">
                     <h5><i class="fas fa-tv" style="color: #ff9800;"></i> تطبيقات الشاشات (Smart)</h5>
+                    <p class="mz-own-app-note">ما تتعرضش للزبون (الكل ينزلو مشغل الميزو)، الرابط والأكواد تحت محفوظة بس.</p>
                     <div style="margin-bottom: 15px;">
                         <label style="color:var(--text-secondary); font-size:12px; margin-bottom: 5px; display: block;">رابط تطبيق Downloader الأساسي:</label>
                         <input type="text" id="edit-app-smart-link-${item.id}" class="edit-input" value="${escEdit(smartLink)}" placeholder="رابط Downloader">
@@ -6057,17 +6123,17 @@ function renderDetails(categoryKey) {
         plansHtml += '<button class="admin-action-btn admin-save-btn" style="width:100%; padding:12px; font-size: 16px;" onclick="saveProductDetails(\'' + item.id + '\', \'' + categoryKey + '\')"><i class="fas fa-save"></i> حفظ جميع التحديثات</button>';
         plansHtml += '</div>';
     } else {
-        item.plans.forEach(function (plan) {
+        (item.plans || []).forEach(function (plan) {
             let badgeHtml = '';
             // تمت إزالة شارة الأكثر طلباً بناءً على طلب العميل
 
             plansHtml += `
             <div class="product-card plan-card" style="position: relative;">
                 ${badgeHtml}
-                <h3 class="plan-duration">${plan.duration}</h3>
-                <p class="plan-price">${plan.price}</p>
-                <input type="hidden" value="${plan.duration} - ${plan.price}">
-                <button class="buy-btn" onclick="openModal('${item.name}', this, '${categoryKey}')">
+                <h3 class="plan-duration">${escEdit(plan.duration)}</h3>
+                <p class="plan-price">${escEdit(plan.price)}</p>
+                <input type="hidden" value="${escEdit(plan.duration + ' - ' + plan.price)}">
+                <button class="buy-btn" data-product="${escEdit(item.name)}" data-pid="${escEdit(item.id)}" data-dur="${escEdit(plan.duration)}" onclick="openModal(this.dataset.product, this, '${categoryKey}')">
                     <i class="fas fa-shopping-cart"></i> شراء الآن
                 </button>
             </div>`;
@@ -6078,43 +6144,38 @@ function renderDetails(categoryKey) {
     if (plansContainer) renderKeepingEdits(plansContainer, plansHtml);
 
     // روابط تحميل التطبيقات (لسيرفرات IPTV فقط)
-    if (!isEditMode && categoryKey === 'iptv' && item.apps) {
+    if (!isEditMode && categoryKey === 'iptv') {
         var appsContainer = document.getElementById('apps-grid-container');
         if (appsContainer) {
             let appsHtml = '';
 
+            const itemApps = item.apps || {};
             const getAppList = (os) => {
-                if (!item.apps[os]) return [];
-                if (typeof item.apps[os] === 'string') return [{ name: "تحميل التطبيق", link: item.apps[os] }];
-                return Array.isArray(item.apps[os]) ? item.apps[os] : [];
+                if (!itemApps[os]) return [];
+                if (typeof itemApps[os] === 'string') return [{ name: "تحميل التطبيق", link: itemApps[os] }];
+                return Array.isArray(itemApps[os]) ? itemApps[os] : [];
             };
 
-            const androidApps = getAppList('android');
-            if (androidApps.length > 0) {
-                let btnsHtml = '';
-                androidApps.forEach(app => {
-                    if (app.link) {
-                        btnsHtml += `<a href="${app.link}" target="_blank" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">${app.name || 'تحميل التطبيق'}</a>`;
-                    }
-                });
-                if (btnsHtml) {
-                    appsHtml += `
-                    <div class="app-card">
+            // أندرويد (نقال أو شاشة أو بوكس): ديما مشغل الميزو بدل برنامج السيرفر — قرار المالك.
+            // التنزيل يتبع الخانة اللي ضغط عليها العميل، مش الجهاز اللي فاتح منه.
+            appsHtml += `
+                    <div class="app-card mz-own-app">
                         <h4><i class="fab fa-android" style="color: #3DDC84; margin-left: 8px;"></i> تطبيقات Android</h4>
-                        ${btnsHtml}
+                        <a href="${MZ_APP_DOWNLOADS.android}" download="ALmEz0.apk" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل مشغل الميزو (APK)</a>
+                        <p class="mz-own-app-note">للهواتف والشاشات والتي في بوكس والريسيفرات (الأندرويد)</p>
                     </div>`;
-                }
-            }
 
             const iosApps = getAppList('ios');
+            let iosShown = false;
             if (iosApps.length > 0) {
                 let btnsHtml = '';
                 iosApps.forEach(app => {
-                    if (app.link) {
-                        btnsHtml += `<a href="${app.link}" target="_blank" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">${app.name || 'تحميل التطبيق'}</a>`;
+                    if (safeWebLink(app.link)) {
+                        btnsHtml += `<a href="${escEdit(app.link)}" target="_blank" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">${escEdit(app.name || 'تحميل التطبيق')}</a>`;
                     }
                 });
                 if (btnsHtml) {
+                    iosShown = true;
                     appsHtml += `
                     <div class="app-card">
                         <h4><i class="fab fa-apple" style="margin-left: 8px;"></i> تطبيقات iOS / Apple</h4>
@@ -6123,53 +6184,16 @@ function renderDetails(categoryKey) {
                 }
             }
 
-            const windowsApps = getAppList('windows');
-            if (windowsApps.length > 0) {
-                let btnsHtml = '';
-                windowsApps.forEach(app => {
-                    if (app.link) {
-                        btnsHtml += `<a href="${app.link}" target="_blank" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">${app.name || 'تحميل التطبيق'}</a>`;
-                    }
-                });
-                if (btnsHtml) {
-                    appsHtml += `
-                    <div class="app-card">
+            // ويندوز: ديما برنامج الميزو للكمبيوتر، حتى لو العميل فاتح من النقال.
+            // مع بطاقة الآيفون (3 بطاقات) تنزل وحدها في سطر تحت وفي النص (طلب المالك 2026-12-22)
+            appsHtml += `
+                    <div class="app-card mz-own-app${iosShown ? ' mz-app-center' : ''}">
                         <h4><i class="fab fa-windows" style="color: #00a8e8; margin-left: 8px;"></i> تطبيقات Windows</h4>
-                        ${btnsHtml}
+                        <a href="${MZ_APP_DOWNLOADS.windows}" download="ALmEz0.exe" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل برنامج الميزو للكمبيوتر (EXE)</a>
                     </div>`;
-                }
-            }
 
-            let smartCodes = [];
-            let smartLinkHtml = '';
-            if (item.apps.smart) {
-                smartCodes = item.apps.smart.codes || [];
-                if (item.apps.smart.link) {
-                    smartLinkHtml = `<a href="${item.apps.smart.link}" target="_blank" rel="noopener" class="app-link-btn" style="margin-bottom: 12px; background: #ff9800; color: #fff;">تحميل تطبيق Downloader</a>`;
-                }
-            } else if (item.apps.downloader) {
-                smartCodes = [{ name: "التحميل المباشر", code: item.apps.downloader }];
-            }
-
-            if (smartCodes.length > 0 || smartLinkHtml !== '') {
-                let codesHtml = '';
-                smartCodes.forEach(codeObj => {
-                    if (codeObj.code) {
-                        codesHtml += `
-                        <div style="margin-bottom: 8px;">
-                            <p style="margin-bottom: 4px; font-size: 0.9rem;">${codeObj.name || 'كود التحميل'}:</p>
-                            <span class="dl-code-box">${codeObj.code}</span>
-                        </div>`;
-                    }
-                });
-
-                appsHtml += `
-                <div class="app-card">
-                    <h4><i class="fas fa-tv" style="color: #ff9800; margin-left: 8px;"></i> تطبيقات شاشات السمارت</h4>
-                    ${smartLinkHtml}
-                    ${codesHtml}
-                </div>`;
-            }
+            // بطاقة «تطبيقات شاشات السمارت» (Downloader + أكواد) اتشالت من صفحة الزبون (قرار المالك 2026-12-22):
+            // الكل ينزلو مشغل الميزو من بطاقة Android فوق. الروابط والأكواد تقعد محفوظة في المنتج بس ما تتعرضش.
 
             // إخفاء قسم التطبيقات بالكامل إذا لم تكن هناك أي بطاقات
             const appsSection = appsContainer.closest('.apps-section');
@@ -6205,6 +6229,9 @@ function renderDetails(categoryKey) {
     // زر طلب التجربة
     var trialBtn = document.getElementById('trial-btn');
     if (trialBtn) {
+        trialBtn.disabled = false;
+        var trialBox = trialBtn.closest('.trial-section');
+        if (trialBox) trialBox.style.display = '';
         trialBtn.onclick = function () {
             requestTrial(item.name, categoryKey);
         };
@@ -6226,50 +6253,57 @@ function updatePaymentMethodsOptions(isVip) {
     var hiddenInput = document.getElementById('paymentMethod');
     if (!wrapper || !hiddenInput) return;
 
-    var options = [];
-    if (isVip) {
-        options = [
-            { value: "سداد", text: "خدمة سداد", icon: "photo/sadad-icon.png" },
-            { value: "وان باي (OnePay)", text: "وان باي (OnePay)", icon: "photo/onepay-icon.png" },
-            { value: "لي باي (LYPay)", text: "لي باي (LYPay)", icon: "photo/lypay-icon.png" },
-            { value: "USDT", text: "الدفع بواسطة USDT", icon: "photo/usdt-icon.png" }
-        ];
-    } else {
-        options = [
-            { value: "تحويل رصيد / كروت", text: "تحويل رصيد أو كروت (ليبيانا / المدار)", icon: "photo/lib_mad-icon.png" },
-            { value: "سداد", text: "خدمة سداد", icon: "photo/sadad-icon.png" },
-            { value: "وان باي (OnePay)", text: "وان باي (OnePay)", icon: "photo/onepay-icon.png" },
-            { value: "لي باي (LYPay)", text: "لي باي (LYPay)", icon: "photo/lypay-icon.png" },
-            { value: "USDT", text: "الدفع بواسطة USDT", icon: "photo/usdt-icon.png" }
-        ];
-    }
+    // الطرق الخمس ثابتة كما يراها الزبون (قرار المالك)، و VIP يخفي «تحويل رصيد / كروت»
+    var options = MZ_PAY_METHODS.filter(function (m) { return !isVip || m.key !== 'cards'; });
 
     hiddenInput.value = "";
 
-    var html = '<div class="custom-select-trigger" onclick="toggleCustomSelect(event)">';
+    var html = '<div class="custom-select-trigger" tabindex="0" role="button" onclick="toggleCustomSelect(event)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();toggleCustomSelect(event);}">';
     html += '<div style="display:flex; align-items:center; flex:1;"><span>اختر طريقة الدفع من القائمة...</span></div>';
     html += '<i class="fas fa-chevron-down" style="font-size: 0.8rem; opacity: 0.7;"></i></div>';
     html += '<div class="custom-select-options" id="customSelectOptions" style="display:none;">';
 
     options.forEach(function (opt) {
-        html += '<div class="custom-select-option" onclick="selectPaymentMethod(\'' + opt.value + '\', \'' + opt.text + '\', \'' + opt.icon + '\')">';
-        html += '<img src="' + opt.icon + '" class="payment-icon"> ' + opt.text;
+        html += '<div class="custom-select-option" tabindex="0" role="button" data-method="' + opt.key + '" onclick="selectPaymentMethod(\'' + opt.value + '\', \'' + opt.text + '\', \'' + opt.icon + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}">';
+        html += '<img src="' + opt.icon + '" class="payment-icon"> ' + opt.text + '<span class="mz-opt-price"></span>';
         html += '</div>';
     });
     html += '</div>';
 
     wrapper.innerHTML = html;
+    mzRefreshMethodPrices();
+}
+
+// قائمة طرق الدفع تفتح لفوق الخانة عشان الطرق كلها تبان قدام الزبون (طلب المالك 2026-12-22).
+// لو ما فيش مكان فوق (شاشة قصيرة) تفتح لتحت والنافذة تنزل لين تبان كاملة.
+function mzPlaceSelectOptions(opts) {
+    opts.classList.remove('mz-open-up');
+    var trigger = opts.parentNode && opts.parentNode.querySelector('.custom-select-trigger');
+    if (!trigger) return;
+    var h = opts.offsetHeight;
+    var top = trigger.getBoundingClientRect().top;
+    var box = opts.closest ? opts.closest('.modal-content') : null;
+    var limit = box ? Math.max(box.getBoundingClientRect().top, 0) : 0;
+    if (top - limit >= h + 8) { opts.classList.add('mz-open-up'); return; }
+    try { opts.scrollIntoView({ block: 'nearest' }); } catch (err) { }
 }
 
 window.toggleCustomSelect = function (e) {
     e.stopPropagation();
+    if (window.mzCheckout && window.mzCheckout.busy) return;   // الطلب يتسجل توا: الطريقة مقفولة
     var opts = document.getElementById('customSelectOptions');
     if (opts) {
         opts.style.display = opts.style.display === 'none' ? 'block' : 'none';
+        if (opts.style.display === 'block') mzPlaceSelectOptions(opts);
+        if (opts.style.display === 'block' && e.type === 'keydown') {
+            var first = opts.querySelector('.custom-select-option');
+            if (first) first.focus();
+        }
     }
 };
 
 window.selectPaymentMethod = function (val, text, icon) {
+    if (window.mzCheckout && window.mzCheckout.busy) return;   // الطلب يتسجل توا: الطريقة مقفولة
     var hiddenInput = document.getElementById('paymentMethod');
     if (hiddenInput) hiddenInput.value = val;
     var trigger = document.querySelector('.custom-select-trigger');
@@ -6280,7 +6314,187 @@ window.selectPaymentMethod = function (val, text, icon) {
     if (opts) {
         opts.style.display = 'none';
     }
+    mzRefreshMethodPrices();
 };
+
+// =============================================
+// الطلب برقم وسعر من السيرفر (المرحلة 1 من خطة صفحات البيع)
+// =============================================
+// السعر الأساسي = نص السعر في المنتج (نفس اللي يكتبه المدير والاستوديو). فرق كل طريقة دفع في
+// product_pricing/{رقم المنتج}. السيرفر (createOrder) يحسب السعر من جديد ولا يثق في الجهاز؛ هنا للعرض فقط.
+var MZ_PAY_METHODS = [
+    { key: 'cards', value: "تحويل رصيد / كروت", text: "تحويل رصيد أو كروت (ليبيانا / المدار)", icon: "photo/lib_mad-icon.png" },
+    { key: 'sadad', value: "سداد", text: "خدمة سداد", icon: "photo/sadad-icon.png" },
+    { key: 'onepay', value: "وان باي (OnePay)", text: "وان باي (OnePay)", icon: "photo/onepay-icon.png" },
+    { key: 'lypay', value: "لي باي (LYPay)", text: "لي باي (LYPay)", icon: "photo/lypay-icon.png" },
+    { key: 'usdt', value: "USDT", text: "الدفع بواسطة USDT", icon: "photo/usdt-icon.png" }
+];
+window.MZ_PAY_METHODS = MZ_PAY_METHODS;
+window.mzCheckout = null;
+
+function mzMethodKey(label) {
+    for (var i = 0; i < MZ_PAY_METHODS.length; i++) if (MZ_PAY_METHODS[i].value === label) return MZ_PAY_METHODS[i].key;
+    return '';
+}
+
+function mzNewOrderKey() {
+    var a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+}
+
+/**
+ * مفتاح منع التكرار لكل (منتج + مدة + طريقة): يبقى محفوظ في الجلسة لين يتأكد الطلب، فلو النت قطع
+ * والزبون حدّث الصفحة وعاود، السيرفر يرجّع نفس الطلب بدل ما يسجل واحد جديد.
+ */
+var mzOrderKeysMem = {};   // التخزين مقفول في المتصفح: المفتاح يبقى في الصفحة (حتى لو تسكّرت النافذة وانفتحت)
+function mzOrderKeyName(ck, methodKey) { return 'mzOrderKey|' + ck.productId + '|' + ck.planDuration + '|' + methodKey; }
+/** المفتاح المحفوظ لمحاولة ما انحسمتش (أو '' لو ما فيش) — بدون ما ينشئ واحد جديد. */
+function mzOrderKeyPeek(ck, methodKey) {
+    var name = mzOrderKeyName(ck, methodKey), k = '';
+    try { k = sessionStorage.getItem(name) || ''; } catch (e) { }
+    if (!/^[a-f0-9]{24}$/.test(k)) k = mzOrderKeysMem[name] || '';
+    return /^[a-f0-9]{24}$/.test(k) ? k : '';
+}
+function mzOrderKeyFor(ck, methodKey) {
+    var name = mzOrderKeyName(ck, methodKey);
+    var k = mzOrderKeyPeek(ck, methodKey) || mzNewOrderKey();
+    mzOrderKeysMem[name] = k;
+    try { sessionStorage.setItem(name, k); } catch (e) { }
+    return k;
+}
+function mzOrderKeyDone(ck, methodKey) {
+    var name = mzOrderKeyName(ck, methodKey);
+    delete mzOrderKeysMem[name];
+    try { sessionStorage.removeItem(name); } catch (e) { }
+}
+
+function mzFindProductPlan(productId, planDuration) {
+    if (!productId || typeof siteData === 'undefined' || !siteData) return null;
+    var cats = Object.keys(siteData);
+    for (var i = 0; i < cats.length; i++) {
+        var list = siteData[cats[i]] || [];
+        for (var j = 0; j < list.length; j++) {
+            var p = list[j];
+            if (!p || p.id !== productId) continue;
+            var same = (p.plans || []).filter(function (x) { return x && String(x.duration || '').trim() === String(planDuration || '').trim(); });
+            return same.length === 1 ? { product: p, plan: same[0] } : null;
+        }
+    }
+    return null;
+}
+
+/**
+ * سعر الطريقة للعرض — نفس حساب السيرفر (computePrice) بالضبط: بالقروش، والفرق يتطبق بس لو المدة
+ * واضحة ومش مكررة في المنتج، والناتج ≤ 0 أو فوق 100000 = null («يحتاج تأكيد»). لو السيرفر رجّع سعر
+ * جديد لطريقة (priceChanged)، هذاك هو اللي ينعرض وينبعت.
+ */
+function mzMethodPrice(ck, methodKey) {
+    if (!ck) return null;
+    if (ck.override && Object.prototype.hasOwnProperty.call(ck.override, methodKey)) return ck.override[methodKey];
+    if (ck.base === null || ck.base === undefined) return null;
+    var deltaCents = 0;
+    if (ck.planKey && ck.sameKeyCount === 1) {
+        var row = ck.pricing && ck.pricing.deltas ? ck.pricing.deltas[ck.planKey] : null;
+        var raw = row ? Number(row[methodKey]) : 0;
+        if (isFinite(raw)) deltaCents = Math.round(raw * 100);
+    }
+    var cents = Math.round(ck.base * 100) + deltaCents;
+    if (cents <= 0 || cents > 10000000) return null;
+    return cents / 100;
+}
+function mzPriceText(v) { return v !== null && v !== undefined ? v + ' د.ل' : 'السعر يحتاج تأكيد'; }
+
+function mzRefreshMethodPrices() {
+    var ck = window.mzCheckout;
+    var hasDelta = false;
+    document.querySelectorAll('#customSelectOptions .custom-select-option').forEach(function (el) {
+        var span = el.querySelector('.mz-opt-price');
+        if (!span) return;
+        var v = mzMethodPrice(ck, el.getAttribute('data-method'));
+        if (ck && v !== ck.base) hasDelta = true;
+        span.textContent = ' — ' + mzPriceText(v);
+    });
+    // الأسعار جنب الطرق تبان بس لو في طريقة سعرها مختلف (غير هكي نفس الشكل القديم)
+    document.querySelectorAll('#customSelectOptions .mz-opt-price').forEach(function (s) { s.style.display = hasDelta ? '' : 'none'; });
+    // القائمة مفتوحة والأسعار وصلت توا: طولها تبدّل، نعاودو نحسبو وين تفتح
+    var openOpts = document.getElementById('customSelectOptions');
+    if (openOpts && openOpts.style.display === 'block') mzPlaceSelectOptions(openOpts);
+    var row = document.getElementById('modalMethodPriceRow');
+    var out = document.getElementById('modalMethodPrice');
+    var label = (document.getElementById('paymentMethod') || {}).value || '';
+    var v = mzMethodPrice(ck, mzMethodKey(label));
+    if (row && out) {
+        // السعر اللي يبان هنا (أو في سطر المدة لو كل الطرق نفس السعر) هو اللي ينبعت للسيرفر
+        if (label && ck && ck.productId && (hasDelta || v === null || ck.forceRow)) { out.textContent = mzPriceText(v); row.style.display = ''; }
+        else row.style.display = 'none';
+    }
+}
+
+// 'on' / 'off' / 'unknown'. قراءة فاشلة = 'unknown' (مش «مطفي»): نجربوا السيرفر نفسه، وهو يقول لو
+// الخدمة مطفية — ومحاولة سابقة ما تأكدتش ترجع بنفس المفتاح، فما يتبعتش تنبيه ثاني للمدير.
+var mzOrdersFlagCache = { at: 0, state: 'unknown' };
+function mzOrdersState() {
+    if (mzOrdersFlagCache.state !== 'unknown' && Date.now() - mzOrdersFlagCache.at < 60000) return Promise.resolve(mzOrdersFlagCache.state);
+    if (typeof db === 'undefined' || !db) return Promise.resolve('unknown');
+    return db.collection('systemSettings').doc('orders').get().then(function (s) {
+        mzOrdersFlagCache = { at: Date.now(), state: (s.exists && s.data() && s.data().enabled === true) ? 'on' : 'off' };
+        return mzOrdersFlagCache.state;
+    }).catch(function () { return 'unknown'; });
+}
+function mzOrdersEnabled() { return mzOrdersState().then(function (st) { return st === 'on'; }); }
+
+function mzLoadCheckoutPricing(ck) {
+    if (!ck || !ck.productId || typeof db === 'undefined' || !db) return;
+    db.collection('product_pricing').doc(ck.productId).get().then(function (s) {
+        if (window.mzCheckout !== ck) return;
+        ck.pricing = s.exists ? (s.data() || null) : null;
+        mzRefreshMethodPrices();
+    }).catch(function () { /* بدون فروقات: السعر الأساسي لكل الطرق */ });
+    mzOrdersState();
+}
+
+/** يفتح نافذة الشراء لمنتج ومدة (من زر الشراء، أو بعد الدخول/التسجيل لطلب معلّق). */
+function mzShowCheckout(p) {
+    currentProduct = p.product;
+    currentDuration = p.duration;
+    var found = mzFindProductPlan(p.productId, p.planDuration);
+    // نص المدة/السعر من بيانات الموقع الحالية: السعر ممكن تبدّل أثناء تسجيل الدخول
+    if (found) currentDuration = found.plan.duration + ' - ' + found.plan.price;
+    var foundKey = found && typeof _planDurationKey === 'function' ? _planDurationKey(found.plan.duration) : '';
+    var ck = {
+        productId: found ? p.productId : '',
+        planDuration: found ? found.plan.duration : '',
+        planKey: foundKey,
+        sameKeyCount: foundKey ? (found.product.plans || []).filter(function (x) { return x && _planDurationKey(x.duration) === foundKey; }).length : 0,
+        base: found && typeof _planPriceNumber === 'function' ? _planPriceNumber(found.plan.price) : null,
+        override: {},
+        isVip: !!p.isVip,
+        product: p.product,
+        duration: p.duration,
+        pricing: null,
+        done: null
+    };
+    window.mzCheckout = ck;
+    updatePaymentMethodsOptions(p.isVip);
+
+    var user = getCurrentUser() || {};
+    document.getElementById('modalProductName').innerText = currentProduct;
+    document.getElementById('modalProductDuration').innerText = currentDuration;
+    document.getElementById('checkoutUserName').innerText = (user.firstName || '') + ' ' + (user.lastName || '');
+    document.getElementById('checkoutUserPhone').innerText = user.phone || '';
+    document.getElementById('loggedInUserInfo').style.display = 'block';
+    var doneBox = document.getElementById('checkoutOrderDone');
+    if (doneBox) doneBox.style.display = 'none';
+    var unBox = document.getElementById('checkoutUnconfirmed');
+    if (unBox) unBox.style.display = 'none';
+    var confirmBtn = document.getElementById('confirmOrderBtn');
+    if (confirmBtn) confirmBtn.style.display = '';
+    var methodGroup = document.getElementById('paymentMethodWrapper');
+    if (methodGroup && methodGroup.parentElement) methodGroup.parentElement.style.display = '';
+    document.getElementById('checkoutModal').style.display = 'flex';
+    mzLoadCheckoutPricing(ck);
+}
 
 /**
  * فتح نافذة الشراء
@@ -6301,6 +6515,13 @@ function openModal(productName, btnElement, categoryKey) {
         (window.location.pathname.indexOf('vip') !== -1) ||
         (productName && (productName.toLowerCase().indexOf('vip') !== -1 || productName.indexOf('مانجو') !== -1 || productName.toLowerCase().indexOf('mango') !== -1));
 
+    // رقم المنتج والمدة منفصلين (للطلب برقم من السيرفر)
+    var ds = btnElement && btnElement.dataset ? btnElement.dataset : {};
+    var purchase = {
+        product: currentProduct, duration: currentDuration, isVip: isVip,
+        productId: ds.pid || '', planDuration: ds.dur || ''
+    };
+
     // تحديث خيارات طرق الدفع (استثناء الرصيد والكروت لـ VIP)
     updatePaymentMethodsOptions(isVip);
 
@@ -6318,19 +6539,11 @@ function openModal(productName, btnElement, categoryKey) {
     // === اعتراض: التحقق من تسجيل الدخول عبر Firebase Auth ===
     if (!isUserLoggedIn()) {
         // حفظ عملية الشراء المعلقة لاستكمالها بعد التسجيل
-        pendingPurchase = { product: currentProduct, duration: currentDuration, isVip: isVip };
+        pendingPurchase = purchase;
         showToast('يجب تسجيل حسابك أولاً للمتابعة بالشراء', 'info');
         openLoginModal();
         return;
     }
-
-    // المستخدم مسجّل - نقرأ بياناته من currentAuthUser (firebase-config.js)
-    var user = getCurrentUser();
-    document.getElementById('modalProductName').innerText = currentProduct;
-    document.getElementById('modalProductDuration').innerText = currentDuration;
-    document.getElementById('checkoutUserName').innerText = (user.firstName || '') + ' ' + (user.lastName || '');
-    document.getElementById('checkoutUserPhone').innerText = user.phone || '';
-    document.getElementById('loggedInUserInfo').style.display = 'block';
 
     if (typeof logActivity === 'function') {
         logActivity({
@@ -6338,11 +6551,11 @@ function openModal(productName, btnElement, categoryKey) {
             category: 'order',
             severity: 'info',
             title: 'بدء طلب شراء: ' + currentProduct,
-            details: { product: currentProduct, duration: currentDuration, isVip: isVip }
+            details: { product: currentProduct, duration: currentDuration, isVip: isVip, productId: purchase.productId }
         });
     }
 
-    document.getElementById('checkoutModal').style.display = 'flex';
+    mzShowCheckout(purchase);
 }
 
 /**
@@ -7002,20 +7215,11 @@ async function handleLogin() {
         }
         if (pendingPurchase) {
             setTimeout(function () {
-                currentProduct = pendingPurchase.product;
-                currentDuration = pendingPurchase.duration;
-                var isVip = pendingPurchase.isVip;
+                // المنتج انحذف أثناء الانتظار (renderDetails صفّر الطلب): ما نفتحوش نافذة شراء له
+                if (!pendingPurchase) return;
+                var purchase = pendingPurchase;
                 pendingPurchase = null;
-
-                updatePaymentMethodsOptions(isVip);
-
-                var user = getCurrentUser();
-                document.getElementById('modalProductName').innerText = currentProduct;
-                document.getElementById('modalProductDuration').innerText = currentDuration;
-                document.getElementById('checkoutUserName').innerText = (user.firstName || '') + ' ' + (user.lastName || '');
-                document.getElementById('checkoutUserPhone').innerText = user.phone || '';
-                document.getElementById('loggedInUserInfo').style.display = 'block';
-                document.getElementById('checkoutModal').style.display = 'flex';
+                mzShowCheckout(purchase);
             }, 1000);
         }
 
@@ -7023,6 +7227,7 @@ async function handleLogin() {
         if (pendingTrial) {
             setTimeout(function () {
                 var trial = pendingTrial;
+                if (!trial) return;
                 pendingTrial = null;
                 if (typeof requestTrial === 'function') {
                     requestTrial(trial.serverName, trial.categoryKey);
@@ -7571,20 +7776,11 @@ async function handleRegistration() {
         }
         if (pendingPurchase) {
             setTimeout(function () {
-                currentProduct = pendingPurchase.product;
-                currentDuration = pendingPurchase.duration;
-                var isVip = pendingPurchase.isVip;
+                // المنتج انحذف أثناء الانتظار (renderDetails صفّر الطلب): ما نفتحوش نافذة شراء له
+                if (!pendingPurchase) return;
+                var purchase = pendingPurchase;
                 pendingPurchase = null;
-
-                updatePaymentMethodsOptions(isVip);
-
-                var user = getCurrentUser();
-                document.getElementById('modalProductName').innerText = currentProduct;
-                document.getElementById('modalProductDuration').innerText = currentDuration;
-                document.getElementById('checkoutUserName').innerText = (user.firstName || '') + ' ' + (user.lastName || '');
-                document.getElementById('checkoutUserPhone').innerText = user.phone || '';
-                document.getElementById('loggedInUserInfo').style.display = 'block';
-                document.getElementById('checkoutModal').style.display = 'flex';
+                mzShowCheckout(purchase);
             }, 1200);
         }
 
@@ -7592,6 +7788,7 @@ async function handleRegistration() {
         if (pendingTrial) {
             setTimeout(function () {
                 var trial = pendingTrial;
+                if (!trial) return;
                 pendingTrial = null;
                 if (typeof requestTrial === 'function') {
                     requestTrial(trial.serverName, trial.categoryKey);
@@ -7815,7 +8012,54 @@ async function handleStaffRoleChange(newRole) {
 // نظام التثبيت الذكي متعدد المنصات (Smart Multi-Platform Install System)
 // يكتشف نوع جهاز الزائر: Android -> APK | Windows -> EXE | iOS -> Safari Guide
 // =========================================================================
+// زر «تنزيل البرنامج» في الشريط العلوي (2026-12-22، طلب المالك):
+// - يبان في كل صفحات الموقع (index.html مكتوب فيها، والباقي نزيدوه هنا بنفس العناصر وبنفس الترتيب)
+// - مخفي نهائياً داخل برنامج الأندرويد وبرنامج الكمبيوتر
+// - لما الزبون ينزّل الملف المناسب لجهازه من المتصفح هذا (من الزر أو من صفحة السيرفر أو نافذة المشغل)
+//   يتسجل في الجهاز، والزر ما يرجعش يبان في الصفحات الجاية
+var MZ_APP_DL_KEY = 'mz_app_downloaded_v1';
+function mzAppDlRead() {
+    try { return JSON.parse(localStorage.getItem(MZ_APP_DL_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function mzAppDlMark(kind) {
+    if (kind !== 'apk' && kind !== 'exe') return;
+    try { var d = mzAppDlRead(); d[kind] = Date.now(); localStorage.setItem(MZ_APP_DL_KEY, JSON.stringify(d)); } catch (e) { }
+}
+// أي رابط أو زر تنزيل لملفاتنا في الموقع (بطاقات صفحة السيرفر، نافذة المشغل في الرئيسية...)
+document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target.closest('a[href], #btnDownloadFromPlayerModal') : null;
+    if (!t) return;
+    if (t.id === 'btnDownloadFromPlayerModal') {
+        var ua = navigator.userAgent || '';
+        mzAppDlMark(/android/i.test(ua) ? 'apk' : (/Win/i.test(ua) || /Win/i.test(navigator.platform || '')) ? 'exe' : '');
+        return;
+    }
+    var href = t.getAttribute('href') || '';
+    if (/ALmEz0\.apk(\?|#|$)/i.test(href)) mzAppDlMark('apk');
+    else if (/ALmEz0\.exe(\?|#|$)/i.test(href)) mzAppDlMark('exe');
+}, true);
+
 (function initSmartInstallBanner() {
+    // الصفحات اللي ما فيهاش الزر مكتوب (كل صفحات الموقع غير الرئيسية): نزيدوه في الشريط العلوي
+    if (!document.getElementById('pwa-install-container')) {
+        var loginBtnEl = document.getElementById('headerLoginBtn');
+        var hdrBox = loginBtnEl && loginBtnEl.closest ? loginBtnEl.closest('header .contact-header') : null;
+        if (hdrBox) {
+            var box = document.createElement('div');
+            box.id = 'pwa-install-container';
+            box.className = 'mz-hdr-install';
+            box.innerHTML =
+                '<img src="photo/logo.ico" alt="" class="mz-hdr-install-hidden" onerror="this.onerror=null;this.src=\'photo/logo.png\'">' +
+                '<h3 class="pwa-install-title mz-hdr-install-hidden">تطبيق سيرفرات الميزو - ALmEz0</h3>' +
+                '<p class="pwa-install-desc mz-hdr-install-hidden">قم بتنزيل التطبيق للوصول السريع والمباشر</p>' +
+                '<button type="button" id="pwa-install-btn" class="mz-hdr-install-btn" title="تنزيل تطبيق سيرفرات الميزو"><i class="fas fa-download"></i><span>تنزيل التطبيق</span></button>' +
+                '<button type="button" id="pwa-close-btn" class="mz-hdr-install-hidden" tabindex="-1" aria-hidden="true"></button>';
+            hdrBox.insertBefore(box, loginBtnEl);
+            var hdrFlex = hdrBox.closest('.header-flex');
+            if (hdrFlex) hdrFlex.classList.add('mz-hdr-has-install');
+        }
+    }
+
     const installContainer = document.getElementById('pwa-install-container');
     const installBtn = document.getElementById('pwa-install-btn');
     const closeBtn = document.getElementById('pwa-close-btn');
@@ -7863,6 +8107,10 @@ async function handleStaffRoleChange(newRole) {
     }
 
     const currentPlatform = detectVisitorPlatform();
+    // نزّل ملف جهازه من المتصفح هذا قبل؟ الزر يقعد مخفي (CSS يخفيه لين نقرروا هنا، فما يرمشش)
+    const dlDone = mzAppDlRead();
+    if ((currentPlatform === 'android' && dlDone.apk) || (currentPlatform === 'windows' && dlDone.exe)) return;
+    installContainer.classList.add('mz-show');
     const titleEl = installContainer.querySelector('.pwa-install-title');
     const descEl = installContainer.querySelector('.pwa-install-desc');
 
@@ -7873,26 +8121,30 @@ async function handleStaffRoleChange(newRole) {
     };
 
     // 4. تخصيص محتوى وأزرار الصندوق فورياً حسب جهاز الزائر
+    // الزر صار في الشريط العلوي (2026-12-22): نص قصير، والوصف الكامل يبان لما الماوس يوقف عليه
     if (currentPlatform === 'android') {
         if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو للأندرويد';
         if (descEl) descEl.innerText = 'قم بتنزيل ملف (ALmEz0.apk) للوصول المباشر ومشاهدة القنوات';
-        installBtn.innerHTML = '<i class="fab fa-android"></i> تثبيت التطبيق (APK)';
+        installBtn.innerHTML = '<i class="fab fa-android"></i><span>تنزيل التطبيق</span>';
     } else if (currentPlatform === 'windows') {
         if (titleEl) titleEl.innerText = 'برنامج سيرفرات الميزو للكمبيوتر';
         if (descEl) descEl.innerText = 'قم بتنزيل مثبت الويندوز (ALmEz0.exe) لتشغيل سلس ومباشر';
-        installBtn.innerHTML = '<i class="fab fa-windows"></i> تثبيت البرنامج (EXE)';
+        installBtn.innerHTML = '<i class="fab fa-windows"></i><span>تنزيل البرنامج</span>';
     } else if (currentPlatform === 'ios') {
         if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو للايفون';
         if (descEl) descEl.innerText = 'أضف التطبيق للشاشة الرئيسية على أجهزة آبل بنقرة واحدة';
-        installBtn.innerHTML = '<i class="fab fa-apple"></i> تثبيت التطبيق (iOS)';
+        installBtn.innerHTML = '<i class="fab fa-apple"></i><span>تطبيق الآيفون</span>';
     } else {
         if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو - ALmEz0';
         if (descEl) descEl.innerText = 'قم بتنزيل التطبيق للوصول السريع والمباشر';
-        installBtn.innerHTML = '<i class="fas fa-download"></i> تثبيت التطبيق';
+        installBtn.innerHTML = '<i class="fas fa-download"></i><span>تنزيل التطبيق</span>';
     }
+    if (titleEl && descEl) installBtn.title = titleEl.innerText + ' — ' + descEl.innerText;
 
     // دالة بدء تنزيل الملف مع إشعار للمستخدم
     function triggerDownload(url, filename, message) {
+        // يتسجل هنا (مش فقط من الضغطة العامة) لأن الزر نفسه مش رابط
+        mzAppDlMark(/\.apk$/i.test(filename) ? 'apk' : /\.exe$/i.test(filename) ? 'exe' : '');
         if (typeof showToast === 'function') {
             showToast(message, 'success', 6000);
         } else if (typeof Swal !== 'undefined') {
@@ -7997,28 +8249,8 @@ async function handleStaffRoleChange(newRole) {
     installBtn.addEventListener('click', async (e) => {
         e.preventDefault();
 
-        // تنزيل البرنامج للمسجّلين فقط: تسجيل الدخول أو إنشاء حساب أولاً، ثم يبدأ التنزيل تلقائياً
-        // (نفس طريق بطاقة "مشغل الميزو": الدخول ← نافذة التنزيل ← تنزيل ملف الجهاز)
-        let loggedIn = false;
-        try {
-            if (typeof mzIsSiteLoggedIn === 'function') loggedIn = mzIsSiteLoggedIn();
-            else {
-                const cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
-                const u = cached ? JSON.parse(cached) : null;
-                loggedIn = !!(u && (u.uid || u.phone || u.name));
-            }
-        } catch (err) { loggedIn = false; }
-        if (!loggedIn) {
-            const msg = 'سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥';
-            if (typeof mzRequireLoginForPlayer === 'function') {
-                mzRequireLoginForPlayer(msg);
-            } else {
-                sessionStorage.setItem('almezo_redirect_to_player', '1');
-                if (typeof openLoginModal === 'function') openLoginModal('login');
-                showToast(msg, 'info', 6000);
-            }
-            return;
-        }
+        // تنزيل البرنامج مفتوح للكل بدون حساب (قرار المالك 2026-12-21): التسجيل إجباري داخل البرنامج
+        // نفسه أول ما يفتح (بوابة index.html)، فما يقدرش يدخل كود سيرفر بدون حساب.
 
         if (currentPlatform === 'android') {
             triggerDownload(

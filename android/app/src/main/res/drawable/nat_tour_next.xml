@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- جولة المشغل: زر «التالي» أخضر، ويضيء بإطار أبيض عند تركيز الريموت -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape>
+            <corners android:radius="12dp"/>
+            <gradient android:angle="270" android:startColor="#FF34D96F" android:endColor="#FF16A34A"/>
+            <stroke android:width="3dp" android:color="#FFFFFFFF"/>
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <corners android:radius="12dp"/>
+            <gradient android:angle="270" android:startColor="#FF34D96F" android:endColor="#FF16A34A"/>
+            <stroke android:width="3dp" android:color="#FFFFFFFF"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <corners android:radius="12dp"/>
+            <solid android:color="#FF22C55E"/>
+        </shape>
+    </item>
+</selector>

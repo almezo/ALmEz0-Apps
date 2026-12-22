@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.2.7",
+    "version": "2.2.8",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -46,6 +46,9 @@
             "index.html",
             "admin-dashboard.html",
             "admin-dashboard.js",
+            "admin-orders.js",
+            "admin-distributors.js",
+            "distributors.js",
             "company-codes.js",
             "app-details.html",
             "data.js",
@@ -72,6 +75,7 @@
             "splayer.js",
             "downloads-ui.js",
             "matches.js",
+            "player-tour.js",
             "staff.html",
             "staff.js",
             "style.css",

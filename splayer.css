@@ -9670,9 +9670,28 @@ html[data-site-performance="lite"] .tv-focused {
     transition: transform 0.15s ease, background 0.15s ease;
 }
 .vod-card .mz-cont-del:hover,
-.vod-card .mz-cont-del:focus {
+.vod-card .mz-cont-del:focus,
+.vod-card .mz-cont-del.tv-focused {
     outline: none;
     transform: scale(1.15);
     background: #ef4444;
     box-shadow: 0 0 0 3px #fff, 0 3px 12px rgba(0, 0, 0, 0.6);
 }
+/* الريموت/الكيبورد على ✕ (سهم فوق من البطاقة): دائرة بيضاء و✕ أحمر تبان من بعيد، نفس الأندرويد */
+.vod-card .mz-cont-del.tv-focused,
+body.tv-mode .vod-card .mz-cont-del:focus {
+    /* !important: قواعد .tv-focused العامة (إطار أخضر وتكبير 1.06) كلها !important */
+    outline: none !important;
+    transform: scale(1.25) !important;
+    background: #fff !important;
+    color: #dc2626 !important;
+    box-shadow: 0 0 0 3px #dc2626, 0 0 16px rgba(255, 255, 255, 0.7) !important;
+    z-index: 1001 !important;
+}
+
+/* كانت style="" داخل player.html (تحذير no-inline-styles): مخفيين لين splayer.js يظهرهم بقيمة صريحة */
+#mzExpiryBar { display: none; }
+#btnLastChannel { display: none; }
+#playingChannelEpg { display: none; color: #fbbf24; font-size: 0.8em; margin-inline-start: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55vw; }
+#tvOsdEpg { display: none; color: #fbbf24; font-size: 0.85em; margin-top: 2px; }
+.mz-tour-replay-wrap { text-align: center; }

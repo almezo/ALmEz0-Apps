@@ -565,17 +565,46 @@ public class BrowseActivity extends BaseActivity {
         else gridAdapter.notifyItemChanged(position);
     }
 
-    private void confirmRemoveFromContinue(Models.Item it) {
+    private void confirmRemoveFromContinue(Models.Item it, int focusAt) {
         Ui.confirm(this, Lang.t(this, "حذف من متابعة المشاهدة"), "«" + it.safeName() + "»",
-                Lang.t(this, "حذف"), () -> removeFromContinue(it));
+                Lang.t(this, "حذف"), () -> removeFromContinue(it, focusAt));
     }
 
     /** يحذف العمل من «متابعة المشاهدة» ويحدّث القائمة والعداد. */
     private void removeFromContinue(Models.Item it) {
+        removeFromContinue(it, -1);
+    }
+
+    /**
+     * focusAt >= 0: الحذف صار بالريموت من الـ✕، فالتركيز يمشي للبطاقة اللي جات مكان المحذوفة
+     * (أو اللي قبلها لو كانت الأخيرة)، ولو القائمة فضت يرجع لقائمة الأقسام، بدل ما يضيع.
+     */
+    private void removeFromContinue(Models.Item it, int focusAt) {
         store.removeContinueWatching(type, it.id);
         refreshSpecialCounts();
-        if ("continue".equals(activeCatId)) applyFilter();
+        if ("continue".equals(activeCatId)) {
+            applyFilter();
+            if (focusAt >= 0) {
+                if (shown.isEmpty()) {
+                    focusActiveCategory();
+                } else {
+                    int target = Math.min(focusAt, shown.size() - 1);
+                    grid.scrollToPosition(target);
+                    focusGridWhenReady(target, 0);
+                }
+            }
+        }
         toast(Lang.t(this, "تم الحذف من متابعة المشاهدة"));
+    }
+
+    /** البطاقة ما تكونش مرسومة لحظة التمرير؛ نحاول نركّز عليها في إطارات الرسم الجاية. */
+    private void focusGridWhenReady(int pos, int tries) {
+        grid.postOnAnimation(() -> {
+            if (isFinishing() || !"continue".equals(activeCatId) || !query.isEmpty() || pos >= shown.size()) return;
+            RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
+            if (vh != null && vh.itemView.isShown() && vh.itemView.requestFocus()) return;
+            if (tries < 30) focusGridWhenReady(pos, tries + 1);
+        });
     }
 
     @Override
@@ -689,6 +718,7 @@ public class BrowseActivity extends BaseActivity {
                 name = v.findViewById(R.id.poster_title);
                 rating = v.findViewById(R.id.poster_rating);
                 applyFocusScale(v, 1.06f);
+                applyFocusScale(del, 1.2f);
             }
         }
 
@@ -721,7 +751,9 @@ public class BrowseActivity extends BaseActivity {
             // «متابعة المشاهدة» (أفلام/مسلسلات، بلا بحث): ✕ مكان التقييم
             final boolean contMode = !isLive && "continue".equals(activeCatId) && query.isEmpty();
             h.del.setVisibility(contMode ? View.VISIBLE : View.GONE);
-            h.del.setOnClickListener(contMode ? v -> removeFromContinue(it) : null);
+            // الريموت يوصل للـ✕ بسهم فوق من البطاقة (Fx.move)، فيقبل التركيز في هذا القسم فقط
+            h.del.setFocusable(contMode);
+            h.del.setOnClickListener(contMode ? v -> removeFromContinue(it, v.isFocused() ? h.getBindingAdapterPosition() : -1) : null);
             if (!contMode && !isLive && it.rating > 0) {
                 h.rating.setText(Ui.ratingText(it.rating));
                 h.rating.setVisibility(View.VISIBLE);
@@ -738,13 +770,13 @@ public class BrowseActivity extends BaseActivity {
             h.itemView.setOnClickListener(v -> open(it));
             // ضغطة طويلة / زر القائمة: في «متابعة المشاهدة» تأكيد الحذف، وفي غيرها المفضلة كالعادة
             h.itemView.setOnLongClickListener(v -> {
-                if (contMode) confirmRemoveFromContinue(it);
+                if (contMode) confirmRemoveFromContinue(it, v.isFocused() ? h.getBindingAdapterPosition() : -1);
                 else toggleFavorite(it, h.getBindingAdapterPosition());
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, e) -> {
                 if (e.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_MENU) {
-                    if (contMode) confirmRemoveFromContinue(it);
+                    if (contMode) confirmRemoveFromContinue(it, h.getBindingAdapterPosition());
                     else toggleFavorite(it, h.getBindingAdapterPosition());
                     return true;
                 }

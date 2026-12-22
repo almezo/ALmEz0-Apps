@@ -249,6 +249,37 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- جولة المشغل (2026-12-22): ترجع تطلع في الرئيسية مرة ثانية (PlayerTour.requestReplay) -->
+            <LinearLayout
+                android:id="@+id/prof_replay_tour"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="22dp"
+                android:background="@drawable/nat_tour_skip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="22dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="10dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/fa_circle_info"
+                    app:tint="@color/nat_green" />
+
+                <TextView
+                    style="@style/NatText.ExtraBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="عاود جولة المشغل"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
             <!-- الفوتر الاجتماعي الأصلي -->
             <LinearLayout
                 android:layout_width="wrap_content"

@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- زر ✕ لحذف عمل من «متابعة المشاهدة»: دائرة حمراء بإطار أبيض -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="#EBDC2626" />
-    <stroke android:width="1.5dp" android:color="#D9FFFFFF" />
-</shape>
+<!-- زر ✕ لحذف عمل من «متابعة المشاهدة»: دائرة حمراء بإطار أبيض.
+     تركيز الريموت (سهم فوق من البطاقة): دائرة بيضاء بإطار أحمر و✕ أحمر (nat_cont_del_tint) باش تبان من بعيد. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFFFF" />
+            <stroke android:width="3dp" android:color="#FFDC2626" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#EBDC2626" />
+            <stroke android:width="1.5dp" android:color="#D9FFFFFF" />
+        </shape>
+    </item>
+</selector>

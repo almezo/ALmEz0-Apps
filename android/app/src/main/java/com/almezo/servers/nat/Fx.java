@@ -256,6 +256,11 @@ public final class Fx {
                 parent = parent.getParent();
             }
         }
+        // ✕ «متابعة المشاهدة»: سهم تحت يرجع لبطاقته نفسها (البطاقة تحتويه، فالبحث العادي يتخطاها)
+        if (direction == View.FOCUS_DOWN && from.getId() == R.id.poster_del) {
+            View card = cardOf(from);
+            if (card != null && card.requestFocus()) return true;
+        }
         View container = scrollParentOf(from);
         if (container != null) {
             View inside = searchIn(container, from, direction);
@@ -329,6 +334,27 @@ public final class Fx {
         return vertical ? container.canScrollVertically(d) : container.canScrollHorizontally(d);
     }
 
+    /** بطاقة الشبكة (ابن مباشر للقائمة) اللي فيها العنصر. */
+    private static View cardOf(View v) {
+        android.view.ViewParent p = v.getParent();
+        View child = v;
+        while (p instanceof View) {
+            if (p instanceof RecyclerView) return child;
+            child = (View) p;
+            p = p.getParent();
+        }
+        return null;
+    }
+
+    private static boolean isAncestor(View ancestor, View v) {
+        android.view.ViewParent p = v.getParent();
+        while (p instanceof View) {
+            if (p == ancestor) return true;
+            p = p.getParent();
+        }
+        return false;
+    }
+
     private static boolean isDashboardCard(View v) {
         int id = v.getId();
         return id == R.id.card_live || id == R.id.card_movies || id == R.id.card_series;
@@ -355,6 +381,9 @@ public final class Fx {
             View v = all.get(i);
             if (v == from || !v.isShown() || !v.isEnabled() || v.getAlpha() <= 0) continue;
             if (v.getId() == R.id.card_refresh && from.getId() != R.id.card_refresh) continue;
+            // ✕ «متابعة المشاهدة» محطة بسهم فوق من بطاقته فقط: لا يمر عليها يمين/يسار
+            // ولا من بطاقات ثانية، فالتنقل في الشبكة يبقى بضغطة وحدة لكل بطاقة
+            if (v.getId() == R.id.poster_del && !(direction == View.FOCUS_UP && isAncestor(from, v))) continue;
             Rect r = boundsOf(v);
             if (r == null || r.width() < 2 || r.height() < 2) continue;
             // العنصر الذي يحتوي المصدر (حاوية أكبر) ليس هدفاً، أما العنصر الداخلي

@@ -134,8 +134,12 @@ public final class BroadcastNotifier {
      * المحفوظة في AiClient)، وقواعد قاعدة البيانات لا تعطي أي حساب إلا إشعاراته هو.
      * بلا جلسة أو عند أي خطأ: قائمة فارغة (الصندوق يعرض العامة وحدها). من خيط خلفي فقط.
      */
+    /** آخر جلب للإشعارات الشخصية فشل (الصندوق ما يسجّلش «قريت» في الحساب وهو ناقص). */
+    static volatile boolean lastPersonalFailed = false;
+
     public static List<JSONObject> fetchPersonal(Context context, int limit) {
         List<JSONObject> out = new ArrayList<>();
+        lastPersonalFailed = false;
         try {
             String token = new AiClient(context).tokenOrEmpty();
             String uid = uidOf(token);
@@ -173,9 +177,65 @@ public final class BroadcastNotifier {
                 out.add(item);
             }
         } catch (Throwable t) {
+            lastPersonalFailed = true;
             Log.w(TAG, "personal fetch failed", t);
         }
         return out;
+    }
+
+    // ------------------------------------------------ «مقروء» صندوق الإشعارات للحساب (user_state/{uid})
+    // نفس اللي في الموقع (firebase-config.js): المقروء يتحسب للحساب مش للجهاز. من خيط خلفي فقط.
+
+    private static String docsBase() {
+        String q = queryUrl();
+        return q.endsWith(":runQuery") ? q.substring(0, q.length() - ":runQuery".length()) : q;
+    }
+
+    /** آخر وقت قرا فيه الحساب صندوقه على أي جهاز؛ -1 = ما فيش حساب أو تعذّر. */
+    static long fetchSeenAt(Context context) {
+        try {
+            String token = new AiClient(context).tokenOrEmpty();
+            String uid = uidOf(token);
+            if (uid.isEmpty()) return -1;
+            HttpURLConnection c = (HttpURLConnection) URI.create(docsBase() + "/user_state/" + uid).toURL().openConnection();
+            try {
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("Authorization", "Bearer " + token);
+                int code = c.getResponseCode();
+                if (code == 404) return 0;
+                if (code != 200) return -1;
+                try (InputStream in = c.getInputStream()) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    JSONObject f = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8)).optJSONObject("fields");
+                    return f == null ? 0 : Math.max(0, longField(f, "notifSeenAt"));
+                }
+            } finally {
+                c.disconnect();
+            }
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** يحفظ «قريت لين هنا» في الحساب. السيرفر ياخذ الأكبر (maximum) فجهاز متأخر ما يرجّعهاش لورا. */
+    static void saveSeenAt(Context context, long ts) {
+        try {
+            String token = new AiClient(context).tokenOrEmpty();
+            String uid = uidOf(token);
+            if (uid.isEmpty() || ts <= 0) return;
+            String base = docsBase();
+            String name = base.substring(base.indexOf("projects/")) + "/user_state/" + uid;
+            String body = "{\"writes\":[{\"update\":{\"name\":" + JSONObject.quote(name) + ",\"fields\":{}},"
+                    + "\"updateMask\":{\"fieldPaths\":[]},"
+                    + "\"updateTransforms\":[{\"fieldPath\":\"notifSeenAt\",\"maximum\":{\"integerValue\":\"" + ts + "\"}}]}]}";
+            post(base + ":commit", body, token);
+        } catch (Throwable t) {
+            Log.w(TAG, "save seen failed", t);
+        }
     }
 
     /** معرّف الحساب من رمز الدخول نفسه (لا من إعداد محفوظ)، فيطابق ما تفحصه قواعد قاعدة البيانات. */

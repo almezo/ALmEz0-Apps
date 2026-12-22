@@ -90,6 +90,7 @@
         // الملف الشخصي
         'الملف الشخصي': 'Profile',
         'معلومات الحساب': 'Account information',
+        'عاود جولة المشغل': 'Replay the player tour',
         'حالة الحساب': 'Account status',
         'حساب نشط': 'Active account',
         'متصل': 'Online',

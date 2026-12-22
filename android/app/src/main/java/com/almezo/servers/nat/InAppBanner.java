@@ -88,6 +88,12 @@ public final class InAppBanner {
         UI.postDelayed(() -> {
             if (title == null || title.trim().isEmpty()) return;
             final Activity a = current.get();
+            // جولة المشغل مفتوحة: المربع يستنى لين تكمل (ما يغطيش فقاعة الجولة ولا ياخذ تركيز الريموت)
+            if (a != null && !a.isFinishing() && !a.isDestroyed() && PlayerTour.isShowing(a)) {
+                if (tourQueue.size() < 5) tourQueue.add(new Object[]{title, message, image, link, notifId, android.os.SystemClock.uptimeMillis()});
+                waitForTour(a);
+                return;
+            }
             if (a == null || a.isFinishing() || a.isDestroyed()) {
                 pendingTitle = title;
                 pendingMessage = message;
@@ -104,6 +110,32 @@ public final class InAppBanner {
                 if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
             } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }
         }, 1200);
+    }
+
+    /** إشعارات وصلت والجولة مفتوحة: تطلع كلها بالترتيب بعد ما تسكّر (كل وحدة خلال دقيقتين من وصولها). */
+    private static final java.util.ArrayList<Object[]> tourQueue = new java.util.ArrayList<>();
+    private static boolean tourWaiting = false;
+
+    private static void waitForTour(final Activity a) {
+        if (tourWaiting) return;
+        tourWaiting = true;
+        UI.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (tourQueue.isEmpty()) { tourWaiting = false; return; }
+                Activity cur = current.get();
+                if (cur == null || cur.isFinishing() || cur.isDestroyed() || PlayerTour.isShowing(cur)) { UI.postDelayed(this, 1500); return; }
+                Object[] n = tourQueue.remove(0);
+                if (android.os.SystemClock.uptimeMillis() - (Long) n[5] < 120_000L) {
+                    nextImage = n[2] == null ? "" : (String) n[2];
+                    nextLink = (ContentLink) n[3];
+                    nextId = (String) n[4];
+                    show((String) n[0], (String) n[1]);
+                    UI.postDelayed(this, SHOW_MS + 1800);   // اللي بعده يستنى لين يخلص هذا
+                } else {
+                    UI.post(this);
+                }
+            }
+        }, 1500);
     }
 
     /** صوت سيرفرات الميزو مع المربع، إلا أثناء مشاهدة فيديو (لا نقاطع صوت المشاهدة). */

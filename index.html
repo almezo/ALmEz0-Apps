@@ -113,7 +113,7 @@
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="site-performance.js?v=7"></script>
-    <link rel="stylesheet" href="style.css?v=4107.0">
+    <link rel="stylesheet" href="style.css?v=4108.0">
     <!-- تنسيق غطاء الإقلاع هنا لا في سمة style على العنصر: يُقرأ قبل جسم الصفحة فيُرسم
          الغطاء مع أول بكسل كما كان، دون تنسيق مضمّن (تحذير no-inline-styles). -->
     <style>
@@ -303,13 +303,24 @@
     </script>
 
     <header>
-        <div class="container header-flex">
+        <div class="container header-flex mz-hdr-has-install">
             <a href="index.html" class="logo">
                 <img src="photo/logo.ico" alt="AlMeZ0 Logo"
                     onerror="this.onerror=null;this.src='photo/logo.png'">
                 <h1>سيرفرات الميزو - ALmEz0</h1>
             </a>
             <div class="contact-header">
+                <!-- زر تنزيل البرنامج (كان صندوق تحت البطاقات). نفس العناصر وبنفس الترتيب عشان تعديلات الاستوديو
+                     (global.install0..4) تبقى على نفس العنصر؛ الصورة والعنوان والوصف وزر الإغلاق مخفيين هنا.
+                     النص والأيقونة حسب جهاز الزائر في ui.js، ويختفي في البرامج المثبتة -->
+                <div id="pwa-install-container" class="mz-hdr-install">
+                    <img src="photo/logo.ico" alt="" class="mz-hdr-install-hidden"
+                        onerror="this.onerror=null;this.src='photo/logo.png'">
+                    <h3 class="pwa-install-title mz-hdr-install-hidden">تطبيق سيرفرات الميزو - ALmEz0</h3>
+                    <p class="pwa-install-desc mz-hdr-install-hidden">قم بتنزيل التطبيق للوصول السريع والمباشر</p>
+                    <button type="button" id="pwa-install-btn" class="mz-hdr-install-btn" title="تنزيل تطبيق سيرفرات الميزو"><i class="fas fa-download"></i><span>تنزيل التطبيق</span></button>
+                    <button type="button" id="pwa-close-btn" class="mz-hdr-install-hidden" tabindex="-1" aria-hidden="true"></button>
+                </div>
                 <button class="header-login-btn" id="headerLoginBtn" onclick="openLoginModal()">تسجيل الدخول</button>
                 <script>
                     (function () {
@@ -367,24 +378,21 @@
         </div>
     </main>
 
-    <!-- صندوق تثبيت التطبيق -->
-    <div class="container pwa-install-container-margin" id="pwa-install-container">
-        <div class="pwa-install-box-wrapper">
-            <div class="pwa-install-info-wrapper">
-                <img src="photo/logo.ico" alt="App Logo" class="pwa-install-logo"
-                    onerror="this.onerror=null;this.src='photo/logo.png'">
-                <div class="pwa-install-text-group">
-                    <h3 class="pwa-install-title">تطبيق سيرفرات الميزو - ALmEz0</h3>
-                    <p class="pwa-install-desc">قم بتنزيل التطبيق للوصول السريع والمباشر</p>
-                </div>
-            </div>
-            <div class="pwa-install-actions">
-                <!-- بلا onclick مباشر لرابط الملف: كان يُنزّل التطبيق دون تسجيل الدخول. التنزيل في ui.js بعد التحقق من الدخول -->
-                <button id="pwa-install-btn" class="pwa-install-button"><i class="fas fa-download"></i> تثبيت التطبيق</button>
-                <button id="pwa-close-btn" class="pwa-close-button" title="إغلاق" onclick="const b = document.getElementById('pwa-install-container'); if (b) b.style.display='none';"><i class="fas fa-times"></i></button>
+    <!-- موزّعو سيرفرات الميزو المعتمدون: مكتوبين هنا (يبانوا فوراً حتى بلا جافاسكربت)، والمدير يبدّلهم من لوحته (distributors.js) -->
+    <section class="container mz-dist" id="mzDistributors" aria-labelledby="mzDistTitle">
+        <div class="mz-dist-box">
+            <h2 class="mz-dist-title" id="mzDistTitle"><span class="mz-dist-check" aria-hidden="true">✔</span> موزّعو سيرفرات الميزو المعتمدون في ليبيا</h2>
+            <div class="mz-dist-list" id="mzDistList">
+                <a class="mz-dist-item" href="https://www.facebook.com/share/1A3QmCpCCQ/" target="_blank" rel="noopener noreferrer" title="المظلة"><img src="photo/distributors/umbrella.png" alt="" width="64" height="64" loading="lazy" decoding="async"><span>المظلة</span></a>
+                <a class="mz-dist-item" href="https://www.facebook.com/share/1E9cUcnkJW/" target="_blank" rel="noopener noreferrer" title="آي كارد"><img src="photo/distributors/icard.png" alt="" width="64" height="64" loading="lazy" decoding="async"><span>آي كارد</span></a>
+                <a class="mz-dist-item" href="https://www.facebook.com/share/1MtANyMV86/" target="_blank" rel="noopener noreferrer" title="أنيس"><img src="photo/distributors/anis.png" alt="" width="64" height="64" loading="lazy" decoding="async"><span>أنيس</span></a>
+                <a class="mz-dist-item" href="https://www.facebook.com/share/1PLBFCdCK3/" target="_blank" rel="noopener noreferrer" title="بوينت"><img src="photo/distributors/point.png" alt="" width="64" height="64" loading="lazy" decoding="async"><span>بوينت</span></a>
+                <a class="mz-dist-item" href="https://www.facebook.com/share/19vyFLZYjz/" target="_blank" rel="noopener noreferrer" title="بي إن بلس"><img src="photo/distributors/bnplus.png" alt="" width="64" height="64" loading="lazy" decoding="async"><span>بي إن بلس</span></a>
             </div>
         </div>
-    </div>
+    </section>
+    <script src="distributors.js?v=1.0"></script>
+
 
     <footer>
         <div class="container footer-content">
@@ -409,7 +417,7 @@
 
     <!-- Firebase SDK -->
     <!-- قبل Firebase: تعديلات الاستوديو المحفوظة تتطبق قبل ما الصفحة تظهر (منع وميض الأسماء القديمة) -->
-    <script src="studio-render.js?v=218"></script>
+    <script src="studio-render.js?v=219"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -417,12 +425,12 @@
     <!-- سكربتات الموقع -->
     <script src="screen-adapter.js?v=4071.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4116.0"></script>
-    <script src="firebase-config.js?v=4110.0"></script>
+    <script src="app-bridge.js?v=4117.0"></script>
+    <script src="firebase-config.js?v=4111.0"></script>
     <script src="validation.js?v=4078.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="ui.js?v=4112.0"></script>
-    <script src="whatsapp.js?v=4071.0"></script>
+    <script src="ui.js?v=4113.0"></script>
+    <script src="whatsapp.js?v=4072.0"></script>
     <script>
         function openPlayerExclusiveModal(autoDownload) {
             let overlay = document.getElementById('player-exclusive-overlay');
@@ -535,10 +543,7 @@
 
             setTimeout(() => overlay.classList.add('active'), 10);
 
-            // بعد تسجيل الدخول من زر المشغل يبدأ تنزيل البرنامج المناسب للجهاز تلقائياً
-            if (autoDownload && dlBtn && (isAndroid || isWindows)) {
-                setTimeout(() => dlBtn.click(), 700);
-            }
+            // التنزيل التلقائي بعد التسجيل اتلغى (2026-12-21): الزبون يضغط زر التنزيل بنفسه
         }
 
         function mzIsSiteLoggedIn() {
@@ -586,12 +591,9 @@
                 return false;
             }
 
-            // في المتصفح: تسجيل الدخول أو إنشاء حساب أولاً، ثم يبدأ تنزيل البرنامج تلقائياً
-            if (!mzIsSiteLoggedIn()) {
-                mzRequireLoginForPlayer('سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥');
-                return false;
-            }
-            openPlayerExclusiveModal(true);
+            // في المتصفح: نافذة تنزيل البرنامج مباشرة لأي زائر، بدون حساب وبدون تنزيل تلقائي.
+            // التسجيل إجباري داخل البرنامج نفسه أول ما يفتح (البوابة تحت)
+            openPlayerExclusiveModal(false);
             return false;
         }
 
@@ -619,11 +621,13 @@
                 } catch (e) { }
             }
 
-            if (isAppReq) {
-                setTimeout(function () {
-                    if (mzIsSiteLoggedIn()) openPlayerExclusiveModal(true);
-                    else mzRequireLoginForPlayer('سجّل الدخول أو أنشئ حساباً أولاً، وبعدها يبدأ تنزيل برنامج الميزو تلقائياً 📥');
-                }, 300);
+            // فتح المشغل من متصفح عادي (player.html يحوّل هنا): نافذة التنزيل مباشرة بدون حساب
+            var inBrowser = !((window.AlMeZ0App && window.AlMeZ0App.isNative) ||
+                !!(window.electronAPI && window.electronAPI.isElectron) ||
+                !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+                !!(window.AndroidNativeBridge) || window.location.protocol === 'file:');
+            if (isAppReq || (inBrowser && (isAuthReq || hasRedirect))) {
+                setTimeout(function () { openPlayerExclusiveModal(false); }, 300);
             }
             if (hasRedirect) {
                 sessionStorage.removeItem('almezo_redirect_to_player');
@@ -697,7 +701,7 @@
                 }
             })();
 
-            if (isAuthReq || hasRedirect) {
+            if (!inBrowser && !isAppReq && (isAuthReq || hasRedirect)) {
                 var isAuth = mzIsSiteLoggedIn();
 
                 if (!isAuth) {

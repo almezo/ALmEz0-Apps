@@ -62,6 +62,13 @@ public class ProfileActivity extends BaseActivity {
         if (sFb != null) sFb.setOnClickListener(v -> openUrl("https://facebook.com/ALMEZ0SERVERS"));
         if (sWa != null) sWa.setOnClickListener(v -> openUrl("https://wa.me/218945772649"));
 
+        // «عاود جولة المشغل»: نرجعو للرئيسية والجولة تبدا من أولها
+        View replay = findViewById(R.id.prof_replay_tour);
+        if (replay != null) {
+            applyFocusScale(replay, 1.06f);
+            replay.setOnClickListener(v -> { PlayerTour.requestReplay(this); finish(); });
+        }
+
         render(parse(acc.userInfoJson));
         // أول قراءة حيّة تبدأ من onResume مع حلقة التحديث، فلا حاجة لطلب إضافي هنا.
     }

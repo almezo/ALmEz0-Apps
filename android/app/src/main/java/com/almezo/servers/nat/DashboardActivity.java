@@ -466,7 +466,22 @@ public class DashboardActivity extends BaseActivity {
     /** الرجوع من لوحة المشغل: ضغطتان للخروج من البرنامج. الموقع يُفتح بزر الهوم فقط، لا بالرجوع. */
     @Override
     public void onBackPressed() {
+        if (PlayerTour.handleBack(this)) return; // الرجوع وجولة المشغل مفتوحة = تخطي
         exitOnDoubleBack();
+    }
+
+    /** جولة المشغل: تستنى شوية بعد ما الرئيسية تاخذ التركيز (بعد أي نافذة فوقها تتسكر). */
+    private final Runnable tourStart = () -> PlayerTour.maybeStart(this);
+
+    private void scheduleTour() {
+        ui.removeCallbacks(tourStart);
+        ui.postDelayed(tourStart, 1200);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) scheduleTour(); else ui.removeCallbacks(tourStart);
     }
 
     @Override
@@ -492,11 +507,13 @@ public class DashboardActivity extends BaseActivity {
         refreshMatchesBadge();
         // بعد تثبيت نسخة جديدة: «تم تحديث الميزو بنجاح» مرة واحدة، وإلا صندوق التحديث داخل المشغل
         if (!UpdateDialog.showUpdatedIfNeeded(this)) UpdateDialog.check(this);
+        scheduleTour();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        ui.removeCallbacks(tourStart);
         if (nav != null) nav.stop();
         ui.removeCallbacks(statusTicker);
     }

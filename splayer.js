@@ -402,7 +402,8 @@ function mzRenderEpg(id, data) {
         const el = document.getElementById(elId);
         if (!el) return;
         el.textContent = txt;
-        el.style.display = txt ? '' : 'none';
+        // مخفي من splayer.css (#tvOsdEpg / #playingChannelEpg)، فالإظهار لازم قيمة صريحة
+        el.style.display = txt ? 'inline' : 'none';
     });
 }
 function mzLoadEpg(id) {
@@ -6473,7 +6474,7 @@ function buildCatalogCards(view, start, end, imageObserver) {
             if (cardImg && imageObserver) imageObserver.observe(cardImg);
             card.dataset.renderIndex = String(start + index);
             // «متابعة المشاهدة» (بلا بحث): زر ✕ يحذف العمل من القائمة برغبة العميل
-            if (mzCatalogCat === 'continue' && !searchResults) {
+            if (mzCatalogCat === 'continue' && !searchResults && !searchTerm) {
                 const del = document.createElement('button');
                 del.type = 'button';
                 del.className = 'mz-cont-del';
@@ -6484,7 +6485,8 @@ function buildCatalogCards(view, start, end, imageObserver) {
                 del.addEventListener('click', (e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    removeContinueWatching(id, type);
+                    if (mzCatalogCat !== 'continue' || searchResults || searchTerm) return;
+                    removeContinueWatching(id, type, Number(card.dataset.renderIndex));
                 });
                 card.appendChild(del);
             }
@@ -6579,7 +6581,7 @@ function recordContinueWatching(id, type) {
 }
 
 /** حذف فيلم أو مسلسل من «متابعة المشاهدة» (نقطة الاستئناف تبقى: لو رجع يتفرج يكمل من مكانه). */
-function removeContinueWatching(id, type) {
+function removeContinueWatching(id, type, atIndex) {
     if (!id) return;
     id = String(id);
     const effectiveType = (type === 'movies') ? 'vod' : type;
@@ -6604,9 +6606,21 @@ function removeContinueWatching(id, type) {
         if (scroller) scroller.scrollTop = top;
         const badge = document.querySelector('#vodCategories .list-item.active .cat-count');
         if (badge) badge.innerText = currentItemsArray.length;
-        // الريموت: التركيز ينتقل لأول بطاقة باقية بدل ما يضيع
-        const first = document.querySelector('#vodGrid .vod-card');
-        if (first && document.body.classList.contains('tv-device-mode')) try { first.focus(); } catch (e) { }
+        // الريموت: التركيز ينتقل للبطاقة اللي جات مكان المحذوفة (أو اللي قبلها لو كانت الأخيرة)
+        // بدل ما يضيع، والعميل يقدر يكمل يحذف بسهم فوق ثم OK
+        if (window.__mizoKeyboardNav || document.body.classList.contains('tv-device-mode')) {
+            const n = currentItemsArray.length;
+            const i = Math.max(0, Math.min(Number.isFinite(atIndex) ? atIndex : 0, n - 1));
+            if (n && activeCatalog && !activeCatalog.nodes.has(i)) updateCatalogWindow(activeCatalog, i);
+            const card = n ? ((activeCatalog && activeCatalog.nodes.get(i)) ||
+                document.querySelector('#vodGrid .vod-card[data-render-index="' + i + '"]') ||
+                document.querySelector('#vodGrid .vod-card')) : null;
+            const target = card || document.querySelector('#vodCategories .list-item.active');
+            if (target) {
+                if (typeof window.mzTvFocus === 'function') window.mzTvFocus(target);
+                else try { target.focus(); } catch (e) { }
+            }
+        }
     }
     showToast('تم الحذف من متابعة المشاهدة', 'success');
 }
@@ -6699,6 +6713,8 @@ document.addEventListener('DOMContentLoaded', () => {
             clearTimeout(catalogSearchTimer);
             const term = searchTerm = input.value.trim().toLowerCase();
             const type = id === 'searchLiveItems' ? 'live' : currentSortContext;
+            // البحث بدا: أزرار ✕ القديمة تختفي فوراً (النتائج ترسم بعد 180ms بدونها)
+            if (term) document.querySelectorAll('#vodGrid .mz-cont-del').forEach(b => b.remove());
             if (!term) {
                 if (type === 'live') restoreLiveTitle();
                 restoreCatalog(type);
@@ -7045,7 +7061,8 @@ function initTvNavigationEngine() {
         // فحص النوافذ المنبثقة النشطة لحصر التركيز داخلها ومنع تسرب الأسهم لخلفية الشاشة
         // نافذة التنبيه/التأكيد أولاً: قد تُفتح فوق نافذة أخرى (تأكيد حذف فوق قوائم التشغيل)
         const overlays = document.querySelectorAll('.mz-dlg-overlay, #mzFeedbackModal, #almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
-        const activeModal = Array.from(overlays).reverse().find(el => !el.closest('.hidden,[hidden],[inert]') &&
+        const activeModal = Array.from(overlays).reverse().find(el => !(el.classList.contains('swal2-container') && el.querySelector('.swal2-toast')) &&
+            !el.closest('.hidden,[hidden],[inert]') &&
             el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
         let container = activeModal;
         let includeNav = false;
@@ -7140,6 +7157,9 @@ function initTvNavigationEngine() {
         } catch (e) { el.scrollIntoView(false); }
     }
 
+    // لشاشات تعيد رسم البطاقات (حذف من «متابعة المشاهدة»): تنقل إطار الريموت لبطاقة جديدة
+    window.mzTvFocus = setFocus;
+
     function clearTvFocus() {
         if (currentFocusedEl) {
             currentFocusedEl.classList.remove('tv-focused');
@@ -7149,8 +7169,13 @@ function initTvNavigationEngine() {
     }
 
     function findNextElement(direction) {
-        const focusables = getVisibleFocusables();
+        // ✕ «متابعة المشاهدة» يوصلها سهم فوق من بطاقتها فقط (محرك الشبكة)، مش البحث الهندسي العام
+        const focusables = getVisibleFocusables().filter(el => !el.classList.contains('mz-cont-del'));
         if (!focusables.length) return null;
+        if (currentFocusedEl && currentFocusedEl.classList.contains('mz-cont-del')) {
+            const card = currentFocusedEl.closest('.vod-card');
+            if (card && focusables.includes(card)) setFocus(card);
+        }
 
         if (!currentFocusedEl || !focusables.includes(currentFocusedEl)) {
             const dashCard = focusables.find(e => e.classList.contains('dash-card'));
@@ -7310,6 +7335,18 @@ function initTvNavigationEngine() {
             return;
         }
 
+        // Tab ينقل التركيز الفعلي بس؛ نلحق المحرك بيه قبل الأسهم وOK، وإلا OK يضغط العنصر القديم
+        // (مثلاً يحذف بطاقة غير اللي عليها الإطار)
+        // 23/66 أرقام أندرويد لزر الوسط؛ في الكيبورد 66 = حرف B، فما نحسبوهمش لو المفتاح حرف مكتوب
+        const isOkKey = e.key === 'Enter' || e.keyCode === 13 || e.key === 'Select' ||
+            ((e.keyCode === 23 || e.keyCode === 66) && !(e.key && e.key.length === 1));
+        const realEl = document.activeElement;
+        if ((isArrowKey || isOkKey) && !isInput && currentFocusedEl &&
+            realEl && realEl !== currentFocusedEl && realEl !== document.body &&
+            realEl.matches && realEl.matches(FOCUSABLE_SELECTOR) && getVisibleFocusables().includes(realEl)) {
+            setFocus(realEl);
+        }
+
         // Dashboard arrows use the same spatial search as the rest of the interface.
         // A hidden or fixed-position shortcut must not consume the key.
         if (isArrowKey && !isInput && !currentFocusedEl && document.activeElement &&
@@ -7317,11 +7354,31 @@ function initTvNavigationEngine() {
             setFocus(document.activeElement);
         }
 
+        // زر ✕ في «متابعة المشاهدة»: الريموت يوصله بسهم فوق من البطاقة، وسهم تحت يرجعه لها،
+        // وباقي الأسهم تكمل من البطاقة نفسها (بدون ما تمر على ✕ متاع البطاقات الثانية)
+        const contDelCard = !isInput && currentFocusedEl && isArrowKey && currentFocusedEl.classList.contains('mz-cont-del')
+            ? currentFocusedEl.closest('[data-render-index]') : null;
+        if (contDelCard && (e.key === 'ArrowDown' || e.keyCode === 40)) {
+            e.preventDefault();
+            setFocus(contDelCard);
+            return;
+        }
+        if (!contDelCard && !isInput && currentFocusedEl && isArrowKey && (e.key === 'ArrowUp' || e.keyCode === 38) &&
+            currentFocusedEl.hasAttribute('data-render-index')) {
+            const del = currentFocusedEl.querySelector(':scope > .mz-cont-del');
+            if (del && del.getClientRects().length) {
+                e.preventDefault();
+                setFocus(del);
+                return;
+            }
+        }
+        const gridFrom = contDelCard || currentFocusedEl;
+
         // Follow the actual grid, including one-column channel lists and partial final rows.
-        if (currentFocusedEl && activeCatalog && currentFocusedEl.hasAttribute('data-render-index') &&
-            activeCatalog.grid.contains(currentFocusedEl) && isArrowKey) {
+        if (!isInput && gridFrom && activeCatalog && gridFrom.hasAttribute('data-render-index') &&
+            activeCatalog.grid.contains(gridFrom) && isArrowKey) {
             const view = activeCatalog;
-            const index = Number(currentFocusedEl.dataset.renderIndex);
+            const index = Number(gridFrom.dataset.renderIndex);
             const columns = catalogColumns(view.grid);
             const rowStart = index - index % columns;
             const live = view.type === 'live';
@@ -7340,24 +7397,33 @@ function initTvNavigationEngine() {
                 }
             } else if (e.key === 'ArrowDown' || e.keyCode === 40) {
                 if (rowStart + columns < view.items.length) next = Math.min(index + columns, view.items.length - 1);
-            } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
-                if (index === rowStart) control = category();
-                else next--;
-            } else if (index - rowStart + 1 < columns && index + 1 < view.items.length) {
-                next++;
+            } else {
+                // نحو بداية الصف (جهة الأقسام): يمين في العربي، يسار في الإنجليزي
+                const ltr = getComputedStyle(view.grid).direction === 'ltr';
+                const right = e.key === 'ArrowRight' || e.keyCode === 39;
+                if (right !== ltr) {
+                    if (index === rowStart) control = category();
+                    else next--;
+                } else if (index - rowStart + 1 < columns && index + 1 < view.items.length) {
+                    next++;
+                }
             }
             e.preventDefault();
             if (control) setFocus(control);
             else if (next !== index) {
                 if (!view.nodes.has(next)) updateCatalogWindow(view, next);
                 if (view.nodes.has(next)) setFocus(view.nodes.get(next));
-            }
+            } else if (contDelCard) setFocus(contDelCard);
             return;
         }
 
         // تنقل ذكي من قائمة الأقسام إلى شبكة البطاقات (البث المباشر والأفلام والمسلسلات)
+        // الأقسام في بداية السطر: الشبكة يسارها في العربي ويمينها في الإنجليزي
+        const uiLtr = document.documentElement.dir === 'ltr' || getComputedStyle(document.body).direction === 'ltr';
+        const keyToGrid = uiLtr ? (e.key === 'ArrowRight' || e.keyCode === 39) : (e.key === 'ArrowLeft' || e.keyCode === 37);
+        const keyToCats = uiLtr ? (e.key === 'ArrowLeft' || e.keyCode === 37) : (e.key === 'ArrowRight' || e.keyCode === 39);
         if (currentFocusedEl && (currentFocusedEl.classList.contains('cat-item') || (currentFocusedEl.classList.contains('list-item') && currentFocusedEl.closest('#liveCategories, #vodCategories')))) {
-            if (e.key === 'ArrowLeft' || e.keyCode === 37) {
+            if (keyToGrid) {
                 const isLiveCat = !!currentFocusedEl.closest('#liveCategories');
                 const view = activeCatalog;
                 const firstVisible = view && view.stride ? Math.floor(view.scroller.scrollTop / view.stride) * view.columns : 0;
@@ -7370,7 +7436,7 @@ function initTvNavigationEngine() {
                 }
             }
         } else if (currentFocusedEl && (currentFocusedEl.classList.contains('list-item') || currentFocusedEl.classList.contains('vod-card') || currentFocusedEl.classList.contains('live-card')) && currentFocusedEl.closest('#liveChannels')) {
-            if (e.key === 'ArrowRight' || e.keyCode === 39) {
+            if (keyToCats) {
                 const activeCat = document.querySelector('#liveCategories .list-item.active, #liveCategories .list-item');
                 if (activeCat) {
                     e.preventDefault();
@@ -7404,7 +7470,15 @@ function initTvNavigationEngine() {
                 e.preventDefault();
                 setFocus(next);
             }
-        } else if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23 || e.keyCode === 66 || e.key === 'Select') {
+        } else if (isOkKey) {
+            // التركيز الفعلي على عنصر برّا المحرك (زر تصغير النافذة مثلاً): نخلّي المتصفح يضغطه هو،
+            // وما نضغطوش العنصر القديم اللي عليه الإطار
+            const realFocus = document.activeElement;
+            if (currentFocusedEl && realFocus && realFocus !== document.body && realFocus !== currentFocusedEl &&
+                !currentFocusedEl.contains(realFocus)) {
+                clearTvFocus();
+                return;
+            }
             if (currentFocusedEl && !isInput && !['INPUT', 'TEXTAREA'].includes(currentFocusedEl.tagName)) {
                 if (e.repeat || !getVisibleFocusables().includes(currentFocusedEl)) {
                     e.preventDefault();
@@ -7454,7 +7528,7 @@ function initTvNavigationEngine() {
         }
     });
 
-    window.addEventListener('touchstart', clearTvFocus, { passive: true });
+    window.addEventListener('touchstart', markPointerNav, { passive: true });
     window.addEventListener('mousedown', clearTvFocus, { passive: true });
 
 
@@ -9282,7 +9356,7 @@ async function mzUpdateExpiryBar() {
         if (window.AlMeZ0App && typeof window.AlMeZ0App.openExternal === 'function') window.AlMeZ0App.openExternal(url);
         else window.open(url, '_blank');
     };
-    bar.style.display = '';
+    bar.style.display = 'flex';   // مخفي أصلاً من splayer.css (#mzExpiryBar)
 }
 
 (function mzPlayerFabRow() {
@@ -9316,7 +9390,7 @@ function mzUpdateLastChannelBtn() {
     if (!b) return;
     const last = window.mzLastChannel;
     if (!last) { b.style.display = 'none'; return; }
-    b.style.display = '';
+    b.style.display = 'inline-flex';   // مخفي أصلاً من splayer.css (#btnLastChannel)
     b.title = 'آخر قناة: ' + (last.name || '');
     const t = b.querySelector('span');
     if (t) t.textContent = last.name || 'آخر قناة';

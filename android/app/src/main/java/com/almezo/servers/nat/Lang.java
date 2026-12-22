@@ -233,6 +233,7 @@ public final class Lang {
         put("✓ الحساب النشط حالياً", "✓ Currently active account");
         put("تم حذف الحساب", "Account deleted");
         put("معلومات الحساب", "Account information");
+        put("عاود جولة المشغل", "Replay the player tour");
         put("حالة الحساب", "Account status");
         put("الملف الشخصي", "Profile");
         put("متصل", "Online");

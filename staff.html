@@ -22,7 +22,7 @@
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4107.0">
+    <link rel="stylesheet" href="style.css?v=4108.0">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
@@ -71,6 +71,17 @@
                 <!-- التحقق من أكواد الشركات وبيعها (company-codes.js) -->
                 <div id="ccStaff"></div>
 
+                <!-- رقم طلب الموقع (MZ-XXXXXX): يعبّي المنتج والمدة والسعر، والمبيعة تقفل الطلب معاها -->
+                <div class="staff-form-group" id="saleOrderGroup">
+                    <label for="saleOrderRef"><i class="fas fa-receipt"></i> رقم طلب الموقع (لو الزبون بعته)</label>
+                    <div class="sale-points-row">
+                        <input type="text" id="saleOrderRef" class="staff-input" placeholder="مثال: MZ-7K4P9X" dir="ltr"
+                            maxlength="14" autocomplete="off" spellcheck="false">
+                        <button type="button" id="saleOrderFetch" class="sale-points-toggle"><i class="fas fa-search"></i> <span>جيب الطلب</span></button>
+                    </div>
+                    <div id="saleOrderCard" class="sale-order-card" hidden></div>
+                </div>
+
                 <div class="staff-form-group">
                     <label for="saleProductCategory"><i class="fas fa-tags"></i> نوع المنتج</label>
                     <select id="saleProductCategory" class="staff-input staff-product-select" title="نوع المنتج">
@@ -108,9 +119,15 @@
                 </div>
 
                 <div class="staff-form-group">
-                    <label>سعر البيع الفعلي (د.ل)</label>
-                    <input type="number" id="salePrice" min="0" step="0.25" placeholder="أدخل السعر..."
-                        class="staff-input">
+                    <label for="salePrice">سعر البيع الفعلي (د.ل)</label>
+                    <div class="sale-points-row">
+                        <input type="number" id="salePrice" min="0" step="0.25" placeholder="أدخل السعر..."
+                            class="staff-input sale-points-auto" aria-describedby="salePriceHint">
+                        <button type="button" id="salePriceToggle" class="sale-points-toggle" hidden>
+                            <i class="fas fa-pen"></i> <span>تعديل</span>
+                        </button>
+                    </div>
+                    <small id="salePriceHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> السعر ينكتب وحده من أسعار الموقع حسب المنتج والمدة</small>
                 </div>
 
                 <div class="staff-form-group">
@@ -371,11 +388,11 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
-    <script src="firebase-config.js?v=4110.0"></script>
+    <script src="firebase-config.js?v=4111.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4112.0"></script>
-    <script src="staff.js?v=4080.0"></script>
-    <script src="company-codes.js?v=1.2"></script>
+    <script src="ui.js?v=4113.0"></script>
+    <script src="staff.js?v=4081.0"></script>
+    <script src="company-codes.js?v=1.3"></script>
 </body>
 
 </html>

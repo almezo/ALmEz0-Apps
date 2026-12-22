@@ -24,7 +24,7 @@
     <link rel="apple-touch-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="site-performance.js?v=7"></script>
-    <link rel="stylesheet" href="style.css?v=4107.0">
+    <link rel="stylesheet" href="style.css?v=4108.0">
 <link rel="stylesheet" href="studio-blocks.css?v=217">
     <script>
         // تعديلات الاستوديو (الأسماء والصور والألوان) تتطبق بعد تحميل Firebase، فكانت الصفحة تطلع
@@ -111,14 +111,15 @@
     <main class="container" id="app-details-container">
         <a href="smart.html" class="back-btn"><i class="fas fa-arrow-right"></i> رجوع لقائمة التطبيقات</a>
 
-        <section class="category-section">
+        <!-- mz-prices-first: الأسعار قبل صندوق التجربة (ترتيب العرض بالـ CSS بس؛ ترتيب العناصر يبقى زي ما هو لمفاتيح الاستوديو) -->
+        <section class="category-section mz-prices-first">
             <h2 class="section-title">
                 <img id="detail-logo" src="" alt="" class="detail-logo-inline">
                 <span id="detail-title-text" class="accent-yellow">جاري التحميل...</span>
             </h2>
 
             <!-- قسم التجربة المجانية -->
-            <div class="trial-section trial-yellow mb-30">
+            <div class="trial-section trial-yellow mb-30 mz-after-prices">
                 <h3>هل تود تجربة التطبيق مجاناً (7 أيام) أولاً؟</h3>
                 <p>معظم التطبيقات تمنح فترة مجانية للتجربة تلقائياً
                     عند تنزيلها لأول مرة.<br>إذا لم تكن متأكداً كيف تفعلها، تواصل معنا.</p>
@@ -128,7 +129,7 @@
             <h3 class="mb-20">أسعار التطبيق:</h3>
             <div class="products-grid smart-plans-grid" id="plans-container"></div>
 
-            <div class="app-note-box note-smart mt-30">
+            <div class="app-note-box note-smart mt-30 mz-prices-last">
                 <p><b>ملاحظة هامة: هذه التطبيقات هي مشغلات فقط ولا تحتوي على قنوات، ويجب عليك شراء اشتراك IPTV لكي تعمل
                         عليها</b>.</p>
             </div>
@@ -159,16 +160,16 @@
 
     <!-- Firebase SDK -->
     <!-- قبل Firebase: تعديلات الاستوديو المحفوظة تتطبق قبل ما الصفحة تظهر (منع وميض الأسماء القديمة) -->
-    <script src="studio-render.js?v=218"></script>
+    <script src="studio-render.js?v=219"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
     <!-- سكربتات الموقع -->
-    <script src="firebase-config.js?v=4110.0"></script>
+    <script src="firebase-config.js?v=4111.0"></script>
     <script src="validation.js?v=4078.0"></script>
-    <script src="ui.js?v=4112.0"></script>
-    <script src="whatsapp.js?v=4071.0"></script>
+    <script src="ui.js?v=4113.0"></script>
+    <script src="whatsapp.js?v=4072.0"></script>
 
     <script>
         // عرض تفاصيل تطبيق شاشات السمارت

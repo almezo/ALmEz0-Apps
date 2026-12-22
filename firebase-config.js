@@ -231,6 +231,64 @@ window.getSalePoints = function (category, productName, duration) {
     return n > 0 ? { points: n, reason: '' } : { points: null, reason: 'none' };
 };
 
+/**
+ * سعر الموقع لمبيعة المندوب: من خطط المنتج (products → plans).
+ * محافظ عمداً: يرجع رقم فقط لما يكون الأمر واضح، وإلا null والخانة تنفتح للمندوب (سعر غلط أسوأ من خانة فاضية):
+ * - المدة لازم تكون أشهر/سنة/مدى الحياة صريحة (لا أيام ولا أسابيع)، "6 أشهر (نصف سنة)" = 6 أشهر.
+ * - نص السعر فيه رقم واحد بس ("55 د.ل"، "٥٥"، "1,250"). "خصم 10% والسعر 55" أو "كان 70 والآن 55" = null.
+ * - كسر بثلاث خانات ("1.250") ملتبس (ألف ومية وخمسين أو دينار وربع) = null.
+ * - منتجين بنفس الاسم في نفس الصنف، أو سعرين مختلفين لنفس المدة = null.
+ */
+function _latinDigits(v) {
+    return String(v === null || v === undefined ? '' : v)
+        .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+        .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+}
+// نفس functions/orders.js حرفياً (السيرفر يحسب سعر الطلب بنفس القاعدة). الصيغة كاملة لازم تطابق:
+// «3 أشهر»، «6 أشهر (نصف سنة)»، «12 شهر (سنة)»، «سنة واحدة»، «شهر»، «مدى الحياة».
+// «1.5 شهر» و«1 سنة و6 أشهر» و«3 أيام» و«شهرين» = '' (ملتبس: ما نخمّنوش).
+function _planDurationKey(text) {
+    let d = _latinDigits(text).replace(/\s+/g, ' ').trim();
+    if (!d) return '';
+    d = d.replace(/\s*\([^()]*\)$/, '').trim();
+    if (!d || /[()]/.test(d)) return '';
+    if (/^(اشتراك\s+)?مدى (الحياة|الحياه)$|^lifetime$|^life ?time$/i.test(d)) return 'life';
+    const m = d.match(/^(\d{1,2}) ?(شهر|شهور|أشهر|اشهر|months?)$/i);
+    if (m) { const n = Number(m[1]); return [1, 3, 6, 12].includes(n) ? n + 'm' : ''; }
+    if (/^(1 ?)?(سنة|سنه|عام|year)( ?(واحدة|واحده|واحد|كاملة|كامله|كامل))?$/i.test(d)) return '12m';
+    if (/^(شهر|month)( ?(واحد|كامل))?$/i.test(d)) return '1m';
+    return '';
+}
+// رقم موجب (فاصل آلاف صحيح فقط، كسر لخانتين) + عملة معروفة اختيارية + «فقط» اختيارية، وغير هكي null:
+// «-55» و«.50» و«1٬25» و«55 للزبائن الجدد» و«50-60» = null.
+function _planPriceNumber(text) {
+    let t = _latinDigits(text).replace(/\s+/g, ' ').trim();
+    // الفاصل يتشال بس داخل رقم صحيح: «,500» و«LYD,500» ملتبسة (نفس السيرفر، بدون lookbehind)
+    t = t.replace(/(^|[^\d٬,.])(\d{1,3}(?:[٬,]\d{3})+)(?![\d٬,])/g, function (m, pre, num) { return pre + num.replace(/[٬,]/g, ''); }).replace(/٫/g, '.');
+    const CUR = '(?:د\\.? ?ل\\.?|ل\\.? ?د\\.?|دينار(?: ليبي)?|lyd)';
+    const m = t.match(new RegExp('^(?:فقط )?(?:' + CUR + ' ?)?(\\d{1,6}(?:\\.\\d{1,2})?)(?: ?' + CUR + ')?(?: فقط)?$', 'i'));
+    if (!m) return null;
+    const v = Number(m[1]);
+    return v > 0 ? v : null;
+}
+window.MizoPlanPrice = function (category, productName, duration) {
+    const want = _planDurationKey(duration);
+    if (!want || !productName) return null;
+    const data = window.allProductsData || {};
+    const list = data[category === 'smart' ? 'smartApps' : category] || [];
+    const same = list.filter(x => x && x.name === productName);
+    if (same.length !== 1 || !Array.isArray(same[0].plans)) return null;
+    let found = null;
+    for (const plan of same[0].plans) {
+        if (!plan || _planDurationKey(plan.duration) !== want) continue;
+        const v = _planPriceNumber(plan.price);
+        if (v === null) return null; // مدة مطابقة بسعر غير واضح: ما نخمّنوش من خطة ثانية
+        if (found !== null && found !== v) return null;
+        found = v;
+    }
+    return found;
+};
+
 // دالة مساعدة لحساب عمولة بيعة واحدة للأرباح الأسبوعية بناءً على القوانين الحية
 function _calcCommissionForSale(productName, duration, storedCategory) {
     if (!productName || !duration) return 0;
@@ -614,7 +672,9 @@ async function changeUserPassword(currentPassword, newPassword) {
  * @returns {boolean}
  */
 function isUserLoggedIn() {
-    if (currentAuthUser !== null) return true;
+    // بلا إنترنت الملف يوقف قبل `var currentAuthUser = null` فتبقى undefined، و`!== null` كان يقول «مسجّل»
+    // لزبون جديد ما عندوش حساب: البرنامج يدور بين البوابة والمشغل بلا نهاية
+    if (currentAuthUser) return true;
     if (window.__almezo_explicit_logout) return false;
     try {
         var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
@@ -3609,12 +3669,51 @@ window.MizoLedger = (function () {
         });
     }
 
+    // «مقروء» يتحسب للحساب مش للجهاز (طلب المالك 2026-12-22): user_state/{uid}.notifSeenAt في السحابة،
+    // ونسخة في الجهاز مربوطة بالحساب. المستعمل = الأكبر بيناتهم. القيمة في السحابة ما ترجعش لورا (القواعد).
+    var cloudSeen = { uid: '', v: 0 };
+    var lastFetchPartial = false;
+
+    function localKey() { var u = myUid(); return u ? SEEN_KEY + ':' + u : SEEN_KEY; }
+
+    function localSeen() {
+        try {
+            var k = localKey(), v = localStorage.getItem(k);
+            // أول مرة بعد التحديث: القيمة القديمة (بدون حساب) تنتقل للحساب اللي فاتح على الجهاز هذا
+            if (v === null && k !== SEEN_KEY) {
+                v = localStorage.getItem(SEEN_KEY);
+                if (v !== null) { localStorage.setItem(k, v); localStorage.removeItem(SEEN_KEY); }
+            }
+            return parseInt(v || '0', 10) || 0;
+        } catch (e) { return 0; }
+    }
+
     function seenTs() {
-        try { return parseInt(localStorage.getItem(SEEN_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+        var u = myUid();
+        return Math.max(localSeen(), (u && cloudSeen.uid === u) ? cloudSeen.v : 0);
+    }
+
+    /** يقرا آخر «مقروء» للحساب من السحابة (مع كل جلب للإشعارات: جهاز ثاني يمكن قرا). */
+    function loadCloudSeen() {
+        var db = store(), u = myUid();
+        if (!db || !u) return Promise.resolve();
+        return db.collection('user_state').doc(u).get().then(function (s) {
+            var v = s.exists ? Number((s.data() || {}).notifSeenAt) || 0 : 0;
+            if (myUid() === u) cloudSeen = { uid: u, v: Math.max(v, cloudSeen.uid === u ? cloudSeen.v : 0) };
+        }).catch(function () { });
     }
 
     function setSeen(ts) {
-        try { localStorage.setItem(SEEN_KEY, String(ts || Date.now())); } catch (e) { }
+        ts = Math.floor(Number(ts) || Date.now());
+        try { if (ts > localSeen()) localStorage.setItem(localKey(), String(ts)); } catch (e) { }
+        var db = store(), u = myUid();
+        // جلب ناقص (الإشعارات الشخصية ما وصلتش): ما نقدموش وقت الحساب، باش ما تنحسبش مقروءة وهي ما بانت
+        if (!db || !u || lastFetchPartial) return;
+        var cur = cloudSeen.uid === u ? cloudSeen.v : 0;
+        if (ts <= cur) return;
+        cloudSeen = { uid: u, v: ts };
+        db.collection('user_state').doc(u).set({ notifSeenAt: ts }, { merge: true })
+            .catch(function () { loadCloudSeen(); });   // جهاز ثاني سبقه بقيمة أكبر: القواعد ترفض، ناخذو قيمته
     }
 
     /** الإشعارات التي تخص هذا المستخدم: العامة + الموجّهة له. */
@@ -3625,6 +3724,8 @@ window.MizoLedger = (function () {
         var uid = myUid();
         var out = [];
         var seenIds = {};
+        var partial = false;
+        var cloud = loadCloudSeen();
 
         function push(doc) {
             var d = doc.data() || {};
@@ -3643,7 +3744,7 @@ window.MizoLedger = (function () {
                 .where('targetUid', '==', '')
                 .orderBy('timestamp', 'desc').limit(40).get();
             pub.forEach(push);
-        } catch (e) { }
+        } catch (e) { partial = true; }
 
         if (uid) {
             try {
@@ -3651,7 +3752,7 @@ window.MizoLedger = (function () {
                     .where('targetUid', '==', uid)
                     .orderBy('timestamp', 'desc').limit(40).get();
                 mine.forEach(push);
-            } catch (e) { }
+            } catch (e) { partial = true; }
 
             // تنبيهات الأخطاء الأمنية للمدير لا تُعرض في الصندوق: تصله إشعاراً على الهاتف لحظتها
             // ثم تُحذف (انظر مستمع admin_security_alerts أعلاه). سجلها الكامل في غرفة المراقبة.
@@ -3685,6 +3786,8 @@ window.MizoLedger = (function () {
             top.sort(function (a, b) { return (b.timestamp || 0) - (a.timestamp || 0); });
         }
         cache = top;
+        lastFetchPartial = partial;
+        await cloud;
         return cache;
     }
 
@@ -3998,12 +4101,13 @@ window.MizoLedger = (function () {
     }
 
     /** عرض نفس السجل داخل حاوية أخرى (تبويب "الإشعارات الواردة" في لوحة المدير). */
-    async function renderInto(el) {
+    async function renderInto(el, noMark) {
         if (!el) return;
         el.innerHTML = '<div class="mz-notif-empty">جاري جلب الإشعارات...</div>';
         var list = await fetchNotifications();
         render(list, el);
-        if (list.length) setSeen(list[0].timestamp || Date.now());
+        // تحديث بعد حذف إشعار ما يعتبرش «قريت» (يمكن الصندوق مش ظاهر)
+        if (list.length && !noMark) setSeen(list[0].timestamp || Date.now());
         paintBadge(list);
     }
 

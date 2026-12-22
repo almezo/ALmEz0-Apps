@@ -56,10 +56,14 @@ public final class NotificationsDialog {
      * الإشعارات العامة + الشخصية لهذا الحساب (ردود الإدارة). null = تعذّر جلب العامة ولا شخصية.
      * من خيط خلفي فقط.
      */
+    /** آخر fetchAll كان ناقص (العامة أو الشخصية ما وصلتش). */
+    static volatile boolean lastFetchPartial = false;
+
     static List<JSONObject> fetchAll(android.content.Context c) {
         List<JSONObject> pub = null;
         try { pub = BroadcastNotifier.fetchRecent(20); } catch (Throwable ignored) { }
         List<JSONObject> mine = BroadcastNotifier.fetchPersonal(c, 20);
+        lastFetchPartial = pub == null || BroadcastNotifier.lastPersonalFailed;
         if (mine.isEmpty()) return pub;
         List<JSONObject> all = new java.util.ArrayList<>(mine);
         if (pub != null) all.addAll(pub);
@@ -85,6 +89,31 @@ public final class NotificationsDialog {
 
     public interface CountCallback { void onCount(int unread); }
 
+    // «مقروء» للحساب مش للجهاز (طلب المالك 2026-12-22): نسخة محلية مربوطة بالحساب + user_state/{uid} في السحابة،
+    // والمستعمل = الأكبر. بطاقة الاشتراك المحلية (local) ما تتحسبش في السحابة لأنها تخص هذا الجهاز.
+    private static String uidNow(android.content.Context c) {
+        return BroadcastNotifier.uidOf(new AiClient(c).tokenOrEmpty());
+    }
+
+    private static String localKey(String uid) { return uid.isEmpty() ? SEEN_KEY : SEEN_KEY + ":" + uid; }
+
+    private static long localSeen(Store store, String uid) {
+        String k = localKey(uid), v = store.getString(k, null);
+        if (v == null && !uid.isEmpty()) {
+            // أول مرة بعد التحديث: القيمة القديمة (بدون حساب) تنتقل للحساب الحالي
+            v = store.getString(SEEN_KEY, null);
+            if (v != null) store.putString(k, v);
+        }
+        return parseLong(v == null ? "0" : v);
+    }
+
+    /** من خيط خلفي: [المقروء الفعلي، قيمة السحابة (-1 = غير معروفة)]. */
+    private static long[] seenNow(android.content.Context c, Store store, String uid) {
+        long local = localSeen(store, uid);
+        long cloud = uid.isEmpty() ? -1 : BroadcastNotifier.fetchSeenAt(c);
+        return new long[]{Math.max(local, cloud), cloud};
+    }
+
     private NotificationsDialog() { }
 
     /** عدد الإشعارات غير المقروءة (للشارة)، يُعاد على الخيط الرئيسي. صفر عند تعذر الاتصال. */
@@ -94,7 +123,7 @@ public final class NotificationsDialog {
         Xtream.IO.execute(() -> {
             int n = 0;
             try {
-                long seen = parseLong(store.getString(SEEN_KEY, "0"));
+                long seen = seenNow(a, store, uidNow(a))[0];
                 List<JSONObject> box = inbox(a, fetchAll(a));
                 if (box != null) for (JSONObject o : box) if (o.optLong("ts") > seen) n++;
             } catch (Throwable ignored) { }
@@ -160,7 +189,12 @@ public final class NotificationsDialog {
         final Store store = new Store(a);
         final Handler ui = new Handler(Looper.getMainLooper());
         Xtream.IO.execute(() -> {
-            final List<JSONObject> fi = inbox(a, fetchAll(a));
+            final String uid = uidNow(a);
+            final List<JSONObject> all = fetchAll(a);
+            // جلب ناقص (العامة أو الشخصية ما وصلتش): ما نقدموش وقت الحساب
+            final boolean partial = all == null || lastFetchPartial;
+            final List<JSONObject> fi = inbox(a, all);
+            final long[] sn = seenNow(a, store, uid);
             ui.post(() -> {
                 if (!d.isShowing()) return;
                 progress.setVisibility(View.GONE);
@@ -169,14 +203,17 @@ public final class NotificationsDialog {
                     empty.setVisibility(View.VISIBLE);
                     return;
                 }
-                long newest = 0;
-                long seen = parseLong(store.getString(SEEN_KEY, "0"));
+                long newest = 0, newestCloud = 0;
+                long seen = sn[0];
                 for (JSONObject o : fi) {
                     list.addView(row(a, d, o, o.optLong("ts") > seen));
                     newest = Math.max(newest, o.optLong("ts"));
+                    if (!o.optBoolean("local")) newestCloud = Math.max(newestCloud, o.optLong("ts"));
                 }
                 scroll.setVisibility(View.VISIBLE);
-                store.putString(SEEN_KEY, String.valueOf(Math.max(seen, newest)));
+                store.putString(localKey(uid), String.valueOf(Math.max(seen, newest)));
+                final long up = newestCloud;
+                if (!uid.isEmpty() && !partial && up > Math.max(0, sn[1])) Xtream.IO.execute(() -> BroadcastNotifier.saveSeenAt(a, up));
                 if (onSeen != null) onSeen.run();
             });
         });

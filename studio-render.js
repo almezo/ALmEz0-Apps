@@ -32,6 +32,8 @@ function declarations(s={}){
   a.push(p+':'+v+unit)
  }
  if(+s.thick)a.push('border-style:solid')
+ // حجم الصورة من شريط الاستوديو (أكبر/أصغر): عرض بالبكسل والطول يمشي معاه بنفس النسبة
+ if(+s.pic>=12&&+s.pic<=1600)a.push('width:'+Math.round(+s.pic)+'px','height:auto','max-width:100%')
  if(+s.cols>=1&&+s.cols<=12)a.push('display:grid','grid-template-columns:repeat('+Math.floor(s.cols)+',minmax(0,1fr))')
  if(s.hide)a.push('display:none')
  return a.map(v=>v+'!important;').join('')
@@ -77,7 +79,11 @@ function block(doc,b,products){
    add('a',b.text).href=details[p.category]+'.html?id='+encodeURIComponent(p.id)
   }
  }else {
-  if(safe(b.src,true)){const img=add('img');img.src=b.src;img.alt=b.alt||''}
+  if(safe(b.src,true)){
+   const img=add('img');img.src=b.src;img.alt=b.alt||''
+   // حجم الصورة من شريط الاستوديو (أكبر/أصغر) للصور المضافة: العرض بالبكسل والطول بنفس النسبة
+   if(+b.pic>=12&&+b.pic<=1600){img.style.width=Math.round(+b.pic)+'px';img.style.height='auto';img.style.maxHeight='none'}
+  }
   if(b.kind==='button'){const a=add('a',b.text);if(safe(b.href))a.href=b.href}
   else if(b.text)add(b.kind==='paragraph'?'p':'h2',b.text)
   if(b.body)add('p',b.body)
@@ -255,15 +261,22 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   const label=name||el.textContent.trim().replace(/\s+/g,' ').slice(0,44)||type
   const layer={key,local,type,label,pid,el,config}
   layers.push(layer)
-  const selector=(el.id==='deviceCatalog'?'#deviceCatalog':'')+'[data-mi="'+n+'"]'
+  // :root يرفع أولوية تعديل المالك فوق قواعد الموقع العادية (زي .logo img في الهاتف) اللي فيها !important
+  const selector=':root '+(el.id==='deviceCatalog'?'#deviceCatalog':'')+'[data-mi="'+n+'"]'
   const inactive=(config.start&&Date.parse(config.start)>Date.now())||(config.end&&Date.parse(config.end)<=Date.now())||
    (config.audience==='members'&&!logged)||(config.audience==='guests'&&logged)||(config.lang&&doc.documentElement.lang!==config.lang)||
    (config.platform&&!new RegExp(config.platform==='android'?'Android':config.platform==='ios'?'iPhone|iPad':'Windows','i').test(navigator.userAgent))
   const text=doc.documentElement.lang==='en'&&config.en?config.en:config.text
   if(type==='نص'||type==='زر'){
    if(text!=null&&!(el.id==='headerLoginBtn'&&el.classList.contains('logged-in'))){
-    const keep=[...el.children].filter(e=>['IMG','I'].includes(e.tagName))
-    el.replaceChildren(...keep,doc.createTextNode(text))
+    // زر عنده النص داخل span (زي زر التنزيل اللي يخفي نصه في الهاتف): نبدّلو نص الـspan بس ونخلّو شكله
+    const spans=[...el.children].filter(e=>e.tagName==='SPAN'),loose=[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())
+    const span=type==='زر'&&spans.length===1&&!loose?spans[0]:null
+    if(span){span.textContent=text;el.setAttribute('aria-label',text)}
+    else{
+     const keep=[...el.children].filter(e=>['IMG','I'].includes(e.tagName))
+     el.replaceChildren(...keep,doc.createTextNode(text))
+    }
    }
   }
   if(type==='صورة'){
@@ -280,6 +293,12 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   if(config.order!=null)el.style.order=Number(config.order)
   if(inactive&&!editing)css.push(selector+'{display:none!important}')
   css.push(selector+'{'+declarations(config)+'}')
+  // حجم خط لعنصر مضاف: النصوص اللي جوّاه تاخذه (العناوين عندها حجم ثابت من التصميم)
+  if(type==='عنصر'){
+   const inner=selector+'>h2,'+selector+'>h3,'+selector+'>p,'+selector+'>a,'+selector+'>li,'+selector+'>details{font-size:inherit!important}'
+   if(config.size)css.push(inner)
+   for(const [device,query] of Object.entries(breaks))if(config[device]&&config[device].size)css.push('@media '+query+'{'+inner+'}')
+  }
   for(const [device,query] of Object.entries(breaks))if(config[device])css.push('@media '+query+'{'+selector+'{'+declarations(config[device])+'}}')
  }
  register(doc.querySelector('header .logo h1'),'global.title','نص','اسم الموقع')
@@ -308,8 +327,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
  if(id&&doc.querySelector('#plans-container')){
   const label=((d.products||{})[id]||{}).name
   const detailTitle=doc.querySelector('#server-title-text,#detail-title-text')
-  if(label&&detailTitle)detailTitle.textContent=(page==='app-details'?'تفعيل تطبيق ':'تفاصيل ')+label
   const item=products.find(p=>p.id===id)
+  // المنتج انحذف (البيانات الحية وصلت وما فيهش): تبقى رسالة «غير متوفر» متاعت ui.js
+  const gone=!item&&typeof isDataLoadedFromFirestore!=='undefined'&&isDataLoadedFromFirestore
+  if(label&&detailTitle&&!gone)detailTitle.textContent=(page==='app-details'?'تفعيل تطبيق ':'تفاصيل ')+label
   doc.querySelectorAll('#plans-container .plan-card').forEach((card,i)=>{
    const plan=item&&item.plans?item.plans[i]:null
    const priceEl=card.querySelector('.plan-price')

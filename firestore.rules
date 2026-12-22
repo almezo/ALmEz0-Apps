@@ -24,7 +24,8 @@ service cloud.firestore {
 
     match /products/{productId} {
       allow read: if true;
-      allow write: if isAdmin();
+      // تعديل الموقع (المنتجات والأسعار والترتيب) للمدير العام بس — طلب المالك 2026-12-22
+      allow write: if isStudioOwner();
     }
 
     match /customers/{customerId} {
@@ -125,6 +126,11 @@ service cloud.firestore {
         request.resource.data.type is string &&
         (!('product' in request.resource.data) || (request.resource.data.product is string && request.resource.data.product.size() <= 120)) &&
         (!('duration' in request.resource.data) || (request.resource.data.duration is string && request.resource.data.duration.size() <= 60)) &&
+        // مبيعة برقم طلب: لازم الطلب ينقفل عليها في نفس المعاملة (ما تتسجلش مبيعتين لطلب واحد)
+        (!('orderRef' in request.resource.data) ||
+          (request.resource.data.orderRef is string && request.resource.data.orderRef.matches('^MZ-[A-Z0-9]{6}$') &&
+           !('companyCode' in request.resource.data) && !('companyCodeId' in request.resource.data) &&
+           saleLocksOrder(request.resource.data.orderRef, transactionId))) &&
         (isAdmin() || validStaffTxAmounts(request.resource.data));
       // السماح للمدير بالحذف وللمندوب بحذف عملياته
       allow delete: if request.auth != null && (isAdmin() || request.auth.uid == resource.data.staffId);
@@ -195,6 +201,23 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     
+    // «مقروء» صندوق الإشعارات للحساب (مش للجهاز) — طلب المالك 2026-12-22. صاحب الحساب بس، حتى المدير ما يكتبش لغيره،
+    // والقيمة ما ترجعش لورا (جهاز متأخر ما يرجّعش الإشعارات غير مقروءة على بقية الأجهزة).
+    match /user_state/{uid} {
+      function validSeen() {
+        return request.resource.data.notifSeenAt is int &&
+          request.resource.data.notifSeenAt >= 0 &&
+          request.resource.data.notifSeenAt <= request.time.toMillis() + 86400000;
+      }
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['notifSeenAt']) && validSeen();
+      allow update: if request.auth != null && request.auth.uid == uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notifSeenAt']) && validSeen() &&
+        request.resource.data.notifSeenAt >= resource.data.get('notifSeenAt', 0);
+      allow list, delete: if false;
+    }
+
     match /admins/{adminId} {
       allow read, write: if isAdmin();
     }
@@ -224,7 +247,83 @@ service cloud.firestore {
       // إعدادات عامة للموقع (زي كروت الصفحة الرئيسية) - القراءة متاحة للجميع
       // والتعديل مقصور على المدير فقط
       allow read: if true;
-      allow write: if isAdmin();
+      // محتوى الموقع (بطاقات الرئيسية، الموزعين...) للمدير العام بس؛ ترتيب المخزون وأزرار لوحة المدراء يبقوا للمدراء
+      allow write: if isStudioOwner() || (isAdmin() && configId in ['inventoryOrder', 'adminLayout']);
+    }
+
+    // طلبات الشراء من الموقع (رقم الطلب): ينشئها السيرفر وحده (createOrder) بسعر يحسبه هو.
+    // المناديب ما يقروش القائمة: يبحثوا برقم الطلب من السيرفر (lookupOrderByRef، بيانات الزبون مخفية جزئياً).
+    match /orders/{ref} {
+      allow read: if isAdmin();
+      allow create, delete: if false;
+      allow update: if adminUpdatesOrder() || staffLinksOrder(ref);
+    }
+    // المدير: الحالة والملاحظة فقط، باسمه ووقته. طلب مربوط بمبيعة يبقى «تم» (يرجع لو تنحذف المبيعة).
+    function adminUpdatesOrder() {
+      return isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.status in ['new', 'paid', 'done', 'cancelled'] &&
+        (!('saleId' in resource.data) || request.resource.data.status == 'done') &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.updatedAt == request.time &&
+        (!('adminNote' in request.resource.data) || (request.resource.data.adminNote is string && request.resource.data.adminNote.size() <= 300));
+    }
+    // المندوب يقفل الطلب مع تسجيل المبيعة في نفس المعاملة (staff.js recordSaleAtomically):
+    // الطلب جديد/مدفوع وما عندهش مبيعة، والمبيعة جديدة (ما كانتش موجودة قبل) وباسمه وتحمل نفس رقم الطلب.
+    // مندوبين على نفس الطلب في نفس اللحظة: الثاني تنرفض معاملته كاملة (المبيعة والمخزن معاً).
+    function staffLinksOrder(ref) {
+      let saleId = request.resource.data.saleId;
+      let salePath = /databases/$(database)/documents/transactions/$(saleId);
+      return request.auth != null && (isStaff() || isAdmin()) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusBeforeDone', 'saleId', 'staffId', 'linkedAt']) &&
+        resource.data.status in ['new', 'paid'] &&
+        !('saleId' in resource.data) &&
+        request.resource.data.status == 'done' &&
+        request.resource.data.statusBeforeDone == resource.data.status &&
+        request.resource.data.staffId == request.auth.uid &&
+        request.resource.data.linkedAt == request.time &&
+        saleId is string &&
+        !exists(/databases/$(database)/documents/banned_accounts/$(request.auth.uid)) &&
+        resource.data.get('planKey', '') != '' &&
+        !exists(salePath) &&
+        saleMatchesOrder(getAfter(salePath).data, ref);
+    }
+    // المبيعة اللي تقفل الطلب: مبيعة باسم المندوب، نفس رقم الطلب ونفس المنتج والصنف والباقة، ومش بكود شركة.
+    // (نص المدة في المبيعة من قائمة المندوب، والقواعد ما تقدرش تحوّله لمفتاح: المدة مقفولة في اللوحة)
+    function saleMatchesOrder(sale, ref) {
+      return sale.type == 'sale' &&
+        sale.orderRef == ref &&
+        sale.staffId == request.auth.uid &&
+        sale.get('orderProductId', '') == resource.data.productId &&
+        sale.get('orderPlanKey', '') == resource.data.planKey &&
+        sale.get('product', '') == resource.data.productName &&
+        (sale.get('category', '') == resource.data.get('category', '') ||
+          (resource.data.get('category', '') == 'smart' && sale.get('category', '') == 'smartApps')) &&
+        !('companyCode' in sale) && !('companyCodeId' in sale);
+    }
+    // إنشاء مبيعة برقم طلب: الطلب كان بلا مبيعة قبل الكتابة هذي، وبعدها مقفول عليها وباسم نفس المندوب
+    function saleLocksOrder(ref, transactionId) {
+      let orderPath = /databases/$(database)/documents/orders/$(ref);
+      let after = getAfter(orderPath).data;
+      return after.saleId == transactionId &&
+        after.staffId == request.auth.uid &&
+        !('saleId' in get(orderPath).data);
+    }
+    // مفاتيح منع تكرار الطلب، عدّادات الحد، صندوق تنبيهات المدير: السيرفر وحده
+    match /order_keys/{id} { allow read, write: if false; }
+    match /order_usage/{id} { allow read, write: if false; }
+    match /order_lookup_rate/{id} { allow read, write: if false; }
+    match /wa_outbox/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    // فرق سعر كل طريقة دفع لكل منتج ومدة (د.ل، + أو -). الأسعار عامة؛ التعديل للمدير فقط
+    match /product_pricing/{productId} {
+      allow read: if true;
+      // سعر كل طريقة دفع: المالك بس (طلبه 2026-12-22)
+      allow write: if isStudioOwner() &&
+        request.resource.data.keys().hasOnly(['deltas', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.deltas is map;
     }
 
     // مركز قوانين وعمولات المناديب والمبيعات

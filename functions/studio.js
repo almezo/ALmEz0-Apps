@@ -91,7 +91,11 @@ async function commit(tx,db,draft,job){
  for(const {ref,delta,create} of changes)create?tx.create(ref,delta):tx.update(ref,delta)
  tx.set(pub,{version,content,at})
  const dr=db.doc('studioDrafts/current')
- if(!job||job.sameDraft)tx.set(dr,{rev:draft.rev+1,base:version,content})
+ // سلة المحذوفات تبقى في المسودة بعد النشر (ما تنشرش للزبائن، بس ما تضيعش على المالك)
+ // المهمة المجدولة (نهاية عرض/نشر مؤجل) تاخذ السلة من المسودة الحالية، مش من النسخة المحفوظة في المهمة
+ const trash=job?job.trash:draft.content&&draft.content.trash
+ const kept=trash?{...content,trash}:content
+ if(!job||job.sameDraft)tx.set(dr,{rev:draft.rev+1,base:version,content:kept})
  if(job)tx.update(job.ref,{status:'published',version,at})
  return {version}
 }
@@ -129,7 +133,7 @@ exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/T
     const draft=(await tx.get(j.ref)).data()
     if(draft?.status!=='pending')return
     const active=(await tx.get(db.doc('studioDrafts/current'))).data()
-    await commit(tx,db,draft,{ref:j.ref,sameDraft:active?.rev===draft.rev})
+    await commit(tx,db,draft,{ref:j.ref,sameDraft:active?.rev===draft.rev,trash:active?.content?.trash})
    })
   }catch(e){
    if(e.code!=='failed-precondition')throw e

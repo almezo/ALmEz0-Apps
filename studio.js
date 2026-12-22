@@ -22,7 +22,16 @@ const row=(p=fields)=>node('div','','row',p)
 const note=(s,p=fields)=>node('small',s,'',p)
 const title=(s,p=fields)=>node('h3',s,'',p)
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4400)}
-function report(err){$('status').textContent='تعذّر إتمام العملية';if(dialog.open)note(err.message,dialog);else toast(err.message)}
+// أخطاء Firebase تجي بالإنجليزي («internal» لما دالة النشر مش منصّبة على السيرفر): نحولوها لكلام مفهوم
+function friendly(err){
+ const code=String(err&&err.code||'').replace(/^functions\//,''),msg=String(err&&err.message||'')
+ if(code==='internal'||code==='not-found'||/^internal$/i.test(msg))return 'خدمة النشر مش شغالة على السيرفر. لازم تنصيب دوال الاستوديو (studioPublish و studioSchedule و studioSuggest) في Firebase، وبعدها عاود النشر. تعديلاتك محفوظة في المسودة.'
+ if(code==='unavailable'||code==='deadline-exceeded'||/network|offline|failed to fetch/i.test(msg))return 'مافيش اتصال بالنت أو السيرفر بطيء. تعديلاتك محفوظة، عاود بعد شوية.'
+ if(code==='permission-denied'||code==='unauthenticated')return 'الحساب هذا ما عندهش صلاحية الاستوديو. ادخل بحساب المدير العام.'
+ if(code==='resource-exhausted')return 'وصلت حد الاستعمال المؤقت. عاود بعد دقايق.'
+ return msg||'صار خطأ غير معروف'
+}
+function report(err){$('status').textContent='تعذّر إتمام العملية';const m=friendly(err);if(dialog.open)note(m,dialog);else toast(m)}
 function options(el,items,value){
  el.replaceChildren()
  for(const [k,v] of Object.entries(items))el.add(new Option(v,k))
@@ -89,7 +98,99 @@ function draw(top=false){
 function highlight(){
  const doc=frame.contentDocument
  doc.querySelectorAll('.mz-selected').forEach(el=>el.classList.remove('mz-selected'))
- if(!preview&&!before)active()?.el.classList.add('mz-selected')
+ doc.getElementById('mzQuick')?.remove()
+ const l=!preview&&!before?active():null
+ if(l){l.el.classList.add('mz-selected');quickBar(doc,l)}
+}
+// شريط سريع فوق العنصر المختار (2026-12-22، طلب المالك: الاستوديو أسهل): اكتب، أكبر، أصغر، غيّر الصورة،
+// نسخة، قبل/بعد، شيل. كل زر يمر من نفس دوال اللوحة (setProp/change/trash) فالتراجع والمسودة والنشر نفسهم.
+function quickBar(doc,l){
+ if(l.config.lock||page==='devices'&&parentLocked(selected))return
+ const r=l.el.getBoundingClientRect()
+ if(!r.width&&!r.height)return
+ const b=d.blocks[selected],img=b?b.kind==='image':l.type==='صورة',text=!b&&['نص','زر'].includes(l.type)
+ // أزرار الموقع اللي تخدم حاجة (دخول، شراء، تجربة…) ما نعطوش عليها نسخة ولا شيل من الشريط: نسختها تطلع زر ميت وشيلها يكسر البيع
+ const functional=!b&&['زر','رابط'].includes(l.type)&&(l.el.tagName==='BUTTON'||!!l.el.id||l.el.hasAttribute('onclick')||!l.el.getAttribute('href'))
+ const bar=doc.createElement('div');bar.id='mzQuick';bar.dir='rtl'
+ bar.style.cssText='position:absolute;z-index:2147483000;display:flex;flex-wrap:wrap;gap:4px;padding:5px;max-width:96vw;background:#0f1720;border:1px solid #71ffcb;border-radius:11px;box-shadow:0 8px 24px #000a;font:700 13px Tahoma,Arial,sans-serif'
+ const add=(label,tip,fn,danger)=>{
+  const x=doc.createElement('button');x.type='button';x.textContent=label;x.title=tip
+  x.style.cssText='background:'+(danger?'#5b1d22':'#1c2733')+';color:#fff;border:0;border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit;white-space:nowrap'
+  x.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();try{fn()}catch(err){report(err)}})
+  bar.appendChild(x)
+ }
+ if(text)add('✎ اكتب','اكتب النص الجديد مكانه مباشرة',()=>editText(l))
+ else if(!img)add('✎ تعديل','افتح خيارات هذا الجزء في اللوحة',()=>{panel.hidden=false;show('edit')})
+ if(img){
+  add('🖼 غيّر الصورة','اختار صورة من جهازك',()=>{
+   // نحفظ العنصر قبل ما تفتح نافذة الصور: لو المالك اختار حاجة ثانية وهي تتحمّل، الصورة تمشي للعنصر الصح
+   const key=selected,sc=scope,blk=b,pg=page
+   pickImage(src=>blk?change(()=>{if(d.blocks[key])d.blocks[key].src=src}):writeProp(sc,key,'src',src,pg))
+  })
+  add('＋ أكبر','كبّر الصورة',()=>resizePic(l,1.15))
+  add('－ أصغر','صغّر الصورة',()=>resizePic(l,1/1.15))
+ }else if(text||(b&&['heading','paragraph','button','banner','ticker','list','faq'].includes(b.kind))){
+  add('أ＋','كبّر الخط',()=>resizeFont(l,1.12))
+  add('أ－','صغّر الخط',()=>resizeFont(l,1/1.12))
+ }
+ if(group(l)){add('↑ قبل','حرّكه لقدّام',()=>move(active(),-1));add('↓ بعد','حرّكه لورا',()=>move(active(),1))}
+ if(functional){doc.body.appendChild(bar);return place(doc,bar,r)}
+ add('⧉ نسخة','دير نسخة منه تحت الصفحة',duplicate)
+ add('🗑 شيل','شيله من الموقع (ترجّعه بالتراجع ↶ أو من «كل العناصر»)',()=>{
+  if(b)return trash(selected)
+  setProp('hide',true);toast('انشال من الصفحة. ترجّعه بزر التراجع ↶ أو من «كل العناصر».')
+ },true)
+ doc.body.appendChild(bar);place(doc,bar,r)
+}
+function place(doc,bar,r){
+ const W=doc.documentElement.clientWidth,sx=doc.documentElement.scrollLeft,sy=doc.documentElement.scrollTop
+ const bw=bar.offsetWidth,bh=bar.offsetHeight
+ const top=r.top-bh-8>=0?r.top-bh-8:r.bottom+8
+ bar.style.top=Math.round(top+sy)+'px'
+ bar.style.left=Math.round(Math.max(4,Math.min(r.right-bw,W-bw-4))+sx)+'px'
+}
+function editText(l){
+ if(!l||l.config.lock||l.type!=='نص'&&l.type!=='زر')return
+ const doc=frame.contentDocument
+ doc.getElementById('mzQuick')?.remove()
+ l.el.contentEditable='plaintext-only';l.el.focus()
+ doc.getSelection().selectAllChildren(l.el)
+ // المعاينة بالإنجليزي تكتب في خانة الإنجليزية، والعربي في النص العادي
+ const sc=scope,sel=selected,pg=page,field=language==='en'?'en':'text'
+ l.el.onblur=()=>{
+  const text=l.el.innerText.trim()
+  l.el.onblur=null;l.el.contentEditable='false'
+  if(text)writeProp(sc,sel,field,text,pg);else draw()
+ }
+}
+// نفس setProp بس على عنصر محفوظ مسبقًا (للكتابة والصور اللي تكمل بعد ما يتبدل الاختيار)
+function writeProp(sc,sel,key,value,pg){
+ change(()=>{
+  if(sc===sel&&sc.startsWith('global.')&&d.elements[pg+'.'+sc])delete d.elements[pg+'.'+sc][key]
+  ;(d.elements[sc]??={})[key]=value
+ })
+}
+// أكبر/أصغر يبدوا من المقاس الظاهر فعلًا على الشاشة (مش من رقم قديم محفوظ لمقاس جهاز ثاني)
+function resizeFont(l,k){
+ const b=d.blocks[selected],t=b&&l.el.querySelector('h2,h3,p,a,li,summary')||l.el
+ const now=parseFloat(frame.contentWindow.getComputedStyle(t).fontSize)||16
+ setProp('size',String(Math.max(8,Math.min(160,Math.round(now*k)))),true)
+}
+function resizePic(l,k){
+ const b=d.blocks[selected]
+ if(b){
+  // صورة عنصر مضاف: الحجم يتحفظ في العنصر نفسه ويتطبق على الصورة اللي جوّاه
+  const img=l.el.querySelector('img'),key=selected
+  const now=Math.round((img||l.el).getBoundingClientRect().width)||80
+  return change(()=>{if(d.blocks[key])d.blocks[key].pic=String(Math.max(12,Math.min(1600,Math.round(now*k))))})
+ }
+ const now=Math.round(l.el.getBoundingClientRect().width)||80
+ setProp('pic',String(Math.max(12,Math.min(1600,Math.round(now*k)))),true)
+}
+function pickImage(fn){
+ const f=document.createElement('input');f.type='file';f.accept='image/png,image/webp,image/jpeg'
+ f.onchange=async()=>{try{const src=f.files[0]&&await StudioMedia.crop(f.files[0]);if(src)fn(src)}catch(e){report(e)}}
+ f.click()
 }
 function select(key,scroll=false){
  const l=layers.find(l=>l.key===key)
@@ -143,7 +244,9 @@ function setProp(key,value,style=false){
   if(value===''&&style)delete rec[key];else rec[key]=value
  },false)
 }
-const tools={layers:['☷','الطبقات'],edit:['✎','الخصائص'],add:['＋','العناصر'],theme:['◐','الهوية'],pages:['▤','الصفحات'],catalog:['◈','المنتجات'],media:['▧','الصور'],history:['↶','الإصدارات'],search:['⌕','بحث'],assistant:['✧','المساعد'],live:['⚡','التعديل المباشر']}
+// الأدوات الأساسية ظاهرة، والباقي تحت «المزيد» (طلب المالك: الاستوديو كان معقد)
+const tools={edit:['✎','تعديل'],add:['＋','إضافة'],catalog:['◈','الأسعار'],media:['▧','الصور'],pages:['▤','الصفحات'],history:['↶','الإصدارات'],layers:['☷','كل العناصر'],theme:['◐','الألوان'],search:['⌕','بحث'],assistant:['✧','المساعد'],live:['⚡','التعديل المباشر']}
+const moreTools=['layers','theme','search','assistant','live']
 function show(name,hide=false){
  mode=name;panel.hidden=hide||preview||before
  for(const b of $('tools').children)b.classList.toggle('active',b.dataset.name===name)
@@ -197,7 +300,13 @@ function styleInputs(rec,arr,fn){
 }
 function properties(){
  const l=active()
- if(!l){note('اختر عنوانًا أو صورة أو بطاقة من المعاينة.');return}
+ if(!l){
+  title('كيف تعدّل؟')
+  note('اضغط على أي حاجة في الصفحة (كلام، صورة، بطاقة، زر). يطلعلك فوقها شريط صغير:')
+  const list=node('ul','','live-list')
+  for(const s of ['✎ اكتب: تكتب الكلام الجديد مكانه','أ＋ / أ－: تكبّر أو تصغّر الخط','🖼 غيّر الصورة، و＋ أكبر / － أصغر للصور','⧉ نسخة، و↑ قبل / ↓ بعد للترتيب','🗑 شيل: يشيله من الموقع (والتراجع ↶ يرجّعه)','＋ إضافة: تزيد عنوان، صورة، زر، بانر، أسعار…','لما تكمّل اضغط «نشر للزبائن» فوق'])node('li',s,'',list)
+  return
+ }
  if(page==='devices'&&parentLocked(selected)){
   note('هذا العنصر داخل صنف مقفل. أزل قفل الصنف أولًا.')
   btn('فتح خصائص الصنف',()=>select(deviceEntry().group.id,true))
@@ -456,8 +565,16 @@ function productFields(id){
  btn('＋ إضافة مدة',()=>update(a=>a.push({duration:'شهر',price:'0 د.ل'})))
  input('نسخ الخطط من','',v=>{if(v)patchProduct(id,{plans:clone(products().find(p=>p.id===v).plans)},true)},{'':'اختر المنتج',...Object.fromEntries(products().filter(p=>p.id!==id).map(p=>[p.id,p.name]))})
 }
-function number(v){return Number(String(v).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[٫,]/,'.').replace(/\s*(د\.?ل|دينار|LYD)\s*$/i,'').trim()||NaN)}
-function normalize(v){const n=number(v);return Number.isFinite(n)?Number(n.toFixed(2))+' د.ل':v}
+// نفس قاعدة المحرر القديم (ui.js normalizePrice): 1,250 = ألف ومية وخمسين (فاصل آلاف)، 12,5 = اتناش ونص.
+// قبل كانت كل فاصلة تتحول لنقطة فـ 1,250 تولي 1.25 د.ل (مراجعة GPT 2026-12-22). أي شكل ملتبس يترفض.
+function number(v){
+ const t=String(v).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\s*(د\s*\.?\s*ل\s*\.?|دينار(\s*ليبي)?|LYD)\s*$/i,'').trim().replace(/٫/g,'.').replace(/[٬،]/g,',')
+ if(/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(t))return Number(t.replace(/,/g,''))
+ if(/^\d+,\d{1,2}$/.test(t))return Number(t.replace(',','.'))
+ if(/^\d+(\.\d{1,2})?$/.test(t))return Number(t)
+ return NaN
+}
+function normalize(v){const n=typeof v==='number'?v:number(v);return Number.isFinite(n)?Number(n.toFixed(2))+' د.ل':v}
 // Device groups are page content, separate from subscription plans and accounting.
 function deviceEntry(key=selected){
  const groups=C.deviceGroups(d)
@@ -936,14 +1053,7 @@ function interact(doc){
  doc.addEventListener('dblclick',ev=>{
   const l=active()
   if(!l||l.config.lock||preview||before||l.type!=='نص'||!l.el.contains(ev.target))return
-  l.el.contentEditable='plaintext-only';l.el.focus()
-  const sel=doc.getSelection();sel.selectAllChildren(l.el)
-  const key=scope
-  l.el.onblur=()=>{
-   const text=l.el.innerText.trim()
-   l.el.onblur=null;l.el.contentEditable='false'
-   if(text)change(()=>(d.elements[key]??={}).text=text);else draw()
-  }
+  editText(l)
  })
  let hold,source,pointer
  doc.addEventListener('pointerdown',e=>{
@@ -1005,9 +1115,15 @@ try{
  $('mode').textContent=window.offlineCatalog?'محلي · بيانات تجريبية':S.local?'المدير العام · حفظ محلي':'المدير العام'
  $('status').textContent='مسودة · إصدار '+S.version
  for(const [k,[icon,name]] of Object.entries(tools)){
+  if(k===moreTools[0]){
+   const m=btn('المزيد',()=>{const open=!$('tools').classList.toggle('mz-less');m.firstChild.textContent=open?'▴':'⋯'},$('tools'),'more')
+   m.prepend(node('span','⋯','',null))
+  }
   const b=btn(name,()=>show(k,mode===k&&!panel.hidden),$('tools'));b.dataset.name=k
+  if(moreTools.includes(k))b.classList.add('extra')
   b.prepend(node('span',icon,'',null))
  }
+ $('tools').classList.add('mz-less')
  $('page').onchange=e=>go(e.target.value)
  $('product').onchange=e=>go(page,e.target.value)
  $('device').onchange=()=>{fit();show(mode,panel.hidden)}
@@ -1025,7 +1141,7 @@ try{
   $('compare').textContent=before?'عودة للمسودة':'مقارنة'
   $('tools').hidden=preview||before
   $('publish').disabled=before
-  $('hint').textContent=before?'النسخة المنشورة':preview?'معاينة آمنة · الشراء وإرسال الرسائل معطلان':'انقر مرتين على أي نص لتحريره'
+  $('hint').textContent=before?'النسخة المنشورة':preview?'معاينة آمنة · الشراء وإرسال الرسائل معطلان':'اضغط على أي حاجة في الصفحة باش تعدّلها'
   draw();show(mode,mobile())
  }
  $('preview').onclick=()=>{before=false;preview=!preview;toggleView()}
@@ -1035,7 +1151,7 @@ try{
  new ResizeObserver(fit).observe($('viewport').parentElement)
  frame.onload=()=>{
   const doc=frame.contentDocument
-  interact(doc);draw(true);fit();show('layers',mobile())
+  interact(doc);draw(true);fit();show('edit',mobile())
   if(S.local&&location.hash==='#view'){preview=true;toggleView()}
   setInterval(()=>C.tick(doc),1000)
   if(S.local){

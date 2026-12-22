@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- لون ✕ «متابعة المشاهدة»: أحمر على الدائرة البيضاء لما الريموت عليها، وأبيض في العادي -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="#FFDC2626" />
+    <item android:color="#FFFFFFFF" />
+</selector>
