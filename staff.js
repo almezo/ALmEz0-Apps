@@ -224,6 +224,31 @@ document.addEventListener('DOMContentLoaded', () => {
     // =============================================
     // 2. جلب المنتجات ديناميكياً لتعبئة قائمة "المنتج"
     // =============================================
+    // أسماء الأقسام الجديدة: في محتوى الاستوديو المنشور (عام)، والقائمة تطلع فيها الأقسام اللي عندها منتجات بس
+    window.mzSectionNames = window.mzSectionNames || {};
+    function syncSectionOptions() {
+        const sel = document.getElementById('saleProductCategory');
+        if (!sel) return;
+        const data = window.allProductsData || {};
+        const want = Object.keys(data).filter(k => mzIsSectionCat(k) && data[k].length);
+        Array.from(sel.options).forEach(o => {
+            if (mzIsSectionCat(o.value) && want.indexOf(o.value) === -1 && sel.value !== o.value) o.remove();
+        });
+        want.forEach(k => {
+            let o = Array.from(sel.options).find(x => x.value === k);
+            if (!o) { o = document.createElement('option'); o.value = k; sel.appendChild(o); }
+            o.textContent = window.mzSectionNames[k] || 'قسم جديد';
+        });
+    }
+    try {
+        db.collection('studioPublished').doc('current').onSnapshot(snap => {
+            const secs = (snap.exists && snap.data().content && snap.data().content.sections) || {};
+            window.mzSectionNames = {};
+            Object.keys(secs).forEach(k => { if (mzIsSectionCat(k) && secs[k] && secs[k].name) window.mzSectionNames[k] = String(secs[k].name); });
+            syncSectionOptions();
+        }, () => { });
+    } catch (e) { }
+
     function fetchProducts() {
         db.collection('products').orderBy('sortOrder', 'asc').onSnapshot((snapshot) => {
             window.allProductsData = { iptv: [], smartApps: [], vip: [] };
@@ -233,7 +258,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = doc.data();
                 window.productsCategoryMap[data.name] = data.category;
 
-                if (data.category === 'iptv' || data.category === 'smartApps' || data.category === 'vip') {
+                // الأقسام الرئيسية الجديدة من الاستوديو (sec_xxxx) تنباع زي الباقي، نقاطها تنكتب يدوي
+                if (data.category === 'iptv' || data.category === 'smartApps' || data.category === 'vip' || mzIsSectionCat(data.category)) {
+                    if (!window.allProductsData[data.category]) window.allProductsData[data.category] = [];
                     window.allProductsData[data.category].push({
                         name: data.name,
                         price: data.price,
@@ -242,6 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
 
+            syncSectionOptions();
             // تحديث القوائم إذا كانت محددة مسبقاً
             if (typeof window.refreshSaleLists === 'function') window.refreshSaleLists();
         }, err => {
@@ -1117,7 +1145,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.readOnly = false;
                 pointsManual = false;
                 showToggle(false);
-                setHint('warn', 'الباقة هذي ما لهاش نقاط محددة — اكتب النقاط بيدك وبلّغ المدير');
+                setHint('warn', mzIsSectionCat(cat) ? 'منتج من قسم جديد: اكتب نقاطه بيدك (هي ربحك في المبيعة)'
+                    : 'الباقة هذي ما لهاش نقاط محددة — اكتب النقاط بيدك وبلّغ المدير');
             }
         }
         window.updateSalePoints = updateSalePoints;
@@ -1285,6 +1314,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="3 أشهر" data-points="7.5">3 أشهر (7.5 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="6 أشهر" data-points="7.5">6 أشهر (7.5 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="سنة واحدة" data-points="7.5">سنة واحدة (7.5 د.ل)</option>');
+            } else if (mzIsSectionCat(category)) {
+                // قسم جديد: المدد هي اشتراكات المنتج نفسه في الموقع (السعر ينكتب وحده، النقاط يدوي)
+                const prod = ((window.allProductsData || {})[category] || []).find(x => x.name === productName);
+                if (!prod) selectDuration.innerHTML = '<option value="" selected>اختر المنتج أولاً...</option>';
+                (prod ? prod.plans : []).forEach(pl => {
+                    const v = String((pl && pl.duration) || '').trim();
+                    if (!v || Array.from(selectDuration.options).some(x => x.value === v)) return;
+                    const o = document.createElement('option');
+                    o.value = v; o.textContent = v;
+                    selectDuration.appendChild(o);
+                });
             } else {
                 selectDuration.innerHTML = '<option value="" selected>اختر المنتج أولاً...</option>';
             }
@@ -1306,6 +1346,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (cat === 'iptv') itemLabel.textContent = 'اختر سيرفر الـ IPTV';
                 else if (cat === 'smartApps') itemLabel.textContent = 'اختر برنامج سمارت';
                 else if (cat === 'vip') itemLabel.textContent = 'اختر باقة VIP';
+                else itemLabel.textContent = 'اختر المنتج';
 
                 window.allProductsData[cat].forEach(p => {
                     const option = document.createElement('option');
@@ -1780,7 +1821,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     isDirectSale: !isProductSpecified,
                     // تم تغيير الاسم إلى inventoryPointsDeducted لمنع تداخل أرباح المندوب
                     inventoryPointsDeducted: pointsToDeduct,
-                    commission: saleCommissionValue,
+                    // قسم جديد ما عندهش جدول عمولة: ربح المبيعة = النقاط اللي كتبها المندوب (والدين ربحه 0)
+                    commission: (mzIsSectionCat(cat) && isProductSpecified && method !== 'دين') ? pointsToDeduct : saleCommissionValue,
                     price: Number(price) || 0,
                     method: String(method),
                     timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -2457,6 +2499,8 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 // =============================================
 // المبيعة والمخزن معاً (معاملات Firestore)
 // =============================================
+
+function mzIsSectionCat(k) { return typeof k === 'string' && /^sec_[a-f0-9]{8,16}$/.test(k); }
 
 /** صنف المخزن لمنتج المبيعة (نفس منطق البيع القديم بالضبط). */
 function inventoryItemFor(product, cat) {

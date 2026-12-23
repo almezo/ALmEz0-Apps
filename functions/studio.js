@@ -13,9 +13,43 @@ function requireOwner(req){
 function check(condition,msg='بيانات غير صالحة'){
  if(!condition)throw new HttpsError('failed-precondition',msg)
 }
-function validateProduct(p){
- check(record(p)&&Object.keys(p).every(k=>['name','description','logo','plans','created','category'].includes(k)))
- if(p.created||p.category!==undefined)check(p.created===true&&['iptv','smartApps','vip'].includes(p.category)&&p.name&&p.plans)
+const safeName=v=>typeof v==='string'&&v.trim()&&v.length<160&&!/[<>"'\\]/.test(v)
+// أقسام رئيسية جديدة (2026-12-23): معرّف قصير لأن الطلبات تقص الصنف لـ 20 حرف (orders.js line)
+const isSec=k=>typeof k==='string'&&/^sec_[a-f0-9]{8,16}$/.test(k)
+const safeImage=v=>typeof v==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|photo\/[\w .-]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(v)
+function validateSections(sections){
+ check(record(sections)&&Object.keys(sections).length<=12,'الأقسام غير صالحة')
+ for(const [id,x] of Object.entries(sections)){
+  check(isSec(id)&&record(x)&&Object.keys(x).every(k=>['name','image','desc','hide'].includes(k)),'قسم غير صالح')
+  check(safeName(x.name)&&x.name.length<=60,'راجع اسم القسم')
+  if(x.image!==undefined)check(safeImage(x.image),'راجع صورة القسم')
+  if(x.desc!==undefined)check(typeof x.desc==='string'&&x.desc.length<=1500,'راجع وصف القسم')
+  if(x.hide!==undefined)check(typeof x.hide==='boolean')
+ }
+}
+// روابط التطبيقات (كانت في المحرر القديم): قوائم {name,link} لكل نظام + رابط Downloader وأكوادها
+function validateApps(a){
+ check(record(a)&&Object.keys(a).every(k=>['android','ios','windows','smart'].includes(k)),'روابط التطبيقات غير صالحة')
+ const text=(v,max)=>v===undefined||(typeof v==='string'&&v.length<=max&&!/[<>"\\]/.test(v))
+ const link=v=>v===undefined||v===''||(typeof v==='string'&&v.length<=600&&/^https?:\/\/[^\s"'<>\\]+$/i.test(v))
+ for(const os of ['android','ios','windows'])if(a[os]!==undefined){
+  check(Array.isArray(a[os])&&a[os].length<=20,'روابط التطبيقات غير صالحة')
+  for(const x of a[os])check(record(x)&&Object.keys(x).every(k=>['name','link'].includes(k))&&text(x.name,80)&&link(x.link),'رابط تطبيق غير صالح')
+ }
+ if(a.smart!==undefined){
+  check(record(a.smart)&&Object.keys(a.smart).every(k=>['link','codes'].includes(k))&&link(a.smart.link),'رابط Downloader غير صالح')
+  check(a.smart.codes===undefined||Array.isArray(a.smart.codes)&&a.smart.codes.length<=30,'أكواد Downloader غير صالحة')
+  for(const x of a.smart.codes||[])check(record(x)&&Object.keys(x).every(k=>['name','code'].includes(k))&&text(x.name,80)&&text(x.code,40),'كود Downloader غير صالح')
+ }
+}
+function validateProduct(p,sections={}){
+ check(record(p)&&Object.keys(p).every(k=>['name','description','logo','plans','created','category','realName','apps','sortOrder','removed','restore'].includes(k)))
+ if(p.realName!==undefined)check(safeName(p.realName),'راجع اسم المنتج')
+ if(p.apps!==undefined)validateApps(p.apps)
+ if(p.sortOrder!==undefined)check(Number.isSafeInteger(p.sortOrder)&&p.sortOrder>=0,'ترتيب غير صالح')
+ if(p.removed!==undefined)check(p.removed===true)
+ if(p.restore!==undefined)check(p.restore===true&&!p.removed)
+ if(p.created||p.category!==undefined)check(p.created===true&&(['iptv','smartApps','vip'].includes(p.category)||isSec(p.category)&&record(sections[p.category]))&&p.name&&p.plans,'القسم اللي تحذف فيه منتجات. احذفها الأول أو خفّي القسم بس')
  if(p.name!==undefined)check(typeof p.name==='string'&&p.name.trim()&&p.name.length<160)
  if(p.description!==undefined)check(typeof p.description==='string'&&p.description.length<16000)
  if(p.logo!==undefined)check(typeof p.logo==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|photo\/[\w .-]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(p.logo))
@@ -32,15 +66,17 @@ function validateProduct(p){
 }
 function validate(content){
  check(record(content)&&Buffer.byteLength(JSON.stringify(content))<780000)
- check(Object.keys(content).every(k=>['elements','blocks','theme','pages','order','products'].includes(k)))
+ check(Object.keys(content).every(k=>['elements','blocks','theme','pages','order','products','sections'].includes(k)))
  for(const k of ['elements','blocks','theme','pages','order','products'])check(record(content[k]))
+ // المحتوى القديم ما فيهش sections (اختياري)
+ if(content.sections!==undefined)validateSections(content.sections)
  for(const [id,patch] of Object.entries(content.products)){
   check(/^[\w-]{1,150}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id))
-  validateProduct(patch)
+  validateProduct(patch,content.sections||{})
  }
  for(const obj of [...Object.values(content.elements),...Object.values(content.blocks)]){
   check(record(obj))
-  if(obj.href)check(typeof obj.href==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|tel:\+?\d+|#[\w-]+|[\w-]+\.html(?:\?(?:id|studioPage)=[\w%-]+)?)$/.test(obj.href))
+  if(obj.href)check(typeof obj.href==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|tel:\+?\d+|#[\w-]+|[\w-]+\.html(?:\?(?:id|studioPage|s)=[\w%-]+)?)$/.test(obj.href))
  }
 }
 async function commit(tx,db,draft,job){
@@ -51,20 +87,53 @@ async function commit(tx,db,draft,job){
  validate(content)
  const previous=structuredClone(old.content)
  const changes=[]
+ // قسم انحذف وفيه منتجات حية: نرفضوا (المنتجات تبقى بلا صفحة). المالك يحذف منتجاته الأول أو يخفي القسم
+ for(const sid of Object.keys(old.content.sections||{})){
+  if((content.sections||{})[sid])continue
+  const left=await tx.get(db.collection('products').where('category','==',sid).limit(50))
+  check(left.docs.every(x=>content.products[x.id]?.removed),'القسم اللي تحذف فيه منتجات. احذفها الأول أو خفّي القسم بس')
+ }
  for(const [id,patch] of Object.entries(content.products)){
-  if(equal(patch,old.content.products[id]))continue
   const ref=db.collection('products').doc(id)
+  // حذف واسترجاع منتج (كانوا في المحرر القديم): عمليات تنفذ مرة وحدة وما تتخزنش في المحتوى المنشور
+  if(patch.removed){
+   const snap=await tx.get(ref)
+   delete content.products[id]
+   if(!snap.exists)continue
+   const trashRef=db.doc('studioTrash/'+id)
+   changes.push({ref,remove:true,trashRef,trash:{data:snap.data(),name:snap.data().name||id,at:Date.now()}})
+   continue
+  }
+  if(patch.restore){
+   const [snap,trashSnap]=await Promise.all([tx.get(ref),tx.get(db.doc('studioTrash/'+id))])
+   delete content.products[id].restore
+   if(!Object.keys(content.products[id]).length)delete content.products[id]
+   check(!snap.exists,'فيه منتج بنفس المعرّف، ما نقدروش نرجّعوه فوقه')
+   check(trashSnap.exists,'المنتج المحذوف مش موجود في السلة')
+   const {restore,removed,realName,created,category,name,...rest}=patch
+   changes.push({ref,delta:{...trashSnap.data().data,...rest,...(realName?{name:realName}:{})},create:true,trashRef:trashSnap.ref,untrash:true})
+   continue
+  }
+  if(equal(patch,old.content.products[id]))continue
   const snap=await tx.get(ref)
   if(patch.created&&!old.content.products[id]?.created){
    check(!snap.exists&&/^studio_[a-f0-9]{32}$/.test(id)&&!/[<>"'\\]/.test(patch.name),'اسم أو معرّف مكرر')
-   const {created,...fields}=patch
-   changes.push({ref,delta:{...fields,sortOrder:Date.now()},create:true})
+   const {created,realName,sortOrder,...fields}=patch
+   changes.push({ref,delta:{...fields,sortOrder:sortOrder??Date.now()},create:true})
    continue
   }
-  check(snap.exists,'لم يعد المنتج موجودًا')
+  // منتج انحذف من مكان آخر (أو نسخة قديمة مسترجعة فيها منتج محذوف): تعديلاته تتشال بدل ما يفشل النشر كامل
+  if(!snap.exists){delete content.products[id];continue}
   const data=snap.data(),delta={}
   for(const [key,value] of Object.entries(patch)){
    if(['name','created','category'].includes(key)||equal(value,old.content.products[id]?.[key]))continue
+   // الاسم الحقيقي (المبيعات والتقارير): يتكتب في name، والقديم يتحفظ في الإصدار السابق للرجوع
+   if(key==='realName'){
+    if(data.name===value)continue
+    ;(previous.products[id]??={}).realName=data.name??''
+    delta.name=value
+    continue
+   }
    check(equal(data[key]??'',draft.original?.[id]?.[key]??''),'تغير المنتج أثناء التحرير. أعد المراجعة')
    if(equal(data[key],value))continue
    ;(previous.products[id]??={})[key]=data[key]??''
@@ -88,7 +157,11 @@ async function commit(tx,db,draft,job){
   }
  }
  tx.create(db.doc('studioVersions/'+old.version),{version:old.version,content:previous,at,actor:owner})
- for(const {ref,delta,create} of changes)create?tx.create(ref,delta):tx.update(ref,delta)
+ for(const {ref,delta,create,remove,trashRef,trash,untrash} of changes){
+  if(remove){tx.set(trashRef,trash);tx.delete(ref);continue}
+  create?tx.create(ref,delta):tx.update(ref,delta)
+  if(untrash)tx.delete(trashRef)
+ }
  tx.set(pub,{version,content,at})
  const dr=db.doc('studioDrafts/current')
  // سلة المحذوفات تبقى في المسودة بعد النشر (ما تنشرش للزبائن، بس ما تضيعش على المالك)

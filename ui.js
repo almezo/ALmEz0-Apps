@@ -22,202 +22,13 @@ if (!window.AlMeZ0App) {
 let siteData = { iptv: [], smartApps: [], vip: [] };
 
 var ADMIN_UID = window.ADMIN_UID || '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1';
-let isEditMode = false;
 let isDataLoadedFromFirestore = false;
 
-// =============================================
-// وضع التعديل: حماية التعديلات غير المحفوظة
-// =============================================
-// كل بطاقة تعديل تحمل data-edit-id. أي كتابة فيها تجعلها "غير محفوظة"، وعند إعادة رسم الصفحة
-// (بعد حفظ منتج آخر أو تحديث من فايربيز) تبقى البطاقة نفسها بما كتبه المدير بدل أن تُستبدل بالقيم القديمة.
-const editDirty = new Set();
-
-/** قيمة آمنة داخل value="" أو textarea: علامة " في اسم كانت تقطع الخانة وتُحفظ مقطوعة. */
+/** قيمة آمنة داخل HTML (اسم أو رابط من البيانات): علامة " كانت تقطع الخاصية. */
 function escEdit(v) {
     if (typeof window.escapeHtml === 'function') return window.escapeHtml(v);
     return String(v === null || v === undefined ? '' : v)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-function markEditDirty(id) {
-    if (!id || !isEditMode) return;
-    editDirty.add(id);
-    updateSaveAllButton();
-}
-
-function clearEditDirty(id) {
-    editDirty.delete(id);
-    updateSaveAllButton();
-}
-
-function editCardSelector(id) {
-    return '[data-edit-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]';
-}
-
-/** يرسم الحاوية من جديد مع إبقاء بطاقات التعديل غير المحفوظة كما هي (بكل ما كُتب فيها). */
-function renderKeepingEdits(container, html) {
-    var kept = {};
-    if (isEditMode && editDirty.size) {
-        container.querySelectorAll('[data-edit-id]').forEach(function (node) {
-            if (editDirty.has(node.dataset.editId)) kept[node.dataset.editId] = node;
-        });
-    }
-    container.innerHTML = html;
-    Object.keys(kept).forEach(function (id) {
-        var fresh = container.querySelector(editCardSelector(id));
-        if (fresh) fresh.replaceWith(kept[id]);
-        else clearEditDirty(id); // المنتج حُذف من مكان آخر
-    });
-}
-
-window.removeEditRow = function (btn) {
-    var card = btn.closest('[data-edit-id]');
-    btn.parentElement.remove();
-    if (card) markEditDirty(card.dataset.editId);
-};
-
-['input', 'change'].forEach(function (type) {
-    document.addEventListener(type, function (e) {
-        if (!isEditMode || !e.target || !e.target.closest) return;
-        var card = e.target.closest('[data-edit-id]');
-        if (card) markEditDirty(card.dataset.editId);
-    }, true);
-});
-
-/** زر "حفظ كل التعديلات" العائم: يظهر فقط حين توجد تعديلات غير محفوظة. */
-function updateSaveAllButton() {
-    var btn = document.getElementById('adminSaveAllBtn');
-    var count = isEditMode ? editDirty.size : 0;
-    if (!count) {
-        if (btn) btn.remove();
-        return;
-    }
-    if (!btn) {
-        btn = document.createElement('button');
-        btn.id = 'adminSaveAllBtn';
-        btn.type = 'button';
-        btn.className = 'admin-save-all-btn';
-        btn.onclick = function () { window.saveAllEdits(); };
-        document.body.appendChild(btn);
-    }
-    btn.innerHTML = '<i class="fas fa-save"></i> حفظ كل التعديلات <span class="admin-save-all-count">' + count + '</span>';
-}
-
-window.saveAllEdits = async function () {
-    var ids = Array.from(editDirty);
-    if (!ids.length) return;
-    var btn = document.getElementById('adminSaveAllBtn');
-    if (btn) btn.disabled = true;
-    var ok = 0, failed = 0;
-    for (var i = 0; i < ids.length; i++) {
-        var id = ids[i];
-        var card = document.querySelector(editCardSelector(id));
-        if (!card) { clearEditDirty(id); continue; }
-        var kind = card.dataset.editKind;
-        var saved = false;
-        if (kind === 'home') saved = await window.saveHomeCard(id.slice(5), { silent: true });
-        else if (kind === 'details') saved = await window.saveProductDetails(id, card.dataset.editCategory, { silent: true });
-        else saved = await window.saveProduct(id, { silent: true });
-        if (saved) ok++; else failed++;
-    }
-    btn = document.getElementById('adminSaveAllBtn');
-    if (btn) btn.disabled = false;
-    if (failed) showToast('تم حفظ ' + ok + ' وتعذّر حفظ ' + failed + ' — راجع البطاقات المتبقية', 'error');
-    else showToast('تم حفظ كل التعديلات (' + ok + ')', 'success');
-};
-
-/** قبل الخروج من وضع التعديل أو مغادرة الصفحة: تنبيه إن كانت هناك تعديلات لم تُحفظ. */
-async function confirmDiscardEdits() {
-    if (!isEditMode || !editDirty.size) return true;
-    var ok = await showConfirm('لديك تعديلات غير محفوظة على ' + editDirty.size + ' عنصر.\nإذا تابعت ستضيع هذه التعديلات.',
-        { title: 'تعديلات غير محفوظة' });
-    if (ok) {
-        editDirty.clear();
-        updateSaveAllButton();
-    }
-    return ok;
-}
-
-document.addEventListener('click', async function (e) {
-    if (!isEditMode || !editDirty.size) return;
-    var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!link || link.target === '_blank' || link.getAttribute('href').charAt(0) === '#') return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (await confirmDiscardEdits()) window.location.href = link.href;
-}, true);
-
-// المنتجات المحذوفة: نسخة كاملة على جهاز المدير (آخر 10) وفي سجل النشاط، فيمكن استرجاعها
-const DELETED_PRODUCTS_KEY = 'almezo_deleted_products';
-
-function readDeletedProducts() {
-    try { return JSON.parse(localStorage.getItem(DELETED_PRODUCTS_KEY) || '[]') || []; } catch (e) { return []; }
-}
-
-function writeDeletedProducts(list) {
-    try { localStorage.setItem(DELETED_PRODUCTS_KEY, JSON.stringify(list.slice(0, 10))); } catch (e) { }
-}
-
-function deletedProductsHtml(categoryKey) {
-    var list = readDeletedProducts().filter(function (d) { return d.data && d.data.category === categoryKey; });
-    if (!list.length) return '';
-    var html = '<div class="admin-restore-box"><div class="admin-restore-title"><i class="fas fa-trash-arrow-up"></i> منتجات محذوفة يمكن استرجاعها</div>';
-    list.forEach(function (d) {
-        html += '<button type="button" class="admin-restore-btn" onclick="restoreDeletedProduct(\'' + escEdit(d.id) + '\')">'
-            + '<i class="fas fa-rotate-left"></i> ' + escEdit(d.data.name || d.id)
-            + ' <span class="admin-restore-date">' + new Date(d.deletedAt).toLocaleDateString('en-GB') + '</span></button>';
-    });
-    return html + '</div>';
-}
-
-window.restoreDeletedProduct = async function (id) {
-    var list = readDeletedProducts();
-    var entry = list.find(function (d) { return d.id === id; });
-    if (!entry) return;
-    try {
-        var ref = db.collection('products').doc(id);
-        var existing = await ref.get();
-        if (existing.exists) {
-            showToast('يوجد منتج بنفس المعرّف حالياً، لا يمكن الاسترجاع فوقه', 'error');
-            return;
-        }
-        await ref.set(entry.data);
-        writeDeletedProducts(list.filter(function (d) { return d.id !== id; }));
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_restore_product',
-                category: 'admin',
-                severity: 'success',
-                title: 'استرجاع منتج محذوف: ' + (entry.data.name || id),
-                details: { productId: id, name: entry.data.name || '' }
-            });
-        }
-        showToast('تم استرجاع المنتج: ' + (entry.data.name || id), 'success');
-        renderCurrentPage();
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الاسترجاع', 'error');
-    }
-};
-
-/**
- * توحيد شكل السعر والمدة عند الحفظ. الأرقام العربية (٥٠) تتحول إلى 50: أرباح المناديب تتعرف على
- * الباقة بالبحث عن "3" أو "12" في المدة، فمدة مكتوبة "٣ أشهر" كانت تُحسب بلا ربح.
- * السعر الذي هو رقم وعملة فقط (50، ٥٠ دل، 50د.ل) يُحفظ "50 د.ل"، وأي نص آخر يبقى كما كُتب.
- */
-function normalizeDigits(text) {
-    return String(text || '').replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); })
-        .replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })
-        .replace(/٫/g, '.');
-}
-
-function normalizePrice(text) {
-    var t = normalizeDigits(text).trim();
-    var m = t.match(/^(\d+(?:[.,]\d+)?)\s*(د\s*\.?\s*ل\s*\.?|دينار(\s*ليبي)?|ل\s*\.?\s*د\s*\.?|lyd)?$/i);
-    if (!m) return t;
-    // 1,250 = ألف ومية وخمسين (فاصل آلاف)؛ 12,5 = اتناش ونص
-    var n = /^\d{1,3},\d{3}$/.test(m[1]) ? m[1].replace(',', '') : m[1].replace(',', '.');
-    return n + ' د.ل';
 }
 
 window.renderCurrentPage = function () {
@@ -228,8 +39,35 @@ window.renderCurrentPage = function () {
     if (document.getElementById('iptv-container')) renderIptvList('iptv-container');
     if (window.location.pathname.includes('server-details')) renderDetails('iptv');
     if (window.location.pathname.includes('app-details')) renderDetails('smartApps');
+    if (document.getElementById('section-container')) renderSectionList();
+    if (window.location.pathname.includes('section-details')) renderDetails(mzCategoryOfProduct(new URLSearchParams(window.location.search).get('id')) || 'sec_none');
     if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
 };
+
+// أقسام رئيسية جديدة من الاستوديو (2026-12-23): القسم = صنف sec_xxxx، اسمه وصورته في studioPublished (studio-render.js)
+function mzIsSection(k) { return typeof k === 'string' && /^sec_[a-f0-9]{8,16}$/.test(k); }
+function mzCategoryOfProduct(id) {
+    if (!id || typeof siteData === 'undefined' || !siteData) return '';
+    var cats = Object.keys(siteData);
+    for (var i = 0; i < cats.length; i++) {
+        var list = siteData[cats[i]] || [];
+        for (var j = 0; j < list.length; j++) if (list[j] && list[j].id === id) return cats[i];
+    }
+    return '';
+}
+function renderSectionList() {
+    var container = document.getElementById('section-container');
+    if (!container) return;
+    var sec = new URLSearchParams(window.location.search).get('s');
+    if (!mzIsSection(sec)) {
+        var t = document.getElementById('section-title-text');
+        if (t) t.textContent = 'هذا القسم غير متوفر حالياً';
+        container.innerHTML = '';
+        return;
+    }
+    if (siteData[sec] && siteData[sec].length) renderLogoList(sec, 'section-container', 'section-details.html');
+    else if (isDataLoadedFromFirestore) container.innerHTML = '<p class="mz-section-empty" style="grid-column:1/-1;text-align:center;opacity:.75">لا توجد منتجات في هذا القسم حالياً</p>';
+}
 
 function checkFABMode() {
     const user = getCurrentUser();
@@ -248,8 +86,6 @@ function checkFABMode() {
     // إزالة الحاوية اليمنى القديمة إن وجدت لتجنب التكرار
     const existingRightFabContainer = document.getElementById('globalFabContainerRight');
     if (existingRightFabContainer) existingRightFabContainer.remove();
-
-    isEditMode = false;
 
     if (user && (user.uid === ADMIN_UID || user.role === 'staff' || user.role === 'admin')) {
         // حاوية اليسار (للتقارير والمشتريات)
@@ -280,22 +116,6 @@ function checkFABMode() {
                 bcFbRefreshCount();
                 bcFbHashCheck();
             }, 1200);
-
-            // 2. زر التعديل (يمين)
-            const editFab = document.createElement('button');
-            editFab.id = 'adminFab';
-            editFab.className = 'floating-btn edit-fab';
-            editFab.innerHTML = '<i class="fas fa-pen-to-square"></i>';
-            editFab.title = 'تعديل الأسعار والمحتوى';
-            editFab.onclick = async function () {
-                if (isEditMode && !(await confirmDiscardEdits())) return;
-                isEditMode = !isEditMode;
-                if (!isEditMode) { editDirty.clear(); updateSaveAllButton(); }
-                editFab.classList.toggle('edit-mode-active', isEditMode);
-                editFab.innerHTML = isEditMode ? '<i class="fas fa-times"></i>' : '<i class="fas fa-pen-to-square"></i>';
-                renderCurrentPage();
-                toggleAdminLayoutPanel(isEditMode);
-            };
 
             // 3. زر غرفة المراقبة والأمان (يمين)
             const securityFab = document.createElement('button');
@@ -331,27 +151,8 @@ function checkFABMode() {
 
             // إضافة الأزرار للحاويات المخصصة لها
             fabContainerRight.appendChild(broadcastFab);
-            // المالك: زر واحد للتعديل (الاستوديو). التعديل المباشر القديم يُفتح من داخل الاستوديو
-            // (أداة «التعديل المباشر» ← الصفحة?mzedit=1)، وزر ✕ الأحمر ينهيه ويرجع للاستوديو.
-            // المدراء الفرعيون: الاستوديو للمالك فقط، فيبقى لهم القلم الأخضر كما كان.
+            // تعديل الموقع كامل من استوديو الميزو، للمدير العام بس (المحرر القديم اتلغى 2026-12-23)
             const ownerStudio = user.uid === ADMIN_UID && !!window.MZContent;
-            if (ownerStudio) {
-                const liveFromStudio = /[?&]mzedit=1(&|$)/.test(location.search);
-                const toggleLiveEdit = editFab.onclick;
-                editFab.title = 'إنهاء التعديل المباشر والرجوع للاستوديو';
-                editFab.style.display = liveFromStudio ? '' : 'none';
-                editFab.onclick = async function () {
-                    const wasEditing = isEditMode;
-                    await toggleLiveEdit();
-                    if (wasEditing && !isEditMode) {
-                        const back = location.pathname.split('/').pop() + location.search.replace(/([?&])mzedit=1(&|$)/, function (m, a, b) { return b ? a : ''; });
-                        location.href = 'studio.html?from=' + encodeURIComponent(back || 'index.html');
-                    }
-                };
-                if (liveFromStudio) setTimeout(function () { if (!isEditMode) editFab.onclick(); }, 0);
-            }
-            // تعديل الموقع للمدير العام بس (طلب المالك 2026-12-22): المدراء الفرعيون ما يشوفوش القلم
-            if (user.uid === ADMIN_UID) fabContainerRight.appendChild(editFab);
             // زر استوديو الميزو — للمالك فقط
             if (ownerStudio) {
                 const studioFab = document.createElement('button');
@@ -364,7 +165,6 @@ function checkFABMode() {
                 studioFab.style.boxShadow = '0 4px 15px rgba(255, 143, 0, 0.45)';
                 studioFab.onclick = function () {
                     var cu = firebase.auth().currentUser; if (!cu || cu.uid !== ADMIN_UID) return;
-                    if (isEditMode) { if (typeof showToast === 'function') showToast('اقفل وضع التعديل أولاً', 'info'); return; }
                     location.href = 'studio.html?from=' + encodeURIComponent(location.pathname.split('/').pop() + location.search);
                 };
                 fabContainerRight.appendChild(studioFab);
@@ -397,11 +197,10 @@ function checkFABMode() {
             subscribeAdminFabLayout();
         }
     }
-    toggleAdminLayoutPanel(false);
 }
 
 // =========================================================
-// ترتيب أزرار المدير العائمة (من زر التعديل)
+// ترتيب أزرار المدير العائمة (يتحدد من الاستوديو ← أزرار المدير)
 // =========================================================
 // الترتيب محفوظ كما تراه العين من الأعلى للأسفل. الحاويات مرتّبة بـ column-reverse،
 // فأول عنصر في DOM يظهر في الأسفل؛ التحويل يتم عند التطبيق فقط.
@@ -409,7 +208,6 @@ function checkFABMode() {
 // على كل أجهزته، مع نسخة محلية تُطبَّق فوراً قبل وصول فايربيز.
 const ADMIN_FAB_LABELS = {
     adminBroadcastFab: { name: 'إرسال الإشعارات', icon: 'fa-bullhorn' },
-    adminFab: { name: 'زر التعديل', icon: 'fa-pen-to-square' },
     adminStudioFab: { name: 'استوديو الميزو', icon: 'fa-wand-magic-sparkles' },
     adminSecurityBtn: { name: 'غرفة المراقبة والأمان', icon: 'fa-shield-halved' },
     adminReportsBtn: { name: 'التقارير ولوحة الإدارة', icon: 'fa-chart-pie' },
@@ -417,7 +215,7 @@ const ADMIN_FAB_LABELS = {
     adminUsersIntelBtn: { name: 'مركز العملاء', icon: 'fa-users-gear' }
 };
 const DEFAULT_ADMIN_FAB_LAYOUT = {
-    right: ['adminSecurityBtn', 'adminStudioFab', 'adminFab', 'adminBroadcastFab'],
+    right: ['adminSecurityBtn', 'adminStudioFab', 'adminBroadcastFab'],
     left: ['adminUsersIntelBtn', 'adminPurchasesBtn', 'adminReportsBtn']
 };
 let adminFabLayout = null;
@@ -473,108 +271,11 @@ function subscribeAdminFabLayout() {
             adminFabLayout = normalizeAdminFabLayout({ right: data.right, left: data.left });
             try { localStorage.setItem('almezo_admin_fab_layout', JSON.stringify(adminFabLayout)); } catch (e) { }
             applyAdminFabLayout();
-            if (document.getElementById('adminLayoutPanel')) renderAdminLayoutPanel();
         }, function () { });
     } catch (e) { }
 }
 
-async function saveAdminFabLayout(layout) {
-    const previous = readAdminFabLayout();
-    adminFabLayout = normalizeAdminFabLayout(layout);
-    try { localStorage.setItem('almezo_admin_fab_layout', JSON.stringify(adminFabLayout)); } catch (e) { }
-    applyAdminFabLayout();
-    renderAdminLayoutPanel();
-    try {
-        await db.collection('siteConfig').doc('adminLayout').set({
-            right: adminFabLayout.right,
-            left: adminFabLayout.left,
-            updatedAt: Date.now()
-        }, { merge: true });
-    } catch (e) {
-        console.error('تعذر حفظ ترتيب الأزرار:', e);
-        adminFabLayout = previous;
-        try { localStorage.setItem('almezo_admin_fab_layout', JSON.stringify(previous)); } catch (err) { }
-        applyAdminFabLayout();
-        renderAdminLayoutPanel();
-        if (typeof showToast === 'function') showToast('تعذر حفظ الترتيب - تأكد أنك مسجل دخول كمدير', 'error');
-    }
-}
-
-/** تحريك زر للأعلى (-1) أو للأسفل (+1) في عموده، أو نقله للعمود الآخر ('swap'). */
-window.moveAdminFab = function (id, action) {
-    const layout = readAdminFabLayout();
-    const side = layout.right.indexOf(id) !== -1 ? 'right' : 'left';
-    const list = layout[side];
-    const i = list.indexOf(id);
-    if (i === -1) return;
-    if (action === 'swap') {
-        list.splice(i, 1);
-        layout[side === 'right' ? 'left' : 'right'].push(id);
-    } else {
-        let j = i + action;
-        while (j >= 0 && j < list.length && !adminFabShown(list[j])) j += action;
-        if (j < 0 || j >= list.length) return;
-        list[i] = list[j];
-        list[j] = id;
-    }
-    saveAdminFabLayout(layout);
-};
-
-window.resetAdminFabLayout = function () {
-    saveAdminFabLayout(DEFAULT_ADMIN_FAB_LAYOUT);
-};
-
-function adminFabShown(id) {
-    const el = document.getElementById(id);
-    return !!el && el.style.display !== 'none';
-}
-
-function renderAdminLayoutPanel() {
-    const panel = document.getElementById('adminLayoutPanel');
-    if (!panel) return;
-    const layout = readAdminFabLayout();
-    function column(side, title) {
-        const list = layout[side].filter(adminFabShown);
-        const rows = list.map(function (id, i) {
-            const meta = ADMIN_FAB_LABELS[id];
-            return '<div class="alp-row">' +
-                '<span class="alp-name"><i class="fas ' + meta.icon + '"></i> ' + meta.name + '</span>' +
-                '<span class="alp-actions">' +
-                '<button type="button" onclick="moveAdminFab(\'' + id + '\', -1)" title="للأعلى"' + (i === 0 ? ' disabled' : '') + '><i class="fas fa-arrow-up"></i></button>' +
-                '<button type="button" onclick="moveAdminFab(\'' + id + '\', 1)" title="للأسفل"' + (i === list.length - 1 ? ' disabled' : '') + '><i class="fas fa-arrow-down"></i></button>' +
-                '<button type="button" onclick="moveAdminFab(\'' + id + '\', \'swap\')" title="نقله للجهة الأخرى"><i class="fas fa-right-left"></i></button>' +
-                '</span></div>';
-        }).join('');
-        return '<div class="alp-col"><div class="alp-col-title">' + title + '</div>' + (rows || '<div class="alp-empty">لا أزرار</div>') + '</div>';
-    }
-    panel.innerHTML =
-        '<div class="alp-head"><span><i class="fas fa-grip"></i> ترتيب أزرار المدير</span>' +
-        '<button type="button" class="alp-reset" onclick="resetAdminFabLayout()">الترتيب الأصلي</button></div>' +
-        '<div class="alp-cols">' + column('right', 'الجهة اليمنى') + column('left', 'الجهة اليسرى') + '</div>' +
-        '<div class="alp-hint">الترتيب يُحفظ فوراً ويظهر على كل أجهزتك. ترتيب بطاقات الأقسام من أزرار التقديم والتأخير على كل بطاقة.</div>';
-}
-
-function toggleAdminLayoutPanel(show) {
-    let panel = document.getElementById('adminLayoutPanel');
-    const isAdminUser = !!document.getElementById('adminFab');
-    if (!show || !isAdminUser) {
-        if (panel) panel.remove();
-        return;
-    }
-    if (!panel) {
-        panel = document.createElement('div');
-        panel.id = 'adminLayoutPanel';
-        panel.className = 'admin-layout-panel';
-        // جزء من الصفحة فوق البطاقات لا طبقة عائمة فوقها، حتى تبقى حقول تعديل البطاقات متاحة
-        const grid = document.getElementById('homeCategoriesGrid');
-        const anchor = grid || document.querySelector('main') || document.querySelector('.container');
-        if (grid && grid.parentNode) grid.parentNode.insertBefore(panel, grid);
-        else if (anchor) anchor.insertBefore(panel, anchor.firstChild);
-        else document.body.appendChild(panel);
-    }
-    renderAdminLayoutPanel();
-}
-
+// تغيير الترتيب صار من الاستوديو (أداة «أزرار المدير»)، والموقع يطبّقه بس
 // =========================================================
 // BROADCAST NOTIFICATION MODAL CONTROLLER (UI Integration)
 // =========================================================
@@ -4126,30 +3827,6 @@ function orderedHomeKeys() {
     return saved.concat(all.filter(function (k) { return saved.indexOf(k) === -1; }));
 }
 
-/** تقديم (-1) أو تأخير (+1) بطاقة في الصفحة الرئيسية، ويُحفظ للجميع فوراً. */
-window.moveHomeCard = async function (key, dir) {
-    const order = orderedHomeKeys();
-    const i = order.indexOf(key), j = i + dir;
-    if (i === -1 || j < 0 || j >= order.length) return;
-    const previous = order.slice();
-    order[i] = order[j];
-    order[j] = key;
-    homeCardsOrder = order;
-    try { localStorage.setItem('almezo_home_cards_order', JSON.stringify(order)); } catch (e) { }
-    lastHomeCardsHtml = '';
-    renderHomeCards();
-    try {
-        await db.collection('siteConfig').doc('homeCards').set({ _order: order }, { merge: true });
-    } catch (e) {
-        console.error('تعذر حفظ ترتيب البطاقات:', e);
-        homeCardsOrder = previous;
-        try { localStorage.setItem('almezo_home_cards_order', JSON.stringify(previous)); } catch (err) { }
-        lastHomeCardsHtml = '';
-        renderHomeCards();
-        if (typeof showToast === 'function') showToast('تعذر حفظ ترتيب البطاقات - تأكد أنك مسجل دخول كمدير', 'error');
-    }
-};
-
 if (typeof db !== 'undefined') {
     db.collection('siteConfig').doc('homeCards').onSnapshot((doc) => {
         const saved = doc.exists ? (doc.data() || {}) : {};
@@ -4193,34 +3870,7 @@ function renderHomeCards() {
         var isPlayer = (key === 'player');
         var isEnabled = (card.enabled !== false);
 
-        if (isEditMode) {
-            // === وضع تعديل المدير: اسم + صورة + مفتاح تفعيل/إيقاف ===
-            html += '\
-            <div class="main-category-card ' + key + ' home-card-edit-wrapper" data-edit-id="home:' + key + '" data-edit-kind="home" style="cursor:default; display:flex; flex-direction:column; gap:8px; padding:15px;">\
-                <div class="home-card-order-row">\
-                    <button type="button" onclick="moveHomeCard(\'' + key + '\', -1)" title="تقديم البطاقة"' + (orderIndex === 0 ? ' disabled' : '') + '><i class="fas fa-arrow-right"></i> تقديم</button>\
-                    <span class="home-card-order-pos">' + (orderIndex + 1) + ' / ' + orderedKeys.length + '</span>\
-                    <button type="button" onclick="moveHomeCard(\'' + key + '\', 1)" title="تأخير البطاقة"' + (orderIndex === orderedKeys.length - 1 ? ' disabled' : '') + '>تأخير <i class="fas fa-arrow-left"></i></button>\
-                </div>\
-                <input type="text" id="edit-home-name-' + key + '" value="' + escEdit(card.name || '') + '" class="edit-input" placeholder="اسم القسم">\
-                <input type="text" id="edit-home-image-' + key + '" value="' + escEdit(card.image || '') + '" class="edit-input" placeholder="رابط الصورة (اختياري للمشغل)">\
-                <div class="logo-size-row">\
-                    <div class="logo-size-preview"><img id="edit-home-preview-' + key + '" src="' + escEdit(card.image || 'photo/mizo-player-logo.webp') + '" alt="" style="' + cardImageStyle(card) + '"></div>\
-                    <div class="logo-size-controls">\
-                        <label for="edit-home-size-' + key + '">حجم الشعار: <b id="edit-home-size-val-' + key + '">' + cardImageSize(card) + '</b> بكسل</label>\
-                        <input type="range" id="edit-home-size-' + key + '" min="40" max="160" step="2" value="' + cardImageSize(card) + '" oninput="previewHomeCardSize(\'' + key + '\')">\
-                        <button type="button" class="logo-size-reset" onclick="resetHomeCardSize(\'' + key + '\')">إرجاع الحجم الافتراضي</button>\
-                    </div>\
-                </div>\
-                <label style="display:flex; align-items:center; gap:8px; color:var(--text-secondary); font-size:13px; cursor:pointer;">\
-                    <input type="checkbox" id="edit-home-enabled-' + key + '" ' + (isEnabled ? 'checked' : '') + ' onchange="toggleHomeReasonBox(\'' + key + '\')"> القسم مفعّل وظاهر للزوار\
-                </label>\
-                <div id="edit-home-reason-wrapper-' + key + '" style="display:' + (isEnabled ? 'none' : 'block') + ';">\
-                    <input type="text" id="edit-home-reason-' + key + '" value="' + escEdit(card.reason || '') + '" class="edit-input" placeholder="سبب الإيقاف (مثال: قريباً)">\
-                </div>\
-                <button class="admin-action-btn admin-save-btn" onclick="saveHomeCard(\'' + key + '\')"><i class="fas fa-save"></i> حفظ تعديلات القسم</button>\
-            </div>';
-        } else if (!isEnabled) {
+        if (!isEnabled) {
             // === القسم متوقف: يبان بس معطل مع رسالة "غير متوفر حالياً"، مع الحفاظ على نفس كلاس التصميم/التوسيط الأصلي ===
             var disabledMedia = card.image
                 ? '<img src="' + escEdit(card.image) + '" alt="' + escEdit(card.name) + '" class="category-card-img" data-mz-size="' + cardImageSize(card) + '" style="' + cardImageStyle(card) + ' filter:grayscale(1); opacity:0.5;">'
@@ -4255,7 +3905,7 @@ function renderHomeCards() {
     if (html === lastHomeCardsHtml) { homeCardsReveal(); return; } // لا تغيير فعلي: نترك البطاقات كما هي
     var isRepeatRender = lastHomeCardsHtml !== '';
     lastHomeCardsHtml = html;
-    renderKeepingEdits(container, html);
+    container.innerHTML = html;
     if (isRepeatRender) container.classList.add('cards-no-entrance');
     if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
     // شعارات البطاقات بحجم واحد (الدالة في studio-render.js، تشتغل هنا وفي معاينة الاستوديو)
@@ -4277,470 +3927,8 @@ if (document.readyState === 'loading') {
 }
 
 
-/**
- * حفظ تعديلات كارت الصفحة الرئيسية (الاسم/الصورة/التفعيل) في Firestore
- * متاحة فقط للمدير (uid == ADMIN_UID) حسب قواعد الأمان في firestore.rules
- */
-window.toggleHomeReasonBox = function (key) {
-    var checkbox = document.getElementById('edit-home-enabled-' + key);
-    var wrapper = document.getElementById('edit-home-reason-wrapper-' + key);
-    if (checkbox && wrapper) {
-        wrapper.style.display = checkbox.checked ? 'none' : 'block';
-    }
-};
-
-/** معاينة حية لحجم الشعار أثناء تحريك المنزلق في وضع التعديل. */
-window.previewHomeCardSize = function (key) {
-    var slider = document.getElementById('edit-home-size-' + key);
-    var img = document.getElementById('edit-home-preview-' + key);
-    var val = document.getElementById('edit-home-size-val-' + key);
-    if (!slider) return;
-    var px = Math.max(40, Math.min(160, parseInt(slider.value, 10) || DEFAULT_CARD_IMAGE_SIZE));
-    if (img) { img.style.width = px + 'px'; img.style.height = px + 'px'; }
-    if (val) val.textContent = px;
-    if (typeof markEditDirty === 'function') markEditDirty('home:' + key);
-};
-
-window.resetHomeCardSize = function (key) {
-    var slider = document.getElementById('edit-home-size-' + key);
-    if (!slider) return;
-    slider.value = (DEFAULT_HOME_CARDS[key] && DEFAULT_HOME_CARDS[key].imageSize) || DEFAULT_CARD_IMAGE_SIZE;
-    previewHomeCardSize(key);
-};
-
-window.saveHomeCard = async function (key, opts) {
-    opts = opts || {};
-    var nameInput = document.getElementById('edit-home-name-' + key);
-    var imageInput = document.getElementById('edit-home-image-' + key);
-    var enabledInput = document.getElementById('edit-home-enabled-' + key);
-    var reasonInput = document.getElementById('edit-home-reason-' + key);
-    var sizeInput = document.getElementById('edit-home-size-' + key);
-
-    var name = nameInput ? nameInput.value.trim() : '';
-    var image = imageInput ? imageInput.value.trim() : '';
-    var enabled = enabledInput ? enabledInput.checked : true;
-    var reason = reasonInput ? reasonInput.value.trim() : '';
-    var imageSize = sizeInput ? Math.max(40, Math.min(160, parseInt(sizeInput.value, 10) || DEFAULT_CARD_IMAGE_SIZE))
-        : cardImageSize(homeCardsData[key] || DEFAULT_HOME_CARDS[key] || {});
-
-    if (!name) {
-        showToast('الرجاء إدخال اسم القسم', 'error');
-        return false;
-    }
-
-    try {
-        await db.collection('siteConfig').doc('homeCards').set({
-            [key]: { name: name, image: image, enabled: enabled, reason: reason, imageSize: imageSize }
-        }, { merge: true });
-
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_edit_home_card',
-                category: 'admin',
-                severity: 'warning',
-                title: 'تعديل كارت الصفحة الرئيسية: ' + name,
-                details: { cardKey: key, name: name, image: image, enabled: enabled, reason: reason, imageSize: imageSize }
-            });
-        }
-
-        clearEditDirty('home:' + key);
-        if (!opts.silent) showToast('تم حفظ تعديلات القسم بنجاح', 'success');
-        return true;
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الحفظ - تأكد أنك مسجل دخول كمدير', 'error');
-        return false;
-    }
-};
-
-// Temporary migration script
-window.migrateDataToFirestore = async function () {
-    const batch = db.batch();
-    let count = 0;
-
-    if (isDataLoadedFromFirestore) {
-        console.warn("البيانات قادمة من فايربيز، يرجى الترحيل من data.js الأصلية فقط");
-        showToast("تنبيه: يجب تعطيل onSnapshot مؤقتاً للترحيل أو الترحيل عند أول تحميل", "error");
-        return;
-    }
-
-    for (const [category, items] of Object.entries(siteData)) {
-        for (const item of items) {
-            const docRef = db.collection('products').doc(item.id);
-            const { id, ...rest } = item;
-            batch.set(docRef, { ...rest, category: category });
-            count++;
-        }
-    }
-
-    await batch.commit();
-    showToast("تم ترحيل البيانات بنجاح", "success");
-};
-
-// Admin Crud Functions
-window.saveProduct = async function (id, opts) {
-    opts = opts || {};
-    const name = document.getElementById(`edit-name-${id}`).value.trim();
-    const logo = document.getElementById(`edit-logo-${id}`).value.trim();
-    if (!name) {
-        showToast('اسم المنتج لا يكون فارغاً', 'error');
-        return false;
-    }
-
-    // المبيعات محفوظة باسم المنتج، فتغيير الاسم يقسم المنتج في تقارير المبيعات إلى سطرين
-    const current = findProductById(id);
-    if (current && current.name && current.name !== name) {
-        const ok = await showConfirm('ستغيّر اسم "' + current.name + '" إلى "' + name + '".\n\n'
-            + 'المبيعات السابقة مسجلة بالاسم القديم، فسيظهر المنتج في تقارير المبيعات بسطرين: القديم والجديد.',
-            { title: 'تغيير اسم منتج' });
-        if (!ok) return false;
-    }
-
-    try {
-        await db.collection('products').doc(id).update({
-            name: name,
-            logo: logo
-        });
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_edit_product',
-                category: 'admin',
-                severity: 'warning',
-                title: 'تعديل بيانات منتج: ' + name,
-                details: { productId: id, name: name, oldName: current ? current.name : '' }
-            });
-        }
-        clearEditDirty(id);
-        if (!opts.silent) showToast('تم حفظ التعديلات بنجاح', 'success');
-        return true;
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الحفظ', 'error');
-        return false;
-    }
-};
-
-function findProductById(id) {
-    for (const key of Object.keys(siteData)) {
-        const found = (siteData[key] || []).find(p => p.id === id);
-        if (found) return found;
-    }
-    return null;
-}
-
-window.deleteProduct = async function (id) {
-    const current = findProductById(id);
-    const label = current && current.name ? '"' + current.name + '"' : 'هذا المنتج';
-    const isConfirmed = await showConfirm('هل أنت متأكد من حذف ' + label + '؟\nيمكنك استرجاعه لاحقاً من "منتجات محذوفة" أسفل القائمة.', { title: 'حذف المنتج' });
-    if (!isConfirmed) return;
-    try {
-        const ref = db.collection('products').doc(id);
-        const snap = await ref.get();
-        const data = snap.exists ? snap.data() : null;
-        await ref.delete();
-        if (data) {
-            writeDeletedProducts([{ id: id, data: data, deletedAt: Date.now() }]
-                .concat(readDeletedProducts().filter(d => d.id !== id)));
-        }
-        clearEditDirty(id);
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_delete_product',
-                category: 'admin',
-                severity: 'danger',
-                title: 'حذف منتج: ' + (data && data.name ? data.name : id),
-                // نسخة كاملة من المنتج للرجوع إليها حتى من جهاز آخر
-                details: { productId: id, product: data }
-            });
-        }
-        showToast('تم حذف المنتج — يمكن استرجاعه من أسفل القائمة', 'info');
-        renderCurrentPage();
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الحذف', 'error');
-    }
-};
-
-/**
- * عدد البطاقات في الصف الواحد كما يظهر فعلاً (كان ثابتاً 2، فعلى الكمبيوتر حيث يظهر 3 أو 4 في
- * الصف كان "أعلى" ينقل المنتج لمكان غير متوقع).
- */
-function productGridColumns(categoryKey) {
-    const containerId = { iptv: 'iptv-container', smartApps: 'smart-container', vip: 'vip-container' }[categoryKey];
-    const container = containerId && document.getElementById(containerId);
-    const cards = container ? container.querySelectorAll('[data-edit-id]') : [];
-    if (cards.length < 2) return 1;
-    const firstTop = cards[0].getBoundingClientRect().top;
-    let cols = 0;
-    for (const card of cards) {
-        if (Math.abs(card.getBoundingClientRect().top - firstTop) < 5) cols++;
-        else break;
-    }
-    return Math.max(1, cols);
-}
-
-window.moveProduct = async function (id, direction, categoryKey) {
-    const list = siteData[categoryKey];
-    if (!list) return;
-
-    const currentIndex = list.findIndex(p => p.id === id);
-    if (currentIndex === -1) return;
-
-    let targetIndex = -1;
-    // For Arabic RTL grid layout:
-    if (direction === 'right') targetIndex = currentIndex - 1;
-    else if (direction === 'left') targetIndex = currentIndex + 1;
-    else if (direction === 'up') targetIndex = currentIndex - productGridColumns(categoryKey);
-    else if (direction === 'down') targetIndex = currentIndex + productGridColumns(categoryKey);
-
-    if (targetIndex >= 0 && targetIndex < list.length) {
-        const currentDoc = list[currentIndex];
-        const targetDoc = list[targetIndex];
-
-        let currentSort = currentDoc.sortOrder || (currentIndex + 1) * 10;
-        let targetSort = targetDoc.sortOrder || (targetIndex + 1) * 10;
-
-        if (currentSort === targetSort) {
-            currentSort = (currentIndex + 1) * 10;
-            targetSort = (targetIndex + 1) * 10;
-        }
-
-        try {
-            const batch = db.batch();
-            batch.update(db.collection('products').doc(currentDoc.id), { sortOrder: targetSort });
-            batch.update(db.collection('products').doc(targetDoc.id), { sortOrder: currentSort });
-            await batch.commit();
-
-            if (typeof logActivity === 'function') {
-                logActivity({
-                    action: 'admin_move_product',
-                    category: 'admin',
-                    severity: 'info',
-                    title: 'تغيير ترتيب المنتجات',
-                    details: { currentId: currentDoc.id, targetId: targetDoc.id, direction: direction }
-                });
-            }
-
-            // Data will reload automatically via onSnapshot
-            showToast('تم تحديث الترتيب بنجاح', 'success');
-        } catch (e) {
-            console.error(e);
-            showToast('حدث خطأ أثناء تحديث الترتيب', 'error');
-        }
-    } else {
-        showToast('لا يمكن النقل في هذا الاتجاه', 'info');
-    }
-};
-
-window.addNewProduct = async function (categoryKey) {
-    const nameRaw = await showPrompt('أدخل اسم المنتج:', '', 'منتج جديد');
-    const name = (nameRaw || '').trim();
-    if (!name) return;
-
-    // المعرّف يُولَّد تلقائياً: كان يُكتب يدوياً، ومعرّف مكرر كان يكتب المنتج الجديد فوق
-    // منتج موجود ويمسح أسعاره ووصفه بلا تنبيه
-    let id = '';
-    for (let attempt = 0; attempt < 5 && !id; attempt++) {
-        const candidate = categoryKey + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-        const existing = await db.collection('products').doc(candidate).get();
-        if (!existing.exists) id = candidate;
-    }
-    if (!id) {
-        showToast('تعذّر إنشاء معرّف للمنتج، حاول مجدداً', 'error');
-        return;
-    }
-
-    let maxSort = 0;
-    if (siteData[categoryKey] && siteData[categoryKey].length > 0) {
-        maxSort = Math.max(...siteData[categoryKey].map(p => p.sortOrder || 0));
-    }
-    const newSortOrder = maxSort + 10;
-
-    try {
-        await db.collection('products').doc(id).set({
-            category: categoryKey,
-            name: name,
-            logo: 'photo/logo.png',
-            plans: [{ duration: "سنة واحدة", price: "50 د.ل" }],
-            sortOrder: newSortOrder
-        });
-
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_add_product',
-                category: 'admin',
-                severity: 'success',
-                title: 'إضافة منتج جديد: ' + name,
-                details: { productId: id, name: name, category: categoryKey }
-            });
-        }
-
-        showToast('تم إضافة المنتج بنجاح', 'success');
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الإضافة', 'error');
-    }
-};
-
-window.saveProductDetails = async function (id, categoryKey, opts) {
-    opts = opts || {};
-    let updates = {};
-
-    // تجميع خطط الأسعار
-    const plansContainer = document.getElementById(`edit-plans-container-${id}`);
-    if (plansContainer) {
-        const planRows = plansContainer.querySelectorAll('.edit-plan-row');
-        const plans = [];
-        planRows.forEach(row => {
-            const duration = normalizeDigits(row.querySelector('.plan-duration-input').value).trim();
-            const price = normalizePrice(row.querySelector('.plan-price-input').value);
-            if (duration || price) {
-                plans.push({ duration: duration, price: price });
-            }
-        });
-        if (plans.length > 0) {
-            updates.plans = plans;
-        } else {
-            showToast('يجب إدخال خطة واحدة على الأقل', 'error');
-            return false;
-        }
-    }
-
-    const descEl = document.getElementById(`edit-desc-${id}`);
-    if (descEl) {
-        // تحويل أسطر Newlines إلى <br> قبل الحفظ في الفايربيز
-        updates.description = descEl.value.replace(/\n/g, '<br>');
-    }
-
-    const appsAndroidContainer = document.getElementById(`edit-app-android-container-${id}`);
-    const appsIosContainer = document.getElementById(`edit-app-ios-container-${id}`);
-    const appsWindowsContainer = document.getElementById(`edit-app-windows-container-${id}`);
-    const appsSmartContainer = document.getElementById(`edit-app-smart-codes-${id}`);
-    const smartLinkEl = document.getElementById(`edit-app-smart-link-${id}`);
-
-    // Fallback for older interface if somehow used
-    const oldAndroidEl = document.getElementById(`edit-app-android-${id}`);
-
-    if (appsAndroidContainer || appsIosContainer || appsWindowsContainer || appsSmartContainer || oldAndroidEl) {
-        if (appsAndroidContainer) {
-            const newApps = {};
-
-            const extractApps = (container) => {
-                const apps = [];
-                if (!container) return apps;
-                const rows = container.querySelectorAll('.edit-app-row');
-                rows.forEach(row => {
-                    const name = row.querySelector('.app-name-input').value.trim();
-                    const link = row.querySelector('.app-link-input').value.trim();
-                    if (name || link) apps.push({ name, link });
-                });
-                return apps;
-            };
-
-            newApps.android = extractApps(appsAndroidContainer);
-            newApps.ios = extractApps(appsIosContainer);
-            newApps.windows = extractApps(appsWindowsContainer);
-
-            const smartCodes = [];
-            if (appsSmartContainer) {
-                const rows = appsSmartContainer.querySelectorAll('.edit-app-row');
-                rows.forEach(row => {
-                    const name = row.querySelector('.app-name-input').value.trim();
-                    const code = row.querySelector('.app-code-input').value.trim();
-                    if (name || code) smartCodes.push({ name, code });
-                });
-            }
-
-            newApps.smart = {
-                link: smartLinkEl ? smartLinkEl.value.trim() : '',
-                codes: smartCodes
-            };
-
-            updates.apps = newApps;
-        } else {
-            const androidEl = document.getElementById(`edit-app-android-${id}`);
-            const iosEl = document.getElementById(`edit-app-ios-${id}`);
-            const downloaderEl = document.getElementById(`edit-app-downloader-${id}`);
-            if (androidEl || iosEl || downloaderEl) {
-                updates.apps = {
-                    android: androidEl ? androidEl.value.trim() : '',
-                    ios: iosEl ? iosEl.value.trim() : '',
-                    downloader: downloaderEl ? downloaderEl.value.trim() : ''
-                };
-            }
-        }
-    }
-
-    try {
-        await db.collection('products').doc(id).update(updates);
-
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'admin_save_product_details',
-                category: 'admin',
-                severity: 'info',
-                title: 'تعديل تفاصيل وأسعار منتج',
-                details: { productId: id, category: categoryKey, updates: updates }
-            });
-        }
-
-        clearEditDirty(id);
-        if (!opts.silent) showToast('تم حفظ التحديثات بنجاح', 'success');
-        return true;
-    } catch (e) {
-        console.error(e);
-        showToast('حدث خطأ أثناء الحفظ', 'error');
-        return false;
-    }
-};
-
-window.addPlanRow = function (id) {
-    const container = document.getElementById(`edit-plans-container-${id}`);
-    if (container) {
-        markEditDirty(id);
-        const row = document.createElement('div');
-        row.className = 'edit-plan-row';
-        row.innerHTML = `
-            <input type="text" class="edit-input plan-duration-input" placeholder="المدة (مثال: 3 أشهر)">
-            <input type="text" class="edit-input plan-price-input" placeholder="السعر (مثال: 50 د.ل)">
-            <button class="admin-delete-plan-btn" onclick="removeEditRow(this)" title="حذف الخطة"><i class="fas fa-trash"></i></button>
-        `;
-        container.appendChild(row);
-    }
-};
-
-window.addAppRow = function (id, os) {
-    const container = document.getElementById(`edit-app-${os}-container-${id}`);
-    if (container) {
-        markEditDirty(id);
-        const row = document.createElement('div');
-        row.className = 'edit-app-row';
-        row.innerHTML = `
-            <input type="text" class="edit-input app-name-input" placeholder="اسم التطبيق (مثلاً: تطبيق الميزو)">
-            <input type="text" class="edit-input app-link-input" placeholder="رابط التحميل">
-            <button class="admin-delete-app-btn" onclick="removeEditRow(this)" title="حذف التطبيق"><i class="fas fa-trash"></i></button>
-        `;
-        const addBtn = container.querySelector('.admin-add-app-btn');
-        container.insertBefore(row, addBtn);
-    }
-};
-
-window.addSmartCodeRow = function (id) {
-    const container = document.getElementById(`edit-app-smart-codes-${id}`);
-    if (container) {
-        markEditDirty(id);
-        const row = document.createElement('div');
-        row.className = 'edit-app-row';
-        row.innerHTML = `
-            <input type="text" class="edit-input app-name-input" placeholder="اسم التطبيق">
-            <input type="text" class="edit-input app-code-input" placeholder="كود Downloader">
-            <button class="admin-delete-app-btn" onclick="removeEditRow(this)" title="حذف الكود"><i class="fas fa-trash"></i></button>
-        `;
-        const addBtn = container.querySelector('.admin-add-app-btn');
-        container.insertBefore(row, addBtn);
-    }
-};
-
+// تعديل البطاقات والمنتجات (الأسماء، الصور، الأسعار، الحذف، الترتيب، روابط التطبيقات) صار كله من
+// استوديو الميزو (studio.js + دالة studioPublish). المحرر القديم اتشال 2026-12-23 بطلب المالك.
 
 let currentProduct = '';    // اسم المنتج الحالي في نافذة الشراء
 let currentDuration = '';   // المدة/السعر المختار
@@ -6090,25 +5278,6 @@ function safeWebLink(u) {
     return typeof u === 'string' && /^https?:\/\/\S+$/i.test(u.trim()); // الرموز يحميها escEdit عند العرض
 }
 
-/** بطاقة تعديل منتج في القوائم: الاسم والشعار والحفظ والحذف والترتيب. */
-function editProductCardHtml(item, categoryKey, detailPageName, namePlaceholder) {
-    var id = escEdit(item.id);
-    return '\
-            <div class="product-card iptv-logo-card" data-edit-id="' + id + '" data-edit-kind="basic">\
-                <input type="text" id="edit-name-' + id + '" value="' + escEdit(item.name) + '" class="edit-input" placeholder="' + namePlaceholder + '">\
-                <input type="text" id="edit-logo-' + id + '" value="' + escEdit(item.logo) + '" class="edit-input" placeholder="رابط الشعار">\
-                <button class="admin-action-btn admin-save-btn" onclick="saveProduct(\'' + id + '\')"><i class="fas fa-save"></i> حفظ</button>\
-                <button class="admin-action-btn admin-delete-btn" onclick="deleteProduct(\'' + id + '\')"><i class="fas fa-trash"></i> حذف</button>\
-                <div class="sort-arrows" style="display:flex; justify-content:space-between; margin-top:10px; gap:5px; width:100%;">\
-                    <button class="admin-action-btn" style="flex:1;" onclick="moveProduct(\'' + id + '\', \'up\', \'' + categoryKey + '\')" title="أعلى">⬆️</button>\
-                    <button class="admin-action-btn" style="flex:1;" onclick="moveProduct(\'' + id + '\', \'down\', \'' + categoryKey + '\')" title="أسفل">⬇️</button>\
-                    <button class="admin-action-btn" style="flex:1;" onclick="moveProduct(\'' + id + '\', \'right\', \'' + categoryKey + '\')" title="يمين">➡️</button>\
-                    <button class="admin-action-btn" style="flex:1;" onclick="moveProduct(\'' + id + '\', \'left\', \'' + categoryKey + '\')" title="يسار">⬅️</button>\
-                </div>\
-                <a href="' + detailPageName + '?id=' + encodeURIComponent(item.id) + '" style="margin-top:10px; font-size:12px; color:var(--text-secondary);">تعديل التفاصيل والأسعار &rarr;</a>\
-            </div>';
-}
-
 /**
  * عرض قائمة سيرفرات IPTV كبطاقات لوجو قابلة للنقر
  */
@@ -6118,23 +5287,14 @@ function renderIptvList(containerId) {
 
     var html = '';
     siteData.iptv.forEach(function (server) {
-        if (isEditMode) {
-            html += editProductCardHtml(server, 'iptv', 'server-details.html', 'اسم السيرفر');
-        } else {
-            html += '\
+        html += '\
             <a href="server-details.html?id=' + encodeURIComponent(server.id) + '" class="product-card iptv-logo-card">\
                 <img src="' + escEdit(server.logo) + '" alt="' + escEdit(server.name) + '" class="server-logo"\
                     onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
                 <h3>' + escEdit(server.name) + '</h3>\
             </a>';
-        }
     });
-
-    if (isEditMode) {
-        html += '<div class="admin-add-btn" onclick="addNewProduct(\'iptv\')"><i class="fas fa-plus-circle"></i>إضافة سيرفر جديد</div>';
-        html += deletedProductsHtml('iptv');
-    }
-    renderKeepingEdits(container, html);
+    container.innerHTML = html;
 }
 
 /**
@@ -6146,23 +5306,14 @@ function renderLogoList(categoryKey, containerId, detailPageName) {
 
     var html = '';
     siteData[categoryKey].forEach(function (item) {
-        if (isEditMode) {
-            html += editProductCardHtml(item, categoryKey, detailPageName, 'الاسم');
-        } else {
-            html += '\
+        html += '\
             <a href="' + detailPageName + '?id=' + encodeURIComponent(item.id) + '" class="product-card iptv-logo-card">\
                 <img src="' + escEdit(item.logo) + '" alt="' + escEdit(item.name) + '" class="server-logo"\
                     onerror="this.onerror=null;this.src=\'photo/logo.png\'">\
                 <h3>' + escEdit(item.name) + '</h3>\
             </a>';
-        }
     });
-
-    if (isEditMode) {
-        html += '<div class="admin-add-btn" onclick="addNewProduct(\'' + categoryKey + '\')"><i class="fas fa-plus-circle"></i>إضافة عنصر جديد</div>';
-        html += deletedProductsHtml(categoryKey);
-    }
-    renderKeepingEdits(container, html);
+    container.innerHTML = html;
 }
 
 /**
@@ -6206,8 +5357,13 @@ function renderDetails(categoryKey) {
     }
 
     // تحديد العنوان حسب نوع التصنيف
-    var titlePrefix = (categoryKey === 'iptv') ? 'تفاصيل ' :
+    var titlePrefix = (categoryKey === 'iptv' || mzIsSection(categoryKey)) ? 'تفاصيل ' :
         (categoryKey === 'vip') ? 'تفاصيل  ' : 'تفعيل تطبيق ';
+    // صفحة منتج في قسم جديد: زر الرجوع يرجّع لقائمة قسمه
+    if (mzIsSection(categoryKey)) {
+        var secBack = document.querySelector('main > a.back-btn');
+        if (secBack) secBack.setAttribute('href', 'section.html?s=' + categoryKey);
+    }
 
     var titleEl = document.getElementById('detail-title-text') || document.getElementById('server-title-text');
     var logoEl = document.getElementById('detail-logo') || document.getElementById('detail-server-logo');
@@ -6221,145 +5377,27 @@ function renderDetails(categoryKey) {
 
     // بناء بطاقات خطط الأسعار
     var plansHtml = '';
-
-    if (isEditMode) {
-        plansHtml += '<div style="grid-column: 1 / -1; margin-bottom: 20px; text-align:right;" data-edit-id="' + escEdit(item.id) + '" data-edit-kind="details" data-edit-category="' + categoryKey + '">';
-
-        // --- 1. تعديل خطط الأسعار ---
-        plansHtml += '<h4 style="margin-bottom:8px; color:var(--warning);">تعديل خطط الأسعار</h4>';
-        plansHtml += `<div id="edit-plans-container-${item.id}">`;
-        if (item.plans && item.plans.length > 0) {
-            item.plans.forEach((plan) => {
-                plansHtml += `
-                <div class="edit-plan-row">
-                    <input type="text" class="edit-input plan-duration-input" value="${escEdit(plan.duration)}" placeholder="المدة (مثال: 3 أشهر)">
-                    <input type="text" class="edit-input plan-price-input" value="${escEdit(plan.price)}" placeholder="السعر (مثال: 50 د.ل)">
-                    <button class="admin-delete-plan-btn" onclick="removeEditRow(this)" title="حذف الخطة"><i class="fas fa-trash"></i></button>
-                </div>`;
-            });
-        }
-        plansHtml += `</div>`;
-        plansHtml += `<button class="admin-add-plan-btn" onclick="addPlanRow('${item.id}')"><i class="fas fa-plus"></i> إضافة خطة جديدة</button>`;
-
-        // --- 2. تعديل الوصف ---
-        let desc = item.description !== undefined ? item.description : '';
-        // تحويل <br> إلى أسطر جديدة لتكون مقروءة في textarea
-        let readableDesc = desc.replace(/<br\s*[\/]?>/gi, '\n');
-        plansHtml += '<h4 style="margin-bottom:8px; margin-top:15px; color:var(--warning);">تعديل الوصف</h4>';
-        plansHtml += '<textarea id="edit-desc-' + item.id + '" class="edit-textarea" placeholder="اكتب الوصف هنا... يدعم الأسطر الجديدة">' + escEdit(readableDesc) + '</textarea>';
-
-        // --- 3. تعديل روابط التطبيقات ---
-        let appsObj = item.apps !== undefined ? item.apps : {};
-        plansHtml += '<h4 style="margin-bottom:8px; margin-top:15px; color:var(--warning);">تعديل روابط التطبيقات</h4>';
-
-        // تحويل البيانات القديمة إلى مصفوفة لسهولة العرض
-        const getAppList = (os) => {
-            if (!appsObj[os]) return [];
-            if (typeof appsObj[os] === 'string') return [{ name: "تحميل التطبيق", link: appsObj[os] }];
-            return Array.isArray(appsObj[os]) ? appsObj[os] : [];
-        };
-
-        const androidApps = getAppList('android');
-        const iosApps = getAppList('ios');
-        const windowsApps = getAppList('windows');
-
-        let smartLink = '';
-        let smartCodes = [];
-        if (appsObj.smart) {
-            smartLink = appsObj.smart.link || '';
-            smartCodes = appsObj.smart.codes || [];
-        } else if (appsObj.downloader) {
-            smartCodes = [{ name: "تحميل مباشر", code: appsObj.downloader }];
-        }
-
-        const renderAppRows = (appsList) => {
-            let html = '';
-            appsList.forEach(app => {
-                html += `
-                <div class="edit-app-row">
-                    <input type="text" class="edit-input app-name-input" value="${escEdit(app.name || '')}" placeholder="اسم التطبيق (مثلاً: تطبيق الميزو)">
-                    <input type="text" class="edit-input app-link-input" value="${escEdit(app.link || '')}" placeholder="رابط التحميل">
-                    <button class="admin-delete-app-btn" onclick="removeEditRow(this)" title="حذف التطبيق"><i class="fas fa-trash"></i></button>
-                </div>`;
-            });
-            return html;
-        };
+    (item.plans || []).forEach(function (plan) {
+        let badgeHtml = '';
+        // تمت إزالة شارة الأكثر طلباً بناءً على طلب العميل
 
         plansHtml += `
-            <div style="display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px;">
-                <!-- Android -->
-                <div class="edit-app-container" id="edit-app-android-container-${item.id}">
-                    <h5><i class="fab fa-android" style="color: #a4c639;"></i> تطبيقات Android</h5>
-                    <p class="mz-own-app-note">العميل يشوف هنا ديما «تحميل مشغل الميزو (APK)»، الروابط تحت محفوظة بس ما تتعرضش.</p>
-                    ${renderAppRows(androidApps)}
-                    <button type="button" class="admin-add-app-btn" onclick="addAppRow('${item.id}', 'android')"><i class="fas fa-plus"></i> إضافة تطبيق</button>
-                </div>
-                
-                <!-- iOS -->
-                <div class="edit-app-container" id="edit-app-ios-container-${item.id}">
-                    <h5><i class="fab fa-apple" style="color: #fff;"></i> تطبيقات iOS</h5>
-                    ${renderAppRows(iosApps)}
-                    <button type="button" class="admin-add-app-btn" onclick="addAppRow('${item.id}', 'ios')"><i class="fas fa-plus"></i> إضافة تطبيق</button>
-                </div>
-                
-                <!-- Windows -->
-                <div class="edit-app-container" id="edit-app-windows-container-${item.id}">
-                    <h5><i class="fab fa-windows" style="color: #00a4ef;"></i> تطبيقات Windows</h5>
-                    <p class="mz-own-app-note">العميل يشوف هنا ديما «تحميل برنامج الميزو للكمبيوتر (EXE)»، الروابط تحت محفوظة بس ما تتعرضش.</p>
-                    ${renderAppRows(windowsApps)}
-                    <button type="button" class="admin-add-app-btn" onclick="addAppRow('${item.id}', 'windows')"><i class="fas fa-plus"></i> إضافة تطبيق</button>
-                </div>
-                
-                <!-- Smart (Downloader) -->
-                <div class="edit-app-container" id="edit-app-smart-codes-${item.id}">
-                    <h5><i class="fas fa-tv" style="color: #ff9800;"></i> تطبيقات الشاشات (Smart)</h5>
-                    <p class="mz-own-app-note">ما تتعرضش للزبون (الكل ينزلو مشغل الميزو)، الرابط والأكواد تحت محفوظة بس.</p>
-                    <div style="margin-bottom: 15px;">
-                        <label style="color:var(--text-secondary); font-size:12px; margin-bottom: 5px; display: block;">رابط تطبيق Downloader الأساسي:</label>
-                        <input type="text" id="edit-app-smart-link-${item.id}" class="edit-input" value="${escEdit(smartLink)}" placeholder="رابط Downloader">
-                    </div>
-                    <h6 style="color:var(--text-secondary); font-size:0.85rem; margin-bottom: 8px;">أكواد التحميل:</h6>
-                    `;
-
-        smartCodes.forEach(codeObj => {
-            plansHtml += `
-                <div class="edit-app-row">
-                    <input type="text" class="edit-input app-name-input" value="${escEdit(codeObj.name || '')}" placeholder="اسم التطبيق">
-                    <input type="text" class="edit-input app-code-input" value="${escEdit(codeObj.code || '')}" placeholder="كود Downloader">
-                    <button class="admin-delete-app-btn" onclick="removeEditRow(this)" title="حذف الكود"><i class="fas fa-trash"></i></button>
-                </div>`;
-        });
-
-        plansHtml += `
-                    <button type="button" class="admin-add-app-btn" onclick="addSmartCodeRow('${item.id}')"><i class="fas fa-plus"></i> إضافة كود</button>
-                </div>
-            </div>`;
-
-        plansHtml += '<button class="admin-action-btn admin-save-btn" style="width:100%; padding:12px; font-size: 16px;" onclick="saveProductDetails(\'' + item.id + '\', \'' + categoryKey + '\')"><i class="fas fa-save"></i> حفظ جميع التحديثات</button>';
-        plansHtml += '</div>';
-    } else {
-        (item.plans || []).forEach(function (plan) {
-            let badgeHtml = '';
-            // تمت إزالة شارة الأكثر طلباً بناءً على طلب العميل
-
-            plansHtml += `
-            <div class="product-card plan-card" style="position: relative;">
-                ${badgeHtml}
-                <h3 class="plan-duration">${escEdit(plan.duration)}</h3>
-                <p class="plan-price">${escEdit(plan.price)}</p>
-                <input type="hidden" value="${escEdit(plan.duration + ' - ' + plan.price)}">
-                <button class="buy-btn" data-product="${escEdit(item.name)}" data-pid="${escEdit(item.id)}" data-dur="${escEdit(plan.duration)}" onclick="openModal(this.dataset.product, this, '${categoryKey}')">
-                    <i class="fas fa-shopping-cart"></i> شراء الآن
-                </button>
-            </div>`;
-        });
-    }
+        <div class="product-card plan-card" style="position: relative;">
+            ${badgeHtml}
+            <h3 class="plan-duration">${escEdit(plan.duration)}</h3>
+            <p class="plan-price">${escEdit(plan.price)}</p>
+            <input type="hidden" value="${escEdit(plan.duration + ' - ' + plan.price)}">
+            <button class="buy-btn" data-product="${escEdit(item.name)}" data-pid="${escEdit(item.id)}" data-dur="${escEdit(plan.duration)}" onclick="openModal(this.dataset.product, this, '${categoryKey}')">
+                <i class="fas fa-shopping-cart"></i> شراء الآن
+            </button>
+        </div>`;
+    });
 
     var plansContainer = document.getElementById('plans-container');
-    if (plansContainer) renderKeepingEdits(plansContainer, plansHtml);
+    if (plansContainer) plansContainer.innerHTML = plansHtml;
 
     // روابط تحميل التطبيقات (لسيرفرات IPTV فقط)
-    if (!isEditMode && categoryKey === 'iptv') {
+    if (categoryKey === 'iptv') {
         var appsContainer = document.getElementById('apps-grid-container');
         if (appsContainer) {
             let appsHtml = '';
@@ -6421,7 +5459,7 @@ function renderDetails(categoryKey) {
         }
     }
 
-    if (!isEditMode && item.description) {
+    if (item.description) {
         // فلترة وصف المنتج لمنع ثغرات XSS مع السماح بـ <br> و <b>
         var tempDiv = document.createElement('div');
         tempDiv.textContent = item.description;

@@ -12,6 +12,11 @@ const uidNow=()=>{const u=window.firebase&&firebase.auth().currentUser;return u?
 const pages={index:'الرئيسية',iptv:'اشتراكات IPTV',smart:'تطبيقات السمارت',vip:'باقات VIP',devices:'الأجهزة','server-details':'تفاصيل السيرفر','app-details':'تفاصيل التطبيق','vip-details':'تفاصيل الباقة'}
 const categories={iptv:'iptv',smart:'smartApps',vip:'vip'}
 const details={iptv:'server-details',smartApps:'app-details',vip:'vip-details'}
+// أقسام رئيسية جديدة من الاستوديو (طلب المالك 2026-12-23): معرّف قصير sec_ + 12 حرف (الطلبات تقص الصنف لـ 20 حرف)،
+// صفحة القائمة section.html?s=<القسم> وصفحة المنتج section-details.html?id=<المنتج>
+const isSec=k=>typeof k==='string'&&/^sec_[a-f0-9]{8,16}$/.test(k)
+const detailsOf=cat=>details[cat]||(isSec(cat)?'section-details':'')
+const catOf=page=>categories[page]||(isSec(page)?page:'')
 const themes={
  'الأصلي':[], 'ذهبي':['#100f0c','#eac678','#211e19','#fff6df'], 'المحيط':['#081428','#53bdff','#102541','#eefaff'],
  'بنفسجي':['#120d22','#c49bff','#231935','#faf3ff'],'أسود':['#000000','#70edba','#101010','#ffffff'],
@@ -20,7 +25,7 @@ const themes={
 const sizes={phone:390,tablet:768,laptop:1152,desktop:1440,tv:1920}
 const breaks={phone:'(max-width:599px)',tablet:'(min-width:600px) and (max-width:999px)',laptop:'(min-width:1000px) and (max-width:1299px)',desktop:'(min-width:1300px) and (max-width:1699px)',tv:'(min-width:1700px)'}
 function safe(url,pic=false){
- return typeof url==='string' && (/^https:\/\/[^\s"'<>\x60\\]+$/i.test(url)|| (pic?/^(photo\/[\w. -]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(url):/^(?:(?:index|iptv|smart|vip|devices|server-details|vip-details|app-details|player)\.html(?:\?(?:id|studioPage)=[\w%-]+)?|tel:\+?\d+|#[\w-]+)$/.test(url)))
+ return typeof url==='string' && (/^https:\/\/[^\s"'<>\x60\\]+$/i.test(url)|| (pic?/^(photo\/[\w. -]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(url):/^(?:(?:index|iptv|smart|vip|devices|server-details|vip-details|app-details|player|section|section-details)\.html(?:\?(?:id|studioPage|s)=[\w%-]+)?|tel:\+?\d+|#[\w-]+)$/.test(url)))
 }
 const styles={color:'color',background:'background-color',size:'font-size',weight:'font-weight',font:'font-family',align:'text-align',direction:'direction',width:'width',height:'height',radius:'border-radius',pad:'padding',space:'margin-block',gap:'gap',border:'border-color',thick:'border-width',opacity:'opacity',line:'line-height',fit:'object-fit',shadow:'box-shadow',display:'display',animation:'animation',rotate:'rotate',position:'object-position'}
 function declarations(s={}){
@@ -34,6 +39,9 @@ function declarations(s={}){
  if(+s.thick)a.push('border-style:solid')
  // حجم الصورة من شريط الاستوديو (أكبر/أصغر): عرض بالبكسل والطول يمشي معاه بنفس النسبة
  if(+s.pic>=12&&+s.pic<=1600)a.push('width:'+Math.round(+s.pic)+'px','height:auto','max-width:100%')
+ // التصميم الحر (2026-12-23): إزاحة العنصر من مكانه بالبكسل (سحب في الاستوديو أو أسهم)، والباقي يقعد في مكانه
+ const nx=Math.max(-2000,Math.min(2000,Math.round(+s.x||0))),ny=Math.max(-2000,Math.min(2000,Math.round(+s.y||0)))
+ if(nx||ny)a.push('position:relative','left:'+nx+'px','top:'+ny+'px')
  if(+s.cols>=1&&+s.cols<=12)a.push('display:grid','grid-template-columns:repeat('+Math.floor(s.cols)+',minmax(0,1fr))')
  if(s.hide)a.push('display:none')
  return a.map(v=>v+'!important;').join('')
@@ -76,7 +84,7 @@ function block(doc,b,products){
    if(safe(p.logo,true))add('img').src=p.logo
    add('h3',p.name)
    for(const plan of p.plans||[])add('p',plan.duration+' · '+plan.price)
-   add('a',b.text).href=details[p.category]+'.html?id='+encodeURIComponent(p.id)
+   add('a',b.text).href=detailsOf(p.category)+'.html?id='+encodeURIComponent(p.id)
   }
  }else {
   if(safe(b.src,true)){
@@ -104,11 +112,12 @@ function tick(doc){
  }
 }
 function fill(doc,page,products,id,cards={}){
- const grid=doc.querySelector('#'+page+'-container')
- if(grid&&categories[page])for(const p of products.filter(x=>x.category===categories[page])){
-  const a=make(doc,'a','product-card '+(page==='iptv'?'iptv-logo-card':'smart-logo-card'))
-  a.href=details[p.category]+'.html?id='+encodeURIComponent(p.id)
-  const img=make(doc,'img',page==='iptv'?'server-logo':'app-logo')
+ const grid=doc.querySelector('#'+page+'-container')||(isSec(page)?doc.querySelector('#section-container'):null)
+ const wide=page==='iptv'||isSec(page)
+ if(grid&&catOf(page))for(const p of products.filter(x=>x.category===catOf(page))){
+  const a=make(doc,'a','product-card '+(wide?'iptv-logo-card':'smart-logo-card'))
+  a.href=detailsOf(p.category)+'.html?id='+encodeURIComponent(p.id)
+  const img=make(doc,'img',wide?'server-logo':'app-logo')
   if(safe(p.logo,true))img.src=p.logo
   a.append(img,make(doc,'h3','',p.name));grid.append(a)
  }
@@ -247,6 +256,24 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   const a=make(doc,'a','main-category-card',p.title);a.href='index.html?studioPage='+k;a.dataset.extra=k
   const homeGrid=doc.querySelector('#homeCategoriesGrid');if(homeGrid)homeGrid.append(a)
  }
+ const secs=d.sections||{}
+ if(page==='index')for(const [k,s] of Object.entries(secs)){
+  if(!isSec(k)||!s||s.hide)continue
+  const a=make(doc,'a','main-category-card mz-sec-card');a.href='section.html?s='+k;a.dataset.extra=k
+  const img=make(doc,'img','category-card-img');img.src=safe(s.image,true)?s.image:'photo/logo.ico';img.alt=s.name||''
+  a.append(img,make(doc,'h3','',s.name||'قسم جديد'))
+  const homeGrid=doc.querySelector('#homeCategoriesGrid');if(homeGrid)homeGrid.append(a)
+ }
+ if(isSec(page)){
+  const s=secs[page],off=!s||(s.hide&&!editing)
+  const t=doc.querySelector('#section-title-text'),img=doc.querySelector('#section-title-img'),box=doc.querySelector('#section-desc-box'),desc=doc.querySelector('#section-desc-text')
+  if(t)t.textContent=off?'هذا القسم غير متوفر حاليًا':(s.name||'قسم جديد')+(s.hide?' (مخفي عن الزبائن)':'')
+  if(img){if(!off&&safe(s.image,true))img.src=s.image;img.alt=off?'':s.name||''}
+  if(desc)desc.textContent=off?'':s.desc||''
+  if(box)box.style.display=off||!s.desc?'none':''
+  if(!pg.title&&!off)doc.title=(s.name||'قسم جديد')+' | سيرفرات الميزو'
+  if(off)css.push('#section-container{display:none!important}')
+ }
  const theme=d.theme||{}
  const colors=['--bg-dark','--green-accent','--bg-card','--text-primary','--green-primary','--text-secondary','--border-color','--yellow-accent']
  colors.forEach((name,i)=>{if(/^#[\da-f]{6}$/i.test(theme[i]))css.push(':root{'+name+':'+theme[i]+'!important}')})
@@ -315,6 +342,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   if(!el.dataset.sectionId)el.dataset.sectionId=page+'.section'+i
   register(el,el.dataset.sectionId,el.matches('h2')?'نص':el.matches('a')?'زر':'قسم',el.id==='homeCategoriesGrid'?'شبكة الخدمات':'')
  }
+ if(isSec(page)){
+  register(doc.querySelector('#section-title'),'section.'+page,'القسم',(secs[page]||{}).name||'القسم')
+  register(doc.querySelector('#section-desc-box'),'section.'+page+'.desc','القسم','وصف القسم')
+ }
  for(const a of main.querySelectorAll('.main-category-card')){
   const card=['iptv','smart','devices','vip','web-player'].find(k=>a.classList.contains(k))||a.dataset.extra
   const key=a.dataset.mz||'index.card.'+card
@@ -335,6 +366,8 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   // المنتج انحذف (البيانات الحية وصلت وما فيهش): تبقى رسالة «غير متوفر» متاعت ui.js
   const gone=!item&&typeof isDataLoadedFromFirestore!=='undefined'&&isDataLoadedFromFirestore
   if(label&&detailTitle&&!gone)detailTitle.textContent=(page==='app-details'?'تفعيل تطبيق ':'تفاصيل ')+label
+  const backBtn=page==='section-details'&&item&&isSec(item.category)?doc.querySelector('main > a.back-btn'):null
+  if(backBtn)backBtn.setAttribute('href','section.html?s='+item.category)
   doc.querySelectorAll('#plans-container .plan-card').forEach((card,i)=>{
    const plan=item&&item.plans?item.plans[i]:null
    const priceEl=card.querySelector('.plan-price')
@@ -344,9 +377,27 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   for(const el of doc.querySelectorAll('#server-description-text,#detail-title-text,#server-title-text,#detail-logo,#detail-server-logo,#plans-container'))
    register(el,'product.'+id+'.'+el.id,'منتج',el.id,id)
   doc.querySelectorAll('.plan-card button').forEach((b,i)=>register(b,page+'.buy'+i,'زر'))
+  // في الاستوديو بس: كل بطاقة سعر تتختار لروحها (تعديل/ترتيب/شيل اشتراك واحد) وزر واضح لإضافة اشتراك (طلب المالك 2026-12-23)
+  if(editing){
+   doc.querySelectorAll('#plans-container .plan-card').forEach(function(card,i){
+    const plan=item&&item.plans?item.plans[i]:null
+    card.dataset.plan=i
+    register(card,'product.'+id+'.plan'+i,'اشتراك',plan?plan.duration+' · '+plan.price:'اشتراك',id)
+   })
+   const add=make(doc,'button','mz-studio-add','＋ إضافة اشتراك')
+   add.type='button';add.dataset.addPlan=id
+   doc.querySelector('#plans-container').append(add)
+  }
  }
- Array.from(main.querySelectorAll('section h2,section h3,section p,section button,.app-note-box h3,.app-note-box p,.section-title img,section .products-grid,#deviceCatalog')).filter(el=>!el.closest('#apps-grid-container,.plan-card,#deviceCatalog > *')&&!el.matches('a.product-card *')).forEach((el,i)=>{
-  if(el.closest('[data-mz^="product."],#apps-grid-container')||el.querySelector('#server-title-text,#detail-title-text')||el.matches('main > *, .plan-card button'))return
+ // في الاستوديو بس: زر إضافة منتج جديد (سيرفر / تطبيق / باقة) في آخر قائمة القسم
+ const catGrid=catOf(page)&&(doc.querySelector('#'+page+'-container')||doc.querySelector('#section-container'))
+ if(editing&&catGrid){
+  const add=make(doc,'button','mz-studio-add',{iptv:'＋ إضافة سيرفر جديد',smart:'＋ إضافة تطبيق جديد',vip:'＋ إضافة باقة جديدة'}[page]||'＋ إضافة منتج في القسم')
+  add.type='button';add.dataset.addProduct=catOf(page)
+  catGrid.append(add)
+ }
+ Array.from(main.querySelectorAll('section h2,section h3,section p,section button,.app-note-box h3,.app-note-box p,.section-title img,section .products-grid,#deviceCatalog')).filter(el=>!el.closest('#apps-grid-container,.plan-card,#deviceCatalog > *,.mz-studio-add')&&!el.matches('a.product-card *')).forEach((el,i)=>{
+  if(el.closest('[data-mz^="product."],[data-mz^="section."],#apps-grid-container')||el.querySelector('#server-title-text,#detail-title-text')||el.matches('main > *, .plan-card button'))return
   register(el,page+'.part'+i,el.matches('img')?'صورة':el.matches('button')?'زر':el.matches('div')?'قسم':'نص',el.id==='deviceCatalog'?'شبكة الأصناف':'')
  })
  if(page==='devices')renderDevices(doc,d,editing,register)
@@ -401,7 +452,7 @@ function normalizeHomeLogos(doc){
  }
 }
 window.mzNormalizeHomeLogos=()=>normalizeHomeLogos(document)
-window.MZContent={catalogTypes,catalogType,deviceGroups,pages,categories,details,themes,sizes,safe,fill,apply,tick}
+window.MZContent={catalogTypes,catalogType,deviceGroups,pages,categories,details,isSec,detailsOf,catOf,themes,sizes,safe,fill,apply,tick}
 
 // Published Studio content reaches every visitor from studioPublished/current.
 // The two blocks below are the old browser-only preview; they stay off once cloud publishing is on.
@@ -456,7 +507,8 @@ const loggedIn=()=>{try{return !!(window.firebase&&firebase.apps&&firebase.apps.
 const refresh=()=>{
  if(!current)return
  const custom=query.get('studioPage')
- const page=path==='index'&&/^custom-\w+$/.test(custom)&&(current.pages||{})[custom]&&!current.pages[custom].hide?custom:path
+ const sec=query.get('s')
+ const page=path==='section'&&isSec(sec)?sec:path==='index'&&/^custom-\w+$/.test(custom)&&(current.pages||{})[custom]&&!current.pages[custom].hide?custom:path
  const catalog=typeof siteData==='undefined'?[]:Object.values(siteData).flat()
  apply(document,page,current,catalog,query.get('id'),loggedIn())
 }

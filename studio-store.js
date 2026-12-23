@@ -8,7 +8,7 @@ const empty=()=>({elements:{},blocks:{},order:{},pages:{},theme:{},products:{}})
 let db,rev=0,queue=Promise.resolve(),conflict=false
 const key='studio.212.'+(sandbox?'test':'owner')
 const original={}
-const store={local,empty,history:[],jobs:[],catalog:[],cards:{},published:empty(),version:0}
+const store={local,empty,history:[],jobs:[],catalog:[],cards:{},published:empty(),version:0,trash:[],layout:null}
 function read(name,def){return JSON.parse(localStorage.getItem(key+name)||'null')??def}
 function write(name,v){
  try{localStorage.setItem(key+name,JSON.stringify(v))}
@@ -49,7 +49,7 @@ store.start=async()=>{
    const [products,cards]=await Promise.all([
     db.collection('products').orderBy('sortOrder').get(),db.doc('siteConfig/homeCards').get()
    ])
-   store.catalog=products.docs.map(x=>({...x.data(),id:x.id})).filter(p=>!p.deleted&&MZContent.details[p.category])
+   store.catalog=products.docs.map(x=>({...x.data(),id:x.id})).filter(p=>!p.deleted&&MZContent.detailsOf(p.category))
    store.cards=cards.data()||{}
   }
   const draft=read('draft',{})
@@ -64,13 +64,18 @@ store.start=async()=>{
   else {no(Error('هذه المساحة للمدير العام فقط'));if(db)location.replace('index.html')}
  }))
  db=firebase.firestore()
- const [draft,published,products,cards,versions,jobs]=await Promise.all([
+ const [draft,published,products,cards,versions,jobs,trash,layout]=await Promise.all([
   db.doc('studioDrafts/current').get(),db.doc('studioPublished/current').get(),
   db.collection('products').orderBy('sortOrder').get(),db.doc('siteConfig/homeCards').get(),
   db.collection('studioVersions').orderBy('version','desc').limit(30).get(),
-  db.collection('studioJobs').where('status','==','pending').get()
+  db.collection('studioJobs').where('status','==','pending').get(),
+  // سلة المنتجات المحذوفة وترتيب أزرار المدير: لو القواعد الجديدة ما تنشرتش بعد، الاستوديو يفتح عادي بدونهم
+  db.collection('studioTrash').orderBy('at','desc').limit(50).get().catch(()=>null),
+  db.doc('siteConfig/adminLayout').get().catch(()=>null)
  ])
- store.catalog=products.docs.map(x=>({...x.data(),id:x.id})).filter(p=>!p.deleted&&MZContent.details[p.category])
+ store.trash=trash?trash.docs.map(x=>({...x.data(),id:x.id})):[]
+ store.layout=layout&&layout.exists?layout.data():null
+ store.catalog=products.docs.map(x=>({...x.data(),id:x.id})).filter(p=>!p.deleted&&MZContent.detailsOf(p.category))
  store.cards=cards.data()||{}
  store.history=versions.docs.map(v=>v.data());store.jobs=jobs.docs.map(j=>({...j.data(),id:j.id}))
  store.published=published.data()?.content||empty();store.version=published.data()?.version||0
@@ -82,6 +87,12 @@ store.start=async()=>{
   if(!confirm('تغير الإصدار المنشور. هل تريد مراجعة المسودة القديمة فوق الإصدار الجديد؟ إلغاء يفتح النسخة المنشورة.'))return store.published
  }
  return draft.data()?.content||store.published
+}
+// ترتيب أزرار المدير العائمة (كان في المحرر القديم): يتحفظ طول، مش جزء من نشر الموقع
+store.saveLayout=async layout=>{
+ if(local)throw Error('غير متاح في التجربة المحلية')
+ await db.doc('siteConfig/adminLayout').set({right:layout.right,left:layout.left,updatedAt:Date.now()},{merge:true})
+ store.layout=layout
 }
 store.save=(content)=>{
  const snapshot=structuredClone(content)

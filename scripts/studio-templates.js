@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const root = require('node:path').join(__dirname,'..')
 const pages = {}
-for (const key of ['index','iptv','smart','vip','devices','server-details','app-details','vip-details']) {
+for (const key of ['index','iptv','smart','vip','devices','server-details','app-details','vip-details','section','section-details']) {
  const html = fs.readFileSync(root+'/'+key+'.html','utf8')
  const markup = html.match(/<header>[\s\S]*?<\/footer>/)[0]
    .replace(/<script\b[^>]*>[\s\S]*?<\/script>|<!--[\s\S]*?-->/gi,'')

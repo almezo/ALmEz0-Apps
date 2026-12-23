@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <!-- Ultimate Cache Buster -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <script>
+        if ('caches' in window) {
+            caches.keys().then(function(k) {
+                k.forEach(function(key) { caches.delete(key); });
+            });
+        }
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+    <script src="keyboard-fit.js?v=2"></script>
+    <meta name="description" content="اختر المدة المناسبة واشترك الآن من سيرفرات الميزو.">
+    <title>التفاصيل | سيرفرات الميزو</title>
+    <!-- أيقونات الموقع (Favicon & Apple Touch Icon) -->
+    <link rel="icon" type="image/x-icon" href="photo/logo.ico">
+    <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
+    <link rel="apple-touch-icon" href="photo/logo.ico">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="site-performance.js?v=7"></script>
+    <link rel="stylesheet" href="style.css?v=4110.0">
+<link rel="stylesheet" href="studio-blocks.css?v=217">
+    <script>
+        // تعديلات الاستوديو (الأسماء والصور والألوان) تتطبق بعد تحميل Firebase، فكانت الصفحة تطلع
+        // بالكلام القديم لجزء من الثانية. نخفيها لين تتطبق التعديلات (studio-render.js ينادي
+        // mzStudioReveal)، وبحد أقصى ثانية ونص (الرئيسية 2.5، وأول زيارة 3 ثوانٍ) حتى ما تقعدش فاضية لو النت ضعيف.
+        (function () {
+            try {
+                var c = null;
+                try { c = JSON.parse(localStorage.getItem('mz.public.studio') || 'null'); } catch (e) { }
+                var has = !!(c && c.version && c.content);
+                var none = !!(c && c.none); // ما فيش تعديلات استوديو منشورة أصلاً
+                // البوابات: الاستوديو، وفي الرئيسية بطاقات الأقسام (ui.js يرسمها بإعدادات المحرر القديم)
+                var gates = { studio: !none };
+                if (/(^|\/)(index\.html)?$/.test(location.pathname) && !/[?&]studioPage=/.test(location.search)) gates.home = true;
+                if (!gates.studio && !gates.home) return;
+                var css = has ? '' : 'main{visibility:hidden!important}';
+                if (!gates.studio) css = '#homeCategoriesGrid{visibility:hidden!important}';
+                if (has) {
+                    css = 'header,main,footer{visibility:hidden!important}';
+                    if (gates.home) css += '#homeCategoriesGrid{visibility:hidden!important}';
+                    var t = (c.content && c.content.theme) || {};
+                    if (/^#[0-9a-f]{6}$/i.test(t[0] || '')) css += 'html,body{background-color:' + t[0] + '!important}';
+                }
+                var st = document.createElement('style');
+                st.id = 'mz-studio-wait';
+                st.textContent = css;
+                document.head.appendChild(st);
+                var done = false;
+                var open = function () {
+                    if (done) return;
+                    done = true;
+                    var e = document.getElementById('mz-studio-wait');
+                    if (e && e.parentNode) e.parentNode.removeChild(e);
+                };
+                // mzStudioReveal('studio' | 'home'): تظهر الصفحة لما كل البوابات تكمل (أو بلا اسم = الكل)
+                window.mzStudioReveal = function (gate) {
+                    if (gate) gates[gate] = false; else gates = {};
+                    for (var k in gates) if (gates[k]) return;
+                    open();
+                };
+                setTimeout(open, !has ? 3000 : (gates.home ? 2500 : 1500)); // أول زيارة: البطاقات بس مخفية، الرأس ظاهر
+            } catch (e) { }
+        })();
+    </script>
+</head>
+
+<body>
+
+    <header>
+        <div class="container header-flex">
+            <a href="index.html" class="logo">
+                <img src="photo/logo.ico" alt="AlMeZ0 Logo"
+                    onerror="this.onerror=null;this.src='photo/logo.png'">
+                <h1>سيرفرات الميزو - ALmEz0</h1>
+            </a>
+            <div class="contact-header">
+                <button class="header-login-btn" id="headerLoginBtn" onclick="openLoginModal()">تسجيل الدخول</button>
+                <script>
+                    (function () {
+                        try {
+                            var cached = localStorage.getItem('almezo_cached_user') || sessionStorage.getItem('almezo_cached_user');
+                            if (cached) {
+                                var u = JSON.parse(cached);
+                                var fn = String(u && u.firstName || '').trim(), ln = String(u && u.lastName || '').trim(), nn = String(u && u.name || '').trim();
+                                var full = fn ? (fn + (ln ? ' ' + ln : '')) : nn;
+                                if (nn && nn.length > full.length && nn.indexOf(full) === 0) full = nn; // نفس قاعدة mzDisplayName
+                                if (full) {
+                                    var b = document.getElementById('headerLoginBtn') || document.querySelector('.header-login-btn');
+                                    if (b) {
+                                        b.className = 'header-login-btn logged-in';
+                                        b.innerHTML = '<i class="fas fa-user-check"></i> ';
+                                        b.appendChild(document.createTextNode(full));
+                                        b.onclick = function () { if (typeof openLogoutModal === 'function') openLogoutModal(); };
+                                    }
+                                }
+                            }
+                        } catch (e) { }
+                    })();
+                </script>
+            </div>
+        </div>
+    </header>
+
+    <main class="container" id="section-details-container">
+        <a href="index.html" class="back-btn"><i class="fas fa-arrow-right"></i> رجوع للقائمة</a>
+
+        <!-- mz-prices-first: الأسعار قبل وصف الباقة (ترتيب العرض بالـ CSS بس؛ ترتيب العناصر يبقى زي ما هو لمفاتيح الاستوديو) -->
+        <section class="category-section mz-prices-first">
+            <h2 class="section-title">
+                <img id="detail-logo" src="" alt="" class="detail-logo-inline">
+                <span id="detail-title-text">جاري التحميل...</span>
+            </h2>
+
+            <!-- وصف السيرفر/الباقة -->
+            <div class="app-note-box mb-30 mz-after-prices" id="server-description-box">
+                <h3>الوصف:</h3>
+                <p id="server-description-text"></p>
+            </div>
+
+            <h3 class="mb-20">الأسعار:</h3>
+            <div class="products-grid" id="plans-container"></div>
+
+        </section>
+    </main>
+
+    <footer>
+        <div class="container footer-content">
+            <!-- حقوق النشر -->
+            <div class="copyright">
+                <p>جميع الحقوق محفوظة © 2026 - سيرفرات الميزو - ALmEz0</p>
+            </div>
+            <!-- أيقونات التواصل الاجتماعي -->
+            <div class="social-icons">
+                <a href="tel:0945772649" title="Call">
+                    <i class="fas fa-phone-alt"></i>
+                </a>
+                <a href="https://facebook.com/ALMEZ0SERVERS" target="_blank" rel="noopener" title="Facebook">
+                    <i class="fab fa-facebook-f"></i>
+                </a>
+                <a href="https://wa.me/218945772649" target="_blank" rel="noopener" title="WhatsApp">
+                    <i class="fab fa-whatsapp"></i>
+                </a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Firebase SDK -->
+    <!-- قبل Firebase: تعديلات الاستوديو المحفوظة تتطبق قبل ما الصفحة تظهر (منع وميض الأسماء القديمة) -->
+    <script src="studio-render.js?v=222"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
+    <!-- سكربتات الموقع -->
+    <script src="firebase-config.js?v=4112.0"></script>
+    <script src="validation.js?v=4078.0"></script>
+    <script src="ui.js?v=4116.0"></script>
+    <script src="whatsapp.js?v=4073.0"></script>
+
+</body>
+
+</html>
+
+

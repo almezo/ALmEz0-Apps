@@ -395,7 +395,7 @@
         var items = allProducts();
         var names = { iptv: 'IPTV', smartApps: 'سمارت', vip: 'VIP' };
         sel.innerHTML = '<option value="">اختار المنتج...</option>' + items.map(function (x) {
-            return '<option value="' + esc(x.p.id) + '">' + esc((names[x.cat] || x.cat) + ' — ' + x.p.name) + '</option>';
+            return '<option value="' + esc(x.p.id) + '">' + esc((names[x.cat] || (/^sec_/.test(x.cat) ? 'قسم' : x.cat)) + ' — ' + x.p.name) + '</option>';
         }).join('');
         if (cur) sel.value = cur;
         renderPriceTable();
