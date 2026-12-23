@@ -16,6 +16,22 @@
     var timers = [];
     var SKIP = /^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/i;
 
+    // كيبورد ويندوز اللمسي (شاشات اللمس، برنامج الكمبيوتر، المتصفح في الكمبيوتر): ما يصغّرش الصفحة
+    // دايماً، فنطلبوا من المتصفح يقول لنا مكانه بالضبط (VirtualKeyboard API) ونحسبوا حسابه بأنفسنا.
+    // في أندرويد وآيفون لا: هناك الصفحة تتصغّر وحدها، والطريقة هذي توقّف تصغيرها.
+    var kbApi = navigator.virtualKeyboard;
+    var uaAll = navigator.userAgent || '';
+    var desktopKb = false;
+    if (kbApi && !window.AndroidNativeBridge && !/android|iphone|ipad|ipod|mobile|crkey|tv\b|smart-?tv|web[o0]s|tizen/i.test(uaAll) &&
+        !(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())) {
+        try { kbApi.overlaysContent = true; desktopKb = kbApi.overlaysContent === true; } catch (e) { desktopKb = false; }
+    }
+    function desktopKbRect() {
+        if (!desktopKb) return null;
+        var r = kbApi.boundingRect;
+        return r && r.height > 40 && r.width > 40 ? r : null;
+    }
+
     function editable(el) {
         if (!el || el.disabled || el.readOnly) return false;
         if (el.isContentEditable) return true;
@@ -24,16 +40,24 @@
     }
 
     function visibleBox() {
-        if (vv) return { top: vv.offsetTop, bottom: vv.offsetTop + vv.height, height: vv.height };
-        return { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+        var b = vv ? { top: vv.offsetTop, bottom: vv.offsetTop + vv.height, height: vv.height }
+            : { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+        var k = desktopKbRect();
+        if (k && k.top > b.top + 60 && k.top < b.bottom) {
+            b.bottom = k.top;
+            b.height = b.bottom - b.top;
+        }
+        return b;
     }
 
     // مساحة الكيبورد = الجزء من الصفحة المغطّى تحت المساحة الظاهرة
     function keyboardHeight() {
         // تكبير بالأصابع (أو آيفون يكبّر وحده على الخانات الصغيرة): المساحة الظاهرة تصغر بدون كيبورد،
         // ما نلعبوش في النوافذ وقتها والمتصفح يتولى
-        if (!vv || vv.scale > 1.05) return 0;
-        return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        var k = desktopKbRect();
+        var fromKb = k ? Math.max(0, Math.round(window.innerHeight - k.top)) : 0;
+        if (!vv || vv.scale > 1.05) return fromKb;
+        return Math.max(fromKb, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     }
 
     function fixedAncestor(el) {
@@ -105,7 +129,7 @@
     var layoutHeight = window.innerHeight, layoutWidth = window.innerWidth;
     var intent = null, guessed = false, measured = false, dismissed = false;
     var lastFit = '', frame = 0;
-    var vk = website && navigator.virtualKeyboard;
+    var vk = website && kbApi;
     var remoteInput = false;
     function screenKeyboard() {
         if (remoteInput) return true;
@@ -211,6 +235,9 @@
             }
         }, true);
         if (vk && vk.addEventListener) vk.addEventListener('geometrychange', queueReveal);
+    } else if (desktopKb && kbApi.addEventListener) {
+        // برنامج الكمبيوتر: الكيبورد اللمسي طلع أو تسكّر أو تحرّك
+        kbApi.addEventListener('geometrychange', function () { if (active) schedule(); else onViewport(); });
     }
 
     function reveal() {

@@ -281,7 +281,9 @@ window.MizoPlanPrice = function (category, productName, duration) {
     let found = null;
     for (const plan of same[0].plans) {
         if (!plan || _planDurationKey(plan.duration) !== want) continue;
-        const v = _planPriceNumber(plan.price);
+        // عرض فات وقته والسيرفر لسه ما رجّعش السعر: السعر الأصلي (نفس functions/orders.js)
+        const expired = plan.offerId && plan.originalPrice && Number(plan.offerEnd) && Date.now() >= Number(plan.offerEnd);
+        const v = _planPriceNumber(expired ? plan.originalPrice : plan.price);
         if (v === null) return null; // مدة مطابقة بسعر غير واضح: ما نخمّنوش من خطة ثانية
         if (found !== null && found !== v) return null;
         found = v;
@@ -3855,12 +3857,19 @@ window.MizoLedger = (function () {
         }
         var list = await fetchNotifications();
         paintBadge(list);
-        var adminBox = document.getElementById('adminInboxList');
-        if (adminBox) render(list, adminBox);
+        paintAdminBox(list);
         var bellBox = document.getElementById('mzNotifList');
         if (bellBox) render(list, bellBox);
-        if (typeof showToast === 'function') showToast('تم مسح كل الإشعارات من صندوقك', 'success');
+        if (typeof showToast === 'function') showToast('تم تفضية صندوقك (الإشعارات باقية عند العملاء)', 'success');
     };
+
+    /** صندوق المدير في لوحة الإشعارات: ui.js يرسمه بشكله (مصدر الإشعار، المشاهدات، الأزرار)، وإلا الشكل العادي. */
+    function paintAdminBox(list) {
+        var adminBox = document.getElementById('adminInboxList');
+        if (!adminBox) return;
+        if (typeof window.mzAdminInboxPaint === 'function') window.mzAdminInboxPaint(list, seenTs());
+        else render(list, adminBox);
+    }
 
     window.mzRefreshBellNotifs = async function () {
         try {
@@ -4119,7 +4128,8 @@ window.MizoLedger = (function () {
         if (!el) return;
         el.innerHTML = '<div class="mz-notif-empty">جاري جلب الإشعارات...</div>';
         var list = await fetchNotifications();
-        render(list, el);
+        if (el.id === 'adminInboxList' && typeof window.mzAdminInboxPaint === 'function') window.mzAdminInboxPaint(list, seenTs());
+        else render(list, el);
         // تحديث بعد حذف إشعار ما يعتبرش «قريت» (يمكن الصندوق مش ظاهر)
         if (list.length && !noMark) setSeen(list[0].timestamp || Date.now());
         paintBadge(list);
@@ -4183,8 +4193,7 @@ window.MizoLedger = (function () {
             paintBadge(refreshedList);
             var bellBox = document.getElementById('mzNotifList');
             if (bellBox) render(refreshedList, bellBox);
-            var adminBox = document.getElementById('adminInboxList');
-            if (adminBox) render(refreshedList, adminBox);
+            paintAdminBox(refreshedList);
             if (typeof loadBroadcastHistory === 'function') {
                 loadBroadcastHistory();
             }
@@ -4250,7 +4259,10 @@ window.MizoLedger = (function () {
         close: closePanel,
         renderInto: renderInto,
         unread: unread,
-        refresh: function () { return fetchNotifications().then(paintBadge); }
+        refresh: function () { return fetchNotifications().then(paintBadge); },
+        // صندوق المدير (ui.js): القائمة نفسها ووقت آخر قراءة قبل تعليمها مقروءة
+        fetch: function () { var seen = seenTs(); return fetchNotifications().then(function (list) { return { list: list, seen: seen }; }); },
+        markSeen: function (ts) { setSeen(ts); return fetchNotifications().then(paintBadge); }
     };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build);

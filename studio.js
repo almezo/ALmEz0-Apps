@@ -55,10 +55,26 @@ function modal(label){
 const active=()=>layers.find(x=>x.key===selected)
 // المنتجات = الحية + تعديلات المسودة: المحذوف (removed) يختفي، والمسترجع من السلة (restore) يرجع،
 // والترتيب بـ sortOrder نفسه اللي يرتب بيه الموقع (ui.js orderBy sortOrder)
+// خطط المسودة + العرض الشغال على المنتج الحي (نفس reconcilePlans في functions/studio.js): الاستوديو يشوف السعر المخفض
+const basePlan=x=>{if(!x||typeof x!=='object')return x;const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}return y}
+function withOffers(draft,live){
+ const now=Array.isArray(live)?live:[]
+ return draft.map(dp=>{
+  if(!dp||typeof dp!=='object')return dp
+  const lp=now.find(x=>x&&x.offerId&&String(x.duration||'').trim()===String(dp.duration||'').trim())
+  if(lp){
+   if(dp.offerId===lp.offerId&&dp.price===lp.price&&dp.originalPrice===lp.originalPrice)return {...dp,offerEnd:lp.offerEnd}
+   const b=basePlan(dp)
+   if(!b.originalPrice&&b.price===lp.originalPrice)return {...b,price:lp.price,originalPrice:lp.originalPrice,offerId:lp.offerId,offerEnd:lp.offerEnd}
+   return b
+  }
+  return basePlan(dp)
+ })
+}
 const products=(state=d)=>{
  const ps=state.products||{}
  const list=[
-  ...S.catalog.filter(p=>!ps[p.id]?.removed).map(p=>({...p,...ps[p.id]})),
+  ...S.catalog.filter(p=>!ps[p.id]?.removed).map(p=>{const x={...p,...ps[p.id]};if(Array.isArray(ps[p.id]?.plans))x.plans=withOffers(ps[p.id].plans,p.plans);return x}),
   ...Object.entries(ps).filter(([id,p])=>p.created&&!S.catalog.some(x=>x.id===id)).map(([id,p])=>({...p,id})),
   ...S.trash.filter(t=>ps[t.id]?.restore&&!S.catalog.some(x=>x.id===t.id)).map(t=>({...t.data,...ps[t.id],id:t.id}))
  ]
@@ -152,7 +168,13 @@ function quickBar(doc,l){
   add('✎ افتح المنتج','افتح صفحته وعدّل اشتراكاته وبياناته',()=>{const p=products().find(x=>x.id===l.pid);if(p){go(C.detailsOf(p.category),p.id);select('product.'+p.id+'.plans-container')}})
   add('↑ قبل','قدّمه في القائمة',()=>moveProduct(l.pid,-1))
   add('↓ بعد','أخّره في القائمة',()=>moveProduct(l.pid,1))
+  add('🏷 تخفيض','دير عليه خصم بالنسبة لفترة',()=>offerDialog({target:'p:'+l.pid}))
   add('🗑 حذف','احذفه من الموقع (يرجع من المنتجات المحذوفة)',()=>removeProduct(l.pid),true)
+  doc.body.appendChild(bar);return place(doc,bar,r)
+ }
+ // روابط برامج التشغيل (صفحة السيرفر): زر واحد يفتح تعديل الروابط في اللوحة
+ if(l.type==='روابط'){
+  add('✎ عدّل روابط البرامج','غيّر أو زيد أو شيل روابط التطبيقات',()=>{panel.hidden=false;tab='content';show('edit')})
   doc.body.appendChild(bar);return place(doc,bar,r)
  }
  // عنوان القسم الرئيسي الجديد ووصفه: إعداداته (الاسم، الصورة، الوصف، الإخفاء) وإضافة منتج فيه
@@ -172,6 +194,7 @@ function quickBar(doc,l){
   }else{
    add('＋ إضافة اشتراك','زيد مدة جديدة بسعرها',()=>planDialog(l.pid))
    add('✎ كل الاشتراكات','افتح قائمة الاشتراكات في اللوحة',()=>{panel.hidden=false;show('edit')})
+   add('🏷 تخفيض','دير خصم على المنتج لفترة',()=>offerDialog({target:'p:'+l.pid}))
   }
   doc.body.appendChild(bar);return place(doc,bar,r)
  }
@@ -343,7 +366,7 @@ function writeOffset(x,y){
  },false)
 }
 // الأدوات الأساسية ظاهرة، والباقي تحت «المزيد» (طلب المالك: الاستوديو كان معقد)
-const tools={edit:['✎','تعديل'],add:['＋','إضافة'],catalog:['◈','المنتجات'],media:['▧','الصور'],pages:['▤','الصفحات'],history:['↶','الإصدارات'],layers:['☷','كل العناصر'],theme:['◐','الألوان'],search:['⌕','بحث'],assistant:['✧','المساعد'],fabs:['⇅','أزرار المدير']}
+const tools={edit:['✎','تعديل'],add:['＋','إضافة'],catalog:['◈','المنتجات'],offers:['🏷','العروض'],media:['▧','الصور'],pages:['▤','الصفحات'],history:['↶','الإصدارات'],layers:['☷','كل العناصر'],theme:['◐','الألوان'],search:['⌕','بحث'],assistant:['✧','المساعد'],fabs:['⇅','أزرار المدير']}
 const moreTools=['layers','theme','search','assistant','fabs']
 function show(name,hide=false){
  mode=name;panel.hidden=hide||preview||before
@@ -351,7 +374,7 @@ function show(name,hide=false){
  if(panel.hidden)return
  $('heading').textContent=tools[name][1]
  fields.replaceChildren()
- ;({layers:tree,edit:properties,add:library,theme:themes,pages:pagesPanel,catalog:catalogPanel,media:mediaPanel,history:versions,search,assistant,fabs:fabsPanel})[name]()
+ ;({layers:tree,edit:properties,add:library,theme:themes,pages:pagesPanel,catalog:catalogPanel,offers:offersPanel,media:mediaPanel,history:versions,search,assistant,fabs:fabsPanel})[name]()
 }
 // ترتيب أزرار المدير العائمة في الموقع (كان في المحرر القديم). يتحفظ طول في siteConfig/adminLayout ويتبع المدير في كل أجهزته
 const FABS={adminBroadcastFab:'إرسال الإشعارات',adminStudioFab:'استوديو الميزو',adminSecurityBtn:'غرفة المراقبة والأمان',adminReportsBtn:'التقارير ولوحة الإدارة',adminPurchasesBtn:'المشتريات والمخزون',adminUsersIntelBtn:'مركز العملاء'}
@@ -417,7 +440,7 @@ function properties(){
   title('كيف تعدّل؟')
   note('اضغط على أي حاجة في الصفحة (كلام، صورة، بطاقة، زر). يطلعلك فوقها شريط صغير:')
   const list=node('ul','','live-list')
-  for(const s of ['✎ اكتب: تكتب الكلام الجديد مكانه','أ＋ / أ－: تكبّر أو تصغّر الخط','🖼 غيّر الصورة، و＋ أكبر / － أصغر للصور','⧉ نسخة، و↑ قبل / ↓ بعد للترتيب','✥ حرّك بحرية: اسحب أي عنصر لأي مكان (أو بالأسهم)، ولكل مقاس لو فعّلت «تخصيص لهذا المقاس»','🗑 شيل: يشيله من الموقع (والتراجع ↶ يرجّعه)','＋ إضافة اشتراك: تحت أسعار أي منتج، و«＋ إضافة باقة/سيرفر» في آخر القسم','◈ المنتجات: كل المنتجات واشتراكاتها في مكان واحد، ومنها «＋ إضافة قسم رئيسي جديد»','＋ إضافة: تزيد عنوان، صورة، زر، بانر…','لما تكمّل اضغط «نشر للزبائن» فوق'])node('li',s,'',list)
+  for(const s of ['✎ اكتب: تكتب الكلام الجديد مكانه','أ＋ / أ－: تكبّر أو تصغّر الخط','🖼 غيّر الصورة، و＋ أكبر / － أصغر للصور','⧉ نسخة، و↑ قبل / ↓ بعد للترتيب','✥ حرّك بحرية: اسحب أي عنصر لأي مكان (أو بالأسهم)، ولكل مقاس لو فعّلت «تخصيص لهذا المقاس»','🗑 شيل: يشيله من الموقع (والتراجع ↶ يرجّعه)','＋ إضافة اشتراك: تحت أسعار أي منتج، و«＋ إضافة باقة/سيرفر» في آخر القسم','◈ المنتجات: كل المنتجات واشتراكاتها في مكان واحد، ومنها «＋ إضافة قسم رئيسي جديد»','🏷 العروض: خصم بالنسبة على منتج أو قسم أو كل الموقع لفترة، مع إشعار للزبائن','＋ إضافة: تزيد عنوان، صورة، زر، بانر…','لما تكمّل اضغط «نشر للزبائن» فوق'])node('li',s,'',list)
   return
  }
  if(page==='devices'&&parentLocked(selected)){
@@ -439,6 +462,7 @@ function properties(){
   else if(b)blockFields(b)
   else if(l.type==='اشتراك')planPanel(l.pid,Number(l.el.dataset.plan))
   else if(l.type==='القسم')sectionFields(l.key.split('.')[1])
+  else if(l.type==='روابط'){const p=products().find(x=>x.id===l.pid);if(p)appsFields(l.pid,p)}
   else if(l.pid)productFields(l.pid)
   else {
    if(['نص','زر'].includes(l.type)){
@@ -731,8 +755,9 @@ function productFields(id){
  title('اشتراكات '+p.name)
  note('كل اشتراك = مدة وسعر. الإضافة والتعديل من هنا أو من زر «＋ إضافة اشتراك» تحت الأسعار في الصفحة.')
  btn('＋ إضافة اشتراك',()=>planDialog(id),fields,'primary full')
+ if(S.catalog.some(x=>x.id===id))btn('🏷 دير تخفيض على المنتج',()=>offerDialog({target:'p:'+id}),fields,'full')
  ;(p.plans||[]).forEach((plan,i)=>planRow(id,plan,i,fields))
- input('نسخ الاشتراكات من منتج آخر','',v=>{if(v&&confirm('تستبدل اشتراكات «'+p.name+'» كلها باشتراكات المنتج الثاني؟'))patchProduct(id,{plans:clone(products().find(p=>p.id===v).plans)},true)},{'':'اختر المنتج',...Object.fromEntries(products().filter(p=>p.id!==id).map(p=>[p.id,p.name]))})
+ input('نسخ الاشتراكات من منتج آخر','',v=>{if(v&&confirm('تستبدل اشتراكات «'+p.name+'» كلها باشتراكات المنتج الثاني؟'))patchProduct(id,{plans:clone(products().find(p=>p.id===v).plans).map(basePlan)},true)},{'':'اختر المنتج',...Object.fromEntries(products().filter(p=>p.id!==id).map(p=>[p.id,p.name]))})
  title('بيانات المنتج')
  const live=S.catalog.find(x=>x.id===id),draft=d.products[id]||{}
  const real=live&&draft.realName!==undefined
@@ -779,6 +804,7 @@ function planRow(id,plan,i,parent){
  const box=node('div','','box',parent)
  node('b',planText(plan),'',box)
  if(plan.badge)note('الشارة: '+plan.badge,box)
+ if(plan.offerId)note('🏷 عليه عرض شغال لين '+when(plan.offerEnd),box)
  const r=row(box)
  btn('✎ تعديل',()=>planDialog(id,i),r)
  btn('↑',()=>movePlan(id,i,-1),r)
@@ -823,6 +849,7 @@ function planDialog(id,i){
  sale.inputMode='decimal'
  const badge=input('شارة فوق البطاقة (اختياري، مثل «الأكثر طلبًا»)',old?.badge||'',()=>{},'text',dialog)
  badge.maxLength=50
+ if(old?.offerId)note('🏷 الاشتراك هذا عليه عرض شغال لين '+when(old.offerEnd)+'. لو بدّلت السعر هنا، العرض يتشال منه وسعرك أنت يمشي.',dialog)
  note('الزبائن يشوفوه في الموقع والبرامج طول بعد «نشر للزبائن»، بدون تحديث للبرنامج.',dialog)
  btn(old?'حفظ التعديل':'إضافة الاشتراك',()=>{
   const duration=(pick.value==='other'?other.value:pick.value).trim()
@@ -837,6 +864,7 @@ function planDialog(id,i){
   delete plan.originalPrice;delete plan.badge
   if(offer!=null)plan.originalPrice=normalize(base)
   if(badge.value.trim())plan.badge=badge.value.trim().slice(0,50)
+  if(old?.offerId&&(plan.price!==old.price||plan.originalPrice!==old.originalPrice||duration!==old.duration)){delete plan.offerId;delete plan.offerEnd}
   dialog.close()
   updatePlans(id,a=>{
    if(old)return void(a[i]=plan)
@@ -1082,6 +1110,139 @@ function checkDevices(errors){
   if(x.sale&&(!validPrice(x.sale)||!(number(x.sale)<number(x.price))))errors.push('يجب أن يكون سعر عرض '+x.name+' أقل من سعره الأساسي')
  }
 }
+// ===== العروض والتخفيضات (طلب المالك 2026-12-23) =====
+// العرض مش مسودة: يتنفذ على المنتجات طول من السيرفر (functions/offers.js) في وقته، والسعر يرجع وحده لما يخلص.
+// نقاط المناديب وربحهم ما يتغيروش، والتقريب لأقرب دينار، وإشعار تلقائي لكل الزبائن لما يبدا (لو المالك خلاه).
+const DAY=86400000
+function when(ms){return ms?new Date(Number(ms)).toLocaleString('ar-LY',{weekday:'long',day:'numeric',month:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Africa/Tripoli'}):''}
+const offerPrice=(base,p)=>{const n=Math.round(base*(100-p)/100);return n>0&&n<base?n:null}
+function offerTargetLabel(o){
+ if(o.scope==='products'){const n=o.productIds.map(id=>S.catalog.find(x=>x.id===id)?.name||'منتج محذوف');return n.slice(0,3).join('، ')+(n.length>3?' و'+(n.length-3)+' غيرهم':'')}
+ if(o.scope==='category')return catLabel(o.category)
+ return 'كل المنتجات'
+}
+function offersPanel(){
+ note('خصم بالنسبة على منتج أو قسم أو كل الموقع لفترة تحددها. السعر يتبدل وحده في البداية ويرجع وحده في النهاية، وتطلع علامة الخصم فوق المنتج وعداد للوقت الباقي.')
+ if(S.local)return note('غير متاح في التجربة المحلية.')
+ btn('＋ عرض جديد',()=>offerDialog(),fields,'primary full')
+ const open=S.offers.filter(o=>o.status==='active'||o.status==='scheduled')
+ title('العروض الشغالة والمجدولة')
+ if(!open.length)note('ما فيش عروض حالياً.')
+ for(const o of open){
+  const box=node('div','','box')
+  node('b',(o.name?o.name+' · ':'')+'خصم '+o.percent+'% · '+offerTargetLabel(o),'',box)
+  note(o.status==='active'?'🟢 شغال لين '+when(o.end):'🕒 يبدا '+when(o.start)+' لين '+when(o.end),box)
+  if(o.status==='active')note('اتخفض '+Object.values(o.applied||{}).reduce((n,a)=>n+a.length,0)+' اشتراك'+(o.skipped?' · اتخطى '+o.skipped+' (عليهم عرض قبل أو سعرهم مش واضح)':''),box)
+  if(o.durations?.length)note('المدد: '+o.durations.join('، '),box)
+  btn(o.status==='active'?'⏹ وقّف العرض الآن':'إلغاء العرض',async()=>{
+   if(!confirm(o.status==='active'?'توقف العرض؟ الأسعار ترجع لأصلها طول.':'تلغي العرض المجدول؟'))return
+   await save().catch(()=>{})
+   await S.offer({action:'stop',id:o.id});toast('اتوقف العرض');setTimeout(()=>location.reload(),1200)
+  },box,'danger')
+ }
+ const old=S.offers.filter(o=>o.status==='ended'||o.status==='cancelled').slice(0,10)
+ if(old.length){
+  title('عروض خلصت')
+  for(const o of old)note((o.status==='cancelled'?'⏹ ':'✓ ')+(o.name?o.name+' · ':'')+'خصم '+o.percent+'% · '+offerTargetLabel(o)+' · '+when(o.endedAt||o.end)+(o.note?' · '+o.note:''))
+ }
+}
+function offerDialog(preset={}){
+ if(S.local)return toast('العروض غير متاحة في التجربة المحلية')
+ modal('🏷 عرض وتخفيض جديد')
+ note('العرض يتطبق على الموقع والبرامج والمناديب طول في وقته (مش مسودة)، والسعر يرجع وحده لما يخلص. نقاط المناديب وربحهم ما يتغيروش.',dialog)
+ const live=S.catalog
+ const cats=[...new Set(live.map(p=>p.category))]
+ const choices={...Object.fromEntries(live.map(p=>['p:'+p.id,'منتج: '+p.name])),...Object.fromEntries(cats.map(c=>['c:'+c,'كل '+catLabel(c)])),all:'كل المنتجات في الموقع'}
+ const target=input('على شنو العرض؟',choices[preset.target]?preset.target:'p:'+(live[0]?.id||''),()=>{durs();refresh()},choices,dialog)
+ const pct=input('نسبة الخصم ٪ (من 1 لين 90)','',()=>refresh(),'number',dialog)
+ pct.min=1;pct.max=90;pct.step=1;pct.oninput=()=>refresh()
+ const durBox=node('div','','box',dialog)
+ const startSel=input('يبدا',  'now',()=>{startAt.parentElement.hidden=startSel.value!=='at';refresh()},{now:'الآن',at:'في وقت أحدده'},dialog)
+ const startAt=input('وقت البداية (توقيت ليبيا)','',()=>refresh(),'datetime-local',dialog)
+ startAt.parentElement.hidden=true
+ const len=input('مدة العرض','7',()=>{endAt.parentElement.hidden=len.value!=='at';refresh()},{1:'يوم',3:'3 أيام',7:'أسبوع',14:'أسبوعين',30:'شهر',at:'لين وقت أحدده'},dialog)
+ const endAt=input('ينتهي في (توقيت ليبيا)','',()=>refresh(),'datetime-local',dialog)
+ endAt.parentElement.hidden=true
+ const name=input('اسم العرض (اختياري، مثل «عرض رمضان»)','',()=>refresh(),'text',dialog)
+ name.maxLength=60;name.oninput=()=>refresh()
+ const notify=input('ابعث إشعار لكل الزبائن لما يبدا العرض',true,()=>refresh(),'checkbox',dialog)
+ const nTitle=input('عنوان الإشعار','',()=>{edited=true},'text',dialog)
+ const nMsg=input('نص الإشعار','',()=>{edited=true},'area',dialog)
+ nTitle.maxLength=120;nMsg.maxLength=400;nMsg.rows=5
+ nTitle.oninput=nMsg.oninput=()=>{edited=true}
+ note('الإشعار يتكتب وحده من العرض، وتقدر تعدّله. لو العرض بدا بعد نص الليل، الإشعار يستنى لين 10 الصبح.',dialog)
+ const prev=node('div','','box',dialog)
+ let edited=false
+ const picked=()=>{
+  const v=target.value
+  if(v.startsWith('p:'))return live.filter(p=>p.id===v.slice(2))
+  if(v.startsWith('c:'))return live.filter(p=>p.category===v.slice(2))
+  return live
+ }
+ function durs(){
+  durBox.replaceChildren();node('b','المدد اللي عليها الخصم','',durBox)
+  const all=[...new Set(picked().flatMap(p=>(p.plans||[]).map(x=>String(x.duration||'').trim())).filter(Boolean))]
+  for(const dname of all){const c=input(dname,true,()=>refresh(),'checkbox',durBox);c.dataset.dur=dname}
+ }
+ const chosenDurs=()=>{const boxes=[...durBox.querySelectorAll('input[data-dur]')];const on=boxes.filter(b=>b.checked).map(b=>b.dataset.dur);return {on,all:on.length===boxes.length}}
+ function times(){
+  const start=startSel.value==='at'&&startAt.value?Date.parse(startAt.value+':00+02:00'):Date.now()
+  const end=len.value==='at'?(endAt.value?Date.parse(endAt.value+':00+02:00'):0):start+Number(len.value)*DAY
+  return {start,end}
+ }
+ function lines(){
+  const p=Number(pct.value),{on}=chosenDurs(),out=[]
+  let skip=0
+  for(const prod of picked())for(const plan of prod.plans||[]){
+   if(!on.includes(String(plan.duration||'').trim()))continue
+   const base=number(plan.price)
+   if(plan.originalPrice||plan.offerId||!Number.isFinite(base)){skip++;continue}
+   const to=p>=1&&p<=90?offerPrice(base,p):null
+   if(to==null){skip++;continue}
+   out.push({prod,plan,to})
+  }
+  return {out,skip}
+ }
+ function refresh(){
+  const p=Number(pct.value),{out,skip}=lines(),{start,end}=times(),many=new Set(out.map(x=>x.prod.id)).size>1
+  prev.replaceChildren();node('b','الأسعار بعد الخصم','',prev)
+  if(!(p>=1&&p<=90))note('اكتب نسبة الخصم.',prev)
+  for(const x of out.slice(0,12))note((many?x.prod.name+' · ':'')+x.plan.duration+': '+x.plan.price+' ← '+x.to+' د.ل',prev)
+  if(out.length>12)note('و'+(out.length-12)+' اشتراك ثاني',prev)
+  if(skip)note('يتخطى '+skip+' (عليهم عرض قبل، أو سعرهم مش واضح، أو الخصم صغير برشا)',prev)
+  nTitle.parentElement.hidden=nMsg.parentElement.hidden=!notify.checked
+  if(edited||!(p>=1))return
+  const v=target.value,what=v.startsWith('p:')?picked()[0]?.name||'':v.startsWith('c:')?catLabel(v.slice(2)).replace(/^قسم: /,''):'كل الاشتراكات'
+  nTitle.value=('🔥 '+(name.value.trim()?name.value.trim()+': ':'')+'خصم '+p+'% على '+what).slice(0,120)
+  const span={1:'يوم واحد',3:'3 أيام',7:'أسبوع',14:'أسبوعين',30:'شهر'}[len.value]
+  const msg=out.slice(0,3).map(x=>'• '+(many?x.prod.name+' ('+x.plan.duration+')':x.plan.duration)+': '+x.plan.price+' ← '+x.to+' د.ل')
+  if(end)msg.push('⏳ '+(span?'العرض لمدة '+span+'، ':'')+'ينتهي '+when(end))
+  msg.push('اطلب الآن قبل ما يخلص العرض 🛒')
+  nMsg.value=msg.join('\n').replace(/[<>\\]/g,'').slice(0,400)
+ }
+ durs();refresh()
+ btn('🏷 شغّل العرض',async()=>{
+  const p=Number(pct.value),{on,all}=chosenDurs(),{start,end}=times(),{out}=lines()
+  if(!(Number.isInteger(p)&&p>=1&&p<=90))throw Error('نسبة الخصم لازم رقم من 1 لين 90')
+  if(!on.length)throw Error('اختار مدة وحدة على الأقل')
+  if(startSel.value==='at'&&!(start>Date.now()))throw Error('وقت البداية لازم في المستقبل')
+  if(!(end>start+15*60000))throw Error('وقت النهاية لازم بعد البداية')
+  if(!out.length)throw Error('ما فيش أسعار تنفع للخصم في اللي اخترته')
+  if(notify.checked&&(!nTitle.value.trim()||!nMsg.value.trim()))throw Error('اكتب عنوان ونص الإشعار')
+  if(/[<>\\]/.test(nTitle.value+nMsg.value+name.value))throw Error('النص فيه رموز ممنوعة')
+  const v=target.value
+  const offer={percent:p,scope:v.startsWith('p:')?'products':v.startsWith('c:')?'category':'all',productIds:v.startsWith('p:')?[v.slice(2)]:[],category:v.startsWith('c:')?v.slice(2):'',
+   durations:all?[]:on,start:startSel.value==='at'?start:0,end,name:name.value.trim(),notify:notify.checked,title:notify.checked?nTitle.value.trim():'',message:notify.checked?nMsg.value.trim():''}
+  const sum='خصم '+p+'% على '+out.length+' اشتراك، '+(offer.start?'يبدا '+when(start):'من الآن')+' لين '+when(end)+'.'+(notify.checked?'\nويوصل إشعار لكل الزبائن.':'')
+  if(!confirm('تشغّل العرض؟\n'+sum))return
+  await save().catch(()=>{})
+  const r=await S.offer({action:'create',offer})
+  dialog.close()
+  toast(r.scheduled?'العرض متجدول، يبدا في وقته':r.started?'العرض شغال الآن على '+r.applied+' منتج':'ما اتطبقش: ما فيش أسعار تنفع للخصم')
+  setTimeout(()=>location.reload(),1500)
+ },dialog,'primary')
+ btn('إلغاء',()=>dialog.close(),dialog)
+}
 // قسم رئيسي جديد (طلب المالك 2026-12-23): اسم وصورة (ووصف اختياري). يطلع بطاقة في الرئيسية وصفحة فيها منتجاته
 function sectionDialog(){
  modal('إضافة قسم رئيسي جديد')
@@ -1198,7 +1359,7 @@ function catalogPanel(){
  btn('مراجعة التعديل الجماعي',()=>{
   const changes={}
   for(const p of products().filter(p=>chosen.has(p.id))){
-   const plans=(p.plans||[]).map(x=>!period.value||x.duration.includes(period.value)?{...x,price:normalize(number(x.price)*(1+Number(amount.value)/100))}:x)
+   const plans=(p.plans||[]).map(x=>!x.offerId&&(!period.value||x.duration.includes(period.value))?{...x,price:normalize(number(x.price)*(1+Number(amount.value)/100))}:x)
    if(plans.some(x=>!Number.isFinite(number(x.price))||number(x.price)<0))throw Error('راجع قيمة التخفيض والأسعار')
    changes[p.id]={plans}
   }
@@ -1459,7 +1620,7 @@ function review(){
  for(const e of errors)node('p',e,'danger',dialog)
  if(!errors.length){
   const date=input('جدولة اختيارية بتوقيت ليبيا','',()=>{},'datetime-local',dialog)
-  const hasOffers=d.pages.devices?.catalog?.some(g=>g.items.some(item=>item.sale))||Object.values(d.products).some(p=>p.plans?.some(x=>x.originalPrice))
+  const hasOffers=d.pages.devices?.catalog?.some(g=>g.items.some(item=>item.sale))||Object.values(d.products).some(p=>p.plans?.some(x=>x.originalPrice&&!x.offerId))
   const end=hasOffers?input('انتهاء العروض واستعادة سعرها الأساسي بتوقيت ليبيا','',()=>{},'datetime-local',dialog):null
   if(hasOffers)note('يشمل الموعد كل الباقات والمنتجات ذات سعر العرض. يتوقف الاسترجاع التلقائي إذا نُشر إصدار آخر، لتجنّب الكتابة فوقه.',dialog)
   if(S.local)note('تُنفذ الجدولة المحلية عند فتح الاستوديو أو أثناء عمله. تتوقف عند تعارض الإصدارات.',dialog)

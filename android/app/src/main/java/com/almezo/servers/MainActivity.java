@@ -121,6 +121,22 @@ public class MainActivity extends BridgeActivity {
                 enableImmersiveFullscreen();
             }
         } catch (Throwable ignored) { }
+        // صفحات الموقع داخل البرنامج: الصفحة تتصغّر فوق الكيبورد حتى وهي ملء الشاشة
+        kbLift = com.almezo.servers.nat.KeyboardLift.attach(this);
+    }
+
+    private com.almezo.servers.nat.KeyboardLift kbLift;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (kbLift != null) kbLift.onInput(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (kbLift != null) kbLift.onKey(event);
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

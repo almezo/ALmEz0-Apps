@@ -176,9 +176,8 @@ public class BrowseActivity extends BaseActivity {
             hideKeyboard();
         } else {
             searchBox.setVisibility(View.VISIBLE);
-            searchInput.requestFocus();
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+            // طلب صريح (الزبون ضغط زر البحث) ويعاود لو الصندوق لسّا ما ترابطش بالكيبورد
+            Ui.showKeyboard(searchInput);
         }
     }
 

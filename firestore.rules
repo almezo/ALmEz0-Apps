@@ -11,6 +11,8 @@ service cloud.firestore {
     match /studioJobs/{id} { allow read: if isStudioOwner(); }
     // منتجات محذوفة من الاستوديو (نسخة كاملة للاسترجاع)، يكتبها السيرفر بس
     match /studioTrash/{id} { allow read: if isStudioOwner(); }
+    // العروض والتخفيضات: الاستوديو يقراها للمالك، والكتابة من السيرفر بس (studioOffer / studioSchedule)
+    match /offers/{id} { allow read: if isStudioOwner(); }
     function isAdmin() {
       return request.auth != null && (
         request.auth.uid == '7Rfvdr6GpwPcY9uDQwX0fIuWeRv1' || 

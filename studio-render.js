@@ -7,6 +7,14 @@ if(typeof Element!=='undefined'&&!Element.prototype.replaceChildren){
  Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)}
 }
 const nz=(v,d)=>v==null?d:v
+// العروض (functions/offers.js): خطة عليها عرض = originalPrice + offerId + offerEnd. عرض فات وقته والسيرفر لسه
+// ما رجّعش السعر (الفحص كل 5 دقائق) يتعامل كأنه خلص. الخصم بالنسبة = من السعر الأصلي والسعر الحالي.
+const offerLive=plan=>!!(plan&&plan.originalPrice&&(!plan.offerId||!(+plan.offerEnd)||Date.now()<+plan.offerEnd))
+const offerPct=plan=>{
+ if(!offerLive(plan))return 0
+ const a=parseFloat(String(plan.originalPrice).replace(/[^\d.]/g,'')),b=parseFloat(String(plan.price).replace(/[^\d.]/g,''))
+ return a>0&&b>0&&b<a?Math.round((1-b/a)*100):0
+}
 const elOf=(state,id)=>((state&&state.elements)||{})[id]||{}
 const uidNow=()=>{const u=window.firebase&&firebase.auth().currentUser;return u?u.uid:''}
 const pages={index:'الرئيسية',iptv:'اشتراكات IPTV',smart:'تطبيقات السمارت',vip:'باقات VIP',devices:'الأجهزة','server-details':'تفاصيل السيرفر','app-details':'تفاصيل التطبيق','vip-details':'تفاصيل الباقة'}
@@ -108,6 +116,14 @@ function tick(doc){
  }
  for(const e of doc.querySelectorAll('[data-until]')){
   const delta=Math.ceil((Date.parse(e.dataset.until)-Date.now())/1000)
+  // عداد العروض: «6 أيام و 23 س»، وفي آخر يوم ساعة «05:12:33»
+  if(e.closest('.mz-offer-end')){
+   const days=Math.floor(delta/86400),hours=Math.floor(delta/3600)%24
+   const dw=days===1?'يوم':days===2?'يومين':days<=10?days+' أيام':days+' يوم'
+   e.dir=delta>0&&!days?'ltr':'rtl'
+   e.textContent=delta<=0?'انتهى العرض':days?dw+(hours?' و '+hours+' س':''):[3600,60,1].map(s=>String(Math.floor(delta/s)%(s===3600?24:60)).padStart(2,'0')).join(':')
+   continue
+  }
   e.textContent=delta>0?Math.floor(delta/86400)+' يوم  '+[3600,60,1].map((s,i)=>String(Math.floor(delta/s)%(i?60:24)).padStart(2,'0')).join(':'):'انتهى العرض'
  }
 }
@@ -135,7 +151,20 @@ function fill(doc,page,products,id,cards={}){
    doc.querySelector('#plans-container').append(card)
   }
   const appsGrid=doc.querySelector('#apps-grid-container')
-  if(appsGrid)for(const os of Object.keys(product.apps||{}))appsGrid.append(make(doc,'button','buy-btn',os))
+  // معاينة الاستوديو بنفس شكل صفحة الزبون (ui.js): أندرويد وويندوز ديما برامج الميزو، والآيفون من روابط المنتج
+  if(appsGrid){
+   const card=(head,btns,tip)=>{
+    const c=make(doc,'div','app-card');c.append(make(doc,'h4','',head))
+    for(const b of btns)c.append(make(doc,'a','app-link-btn',b))
+    if(tip)c.append(make(doc,'p','mz-own-app-note',tip))
+    appsGrid.append(c)
+   }
+   const raw=(product.apps||{}).ios
+   const ios=typeof raw==='string'?(raw?['تحميل التطبيق']:[]):(Array.isArray(raw)?raw:[]).filter(x=>x&&x.link).map(x=>x.name||'تحميل التطبيق')
+   card('تطبيقات Android',['تحميل مشغل الميزو (APK)'],'للهواتف والشاشات والتي في بوكس والريسيفرات (الأندرويد)')
+   if(ios.length)card('تطبيقات iOS / Apple',ios)
+   card('تطبيقات Windows',['تحميل برنامج الميزو للكمبيوتر (EXE)'])
+  }
  }
  for(const a of doc.querySelectorAll('.main-category-card')){
   const key=(a.getAttribute('href')||a.dataset.extra||'').split('.')[0],c=cards[key]||{}
@@ -243,7 +272,7 @@ function renderDevices(doc,state,editing,register){
 function apply(doc,page,d,products=[],id='',logged=false,editing=false){
  const main=doc.querySelector('main')
  if(!main)return []
- doc.querySelectorAll('[data-extra],.mz-badge,.mz-old-price').forEach(e=>e.remove())
+ doc.querySelectorAll('[data-extra],.mz-badge,.mz-old-price,.mz-offer').forEach(e=>e.remove())
  const layers=[],css=[],map=d.elements||{},pg=(d.pages||{})[page]||{}
  if(pg.title)doc.title=pg.title
  if(pg.desc){
@@ -358,6 +387,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   if(name&&a.querySelector('h3'))a.querySelector('h3').textContent=name
   if(name&&a.querySelector('img'))a.querySelector('img').alt=name
   register(a,'product.'+pid,'منتج',a.textContent.trim(),pid)
+  // علامة الخصم فوق بطاقة المنتج في القائمة (أكبر نسبة في اشتراكاته)
+  const prod=products.find(p=>p.id===pid)
+  const best=prod?Math.max(0,...(prod.plans||[]).map(offerPct)):0
+  if(best){const tag=make(doc,'span','mz-offer mz-offer-tag','-'+best+'%');a.style.position='relative';a.append(tag)}
  }
  if(id&&doc.querySelector('#plans-container')){
   const label=((d.products||{})[id]||{}).name
@@ -371,11 +404,21 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   doc.querySelectorAll('#plans-container .plan-card').forEach((card,i)=>{
    const plan=item&&item.plans?item.plans[i]:null
    const priceEl=card.querySelector('.plan-price')
-   if(plan&&plan.originalPrice&&priceEl)priceEl.before(make(doc,'del','mz-old-price',plan.originalPrice))
+   if(plan&&offerLive(plan)&&priceEl)priceEl.before(make(doc,'del','mz-old-price',plan.originalPrice))
    if(plan&&plan.badge)card.prepend(make(doc,'strong','mz-badge',plan.badge))
+   const pct=offerPct(plan)
+   if(pct)card.prepend(make(doc,'span','mz-offer mz-offer-chip','-'+pct+'%'))
+   // عداد العرض: الوقت الباقي (tick يحدّثه كل ثانية، ولما يخلص يكتب «انتهى العرض»)
+   if(pct&&plan.offerId&&+plan.offerEnd>Date.now()&&priceEl){
+    const end=make(doc,'small','mz-offer mz-offer-end','⏳ ينتهي بعد ')
+    const left=make(doc,'strong');left.dataset.until=new Date(+plan.offerEnd).toISOString();end.append(left)
+    priceEl.after(end)
+   }
   })
   for(const el of doc.querySelectorAll('#server-description-text,#detail-title-text,#server-title-text,#detail-logo,#detail-server-logo,#plans-container'))
    register(el,'product.'+id+'.'+el.id,'منتج',el.id,id)
+  // روابط برامج التشغيل: الضغط عليها في الاستوديو يفتح تعديل الروابط مباشرة (طلب المالك 2026-12-23)
+  if(editing)register(doc.querySelector('#apps-grid-container'),'product.'+id+'.apps','روابط','روابط برامج التشغيل',id)
   doc.querySelectorAll('.plan-card button').forEach((b,i)=>register(b,page+'.buy'+i,'زر'))
   // في الاستوديو بس: كل بطاقة سعر تتختار لروحها (تعديل/ترتيب/شيل اشتراك واحد) وزر واضح لإضافة اشتراك (طلب المالك 2026-12-23)
   if(editing){

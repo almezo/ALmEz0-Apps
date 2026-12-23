@@ -130,16 +130,34 @@ public final class Ui {
             field.setShowSoftInputOnFocus(false);
         } catch (Throwable ignored) { }
         field.setOnClickListener(v -> showKeyboard(field));
+        // أول لمسة على صندوق مش مركّز عليه تعطيه التركيز بس وأندرويد ما يعتبرهاش «ضغطة»، فكان
+        // الزبون يلمس الصندوق وما يطلعش كيبورد لين يلمسه مرة ثانية. اللمسة نفسها تفتحه الحين.
+        field.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                    && ev.getX() >= 0 && ev.getY() >= 0 && ev.getX() <= v.getWidth() && ev.getY() <= v.getHeight()) {
+                v.post(() -> { if (field.isEnabled() && field.hasFocus()) showKeyboard(field); });
+            }
+            return false;                         // اللمسة تكمل عادي (المؤشر، التحديد، الضغطة)
+        });
     }
 
-    /** فتح لوحة المفاتيح على صندوق نص بطلب صريح من المستخدم. */
-    public static void showKeyboard(android.widget.EditText field) {
+    /**
+     * فتح لوحة المفاتيح على صندوق نص بطلب صريح من المستخدم.
+     * طلب «صريح» (0) مش SHOW_IMPLICIT: الطلب الضمني ترفضه كيبوردات كثيرة لما الشاشة بالعرض
+     * (وضع الكيبورد الكامل)، فالزبون يضغط على الصندوق وما يطلعش كيبورد أصلاً.
+     * لو النافذة لسّا ما ربطتش الصندوق بالكيبورد (أول فتح لنافذة)، نعاودوا بعد لحظة.
+     */
+    public static void showKeyboard(final android.widget.EditText field) {
         if (field == null) return;
         field.requestFocus();
         try {
-            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+            final android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
                     field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            if (imm != null && !imm.showSoftInput(field, 0)) {
+                field.postDelayed(() -> {
+                    try { if (field.hasFocus()) imm.showSoftInput(field, 0); } catch (Throwable ignored) { }
+                }, 150);
+            }
         } catch (Throwable ignored) { }
     }
 
@@ -279,10 +297,21 @@ public final class Ui {
         else if (topDialog != null && topDialog.get() == d) topDialog = null;
     }
 
+    /**
+     * النافذة المنبثقة ظاهرة فعلاً. isShowing وحدها تكذب: لو النظام سكّر الشاشة اللي فتحتها (ذاكرة قليلة في
+     * البوكسات، تبديل حساب، نافذة من الجهاز قطعت) بدون dismiss، تبقى true للأبد ما دام البرنامج شغال، وكان
+     * صندوق التحديث ما يرجعش يطلع والرسائل («تم تحديث باقة...») تترسم في نافذة ميتة فما تبانش.
+     */
+    static boolean dialogLive(android.app.Dialog d) {
+        if (d == null || !d.isShowing()) return false;
+        android.app.Activity owner = activityOf(d.getContext());
+        return owner == null || (!owner.isFinishing() && !owner.isDestroyed());
+    }
+
     /** النافذة اللي فوق: النافذة المنبثقة الظاهرة لو فيه (لوحة الطقس، الثيمات...) وإلا نافذة الشاشة */
     static android.view.Window topWindow(android.app.Activity a) {
         android.app.Dialog dlg = topDialog != null ? topDialog.get() : null;
-        if (dlg != null && dlg.isShowing() && dlg.getWindow() != null) return dlg.getWindow();
+        if (dialogLive(dlg) && dlg.getWindow() != null) return dlg.getWindow();
         return a.getWindow();
     }
 
@@ -309,7 +338,8 @@ public final class Ui {
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
             android.app.Dialog dlg = topDialog != null ? topDialog.get() : null;
             android.view.Window win = null;
-            if (dlg != null && dlg.isShowing()) win = dlg.getWindow();
+            if (dialogLive(dlg)) win = dlg.getWindow();
+            else if (dlg != null) topDialog = null;  // نافذة شاشة تسكرت: ما نرسموش فيها
             if (win == null && activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
                 win = activity.getWindow();
             }

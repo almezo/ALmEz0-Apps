@@ -51,7 +51,7 @@ public final class UpdateDialog {
     /** يُنادى من onResume للشاشة الرئيسية للمشغل: فحص كل 30 دقيقة، والإجباري يُعاد عرضه عند كل عودة. */
     public static void check(final Activity a) {
         if (a == null || a.isFinishing()) return;
-        if (showing != null && showing.isShowing()) return;
+        if (boxOpen()) return;
         long now = System.currentTimeMillis();
         if (lastCheckAt != 0L && now - lastCheckAt < CHECK_GAP_MS) return;
         lastCheckAt = now;
@@ -104,7 +104,39 @@ public final class UpdateDialog {
     /** «تم تحديث الميزو» يتجهز (يستنى النت) أو صندوق تحديث مفتوح: جولة المشغل تستنى. */
     private static volatile boolean checkInFlight = false;
     static boolean busy() {
-        return welcomeBusy || checkInFlight || (showing != null && showing.isShowing());
+        return welcomeBusy || checkInFlight || boxOpen();
+    }
+
+    /**
+     * الصندوق مفتوح فعلاً. لو النظام سكّر الشاشة الرئيسية وهو مفتوح (ذاكرة قليلة في البوكسات، نافذة من الجهاز،
+     * تبديل حساب) كان showing يبقى «مفتوح» للأبد ما دام البرنامج شغال: الصندوق ما يرجعش يطلع في المشغل حتى بعد
+     * الخروج والدخول، والرسائل تترسم فيه فما تبانش. توا نعتبروه مسكّر ونفحصو من جديد فوراً.
+     */
+    private static boolean boxOpen() {
+        if (showing == null) return false;
+        if (Ui.dialogLive(showing)) return true;
+        dropStale();
+        return false;
+    }
+
+    private static void dropStale() {
+        Dialog d = showing;
+        showing = null;
+        lastCheckAt = 0L;
+        if (dlRunning) { dlPaused = true; dlGen++; }  // التنزيل يوقف ويكمّل من نفس المكان في الصندوق الجديد
+        try { if (d != null) d.dismiss(); } catch (Throwable ignored) { }
+    }
+
+    /** الشاشة الرئيسية تتسكر (onDestroy): الصندوق اللي فوقها يتسكر معاها ويرجع يطلع في الشاشة الجديدة. */
+    static void hostDestroyed(Activity a) {
+        if (showing == null || a == null) return;
+        Activity owner = null;
+        android.content.Context c = showing.getContext();
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof Activity) { owner = (Activity) c; break; }
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        if (owner == a) dropStale();
     }
 
     /**
@@ -173,7 +205,7 @@ public final class UpdateDialog {
     }
 
     private static void showUpdated(final Activity a, String version, String notes) {
-        if (showing != null && showing.isShowing()) return;
+        if (boxOpen()) return;
         final float dp = a.getResources().getDisplayMetrics().density;
         final Dialog d = new NatDialog(a);
         d.setCancelable(true);

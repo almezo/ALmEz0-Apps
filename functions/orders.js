@@ -106,7 +106,9 @@ function isVipProduct(p) {
  * لو خطتين مختلفتين في نفس المنتج لهم نفس مفتاح المدة، الفرق ما يتطبقش (يبقى الأساسي) لين المدير يوضّح.
  */
 function computePrice(product, plan, pricing, method) {
-    const base = planPriceNumber(plan.price);
+    // عرض فات وقته (offers.js يرجّع السعر خلال 5 دقائق): الطلب ياخذ السعر الأصلي من الآن
+    const expired = plan.offerId && plan.originalPrice && Number(plan.offerEnd) && Date.now() >= Number(plan.offerEnd);
+    const base = planPriceNumber(expired ? plan.originalPrice : plan.price);
     if (base === null) return { priceNum: null, planKey: planDurationKey(plan.duration) };
     const planKey = planDurationKey(plan.duration);
     let deltaCents = 0;

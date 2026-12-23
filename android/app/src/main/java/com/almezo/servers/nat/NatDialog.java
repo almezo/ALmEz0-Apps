@@ -25,15 +25,20 @@ public class NatDialog extends android.app.Dialog {
         }
     }
 
+    /** صندوق الكتابة في أي نافذة يبقى فوق الكيبورد (KeyboardLift). */
+    private KeyboardLift kbLift;
+
     @Override
     protected void onStart() {
         super.onStart();
         Ui.setTopDialog(this, true);
+        if (kbLift == null) kbLift = KeyboardLift.attach(this);
     }
 
     @Override
     protected void onStop() {
         Ui.setTopDialog(this, false);
+        if (kbLift != null) { kbLift.detach(); kbLift = null; }
         super.onStop();
     }
 
@@ -66,6 +71,7 @@ public class NatDialog extends android.app.Dialog {
 
     @Override
     public boolean dispatchKeyEvent(@NonNull android.view.KeyEvent event) {
+        if (kbLift != null) kbLift.onKey(event);
         if (keyInterceptor != null && keyInterceptor.onKey(event)) return true;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && getWindow() != null) {
             int dir = Fx.directionOf(event.getKeyCode());
@@ -81,6 +87,7 @@ public class NatDialog extends android.app.Dialog {
     @Override
     public boolean dispatchTouchEvent(@NonNull MotionEvent ev) {
         if (getWindow() != null) Fx.onTouch(getWindow().getDecorView(), ev);
+        if (kbLift != null) kbLift.onInput(ev);
         return super.dispatchTouchEvent(ev);
     }
 }

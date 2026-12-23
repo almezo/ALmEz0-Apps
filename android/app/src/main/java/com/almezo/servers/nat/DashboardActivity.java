@@ -538,6 +538,13 @@ public class DashboardActivity extends BaseActivity {
         ui.removeCallbacks(statusTicker);
     }
 
+    @Override
+    protected void onDestroy() {
+        // صندوق التحديث مفتوح والنظام سكّر الشاشة: يتسكر معاها ويرجع يطلع في الشاشة الجديدة (كان يقعد «مفتوح» للأبد)
+        UpdateDialog.hostDestroyed(this);
+        super.onDestroy();
+    }
+
 
 
     @Override

@@ -47,11 +47,17 @@ const DEFAULT_SCHEDULE = [
     { t: "21:30", type: "smart" }
 ];
 
+// أقل تقييم: 0 = بدون حد (طلب المدير 2026-12-23: إرسال يومي، وأعمال كثيرة تنزل بلا تقييم).
+// العمل بلا تقييم يُقبل دائماً؛ الحد يُطبَّق فقط على العمل اللي عنده تقييم.
 const DEFAULT_SETTINGS = {
     enabled: true,
     schedule: DEFAULT_SCHEDULE,
-    minRating: 7
+    minRating: 0
 };
+const MAX_SOURCES = 7;            // حسابات المصدر (سيرفر لكل حساب)
+const POOL_MAX = 60;              // قائمة الانتظار
+const POOL_KIND_MAX = 35;         // حد كل نوع داخلها (أفلام / مسلسلات وحلقات) حتى لا يطغى نوع
+const SCANS_PER_SLOT = 1;         // سيرفرات تُقرأ قبل كل خانة (الباقي في تجديد الصباح)
 
 // الخوادم المعروفة (نفس nat/Servers.java و DebugServers)
 const SERVER_HOSTS = {
@@ -179,8 +185,9 @@ module.exports = function (deps) {
         const out = { enabled: true, minRating: DEFAULT_SETTINGS.minRating, schedule: DEFAULT_SCHEDULE.map((x) => Object.assign({}, x)) };
         if (typeof raw.enabled === "boolean") out.enabled = raw.enabled;
         else if (raw.matches === false && raw.content === false) out.enabled = false;
+        // الإعداد القديم (قبل ratingV 2) كان يحجب الأفلام بلا تقييم ويبدأ من 7: يرجع «بدون حد» حتى يختار المدير من جديد
         const r = Number(raw.minRating);
-        if (r >= 5 && r <= 9.5) out.minRating = r;
+        if (raw.ratingV === 2 && r >= 0 && r <= 9.5) out.minRating = r;
         const v = checkSchedule(raw.schedule);
         if (!v.error) out.schedule = v.schedule;
         out.updatedAt = Number(raw.updatedAt) || 0;
@@ -392,6 +399,8 @@ module.exports = function (deps) {
         const entry = { t, at: now, r: String(res.r || "") };
         ["kind", "title", "why"].forEach((k) => { if (res[k]) entry[k] = clip(res[k], 120); });
         if (res.fallback) entry.fallback = true;
+        if (res.byAdmin) entry.byAdmin = true;
+        if (res.assignedMissing) entry.assignedMissing = true;
         await db().runTransaction(async (tx) => {
             const snap = await tx.get(ref);
             const s = snap.exists ? snap.data() : {};
@@ -573,14 +582,42 @@ module.exports = function (deps) {
         return liveHostsCache[code] || SERVER_HOSTS[code] || "";
     }
 
-    async function getSource() {
-        const snap = await db().collection("admin_private").doc("notif_source").get();
-        if (!snap.exists) return null;
-        const s = snap.data() || {};
-        // الهوست الحالي لسيرفر الحساب أولاً: إن غيّره المدير تتبعه الإشعارات بلا إعادة حفظ للحساب
-        const host = String((await liveServerHost(String(s.serverCode || ""))) || s.host || "").replace(/\/+$/, "");
-        if (!host || !s.username || !s.password) return null;
-        return { host, username: String(s.username), password: String(s.password), serverCode: String(s.serverCode || "") };
+    /**
+     * حسابات المصدر (حتى 7، حساب واحد لكل سيرفر) في admin_private/notif_sources { list: [...] }.
+     * قبل 2026-12-23 كان حساب واحد في admin_private/notif_source: يُقرأ كأول حساب (legacy) حتى يُحفظ القائمة الجديدة.
+     * legacy = مفاتيح أعماله بالصيغة القديمة (vod_<id>) حتى يبقى سجل «أُعلن سابقاً» صالحاً ولا يتكرر إعلان قديم.
+     */
+    async function rawSources() {
+        const snap = await db().collection("admin_private").doc("notif_sources").get();
+        if (snap.exists && Array.isArray((snap.data() || {}).list)) return snap.data().list.slice(0, MAX_SOURCES);
+        const old = await db().collection("admin_private").doc("notif_source").get();
+        if (!old.exists) return [];
+        const o = old.data() || {};
+        return o.username ? [Object.assign({}, o, { serverCode: String(o.serverCode || ""), legacy: true })] : [];
+    }
+
+    async function writeSources(list) {
+        await db().collection("admin_private").doc("notif_sources").set({ list: list.slice(0, MAX_SOURCES), updatedAt: Date.now() });
+    }
+
+    /** الحسابات الجاهزة للقراءة. الهوست الحالي للسيرفر أولاً: إن غيّره المدير تتبعه الإشعارات بلا إعادة حفظ. */
+    async function getSources() {
+        const out = [];
+        for (const s of await rawSources()) {
+            if (!s || s.enabled === false) continue;
+            const code = String(s.serverCode || "");
+            const host = String((await liveServerHost(code)) || s.host || "").replace(/\/+$/, "");
+            if (!host || !s.username || !s.password) continue;
+            out.push({ code: code || "src", host, username: String(s.username), password: String(s.password), serverCode: code, legacy: !!s.legacy });
+        }
+        return out;
+    }
+
+    /** حساب بعينه (برمز سيرفره)، أو الأول. */
+    async function getSource(code) {
+        const all = await getSources();
+        if (code) return all.find((x) => x.code === code) || null;
+        return all[0] || null;
     }
 
     async function xtream(src, action) {
@@ -630,14 +667,32 @@ module.exports = function (deps) {
         return n > 1e12 ? Math.floor(n / 1000) : n; // ثوانٍ
     }
 
+    /** اسم موحّد للمقارنة بين السيرفرات: نفس الفيلم في سيرفرين له معرّفين مختلفين لكن نفس الاسم والسنة. */
+    function normName(name) {
+        return String(name || "").toLowerCase().replace(/[^0-9a-z\u0621-\u064A]+/g, "");
+    }
+    function hashKey(prefix, text) {
+        return prefix + crypto.createHash("sha1").update(String(text)).digest("hex").slice(0, 24);
+    }
+    /** مفتاح العمل المستقل عن السيرفر (يمنع إعلان نفس الفيلم مرتين من سيرفرين). */
+    function nameKeyOf(kind, name, year) {
+        return hashKey("nk_", (kind === "movie" ? "m" : "s") + "|" + normName(name) + "|" + String(year || ""));
+    }
+    function ratingOk(x, minRating) {
+        const r = ratingOf(x);
+        return r === 0 || r >= (Number(minRating) || 0);
+    }
+
     /**
-     * يقرأ "المضاف حديثاً" من حساب المصدر (4 طلبات متتالية) قبل كل إشعار:
-     * - فيلم: تاريخ إضافته (added) بعد آخر قراءة.
-     * - مسلسل جديد: معرّفه أكبر من آخر معرّف معروف.
-     * - حلقة جديدة: مسلسل موجود تغيّر last_modified (أُضيفت له حلقة).
-     * أول تشغيل: آخر 48 ساعة فقط (لا نعلن عن المكتبة القديمة).
+     * يقرأ كتالوج حساب مصدر واحد (4 طلبات متتالية) ويعيد المرشحين:
+     * - جديد: فيلم أُضيف بعد آخر قراءة (added)، مسلسل جديد (معرّف أكبر)، حلقة جديدة (last_modified تغيّر).
+     * - من مكتبة السيرفر (lib): أفلام ومسلسلات حديثة (هذه السنة والسابقة) لم تُعلن بعد، الأعلى تقييماً ثم الأحدث إضافة —
+     *   حتى يوجد ما يُرسل كل يوم ولو لم يُضف شيء جديد، وحتى لا تطغى الحلقات (طلب المدير).
+     * أول قراءة لحساب: «الجديد» = آخر 48 ساعة فقط (لا نعلن المكتبة القديمة كجديد).
+     * العمل بلا تقييم مقبول؛ أقل تقييم يُطبَّق على العمل اللي عنده تقييم فقط.
      */
-    async function scanCatalog(src, state, minRating, now) {
+    async function scanCatalog(src, marks, minRating, now) {
+        marks = marks || {};
         const vodCats = await xtream(src, "get_vod_categories");
         const serCats = await xtream(src, "get_series_categories");
         const adultCats = new Set();
@@ -651,114 +706,225 @@ module.exports = function (deps) {
         const vodList = Array.isArray(vod) ? vod : [];
         const serList = Array.isArray(series) ? series : [];
         const nowSec = Math.floor(now / 1000);
-        const firstRun = !state.vodAddedMark && !state.vodIdMark && !state.seriesModMark;
+        const firstRun = !marks.vodAddedMark && !marks.vodIdMark && !marks.seriesModMark;
         const startSec = nowSec - 48 * 3600;
+        const pre = src.legacy ? "" : src.code + "_";
 
         const maxVodId = vodList.reduce((m, x) => Math.max(m, Number(x.stream_id) || 0), 0);
         const maxVodAdded = vodList.reduce((m, x) => Math.max(m, Math.min(addedOf(x), nowSec)), 0);
         const maxSerId = serList.reduce((m, x) => Math.max(m, Number(x.series_id) || 0), 0);
         const maxSerMod = serList.reduce((m, x) => Math.max(m, Math.min(Number(x.last_modified) || 0, nowSec)), 0);
         const useAdded = maxVodAdded > 0; // بعض اللوحات لا ترسل تاريخ الإضافة: نرجع لترتيب المعرّفات
-        const vodAddedMark = firstRun ? startSec : (Number(state.vodAddedMark) || startSec);
-        const vodIdMark = Number(state.vodIdMark) || maxVodId;
-        const serIdMark = Number(state.seriesIdMark) || maxSerId;
-        const serModMark = firstRun ? startSec : (Number(state.seriesModMark) || startSec);
+        const vodAddedMark = firstRun ? startSec : (Number(marks.vodAddedMark) || startSec);
+        const vodIdMark = Number(marks.vodIdMark) || maxVodId;
+        const serIdMark = Number(marks.seriesIdMark) || maxSerId;
+        const serModMark = firstRun ? startSec : (Number(marks.seriesModMark) || startSec);
 
-        const minYear = libyaDate(now).y - 3;
-        const recentYear = (x) => { const y = Number(yearOf(x)); return !y || y >= minYear; };
+        const thisYear = libyaDate(now).y;
+        const yearNum = (x) => Number(yearOf(x)) || 0;
+        const recentYear = (x) => { const y = yearNum(x); return !y || y >= thisYear - 3; };
+        const libYear = (x) => yearNum(x) >= thisYear - 1;   // المكتبة: سنة معروفة وحديثة فقط
         const clean = (x) => !adultCats.has(String(x.category_id)) && !ADULT_RE.test(String(x.name || ""));
-        const movies = [], newSeries = [], episodes = [];
+        const movies = [], newSeries = [], episodes = [], libMovies = [], libSeries = [];
         vodList.forEach((x) => {
+            if (!clean(x) || !ratingOk(x, minRating)) return;
+            const name = clip(cleanName(x.name), 90);
+            if (!name) return;
+            const c = {
+                key: pre + "vod_" + x.stream_id, vodId: String(x.stream_id), src: src.code, kind: "movie", name, rating: ratingOf(x),
+                year: yearOf(x), genre: clip(catName[String(x.category_id)] || "", 40), image: String(x.stream_icon || ""), added: addedOf(x)
+            };
+            c.nameKey = nameKeyOf("movie", name, c.year);
             const isNew = useAdded ? addedOf(x) > vodAddedMark : (!firstRun && Number(x.stream_id) > vodIdMark);
             // اللوحات تعيد رفع أفلام قديمة: سنة أقدم من 3 سنوات لا تُعلن كـ"جديد"
-            if (!isNew || !clean(x) || ratingOf(x) < minRating || !recentYear(x)) return;
-            movies.push({
-                key: "vod_" + x.stream_id, kind: "movie", name: clip(cleanName(x.name), 90), rating: ratingOf(x), year: yearOf(x),
-                genre: clip(catName[String(x.category_id)] || "", 40), image: String(x.stream_icon || "")
-            });
+            if (isNew && recentYear(x)) movies.push(Object.assign(c, { fresh: true }));
+            else if (libYear(x)) libMovies.push(Object.assign(c, { lib: true }));
         });
         serList.forEach((x) => {
-            if (!clean(x) || ratingOf(x) < minRating) return;
+            if (!clean(x) || !ratingOk(x, minRating)) return;
+            const name = clip(cleanName(x.name), 90);
+            if (!name) return;
             const sid = Number(x.series_id) || 0;
             const mod = Math.min(Number(x.last_modified) || 0, nowSec);
             const base = {
-                seriesId: String(x.series_id), name: clip(cleanName(x.name), 90), rating: ratingOf(x), year: yearOf(x),
-                genre: clip(x.genre || catName[String(x.category_id)] || "", 40), image: String(x.cover || "")
+                seriesId: String(x.series_id), src: src.code, name, rating: ratingOf(x), year: yearOf(x),
+                genre: clip(x.genre || catName[String(x.category_id)] || "", 40), image: String(x.cover || ""), added: mod,
+                nameKey: nameKeyOf("series", name, yearOf(x))
             };
             if (!firstRun && sid > serIdMark) {
-                if (recentYear(x)) newSeries.push(Object.assign({ key: "series_" + sid, kind: "series" }, base));
+                if (recentYear(x)) newSeries.push(Object.assign({ key: pre + "series_" + sid, kind: "series", fresh: true }, base));
             } else if (mod > serModMark) {
                 // المسلسل المستمر قد يكون بدأ قبل سنوات: لا فلتر سنة للحلقات
-                episodes.push(Object.assign({ key: "ep_" + sid + "_" + mod, kind: "episode" }, base));
+                episodes.push(Object.assign({ key: pre + "ep_" + sid + "_" + mod, kind: "episode", fresh: true }, base));
+            } else if (libYear(x)) {
+                libSeries.push(Object.assign({ key: pre + "series_" + sid, kind: "series", lib: true }, base));
             }
         });
-        const byRating = (a, b) => b.rating - a.rating;
-        movies.sort(byRating); newSeries.sort(byRating); episodes.sort(byRating);
-        const cands = movies.slice(0, 20).concat(newSeries.slice(0, 10), episodes.slice(0, 15));
+        // الأعلى تقييماً أولاً، وبلا تقييم في الآخر؛ التعادل للأحدث إضافة
+        const order = (a, b) => (b.rating - a.rating) || (b.added - a.added);
+        [movies, newSeries, episodes, libMovies, libSeries].forEach((l) => l.sort(order));
+        const cands = movies.slice(0, 25).concat(newSeries.slice(0, 10), episodes.slice(0, 15), libMovies.slice(0, 25), libSeries.slice(0, 10));
         return {
             firstRun, cands,
             marks: {
                 vodAddedMark: Math.max(vodAddedMark, maxVodAdded), vodIdMark: Math.max(vodIdMark, maxVodId),
                 seriesIdMark: Math.max(serIdMark, maxSerId), seriesModMark: Math.max(serModMark, maxSerMod)
             },
-            totals: { vod: vodList.length, series: serList.length, movies: movies.length, newSeries: newSeries.length, episodes: episodes.length }
+            totals: {
+                vod: vodList.length, series: serList.length, movies: movies.length, newSeries: newSeries.length, episodes: episodes.length,
+                libMovies: libMovies.length, libSeries: libSeries.length
+            }
         };
     }
 
-    const KIND_AR = { movie: "فيلم", series: "مسلسل جديد", episode: "حلقة جديدة من مسلسل" };
 
-    /** الذكاء الاصطناعي يختار الأقوى والأشهر فقط (النص يكتبه الكود من البيانات، فلا معلومة مخترعة). */
-    async function rankWithAi(cands) {
+    /** درجة احتياطية بلا ذكاء اصطناعي: من التقييم (بلا تقييم = وسط)، والجديد فعلاً أعلى قليلاً من المكتبة. */
+    function baseScore(c) {
+        const r = Number(c.rating) || 0;
+        let sc = r > 0 ? Math.min(9.5, 3 + r * 0.7) : 6;
+        if (c.fresh) sc += 0.5;
+        return Math.round(sc * 10) / 10;
+    }
+
+    /**
+     * الذكاء الاصطناعي يعطي كل مرشح درجة 1–10 (قوة وشهرة ورغبة الجمهور العربي)، بلا تفضيل لنوع على نوع.
+     * لا يُستبعد شيء هنا (الإرسال يومي)؛ الدرجة للترتيب فقط. فشل الذكاء = الدرجة الاحتياطية.
+     */
+    async function scoreCandidates(cands) {
         if (!cands.length) return [];
-        const lines = cands.map((c) => [c.key, KIND_AR[c.kind], c.name, c.year, "⭐" + c.rating.toFixed(1), c.genre].join(" | ")).join("\n");
+        const kindAr = (c) => c.kind === "movie" ? "فيلم" : c.kind === "series" ? "مسلسل" : "حلقة جديدة من مسلسل";
+        const sent = cands.slice(0, 160);   // رقم قصير بدل المفتاح: رد أقصر لا ينقطع مع عدة سيرفرات
+        const lines = sent.map((c, i) => [i + 1, kindAr(c), c.name, c.year, c.rating ? "⭐" + c.rating.toFixed(1) : "بلا تقييم", c.genre].join(" | ")).join("\n");
         const prompt = "أنت محرر إشعارات لخدمة IPTV اسمها \"سيرفرات الميزو\" وجمهورها في ليبيا والوطن العربي.\n" +
-            "هذه أعمال أُضيفت حديثاً (المعرّف | النوع | الاسم | السنة | التقييم | التصنيف):\n" + lines + "\n\n" +
-            "قيّم كل عمل من 1 إلى 10 حسب قوته وشهرته ورغبة الجمهور العربي في مشاهدته الآن: الأفلام العالمية الضخمة والمشهورة، " +
-            "والمسلسلات التركية والعربية والعالمية الرائجة وحلقاتها الجديدة تأخذ أعلى درجة؛ الأعمال المجهولة أو الضعيفة أو الوثائقيات العادية أقل من 6.\n" +
-            "أعد فقط ما درجته 8 فأكثر (8 أعمال كحد أقصى). JSON فقط:\n{\"picks\":[{\"key\":\"...\",\"score\":9}]}\n" +
-            "وإن لم يوجد عمل قوي أعد {\"picks\":[]}.";
-        const r = await aiCallGemini(GEMINI_API_KEY.value(), ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"], {
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 1500, thinkingConfig: { thinkingBudget: 0 } }
-        });
-        const parsed = parseJsonLoose(r.text);
-        const byKey = {};
-        cands.forEach((c) => { byKey[c.key] = c; });
+            "هذه أعمال متوفرة على السيرفر (الرقم | النوع | الاسم | السنة | التقييم | التصنيف):\n" + lines + "\n\n" +
+            "قيّم كل عمل من 1 إلى 10 حسب قوته وشهرته ورغبة الجمهور العربي في مشاهدته الآن. عامل الأفلام والمسلسلات والحلقات بنفس الميزان " +
+            "بلا تفضيل لنوع: فيلم عالمي ضخم أو عربي مشهور مثل مسلسل رائج. العمل المجهول أو الضعيف أو الوثائقي العادي درجته منخفضة.\n" +
+            "أعد درجة كل رقم. JSON فقط بهذا الشكل [الرقم، الدرجة]:\n{\"s\":[[1,7],[2,9]]}";
+        const ai = {};
+        try {
+            const r = await aiCallGemini(GEMINI_API_KEY.value(), ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"], {
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.2, maxOutputTokens: 4000, thinkingConfig: { thinkingBudget: 0 } }
+            });
+            const parsed = parseJsonLoose(r.text);
+            (Array.isArray(parsed.s) ? parsed.s : []).forEach((p) => {
+                const c = Array.isArray(p) ? sent[Number(p[0]) - 1] : null;
+                const sc = Array.isArray(p) ? Number(p[1]) : 0;
+                if (c && sc >= 1 && sc <= 10) ai[c.key] = sc;
+            });
+        } catch (e) {
+            logger.warn("ai scoring failed, using ratings", { error: e.message });
+        }
         const seenSeries = new Set();
-        return (Array.isArray(parsed.picks) ? parsed.picks : [])
-            .filter((p) => byKey[p.key] && Number(p.score) >= 8)
-            .map((p) => Object.assign({}, byKey[p.key], { score: Number(p.score) }))
+        // الجديد فعلاً (مضاف حديثاً للسيرفر) يتقدم بنصف درجة على عمل من المكتبة بنفس القوة
+        return cands.map((c) => Object.assign({}, c, { score: ai[c.key] != null ? Math.min(10, ai[c.key] + (c.fresh ? 0.5 : 0)) : baseScore(c), aiScored: ai[c.key] != null }))
             .sort((a, b) => b.score - a.score || b.rating - a.rating)
             .filter((p) => {
-                if (!p.seriesId) return true;
-                if (seenSeries.has(p.seriesId)) return false;
-                seenSeries.add(p.seriesId);
+                // مسلسل واحد مرة واحدة في القائمة (حلقة أو المسلسل نفسه)
+                if (p.kind === "movie") return true;
+                const id = p.nameKey || p.seriesId;
+                if (seenSeries.has(id)) return false;
+                seenSeries.add(id);
                 return true;
             });
     }
 
-    /** يقرأ المضاف حديثاً ويضيف الأقوى لقائمة الانتظار (غير المُعلن يبقى 3 أيام). */
-    async function refreshPool(state, settings, now, dryRun) {
-        const src = await getSource();
-        if (!src) return { error: "no_source" };
-        const scan = await scanCatalog(src, state, Number(settings.minRating) || DEFAULT_SETTINGS.minRating, now);
-        const picks = await rankWithAi(scan.cands);
+    /** هل أُعلن عنه سابقاً أو حذفه المدير؟ (بمفتاحه في السيرفر أو باسمه من أي سيرفر) — قراءة واحدة مجمّعة. */
+    async function announcedSet(items) {
+        const ids = [];
+        items.forEach((it) => { if (it.key) ids.push(it.key); if (it.nameKey && it.kind !== "episode") ids.push(it.nameKey); });
+        const uniq = Array.from(new Set(ids));
+        const done = new Set();
+        for (let i = 0; i < uniq.length; i += 300) {
+            const refs = uniq.slice(i, i + 300).map((id) => db().collection("notif_auto_log").doc(id));
+            (await db().getAll(...refs)).forEach((d) => { if (d.exists) done.add(d.id); });
+        }
+        return (it) => done.has(it.key) || (it.kind !== "episode" && !!it.nameKey && done.has(it.nameKey));
+    }
+
+    /** أفلام / مسلسلات وحلقات: نفس المجموعة للتنويع والحدود. */
+    function groupOf(it) { return kindGroup(it.kind); }
+
+    /** يرتب القائمة ويحدّها: حد لكل نوع حتى يبقى فيها أفلام ومسلسلات دائماً. */
+    function capPool(items) {
+        const sorted = items.slice().sort((a, b) => (b.score || 0) - (a.score || 0) || (b.rating || 0) - (a.rating || 0));
+        const per = { movie: 0, series: 0 };
+        return sorted.filter((it) => {
+            const g = groupOf(it);
+            if (per[g] >= POOL_KIND_MAX) return false;
+            per[g]++;
+            return true;
+        }).slice(0, POOL_MAX);
+    }
+
+    /**
+     * يقرأ حسابات المصدر ويجدد قائمة الانتظار.
+     * - تتجدد كل يوم: أول قراءة في يوم جديد تبدأ القائمة من الصفر (ما لم يُرسل أمس لا يبقى عالقاً).
+     * - opts.maxScans: كم سيرفراً يُقرأ الآن (الأقدم قراءة أولاً)؛ الباقي في المرات التالية وفي تجديد الصباح.
+     * - ما يعدّله المدير في عمل موجود (النص) يبقى؛ المحذوف والمُعلن سابقاً لا يرجع.
+     */
+    async function refreshPool(state, settings, now, opts) {
+        opts = opts || {};
+        const sources = await getSources();
+        if (!sources.length) return { error: "no_source" };
+        const today = libyaDate(now).key;
+        const info = state.srcInfo || {};
+        const byAge = sources.slice().sort((a, b) => ((info[a.code] || {}).at || 0) - ((info[b.code] || {}).at || 0));
+        const toScan = byAge.slice(0, Math.max(1, Number(opts.maxScans) || SCANS_PER_SLOT));
+        const minRating = Number(settings.minRating) || 0;
+        let cands = [];
+        const scanned = [], totals = {}, markUpd = {}, infoUpd = {};
+        for (const src of toScan) {
+            const legacyMarks = src.legacy ? { vodAddedMark: state.vodAddedMark, vodIdMark: state.vodIdMark, seriesIdMark: state.seriesIdMark, seriesModMark: state.seriesModMark } : {};
+            const marks = (state.srcMarks || {})[src.code] || legacyMarks;
+            try {
+                const scan = await scanCatalog(src, marks, minRating, now);
+                cands = cands.concat(scan.cands);
+                markUpd[src.code] = scan.marks;
+                infoUpd[src.code] = { at: now, day: today, ok: true, vod: scan.totals.vod, series: scan.totals.series, cands: scan.cands.length };
+                totals[src.code] = scan.totals;
+                scanned.push(src.code);
+            } catch (e) {
+                infoUpd[src.code] = { at: now, day: today, ok: false, err: clip(e.message, 120) };
+                logger.warn("source scan failed", { server: src.code, error: e.message });
+            }
+        }
+        if (!scanned.length) {
+            // نسجّل الفشل حتى لا يبقى السيرفر المعطّل «الأقدم» فيُعاد له كل مرة ويُحجب الباقي
+            if (!opts.dryRun) await db().collection("notif_auto").doc("state").set({ srcInfo: infoUpd }, { merge: true });
+            return { error: "source_error", errors: infoUpd };
+        }
+        // نفس العمل من سيرفرين: نسخة واحدة (الأعلى تقييماً)
+        const byName = new Map();
+        cands.forEach((c) => {
+            const id = c.kind === "episode" ? "ep|" + c.nameKey : c.nameKey;
+            const old = byName.get(id);
+            if (!old || (c.rating || 0) > (old.rating || 0) || (c.fresh && !old.fresh)) byName.set(id, c);
+        });
+        cands = Array.from(byName.values());
+        const isDone = await announcedSet(cands);
+        cands = cands.filter((c) => !isDone(c));
+        const picks = await scoreCandidates(cands);
         const poolRef = db().collection("notif_auto").doc("pool");
         const old = (await poolRef.get()).data() || {};
-        const keep = (Array.isArray(old.items) ? old.items : []).filter((x) => now - (x.addedAt || 0) < 3 * DAY_MS);
-        const seen = new Set(keep.map((x) => x.key));
-        // حلقة أحدث لنفس المسلسل تحلّ محل القديمة في القائمة
-        const newSeriesIds = new Set(picks.filter((p) => p.kind === "episode").map((p) => p.seriesId));
-        const kept = keep.filter((x) => !(x.kind === "episode" && newSeriesIds.has(x.seriesId) && !picks.some((p) => p.key === x.key)));
-        const items = kept.concat(picks.filter((p) => !seen.has(p.key)).map((p) => Object.assign({ addedAt: now }, p)))
-            .sort((a, b) => b.score - a.score || b.rating - a.rating).slice(0, 25);
-        if (!dryRun) {
-            await poolRef.set({ day: libyaDate(now).key, items, updatedAt: now });
-            Object.assign(state, scan.marks);
-            state.poolDay = libyaDate(now).key;
-            await db().collection("notif_auto").doc("state").set(Object.assign({ poolDay: state.poolDay }, scan.marks), { merge: true });
+        const base = old.day === today && Array.isArray(old.items) ? old.items : [];
+        const have = new Set(base.map((x) => x.key));
+        const haveName = new Set(base.filter((x) => x.kind !== "episode").map((x) => x.nameKey).filter(Boolean));
+        // حلقة أحدث لنفس المسلسل تحلّ محل القديمة
+        const newEpSeries = new Set(picks.filter((p) => p.kind === "episode").map((p) => p.nameKey));
+        const kept = base.filter((x) => !(x.kind === "episode" && newEpSeries.has(x.nameKey) && !picks.some((p) => p.key === x.key)));
+        const added = picks.filter((p) => !have.has(p.key) && !(p.kind !== "episode" && haveName.has(p.nameKey)))
+            .map((p) => Object.assign({ addedAt: now }, p));
+        const items = capPool(kept.concat(added));
+        if (!opts.dryRun) {
+            await poolRef.set({ day: today, items, updatedAt: now });
+            const upd = { poolDay: today, srcMarks: markUpd, srcInfo: infoUpd };
+            await db().collection("notif_auto").doc("state").set(upd, { merge: true });
+            state.poolDay = today;
+            state.srcMarks = Object.assign({}, state.srcMarks || {}, markUpd);
+            state.srcInfo = Object.assign({}, info, infoUpd);
         }
-        return { firstRun: scan.firstRun, totals: scan.totals, candidates: scan.cands.length, picks, items };
+        return { scanned, totals, errors: infoUpd, candidates: cands.length, picks, items, renewed: old.day !== today };
     }
 
     /** آخر حلقة من رد get_series_info (مع تاريخ إضافتها إن أرسلته اللوحة). */
@@ -802,7 +968,7 @@ module.exports = function (deps) {
         let info = null;
         try {
             if (item.kind === "movie") {
-                const id = String(item.key || "").replace(/^vod_/, "");
+                const id = String(item.vodId || String(item.key || "").replace(/^vod_/, ""));
                 info = ((await xtream(src, "get_vod_info&vod_id=" + encodeURIComponent(id))) || {}).info || null;
             } else {
                 const r = seriesInfo || await xtream(src, "get_series_info&series_id=" + encodeURIComponent(item.seriesId));
@@ -935,6 +1101,19 @@ module.exports = function (deps) {
         const rt = Number(c.rating) || 0;
         const stars = rt > 0 ? " ⭐ " + rt.toFixed(1) : "";
         const join = (head, cta) => blurb ? head + ".\n" + blurb + "\n" + cta : head + " — " + cta;
+        // من مكتبة السيرفر (ليس مضافاً اليوم): «مميز» بدل «جديد» حتى لا نقول شيئاً غير صحيح
+        if (c.kind === "movie" && c.lib) {
+            return {
+                title: "🎬 فيلم مميز على سيرفرات الميزو",
+                message: join("فيلم «" + withYear(c) + "»" + stars + " متوفر على سيرفرات الميزو", "شاهده الآن على مشغل الميزو 🍿")
+            };
+        }
+        if (c.kind === "series" && c.lib) {
+            return {
+                title: "📺 مسلسل مميز على سيرفرات الميزو",
+                message: join("مسلسل «" + withYear(c) + "»" + stars + " متوفر على سيرفرات الميزو", "تابعه الآن على مشغل الميزو 🍿")
+            };
+        }
         if (c.kind === "movie") {
             return {
                 title: "🎬 فيلم جديد على سيرفرات الميزو",
@@ -954,10 +1133,16 @@ module.exports = function (deps) {
         };
     }
 
-    async function seriesCooling(seriesId, now) {
-        if (!seriesId) return false;
-        const snap = await db().collection("notif_auto_log").doc("sercool_" + seriesId).get();
-        return snap.exists && now - (Number(snap.data().at) || 0) < 3 * DAY_MS;
+    /** المسلسل أُعلن عنه خلال 3 أيام؟ (باسمه من أي سيرفر، وبرقمه القديم للحساب الأول) */
+    async function seriesCooling(it, now) {
+        const ids = [];
+        if (it.nameKey) ids.push("sercooln_" + it.nameKey);
+        if (it.seriesId && /^(series|ep)_/.test(String(it.key || ""))) ids.push("sercool_" + it.seriesId);   // الحساب الأول (الصيغة القديمة)
+        for (const id of ids) {
+            const snap = await db().collection("notif_auto_log").doc(id).get();
+            if (snap.exists && now - (Number(snap.data().at) || 0) < 3 * DAY_MS) return true;
+        }
+        return false;
     }
 
     /**
@@ -967,57 +1152,105 @@ module.exports = function (deps) {
     function episodeKey(seriesId, season, episode) {
         return "epn_" + seriesId + "_s" + (Number(season) || 0) + "e" + (Number(episode) || 0);
     }
+    /** مفاتيح الحلقة: برقم المسلسل في سيرفره (الصيغة القديمة للحساب الأول) وباسمه (نفس الحلقة من سيرفر آخر). */
+    function episodeKeys(it, season, episode) {
+        const legacy = /^ep_/.test(String(it.key || ""));
+        const keys = [legacy ? episodeKey(it.seriesId, season, episode) : episodeKey((it.src || "") + "-" + it.seriesId, season, episode)];
+        if (it.nameKey) keys.push(it.nameKey.replace(/^nk_/, "epk_") + "_s" + (Number(season) || 0) + "e" + (Number(episode) || 0));
+        return keys;
+    }
+    async function anyAnnounced(keys) {
+        for (const k of keys) if (k && await alreadyAnnounced(k)) return true;
+        return false;
+    }
+    /** العمل أُعلن (أو حذفه المدير)؟ بمفتاحه أو باسمه. */
+    async function itemAnnounced(it) {
+        return anyAnnounced([it.key, it.kind !== "episode" ? it.nameKey : ""]);
+    }
+
+    /**
+     * ترتيب «مرن» للاختيار التلقائي: ليس الأقوى دائماً — واحد من أقوى 4 (قريبين من الأول) بقرعة تميل للأقوى،
+     * حتى يتنوع ما يصل للعملاء يوماً بعد يوم (طلب المدير).
+     */
+    function flexOrder(items, ok) {
+        const list = items.filter(ok);
+        if (list.length < 2) return items.slice();
+        const top = Number(list[0].score) || 0;
+        const near = list.slice(0, 4).filter((x) => (Number(x.score) || 0) >= top - 1.5);
+        const weights = near.map((x) => Math.pow(Math.max(1, Number(x.score) || 1), 2));
+        let r = Math.random() * weights.reduce((a, b) => a + b, 0), pick = near[0];
+        for (let i = 0; i < near.length; i++) { r -= weights[i]; if (r <= 0) { pick = near[i]; break; } }
+        return [pick].concat(items.filter((x) => x !== pick));
+    }
 
     /**
      * يختار العمل التالي من قائمة الانتظار ويجهّز إشعاره كاملاً (النص + الوصف + الصورة) بلا إرسال.
-     * opts.kinds: الأنواع المسموحة ("movie" / "series" = مسلسل جديد أو حلقة). opts.avoidKind: نوع يُفضَّل
-     * تجنبه (آخر ما أُرسل). opts.avoidGenre: تصنيف آخر عمل أُرسل — يُفضَّل غيره إن لم يكن أضعف بأكثر من درجة.
+     * opts.kinds: الأنواع المسموحة ("movie" / "series" = مسلسل أو حلقة). opts.avoidKind: نوع يُفضَّل تجنبه (آخر ما أُرسل).
+     * opts.avoidGenre: تصنيف آخر عمل — يُفضَّل غيره إن لم يكن أضعف بأكثر من درجة. opts.flex: اختيار مرن.
+     * opts.only: مفتاح عمل اختاره المدير بنفسه — يُجهَّز هو فقط (بلا شرط التبريد، فاختيار المدير هو الأساس).
      * المُعلن سابقاً والحلقات غير الحقيقية تُحذف من القائمة؛ المختار يبقى فيها حتى يُرسل فعلاً.
      */
     async function prepareNext(now, items, opts) {
         opts = opts || {};
-        const src = await getSource();
-        if (!src) return { error: "no_source" };
-        const kindOk = (it) => !opts.kinds || opts.kinds.includes(kindGroup(it.kind));
-        const top = items.filter(kindOk).reduce((m, it) => Math.max(m, Number(it.score) || 0), 0);
+        const srcCache = {};
+        const srcOf = async (code) => {
+            if (!(code in srcCache)) srcCache[code] = await getSource(code || "");
+            return srcCache[code];
+        };
+        if (!(await getSource())) return { error: "no_source" };
+        const forced = !!opts.only;
+        const kindOk = (it) => forced ? it.key === opts.only : (!opts.kinds || opts.kinds.includes(kindGroup(it.kind)));
+        const ordered = opts.flex && !forced ? flexOrder(items, kindOk) : items.slice();
+        const top = ordered.filter(kindOk).reduce((m, it) => Math.max(m, Number(it.score) || 0), 0);
         const passes = [];
-        if (opts.avoidKind) passes.push((it) => kindOk(it) && kindGroup(it.kind) !== opts.avoidKind);
-        if (opts.avoidGenre) passes.push((it) => kindOk(it) && (it.genre || "") !== opts.avoidGenre && (Number(it.score) || 0) >= top - 1);
+        if (!forced && opts.avoidKind) passes.push((it) => kindOk(it) && kindGroup(it.kind) !== opts.avoidKind);
+        if (!forced && opts.avoidGenre) passes.push((it) => kindOk(it) && (it.genre || "") !== opts.avoidGenre && (Number(it.score) || 0) >= top - 1);
         passes.push(kindOk);
-        let chosen = null, ep = null, seriesInfo = null, epChecks = 0;
+        const drop = (it) => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); };
+        let chosen = null, ep = null, seriesInfo = null, epChecks = 0, src = null;
         for (const pass of passes) {
-            for (let i = 0; i < items.length && !chosen; i++) {
-                const it = items[i];
-                if (!pass(it)) continue;
-                if (await alreadyAnnounced(it.key)) { items.splice(i--, 1); continue; }
+            for (let i = 0; i < ordered.length && !chosen; i++) {
+                const it = ordered[i];
+                if (!pass(it) || items.indexOf(it) < 0) continue;
+                if (await itemAnnounced(it)) { drop(it); continue; }
+                const s = await srcOf(it.src);
+                if (!s) { drop(it); continue; }   // السيرفر حُذف من حسابات المصدر
                 if (it.kind === "episode") {
-                    if (await seriesCooling(it.seriesId, now)) continue;
+                    if (!forced && await seriesCooling(it, now)) continue;
                     // تعديل بيانات المسلسل في اللوحة يغيّر last_modified بلا حلقة جديدة:
                     // نتأكد أن آخر حلقة أُضيفت فعلاً خلال 4 أيام ولم يُعلن عنها، وإلا لا يُعلن (حد 3 طلبات لكل مرة)
-                    if (epChecks >= 3) continue;
+                    if (!forced && epChecks >= 3) continue;
                     epChecks++;
                     let info = null;
-                    try { info = await xtream(src, "get_series_info&series_id=" + encodeURIComponent(it.seriesId)); } catch (e) { info = null; }
+                    try { info = await xtream(s, "get_series_info&series_id=" + encodeURIComponent(it.seriesId)); } catch (e) { info = null; }
                     const e = latestEpisodeOf(info);
                     const fresh = e && (!e.added || Math.floor(now / 1000) - e.added < 4 * 86400);
-                    if (!e || !fresh || await alreadyAnnounced(episodeKey(it.seriesId, e.season, e.episode))) { items.splice(i--, 1); continue; }
-                    ep = e;
+                    const done = e ? await anyAnnounced(episodeKeys(it, e.season, e.episode)) : true;
+                    if (forced) {
+                        ep = e && !done ? e : null;   // اختيار المدير: يُرسل، وبلا رقم حلقة إن لم تتأكد حلقة جديدة
+                    } else if (!e || !fresh || done) { drop(it); continue; } else ep = e;
                     seriesInfo = info;
                 }
                 chosen = it;
+                src = s;
             }
             if (chosen) break;
         }
         if (!chosen) return { chosen: null };
         const det = await contentDetails(src, chosen, seriesInfo);
         const blurb = await aiBlurb(chosen, det.plot);
-        const text = contentText(chosen, ep, blurb);
+        // حلقة اختارها المدير بلا حلقة جديدة مؤكدة: تُعلن كمسلسل (لا نكتب «حلقة جديدة» بلا تأكد)
+        const asItem = chosen.kind === "episode" && !ep ? Object.assign({}, chosen, { kind: "series", lib: true, fresh: false }) : chosen;
+        const text = contentText(asItem, ep, blurb);
+        const title = clip(chosen.customTitle || text.title, 120);
+        const message = clipLines(chosen.customMessage || text.message, 400);
         return {
             chosen,
             payload: {
-                key: chosen.key, kind: chosen.kind, name: chosen.name, seriesId: chosen.seriesId || "", year: String(chosen.year || ""),
-                genre: String(chosen.genre || ""),
-                title: text.title, message: clipLines(text.message, 400), image: det.image, blurb,
+                key: chosen.key, nameKey: chosen.nameKey || "", src: chosen.src || "", vodId: chosen.vodId || "",
+                kind: chosen.kind, name: chosen.name, seriesId: chosen.seriesId || "", year: String(chosen.year || ""),
+                genre: String(chosen.genre || ""), lib: !!chosen.lib, edited: !!(chosen.customTitle || chosen.customMessage),
+                title, message, image: det.image, blurb,
                 episode: ep ? ep.episode : 0, season: ep ? ep.season : 0
             }
         };
@@ -1025,7 +1258,7 @@ module.exports = function (deps) {
 
     /**
      * ما يحتاجه المشغل لفتح صفحة الفيلم/المسلسل عند الضغط على الإشعار. الحلقة الجديدة تفتح
-     * صفحة مسلسلها. الرقم من سيرفرنا المصدر (للترجيح فقط: العميل قد يكون على سيرفر آخر).
+     * صفحة مسلسلها. الرقم من سيرفرنا المصدر (للترجيح فقط: العميل قد يكون على سيرفر آخر، والمشغل يبحث بالاسم).
      */
     function contentRef(p) {
         if (!p || !p.name || !["movie", "series", "episode"].includes(p.kind)) return {};
@@ -1034,7 +1267,7 @@ module.exports = function (deps) {
             contentType: isMovie ? "movie" : "series",
             contentName: String(p.name),
             contentYear: String(p.year || ""),
-            contentId: isMovie ? String(p.key || "").replace(/^vod_/, "") : String(p.seriesId || "")
+            contentId: isMovie ? String(p.vodId || String(p.key || "").replace(/^vod_/, "")) : String(p.seriesId || "")
         };
     }
 
@@ -1044,15 +1277,21 @@ module.exports = function (deps) {
             type: "content", kind: "auto_content",
             title: p.title, message: p.message, image: p.image || ""
         }, contentRef(p)));
-        await logAnnounced(p.key, { kind: p.kind, notificationId: id, title: p.name, by: by || "auto" });
-        if (p.seriesId) await logAnnounced("sercool_" + p.seriesId, { kind: "series_cooldown", title: p.name });
+        const info = { kind: p.kind, notificationId: id, title: p.name, by: by || "auto" };
+        await logAnnounced(p.key, info);
+        if (p.nameKey && p.kind !== "episode") await logAnnounced(p.nameKey, info);
+        if (p.seriesId) {
+            if (/^(series|ep)_/.test(p.key)) await logAnnounced("sercool_" + p.seriesId, { kind: "series_cooldown", title: p.name });
+            if (p.nameKey) await logAnnounced("sercooln_" + p.nameKey, { kind: "series_cooldown", title: p.name });
+        }
         if (p.kind === "episode" && p.episode) {
-            await logAnnounced(episodeKey(p.seriesId, p.season, p.episode), { kind: "episode", notificationId: id, title: p.name });
+            for (const k of episodeKeys(p, p.season, p.episode)) await logAnnounced(k, { kind: "episode", notificationId: id, title: p.name });
         }
         const poolRef = db().collection("notif_auto").doc("pool");
         const pool = (await poolRef.get()).data() || {};
         const items = (Array.isArray(pool.items) ? pool.items : []).filter((x) => x.key !== p.key);
         await poolRef.set({ items }, { merge: true });
+        await unassignKey(p.key, now);
         const { ref, s } = await loadState(now);
         noteSent(s, p.kind, p.genre, now);
         await ref.set(countFields(s), { merge: true });
@@ -1061,6 +1300,34 @@ module.exports = function (deps) {
     }
 
     // ------------------------------------------------------------------ جدول المدير (الخانات)
+
+    /**
+     * اختيارات المدير لخانات اليوم: notif_auto/plan { day, slots: { "15:00": { key, item, by, at } } }.
+     * اختيار المدير هو الأساس: الخانة المختارة تُرسل عمله هو؛ والخانة بلا اختيار يختار لها النظام (مرن ومنوّع).
+     * item = نسخة من العمل وقت الاختيار، حتى لو تجددت قائمة الانتظار صباحاً يبقى اختياره.
+     */
+    async function loadPlan(now) {
+        const ref = db().collection("notif_auto").doc("plan");
+        const d = (await ref.get()).data() || {};
+        const today = libyaDate(now).key;
+        const slots = d.day === today && d.slots && typeof d.slots === "object" ? d.slots : {};
+        return { ref, slots, today };
+    }
+
+    async function unassignKey(key, now) {
+        const { ref, slots, today } = await loadPlan(now);
+        let changed = false;
+        Object.keys(slots).forEach((t) => { if (slots[t] && slots[t].key === key) { delete slots[t]; changed = true; } });
+        if (changed) await ref.set({ day: today, slots });
+    }
+
+    /** نسخة خفيفة من العمل للحفظ في الخطة (بلا الحقول الكبيرة). */
+    function slimItem(it) {
+        const out = {};
+        ["key", "nameKey", "src", "vodId", "seriesId", "kind", "name", "rating", "year", "genre", "image", "score", "fresh", "lib", "customTitle", "customMessage"]
+            .forEach((k) => { if (it[k] !== undefined && it[k] !== "") out[k] = it[k]; });
+        return out;
+    }
 
     /**
      * ترتيب الأنواع لخانة واحدة (الأول يُجرَّب أولاً). القوة: درجة أقوى عمل (8–10) أو أهمية المباراة.
@@ -1080,7 +1347,7 @@ module.exports = function (deps) {
         const scored = ["movie", "series", "match"].filter((k) => best[k] && !deferMatch(k)).map((k) => {
             let sc = k === "match" ? best.match.importance : (Number(best[k].score) || 8);
             sc -= 2.5 * today.filter((x) => x === k).length;
-            if (s.lastKind === k) sc -= 2;
+            if (s.lastKind === k) sc -= 4;   // تناوب: بعد مسلسل يميل لفيلم والعكس (طلب المدير: التنوع أهم شيء)
             if (later.some((l) => l.type === k)) sc -= 3;
             if (k === "match" && best.match.kickoff - now <= 4 * HOUR_MS) sc += 1.5;
             if (slotType === k) sc += 100;
@@ -1089,48 +1356,78 @@ module.exports = function (deps) {
         return scored.sort((a, b) => b.sc - a.sc).map((x) => x.k);
     }
 
-    /** ينفّذ خانة واحدة حان وقتها: يجمع المرشحين، يرتب الأنواع، ويرسل أول ما ينجح. */
+    /** ينفّذ خانة واحدة حان وقتها: اختيار المدير أولاً، وإلا يجمع المرشحين ويرتب الأنواع ويرسل أول ما ينجح. */
     async function runSlot(slot, now, settings, later) {
         const { s } = await loadState(now);
-        const matches = await strongMatchesToday(now, false);
+        const plan = await loadPlan(now);
+        const assigned = plan.slots[slot.t] && plan.slots[slot.t].key ? plan.slots[slot.t] : null;
+        const matches = assigned ? [] : await strongMatchesToday(now, false);
         let items = [], contentErr = "";
         // خانة مباراة وفيها مباراة قوية: لا داعي لقراءة كتالوج السيرفر المصدر
         if (!(slot.type === "match" && matches.length)) {
             try {
-                const refresh = await refreshPool(s, settings, now, false);
+                const refresh = await refreshPool(s, settings, now, { maxScans: SCANS_PER_SLOT });
                 if (refresh.error) contentErr = refresh.error;
-                else items = ((await db().collection("notif_auto").doc("pool").get()).data() || {}).items || [];
             } catch (e) {
                 contentErr = "source_error";
                 logger.warn("slot catalog read failed", { slot: slot.t, error: e.message });
             }
+            // القائمة المحفوظة تُستعمل حتى لو تعذّرت قراءة السيرفر الآن
+            items = ((await db().collection("notif_auto").doc("pool").get()).data() || {}).items || [];
+        }
+        const poolRef = db().collection("notif_auto").doc("pool");
+        if (assigned) {
+            // القائمة تجددت بعد اختيار المدير: نرجع نسخته المحفوظة مؤقتاً (لا تُكتب للقائمة)
+            const injected = !items.some((x) => x.key === assigned.key) && assigned.item ? Object.assign({}, assigned.item) : null;
+            if (injected) items.unshift(injected);
+            const prep = await prepareNext(now, items, { only: assigned.key });
+            await poolRef.set({ items: items.filter((x) => x !== injected) }, { merge: true });
+            if (prep.chosen) {
+                await sendPrepared(prep.payload, now, "admin-slot:" + slot.t);
+                return { r: "sent", kind: kindGroup(prep.payload.kind), title: prep.payload.name, byAdmin: true };
+            }
+            contentErr = prep.error || "";
+            logger.warn("assigned item could not be sent, choosing automatically", { slot: slot.t, key: assigned.key });
         }
         const best = {};
         if (matches.length) best.match = matches[0];
         for (const k of ["movie", "series"]) {
-            for (const it of items) {
-                if (kindGroup(it.kind) !== k) continue;
-                if (await alreadyAnnounced(it.key)) continue;
-                best[k] = it;
-                break;
-            }
+            const it = items.find((x) => kindGroup(x.kind) === k);
+            if (it) best[k] = it;
         }
         const order = rankKinds(slot.type, now, s, later, best);
-        const poolRef = db().collection("notif_auto").doc("pool");
         for (const k of order) {
             const fallback = slot.type !== "smart" && slot.type !== k;
             if (k === "match") {
                 const r = await sendMatches(matchGroup(matches), now, "slot:" + slot.t);
                 return { r: "sent", kind: "match", title: r.title, fallback };
             }
-            const prep = await prepareNext(now, items, { kinds: [k], avoidGenre: s.lastGenre || "" });
+            const prep = await prepareNext(now, items, { kinds: [k], avoidGenre: s.lastGenre || "", flex: true });
             await poolRef.set({ items }, { merge: true });
             if (prep.error) { contentErr = prep.error; continue; }
             if (!prep.chosen) continue;
             await sendPrepared(prep.payload, now, "slot:" + slot.t);
-            return { r: "sent", kind: kindGroup(prep.payload.kind), title: prep.payload.name, fallback };
+            return { r: "sent", kind: kindGroup(prep.payload.kind), title: prep.payload.name, fallback, assignedMissing: !!assigned };
         }
         return { r: "skipped", why: contentErr && !matches.length ? contentErr : "nothing_strong" };
+    }
+
+    /**
+     * تجديد الصباح (9:00–9:59 بتوقيت ليبيا، قبل أول خانة): كل 5 دقائق يقرأ سيرفراً واحداً لم يُقرأ اليوم،
+     * فتبدأ قائمة الانتظار يومها جديدة ومن كل السيرفرات.
+     */
+    async function morningRenew(now) {
+        if (libyaDate(now).hour !== 9) return null;
+        const settings = await getSettings();
+        if (!settings.enabled) return null;
+        const sources = await getSources();
+        if (!sources.length) return null;
+        const { s } = await loadState(now);
+        const today = libyaDate(now).key;
+        const info = s.srcInfo || {};
+        if (sources.every((x) => (info[x.code] || {}).day === today) && s.poolDay === today) return null;
+        const r = await refreshPool(s, settings, now, { maxScans: 1 });
+        return { renewed: r.scanned || [], error: r.error || "" };
     }
 
     /** يُستدعى كل 5 دقائق: يرسل خانة واحدة على الأكثر حان وقتها ولم تُنفَّذ. */
@@ -1173,21 +1470,79 @@ module.exports = function (deps) {
     // ------------------------------------------------------------------ القادم (لوحة المدير)
 
     /** حالة كل خانة اليوم كما يراها المدير، وخانات الغد. */
-    function slotPlan(settings, s, now) {
+    /**
+     * حالة كل خانة اليوم كما يراها المدير: ما أُرسل فيها، أو اختياره لها، أو النوع المتوقع إن تُركت للنظام.
+     * المتوقع تقديري (نفس قاعدة التنويع rankKinds على قائمة الانتظار الحالية)؛ العمل نفسه يُختار وقتها.
+     */
+    function slotPlan(settings, s, now, planSlots, queue, matches) {
+        planSlots = planSlots || {};
+        queue = queue || [];
         const done = {};
         (s.slotsDone || []).forEach((e) => { done[e.t] = e; });
-        const today = settings.schedule.map((x) => {
-            const at = libyaTimeToday(x.t, now);
-            const e = done[x.t];
-            const row = { t: x.t, type: x.type, at };
-            if (e && e.r !== "running") return Object.assign(row, { status: e.r, kind: e.kind || "", title: e.title || "", why: e.why || "", fallback: !!e.fallback });
+        const sim = { kindsToday: (s.kindsToday || []).slice(), lastKind: s.lastKind || "" };
+        const assignedKeys = new Set(Object.keys(planSlots).map((t) => planSlots[t] && planSlots[t].key).filter(Boolean));
+        const best = {};
+        const m = (matches || []).find((x) => !x.announced);
+        if (m) best.match = m;
+        ["movie", "series"].forEach((k) => { const it = queue.find((x) => kindGroup(x.kind) === k && !assignedKeys.has(x.key)); if (it) best[k] = it; });
+        const all = settings.schedule.map((x) => ({ t: x.t, type: x.type, at: libyaTimeToday(x.t, now) }));
+        const today = all.map((row0, i) => {
+            const row = Object.assign({}, row0);
+            const e = done[row.t];
+            if (e && e.r !== "running") {
+                return Object.assign(row, { status: e.r, kind: e.kind || "", title: e.title || "", why: e.why || "", fallback: !!e.fallback, byAdmin: !!e.byAdmin, assignedMissing: !!e.assignedMissing });
+            }
             if (e) return Object.assign(row, { status: "running" });
             if (!settings.enabled) return Object.assign(row, { status: "disabled" });
-            if (at > now) return Object.assign(row, { status: "next" });
-            return Object.assign(row, { status: now <= at + SLOT_WINDOW_MS ? "waiting" : "missed" });
+            const pick = planSlots[row.t];
+            if (pick && pick.item) {
+                row.assigned = { key: pick.key, name: pick.item.name || "", kind: pick.item.kind || "", image: httpsImage(pick.item.image) };
+                const g = kindGroup(pick.item.kind);
+                sim.kindsToday.push(g); sim.lastKind = g;
+            } else if (row.at > now) {
+                const order = rankKinds(row.type, row.at, sim, all.slice(i + 1), best);
+                if (order.length) { row.guess = order[0]; sim.kindsToday.push(order[0]); sim.lastKind = order[0]; }
+            }
+            if (row.at > now) return Object.assign(row, { status: "next" });
+            return Object.assign(row, { status: now <= row.at + SLOT_WINDOW_MS ? "waiting" : "missed" });
         });
-        const tomorrow = settings.schedule.map((x) => ({ t: x.t, type: x.type, at: libyaTimeToday(x.t, now) + DAY_MS, status: settings.enabled ? "tomorrow" : "disabled" }));
-        return { today, tomorrow };
+        return { today, tomorrow: [] };
+    }
+
+    /** عمل في قائمة الانتظار كما يراه المدير. */
+    function queueView(x, assignedTo) {
+        const t = contentText(x);
+        return {
+            key: x.key, name: x.name, kind: x.kind, score: Number(x.score) || 0, rating: Number(x.rating) || 0, year: String(x.year || ""),
+            genre: x.genre || "", image: httpsImage(x.image), fresh: !!x.fresh, lib: !!x.lib, src: x.src || "",
+            srcName: SERVER_NAMES[x.src] || (x.src ? "سيرفر " + x.src : ""),
+            title: x.customTitle || t.title, text: x.customMessage || t.message, edited: !!(x.customTitle || x.customMessage),
+            assignedTo: assignedTo || ""
+        };
+    }
+
+    async function queueData(now) {
+        const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
+        const { slots } = await loadPlan(now);
+        const where = {};
+        Object.keys(slots).forEach((t) => { if (slots[t] && slots[t].key) where[slots[t].key] = t; });
+        const raw = Array.isArray(pool.items) ? pool.items : [];
+        const today = libyaDate(now).key;
+        return { raw, planSlots: slots, day: pool.day || "", isToday: pool.day === today, queue: raw.map((x) => queueView(x, where[x.key])) };
+    }
+
+    /** حسابات المصدر للمدير (بلا كلمات المرور أبداً) مع آخر قراءة وعدد الأفلام والمسلسلات. */
+    async function sourcesView(state) {
+        const info = (state && state.srcInfo) || {};
+        return (await rawSources()).map((x) => {
+            const code = String(x.serverCode || "");
+            const i = info[code] || {};
+            return {
+                serverCode: code, serverName: SERVER_NAMES[code] || code, username: String(x.username || ""), enabled: x.enabled !== false,
+                lastScanAt: Number(i.at) || 0, ok: i.ok !== false, err: i.err || "", vod: Number(i.vod) || 0, series: Number(i.series) || 0,
+                countAt: Number(i.countAt) || 0
+            };
+        });
     }
 
     async function upcoming(now) {
@@ -1226,15 +1581,13 @@ module.exports = function (deps) {
             logger.warn("upcoming sent failed", { error: e.message });
         }
         const { lastSentAt } = await recentActivity(now);
-        const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
-        const queue = (pool.items || []).slice(0, 6).map((x) => ({
-            name: x.name, kind: x.kind, score: x.score, rating: x.rating, image: httpsImage(x.image), text: contentText(x).message
-        }));
+        const q = await queueData(now);
         let matches = [];
         try { matches = (await strongMatchesToday(now, true)).slice(0, 6); } catch (e) { matches = []; }
         return {
             now, settings, state: { autoCount: s.autoCount || 0, matchCount: s.matchCount || 0, contentCount: s.contentCount || 0, kindsToday: s.kindsToday || [], lastSentAt },
-            plan: slotPlan(settings, s, now), scheduled, sent, queue, matches
+            plan: slotPlan(settings, s, now, q.planSlots, q.raw, matches), scheduled, sent,
+            queue: q.queue, queueDay: q.day, queueToday: q.isToday, sources: await sourcesView(s), matches
         };
     }
 
@@ -1260,6 +1613,12 @@ module.exports = function (deps) {
         timeoutSeconds: 540, memory: "1GiB"
     }, async () => {
         try {
+            const m = await morningRenew(Date.now());
+            if (m) logger.info("auto queue morning renew", m);
+        } catch (e) {
+            logger.error("auto queue morning renew failed", { error: e.message });
+        }
+        try {
             const r = await runDueSlot(Date.now());
             if (r && (r.slot || r.waiting || r.busy)) logger.info("auto slot", r);
         } catch (e) {
@@ -1281,14 +1640,19 @@ module.exports = function (deps) {
         const d = request.data || {};
         const now = Date.now();
         switch (d.action) {
-        case "saveSource": {
-            const serverCode = String(d.serverCode || "").slice(0, 6);
-            const host = String(d.host || (await liveServerHost(serverCode)) || "").trim().replace(/\/+$/, "");
+        case "saveSource":       // لوحات قديمة (حساب واحد): نفس الحفظ في القائمة الجديدة
+        case "sourceSave": {
+            const serverCode = String(d.serverCode || "").replace(/[^0-9]/g, "").slice(0, 3);
             const username = String(d.username || "").trim().slice(0, 80);
-            const password = String(d.password || "").slice(0, 120);
-            if (!/^https?:\/\/[^\s]+$/i.test(host) || !username || !password) {
+            let password = String(d.password || "").slice(0, 120);
+            const list = await rawSources();
+            const idx = list.findIndex((x) => String(x.serverCode || "") === serverCode);
+            if (!password && idx >= 0 && list[idx].username === username) password = String(list[idx].password || "");   // تعديل بلا كلمة مرور = تبقى القديمة
+            const host = String(d.host || (await liveServerHost(serverCode)) || "").trim().replace(/\/+$/, "");
+            if (!/^\d{3}$/.test(serverCode) || !/^https?:\/\/[^\s]+$/i.test(host) || !username || !password) {
                 throw new HttpsError("invalid-argument", "أكمل بيانات الحساب (السيرفر واسم المستخدم وكلمة المرور).");
             }
+            if (idx < 0 && list.length >= MAX_SOURCES) throw new HttpsError("resource-exhausted", "الحد الأقصى " + MAX_SOURCES + " سيرفرات. احذف واحداً أولاً.");
             const src = { host, username, password, serverCode };
             let info;
             try {
@@ -1297,24 +1661,125 @@ module.exports = function (deps) {
                 throw new HttpsError("unavailable", "تعذر الاتصال بالسيرفر: " + e.message);
             }
             if (Number(info.auth) !== 1) throw new HttpsError("failed-precondition", "السيرفر رفض الحساب (بيانات خاطئة أو منتهي).");
-            const prev = await getSource();
-            await db().collection("admin_private").doc("notif_source").set(Object.assign({ updatedAt: now }, src));
-            if (!prev || prev.host !== host) {
-                await db().collection("notif_auto").doc("state").set(
-                    { vodWatermark: 0, seriesWatermark: 0, vodAddedMark: 0, vodIdMark: 0, seriesIdMark: 0, seriesModMark: 0, poolDay: "" }, { merge: true });
-                await db().collection("notif_auto").doc("pool").set({ items: [], updatedAt: now });
+            const prev = idx >= 0 ? list[idx] : null;
+            const entry = { serverCode, host, username, password, enabled: true, updatedAt: now };
+            // الحساب الأول القديم يبقى بصيغته (سجل «أُعلن سابقاً») ما دام نفس السيرفر ونفس المستخدم
+            if (prev && prev.legacy && prev.username === username) entry.legacy = true;
+            if (idx >= 0) list[idx] = entry; else list.push(entry);
+            await writeSources(list);
+            if (!prev || prev.username !== username || prev.host !== host) {
+                // حساب جديد أو تغيّر: «الجديد» يبدأ من آخر 48 ساعة لهذا السيرفر
+                await db().collection("notif_auto").doc("state").set({ srcMarks: { [serverCode]: FieldValue.delete() }, srcInfo: { [serverCode]: FieldValue.delete() } }, { merge: true });
             }
-            return { ok: true, status: info.status || "", exp: Number(info.exp_date) || 0 };
+            return { ok: true, status: info.status || "", exp: Number(info.exp_date) || 0, sources: await sourcesView((await loadState(now)).s) };
         }
-        case "testSource": {
-            const src = await getSource();
+        case "sourceRemove": {
+            const code = String(d.serverCode || "");
+            const list = (await rawSources()).filter((x) => String(x.serverCode || "") !== code);
+            await writeSources(list);
+            return { ok: true, sources: await sourcesView((await loadState(now)).s) };
+        }
+        case "sourceToggle": {
+            const code = String(d.serverCode || "");
+            const list = await rawSources();
+            list.forEach((x) => { if (String(x.serverCode || "") === code) x.enabled = d.enabled !== false; });
+            await writeSources(list);
+            return { ok: true, sources: await sourcesView((await loadState(now)).s) };
+        }
+        case "testSource":       // لوحات قديمة: أول حساب
+        case "sourceTest": {
+            // يتأكد من الحساب ويعدّ الأفلام والمسلسلات (طلبان كبيران متتاليان) حتى يطابقها المدير مع المشغل
+            const src = await getSource(d.action === "sourceTest" ? String(d.serverCode || "") : "");
             if (!src) return { ok: false, error: "no_source" };
             try {
                 const info = (await xtream(src, "")).user_info || {};
-                return { ok: Number(info.auth) === 1, status: info.status || "", exp: Number(info.exp_date) || 0 };
+                if (Number(info.auth) !== 1) return { ok: false, error: "السيرفر رفض الحساب (بيانات خاطئة أو منتهي)." };
+                if (d.action !== "sourceTest") return { ok: true, status: info.status || "", exp: Number(info.exp_date) || 0 };
+                const vod = await xtream(src, "get_vod_streams");
+                const ser = await xtream(src, "get_series");
+                const counts = { vod: Array.isArray(vod) ? vod.length : 0, series: Array.isArray(ser) ? ser.length : 0, countAt: now };
+                await db().collection("notif_auto").doc("state").set({ srcInfo: { [src.code]: counts } }, { merge: true });
+                return { ok: true, status: info.status || "", exp: Number(info.exp_date) || 0, vod: counts.vod, series: counts.series };
             } catch (e) {
                 return { ok: false, error: e.message };
             }
+        }
+        case "queue":
+        {
+            const q = await queueData(now);
+            return { queue: q.queue, queueDay: q.day, queueToday: q.isToday };
+        }
+        case "refreshQueue": {
+            const settings = await getSettings();
+            const { s } = await loadState(now);
+            const r = await refreshPool(s, settings, now, { maxScans: 2 });
+            if (r.error) return { error: r.error, errors: r.errors || null };
+            const q = await queueData(now);
+            return { ok: true, scanned: r.scanned, renewed: r.renewed, queue: q.queue, queueDay: q.day, queueToday: q.isToday };
+        }
+        case "queueRemove": {
+            // المدير ما عجبهش العمل: يطلع من القائمة ومن خطة اليوم، وما يرجعش (ولا من سيرفر آخر بنفس الاسم)
+            const key = String(d.key || "");
+            const poolRef = db().collection("notif_auto").doc("pool");
+            const pool = (await poolRef.get()).data() || {};
+            const items = Array.isArray(pool.items) ? pool.items : [];
+            const it = items.find((x) => x.key === key);
+            if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            const mark = { kind: "removed", removed: true, title: it.name, by: "admin:" + request.auth.uid };
+            await logAnnounced(key, mark);
+            if (it.nameKey && it.kind !== "episode") await logAnnounced(it.nameKey, mark);
+            await poolRef.set({ items: items.filter((x) => x.key !== key) }, { merge: true });
+            await unassignKey(key, now);
+            return { ok: true };
+        }
+        case "queueAssign": {
+            // يختار المدير العمل لخانة من خانات اليوم (أو يرجّعها للنظام بـ t فاضي)
+            const key = String(d.key || "");
+            const t = String(d.t || "");
+            const settings = await getSettings();
+            const plan = await loadPlan(now);
+            Object.keys(plan.slots).forEach((x) => { if (plan.slots[x] && plan.slots[x].key === key) delete plan.slots[x]; });
+            if (t) {
+                const slot = settings.schedule.find((x) => x.t === t);
+                if (!slot) throw new HttpsError("invalid-argument", "الخانة مش موجودة في جدول اليوم.");
+                const { s } = await loadState(now);
+                const doneE = s.slotsDone.find((e) => e.t === t);
+                if (doneE || libyaTimeToday(t, now) <= now) throw new HttpsError("failed-precondition", "وقت هذي الخانة فات أو تم إرسالها. اختار خانة جاية.");
+                const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
+                const it = (pool.items || []).find((x) => x.key === key);
+                if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+                plan.slots[t] = { key, item: slimItem(it), by: request.auth.uid, at: now };
+            }
+            await plan.ref.set({ day: plan.today, slots: plan.slots });
+            return { ok: true };
+        }
+        case "slotAuto": {
+            // ترجيع خانة للاختيار التلقائي
+            const t = String(d.t || "");
+            const plan = await loadPlan(now);
+            delete plan.slots[t];
+            await plan.ref.set({ day: plan.today, slots: plan.slots });
+            return { ok: true };
+        }
+        case "queueEdit": {
+            // نص المدير بدل النص التلقائي (فاضي = يرجع التلقائي)
+            const key = String(d.key || "");
+            const strip = (v, n) => clip(String(v || "").replace(/[<>]/g, ""), n);
+            const title = strip(d.title, 120);
+            const message = clipLines(String(d.message || "").replace(/[<>]/g, ""), 400);
+            const poolRef = db().collection("notif_auto").doc("pool");
+            const pool = (await poolRef.get()).data() || {};
+            const items = Array.isArray(pool.items) ? pool.items : [];
+            const it = items.find((x) => x.key === key);
+            if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            if (title) it.customTitle = title; else delete it.customTitle;
+            if (message.trim()) it.customMessage = message; else delete it.customMessage;
+            await poolRef.set({ items }, { merge: true });
+            const plan = await loadPlan(now);
+            let touched = false;
+            Object.keys(plan.slots).forEach((t) => { if (plan.slots[t] && plan.slots[t].key === key) { plan.slots[t].item = slimItem(it); touched = true; } });
+            if (touched) await plan.ref.set({ day: plan.today, slots: plan.slots });
+            return { ok: true, item: queueView(it) };
         }
         case "saveSettings": {
             const s = d.settings || {};
@@ -1325,7 +1790,8 @@ module.exports = function (deps) {
             const clean = {
                 enabled,
                 schedule: v.schedule,
-                minRating: Math.max(5, Math.min(9.5, Number(s.minRating) || DEFAULT_SETTINGS.minRating)),
+                minRating: Number(s.minRating) >= 0 && Number(s.minRating) <= 9.5 ? Number(s.minRating) : DEFAULT_SETTINGS.minRating,
+                ratingV: 2,
                 // للتوافق مع لوحات قديمة مفتوحة: نفس معنى enabled
                 matches: enabled, content: enabled,
                 updatedAt: now
@@ -1351,14 +1817,20 @@ module.exports = function (deps) {
         case "prepareContent": {
             // زر المدير "إشعار تلقائي الآن": يقرأ المضاف حديثاً من جديد ويجهّز الإشعار التالي كاملاً بلا إرسال،
             // ويُحفظ كما هو حتى يُرسل نفس ما رآه المدير بالضبط عند التأكيد. يفضّل نوعاً غير آخر ما أُرسل.
+            // d.key: عمل اختاره المدير من قائمة الانتظار («ابعثه الآن») — يُجهَّز هو بالذات بلا قراءة جديدة للسيرفر
             const settings = await getSettings();
             const { s } = await loadState(now);
-            const refresh = await refreshPool(s, settings, now, false);
-            if (refresh.error) return refresh;
+            const only = String(d.key || "");
+            let refresh = {};
+            if (!only) {
+                refresh = await refreshPool(s, settings, now, { maxScans: 1 });
+                if (refresh.error && refresh.error !== "source_error") return refresh;
+            }
             const poolRef = db().collection("notif_auto").doc("pool");
             const pool = (await poolRef.get()).data() || {};
             const items = Array.isArray(pool.items) ? pool.items : [];
-            const prep = await prepareNext(now, items, { avoidKind: s.lastKind || "", avoidGenre: s.lastGenre || "" });
+            if (only && !items.some((x) => x.key === only)) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            const prep = await prepareNext(now, items, only ? { only } : { avoidKind: s.lastKind || "", avoidGenre: s.lastGenre || "", flex: true });
             await poolRef.set({ items }, { merge: true });
             if (prep.error) return prep;
             if (!prep.chosen) return { empty: true, candidates: refresh.candidates, totals: refresh.totals };
@@ -1371,7 +1843,7 @@ module.exports = function (deps) {
             const p = (await pRef.get()).data();
             if (!p || !p.key || p.key !== String(d.key || "")) throw new HttpsError("failed-precondition", "جهّز الإشعار من جديد ثم أرسله.");
             if (now - (Number(p.preparedAt) || 0) > 30 * 60 * 1000) throw new HttpsError("failed-precondition", "مرّ أكثر من نصف ساعة على التجهيز، جهّزه من جديد.");
-            if (await alreadyAnnounced(p.key) || (p.kind === "episode" && p.episode && await alreadyAnnounced(episodeKey(p.seriesId, p.season, p.episode)))) {
+            if (await itemAnnounced(p) || (p.kind === "episode" && p.episode && await anyAnnounced(episodeKeys(p, p.season, p.episode)))) {
                 throw new HttpsError("already-exists", "هذا العمل أُعلن عنه سابقاً.");
             }
             const id = await sendPrepared(p, now, "admin:" + request.auth.uid);
@@ -1381,7 +1853,7 @@ module.exports = function (deps) {
         case "previewContent":
             try {
                 const { s } = await loadState(now);
-                const r = await refreshPool(s, await getSettings(), now, true);
+                const r = await refreshPool(s, await getSettings(), now, { dryRun: true, maxScans: 1 });
                 if (r && Array.isArray(r.picks)) r.picks = r.picks.map((x) => Object.assign({ text: contentText(x).message }, x));
                 return r;
             } catch (e) {
@@ -1390,14 +1862,15 @@ module.exports = function (deps) {
         case "status":
         default: {
             const settings = await getSettings();
-            const srcSnap = await db().collection("admin_private").doc("notif_source").get();
-            const src = srcSnap.exists ? srcSnap.data() : null;
             const { s } = await loadState(now);
+            const sources = await sourcesView(s);
+            const first = sources[0] || null;
             const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
             return {
-                settings,
-                source: src ? { serverCode: src.serverCode || "", serverName: SERVER_NAMES[src.serverCode] || src.host, username: src.username, updatedAt: src.updatedAt || 0 } : null,
-                state: { day: s.day, autoCount: s.autoCount || 0, matchCount: s.matchCount || 0, contentCount: s.contentCount || 0, kindsToday: s.kindsToday || [], initialized: !!(s.vodAddedMark || s.vodIdMark || s.seriesModMark) },
+                settings, sources, maxSources: MAX_SOURCES,
+                // لوحات قديمة: حساب واحد
+                source: first ? { serverCode: first.serverCode, serverName: first.serverName, username: first.username, updatedAt: 0 } : null,
+                state: { day: s.day, autoCount: s.autoCount || 0, matchCount: s.matchCount || 0, contentCount: s.contentCount || 0, kindsToday: s.kindsToday || [], initialized: !!(s.vodAddedMark || s.vodIdMark || s.seriesModMark || s.srcMarks) },
                 pool: (pool.items || []).slice(0, 10).map((x) => ({ name: x.name, kind: x.kind, score: x.score, rating: x.rating, text: contentText(x).message }))
             };
         }
@@ -1415,6 +1888,6 @@ module.exports = function (deps) {
         },
         sendPush,
         pushData,
-        _test: { matchPicture, matchText, strongMatchesToday, clipLines, contentRef, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, cleanName, contentText, rankWithAi, latestEpisode, latestEpisodeOf, httpsImage, aiBlurb, contentDetails, checkSchedule, normalizeSettings, rankKinds, matchText, runDueSlot, slotPlan, upcoming, prepareNext, episodeKey }
+        _test: { refreshPool, scoreCandidates, flexOrder, capPool, nameKeyOf, morningRenew, loadPlan, getSources, rawSources, queueData, matchPicture, matchText, strongMatchesToday, clipLines, contentRef, parseJsonLoose, libyaTimeToday, libyaDate, scanCatalog, ratingOf, inQuietHours, cleanName, contentText, latestEpisode, latestEpisodeOf, httpsImage, aiBlurb, contentDetails, checkSchedule, normalizeSettings, rankKinds, runDueSlot, slotPlan, upcoming, prepareNext, episodeKey }
     };
 };

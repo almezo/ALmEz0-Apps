@@ -63,6 +63,16 @@ public abstract class BaseActivity extends AppCompatActivity {
         super.onPostCreate(savedInstanceState);
         Fx.install(getWindow());
         installLanguage();
+        if (kbLift == null) kbLift = KeyboardLift.attach(this);
+    }
+
+    /** صندوق الكتابة في أي شاشة يبقى فوق الكيبورد (KeyboardLift). */
+    private KeyboardLift kbLift;
+
+    @Override
+    protected void onDestroy() {
+        if (kbLift != null) { kbLift.detach(); kbLift = null; }
+        super.onDestroy();
     }
 
     /**
@@ -95,6 +105,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) DisplayPolicy.interaction(this);
         Fx.onTouch(getWindow().getDecorView(), ev);
+        if (kbLift != null) kbLift.onInput(ev);
         return super.dispatchTouchEvent(ev);
     }
 
@@ -105,6 +116,7 @@ public abstract class BaseActivity extends AppCompatActivity {
      */
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (kbLift != null) kbLift.onKey(event);
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
             int dir = Fx.directionOf(event.getKeyCode());
             if (dir != 0) DisplayPolicy.interaction(this);

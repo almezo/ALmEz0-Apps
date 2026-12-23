@@ -8,7 +8,7 @@ const empty=()=>({elements:{},blocks:{},order:{},pages:{},theme:{},products:{}})
 let db,rev=0,queue=Promise.resolve(),conflict=false
 const key='studio.212.'+(sandbox?'test':'owner')
 const original={}
-const store={local,empty,history:[],jobs:[],catalog:[],cards:{},published:empty(),version:0,trash:[],layout:null}
+const store={local,empty,history:[],jobs:[],catalog:[],cards:{},published:empty(),version:0,trash:[],layout:null,offers:[]}
 function read(name,def){return JSON.parse(localStorage.getItem(key+name)||'null')??def}
 function write(name,v){
  try{localStorage.setItem(key+name,JSON.stringify(v))}
@@ -64,15 +64,18 @@ store.start=async()=>{
   else {no(Error('هذه المساحة للمدير العام فقط'));if(db)location.replace('index.html')}
  }))
  db=firebase.firestore()
- const [draft,published,products,cards,versions,jobs,trash,layout]=await Promise.all([
+ const [draft,published,products,cards,versions,jobs,trash,layout,offerList]=await Promise.all([
   db.doc('studioDrafts/current').get(),db.doc('studioPublished/current').get(),
   db.collection('products').orderBy('sortOrder').get(),db.doc('siteConfig/homeCards').get(),
   db.collection('studioVersions').orderBy('version','desc').limit(30).get(),
   db.collection('studioJobs').where('status','==','pending').get(),
   // سلة المنتجات المحذوفة وترتيب أزرار المدير: لو القواعد الجديدة ما تنشرتش بعد، الاستوديو يفتح عادي بدونهم
   db.collection('studioTrash').orderBy('at','desc').limit(50).get().catch(()=>null),
-  db.doc('siteConfig/adminLayout').get().catch(()=>null)
+  db.doc('siteConfig/adminLayout').get().catch(()=>null),
+  // العروض والتخفيضات (offers.js على السيرفر): الشغالة والمجدولة وآخر المنتهية
+  db.collection('offers').orderBy('createdAt','desc').limit(40).get().catch(()=>null)
  ])
+ store.offers=offerList?offerList.docs.map(x=>({...x.data(),id:x.id})):[]
  store.trash=trash?trash.docs.map(x=>({...x.data(),id:x.id})):[]
  store.layout=layout&&layout.exists?layout.data():null
  store.catalog=products.docs.map(x=>({...x.data(),id:x.id})).filter(p=>!p.deleted&&MZContent.detailsOf(p.category))
@@ -93,6 +96,11 @@ store.saveLayout=async layout=>{
  if(local)throw Error('غير متاح في التجربة المحلية')
  await db.doc('siteConfig/adminLayout').set({right:layout.right,left:layout.left,updatedAt:Date.now()},{merge:true})
  store.layout=layout
+}
+// العروض تتنفذ طول على المنتجات (مش جزء من المسودة)، والصفحة تتحدث بعدها باش تبان الأسعار الجديدة
+store.offer=async data=>{
+ if(local)throw Error('العروض غير متاحة في التجربة المحلية')
+ return (await firebase.functions().httpsCallable('studioOffer')(data)).data
 }
 store.save=(content)=>{
  const snapshot=structuredClone(content)

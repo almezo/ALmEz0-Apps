@@ -5,6 +5,8 @@ const {getFirestore}=require('firebase-admin/firestore')
 const {defineSecret}=require('firebase-functions/params')
 const {isDeepStrictEqual:equal}=require('node:util')
 const gemini=defineSecret('GEMINI_API_KEY')
+const logger=require('firebase-functions/logger')
+const offers=require('./offers')
 const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)
 function requireOwner(req){
@@ -63,6 +65,24 @@ function validateProduct(p,sections={}){
    if(plan.badge)check(typeof plan.badge==='string'&&plan.badge.length<=50)
   }
  }
+}
+// خطط عليها عرض شغال (offers.js) والمسودة فيها نسخة من قبل أو أثناء العرض: نقارنوا ونكتبوا بالسعر الأساسي.
+// المالك ما بدّلش الخطة = العرض يبقى عليها؛ بدّل سعرها = سعره هو يمشي والعرض يتشال منها؛ عرض خلص = السعر الأساسي.
+const basePlan=x=>{if(!record(x))return x;const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}return y}
+const basePlans=v=>Array.isArray(v)?v.map(basePlan):v
+function reconcilePlans(draft,live){
+ const now=Array.isArray(live)?live:[]
+ return draft.map(dp=>{
+  if(!record(dp))return dp
+  const lp=now.find(x=>record(x)&&x.offerId&&typeof x.duration==='string'&&x.duration.trim()===String(dp.duration||'').trim())
+  if(lp){
+   if(dp.offerId===lp.offerId&&dp.price===lp.price&&dp.originalPrice===lp.originalPrice)return {...dp,offerEnd:lp.offerEnd}
+   const b=basePlan(dp)
+   if(!b.originalPrice&&b.price===lp.originalPrice)return {...b,price:lp.price,originalPrice:lp.originalPrice,offerId:lp.offerId,offerEnd:lp.offerEnd}
+   return b
+  }
+  return basePlan(dp)
+ })
 }
 function validate(content){
  check(record(content)&&Buffer.byteLength(JSON.stringify(content))<780000)
@@ -134,6 +154,15 @@ async function commit(tx,db,draft,job){
     delta.name=value
     continue
    }
+   if(key==='plans'){
+    // العروض تبدّل الأسعار من السيرفر: المقارنة بالسعر الأساسي، والعرض الشغال يتحافظ عليه
+    check(equal(basePlans(data.plans)??'',basePlans(draft.original?.[id]?.plans)??''),'تغير المنتج أثناء التحرير. أعد المراجعة')
+    const merged=reconcilePlans(value,data.plans)
+    if(equal(data.plans,merged))continue
+    ;(previous.products[id]??={}).plans=data.plans??''
+    delta.plans=merged
+    continue
+   }
    check(equal(data[key]??'',draft.original?.[id]?.[key]??''),'تغير المنتج أثناء التحرير. أعد المراجعة')
    if(equal(data[key],value))continue
    ;(previous.products[id]??={})[key]=data[key]??''
@@ -146,7 +175,7 @@ async function commit(tx,db,draft,job){
  if(draft.expiry){
   const reverted=structuredClone(content),original={}
   for(const [id,p] of Object.entries(reverted.products)){
-   for(const plan of p.plans||[])if(plan.originalPrice){
+   for(const plan of p.plans||[])if(plan.originalPrice&&!plan.offerId){
     original[id]={plans:content.products[id].plans}
     plan.price=plan.originalPrice;delete plan.originalPrice
    }
@@ -197,6 +226,8 @@ exports.studioPublish=onCall(async req=>{
  })
 })
 exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/Tripoli'},async()=>{
+ // العروض والتخفيضات: بداية ونهاية في وقتها (ولو نشر المالك تعديلات ثانية في النص)
+ try{await offers.runOffers(logger)}catch(e){logger.error('offers tick failed',{error:e.message})}
  const db=getFirestore()
  const jobs=await db.collection('studioJobs').where('status','==','pending').get()
  for(const j of jobs.docs){
@@ -216,6 +247,7 @@ exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/T
   }
  }
 })
+exports.studioOffer=onCall(req=>offers.handle(req))
 exports.studioSuggest=onCall({secrets:[gemini]},async req=>{
  requireOwner(req)
  const prompt=String(req.data?.prompt||'').trim().slice(0,1200)
