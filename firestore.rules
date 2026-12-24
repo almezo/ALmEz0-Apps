@@ -257,6 +257,45 @@ service cloud.firestore {
 
     // طلبات الشراء من الموقع (رقم الطلب): ينشئها السيرفر وحده (createOrder) بسعر يحسبه هو.
     // المناديب ما يقروش القائمة: يبحثوا برقم الطلب من السيرفر (lookupOrderByRef، بيانات الزبون مخفية جزئياً).
+    // الدفع اليدوي والمناوبات (functions/payments.js): الكتابة كلها من السيرفر.
+    // الأرقام والمناوبات للمدير؛ المناوب الحالي ونسخة الطلبات للمناديب؛ الرقم السري لا يُقرأ أبداً.
+    match /pay_config/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /duty/{id} {
+      allow read: if isAdmin() || isStaff();
+      allow write: if false;
+    }
+    match /duty_log/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /staff_order_feed/{ref} {
+      allow read: if isAdmin() || isStaff();
+      allow write: if false;
+    }
+    match /pay_numbers_off/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid && isStaff());
+      allow write: if false;
+    }
+    match /sale_duty/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /staff_pins/{id} {
+      allow read, write: if false;
+    }
+    match /pay_txn/{id} {
+      allow read, write: if false;
+    }
+    match /pay_flags/{id} {
+      allow read, write: if false;
+    }
+    match /duty_alerts/{id} {
+      allow read, write: if false;
+    }
+
     match /orders/{ref} {
       allow read: if isAdmin();
       allow create, delete: if false;

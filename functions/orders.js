@@ -495,6 +495,9 @@ module.exports = function (deps) {
                 priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
                 method: o.method || "", methodLabel: o.methodLabel || "",
                 createdAt: toMs(o.createdAt), updatedAt: toMs(o.linkedAt) || toMs(o.updatedAt),
+                // الدفع اليدوي (payments.js): حالة «دفعت» وسبب الرفض، بدون أرقام أو بيانات المندوب
+                payState: (o.pay && o.pay.state) || "", rejectReason: (o.pay && o.pay.rejectReason) || "",
+                hasPayTo: !!o.payTo, waiting: !!(o.waiting && o.waiting.open),
                 customer: { name: cust.name || "", phone: cust.phone || "", city: cust.city || "" }
             };
         });

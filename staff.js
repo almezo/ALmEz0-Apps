@@ -1585,6 +1585,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
         }
+        MizoOrder.fetch = fetchOrder;
+        // صندوق «طلبات الدفع» (staff-pay.js): بعد ما الطلب يتجاب، طريقة الدفع ولمن الرصيد يتعبّوا من الطلب
+        // (المندوب يقدر يبدّلهم). recipientUid = صاحب الرقم اللي الزبون حوّل عليه.
+        MizoOrder.prefillPay = function (saleMethod, recipientUid) {
+            if (!saleMethodSelect || !saleMethod) return;
+            if (!Array.from(saleMethodSelect.options).some(x => x.value === saleMethod)) return;
+            saleMethodSelect.value = saleMethod;
+            saleMethodSelect.dispatchEvent(new Event('change'));
+            if ((saleMethod === 'ليبيانا' || saleMethod === 'المدار') && saleRecipientSelect && recipientUid &&
+                Array.from(saleRecipientSelect.options).some(x => x.value === recipientUid)) {
+                saleRecipientSelect.value = recipientUid;
+            }
+        };
         if (orderFetchBtn) orderFetchBtn.addEventListener('click', fetchOrder);
         if (orderInput) orderInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fetchOrder(); } });
 

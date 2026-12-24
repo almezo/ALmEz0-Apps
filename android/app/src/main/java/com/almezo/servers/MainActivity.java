@@ -36,6 +36,15 @@ public class MainActivity extends BridgeActivity {
 
     private void openSiteIfAsked(Intent in) {
         if (in == null || !in.getBooleanExtra(EXTRA_OPEN_SITE, false)) return;
+        // صفحة الويب ماتت وهي مخفية (WebRescue): تُبنى من جديد بنفس الطلب فتفتح الموقع أو صفحة المنتج
+        if (webRendererGone) {
+            setIntent(new Intent(in));
+            rebuildWebPage(false);
+            return;
+        }
+        webParked = false;
+        nativePlayerOpened = false;
+        siteOpenedOnCreate = true;
         in.removeExtra(EXTRA_OPEN_SITE);
         String page = in.getStringExtra(EXTRA_SITE_PAGE);
         in.removeExtra(EXTRA_SITE_PAGE);
@@ -105,6 +114,24 @@ public class MainActivity extends BridgeActivity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             }
+
+            // موت صفحة الويب لا يُغلق البرنامج: كاباسيتور يرجع false فيقتل أندرويد البرنامج كله لو مات
+            // محرّك الصفحة. الشاشات الصينية وأجهزة الذاكرة القليلة تقتل محرّك الصفحة المخفية خلف المشغل
+            // الأصلي لتوفير الذاكرة، فكان البرنامج يُغلق ويُفتح من جديد على تسجيل الدخول للموقع (حلقة).
+            bridge.addWebViewListener(new com.getcapacitor.WebViewListener() {
+                @Override
+                public boolean onRenderProcessGone(android.webkit.WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                    onWebRendererGone(view);
+                    return true;
+                }
+            });
+
+            // بناء الصفحة من جديد بعد موت محرّكها والمشغل الأصلي فوقها: البوابة بزر «فتح المشغل» (لا فتح تلقائي)
+            Intent start = getIntent();
+            if (start != null && start.getBooleanExtra(EXTRA_WEB_REOPEN, false)) {
+                start.removeExtra(EXTRA_WEB_REOPEN);
+                if (!siteOpenedOnCreate) webView.loadUrl(bridge.getLocalUrl() + "/index.html?native=1");
+            }
         }
 
         installBackHandler();
@@ -147,6 +174,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        activityResumed = true;
         com.almezo.servers.nat.BroadcastNotifier.setAppForeground(true);
         try {
             NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -166,7 +194,101 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        activityResumed = false;
         com.almezo.servers.nat.BroadcastNotifier.setAppForeground(false);
+    }
+
+    // ===================== صفحة الويب خلف المشغل الأصلي =====================
+    /** بعد إعادة البناء: افتح البوابة (index.html?native=1) بدل الفتح التلقائي للمشغل */
+    private static final String EXTRA_WEB_REOPEN = "almezo_web_reopen";
+    /** فُتح المشغل الأصلي من هذه الصفحة (openNativePlayer) */
+    private boolean nativePlayerOpened = false;
+    /** الصفحة المخفية فُرّغت لتوفير الذاكرة، وتُفتح البوابة من جديد عند الرجوع لها */
+    private boolean webParked = false;
+    /** محرّك الصفحة مات: هذا الـ WebView لا يُستعمل ثانية، والشاشة تُبنى من جديد عند الرجوع لها */
+    private boolean webRendererGone = false;
+    private boolean webRebuildQueued = false;
+    /** openSiteIfAsked حمّلت صفحة أثناء الإنشاء (BridgeActivity.load تناديها قبل بقية onCreate) */
+    private boolean siteOpenedOnCreate = false;
+    private boolean activityResumed = false;
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (webRendererGone) {
+            rebuildWebPage(true);
+        } else if (webParked) {
+            // بعد onNewIntent (زر الهوم أو صفحة منتج) إن وصلت معها: هي تلغي الإعادة وتحمّل صفحتها
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (!webParked || webRendererGone || isFinishing()) return;
+                webParked = false;
+                nativePlayerOpened = false;
+                try {
+                    if (bridge != null && bridge.getWebView() != null) {
+                        bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/index.html?native=1");
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("MainActivity", "gate reload failed", t);
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        // المشغل الأصلي فوقنا: صفحة الموقع الكاملة (فايربيز وصورها) تأكل ذاكرة الأجهزة الضعيفة وهي مخفية،
+        // فنفرّغها لصفحة سوداء فارغة. الرجوع لها يفتح البوابة من جديد كما كانت تظهر (index.html?native=1).
+        if (nativePlayerOpened && !webParked && !webRendererGone && !isFinishing() && !isChangingConfigurations()) {
+            try {
+                if (bridge != null && bridge.getWebView() != null) {
+                    android.webkit.WebView wv = bridge.getWebView();
+                    wv.stopLoading();
+                    wv.loadDataWithBaseURL(null, "<html><body style=\"background:#0a0d12\"></body></html>", "text/html", "utf-8", null);
+                    webParked = true;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("MainActivity", "park page failed", t);
+            }
+        }
+    }
+
+    private void onWebRendererGone(android.webkit.WebView view) {
+        android.util.Log.w("MainActivity", "web renderer gone: page will be rebuilt");
+        webRendererGone = true;
+        webParked = false;
+        try {
+            android.view.ViewParent p = view.getParent();
+            if (p instanceof android.view.ViewGroup) ((android.view.ViewGroup) p).removeView(view);
+        } catch (Throwable ignored) { }
+        try { view.destroy(); } catch (Throwable ignored) { }
+        // الصفحة ظاهرة الآن: تُبنى فوراً. مخفية خلف المشغل: تُبنى عند الرجوع لها (onStart / openSiteIfAsked)
+        if (activityResumed) rebuildWebPage(false);
+    }
+
+    /** إعادة إنشاء الشاشة بـ WebView جديد. gate=true: البوابة بزر الفتح لأن العميل راجع من المشغل */
+    private void rebuildWebPage(boolean gate) {
+        if (webRebuildQueued || isFinishing()) return;
+        webRebuildQueued = true;
+        if (gate) {
+            Intent in = getIntent() != null ? getIntent() : new Intent(this, MainActivity.class);
+            in.putExtra(EXTRA_WEB_REOPEN, true);
+            setIntent(in);
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (isFinishing()) return;
+            try {
+                recreate();
+            } catch (Throwable t) {
+                // آخر حل: شاشة جديدة بنفس الطلب (أفضل من شاشة فارغة)
+                try {
+                    Intent fresh = new Intent(getIntent());
+                    fresh.setClass(this, MainActivity.class);
+                    finish();
+                    startActivity(fresh);
+                } catch (Throwable ignored) { }
+            }
+        });
     }
 
     private long lastBackPressAt = 0;
@@ -415,6 +537,8 @@ public class MainActivity extends BridgeActivity {
             runOnUiThread(() -> {
                 try {
                     com.almezo.servers.nat.Migration.importFromWeb(MainActivity.this, migrationJson);
+                    // الصفحة خلف المشغل تُفرَّغ عند إخفائها (onStop) لتوفير الذاكرة
+                    nativePlayerOpened = true;
                     // المقدمة الافتتاحية ثم المشغل (مع تحديث إجباري للباقات عند كل فتح من البرنامج)
                     Intent intent = new Intent(MainActivity.this, com.almezo.servers.nat.IntroActivity.class);
                     startActivity(intent);

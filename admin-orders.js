@@ -242,11 +242,30 @@
                 '<div>👤 ' + esc(c.name) + ' — <a href="' + esc(waLink(c.phone)) + '" target="_blank" rel="noopener" dir="ltr">' + esc(c.phone) + '</a>' + (c.city ? ' — ' + esc(c.city) : '') + '</div>' +
                 '<div>📦 ' + esc(o.productName) + ' <span class="mzo-muted">(' + esc(o.productId) + ')</span> — ' + esc(o.duration) + '</div>' +
                 '<div>💵 ' + priceText(o) + ' — ' + esc(o.methodLabel) + '</div>' +
+                payLine(o) +
                 (o.adminNote ? '<div class="mzo-note">📝 ' + esc(o.adminNote) + '</div>' : '') +
                 '<div class="mzo-sale" data-sale-for="' + esc(o.ref) + '"></div>' +
                 '<div class="mzo-actions">' + actions + '</div>' +
                 '</div>';
         }).join('');
+    }
+
+    // صندوق الدفع (payments.js): على رقم مين، «دفعت»، مين أكد أو رفض
+    var PAY_STATE = { none: 'لم يضغط «دفعت»', verifying: '⏳ ينتظر تحقق المندوب', confirmed: '✅ تأكد الدفع', rejected: '❌ رُفض', expired: '⌛ انتهى بلا دفع' };
+    var PAY_HOW = { mine: 'شاف الرصيد', manager: 'اتصل بك', owner: 'اتصل بصاحب الرقم' };
+    function payLine(o) {
+        var p = o.pay, t = o.payTo;
+        if (!p && !(o.waiting && o.waiting.open)) return '';
+        var h = '<div class="mzo-pay">💳 ';
+        if (!p) return h + '<span class="mzo-off">ينتظر مندوباً (' + (o.waiting.reason === 'closed' ? 'خارج الساعات' : 'لا مناوب') + ')</span></div>';
+        h += esc(PAY_STATE[p.state] || p.state || '');
+        if (t) h += ' — ' + (t.kind === 'manager' ? 'رقمك' : 'على رقم ' + esc(t.name || '')) + (p.net && t[p.net] ? ' <span dir="ltr">' + esc(t[p.net]) + '</span>' : '');
+        if (p.sender) h += ' — من <span dir="ltr">' + esc(p.sender) + '</span>';
+        if (p.txn) h += ' — عملية <span dir="ltr">' + esc(p.txn) + '</span>';
+        if (p.confirmName) h += ' — أكده ' + esc(p.confirmName) + ' (' + esc(PAY_HOW[p.confirmHow] || '') + (p.confirmViaName ? ': ' + esc(p.confirmViaName) : '') + ')';
+        if (p.state === 'rejected' && p.rejectName) h += ' — رفضه ' + esc(p.rejectName);
+        if (p.warn) h += ' <span class="mzo-off">⚠️ رفع إثباتاً مزوّراً قبل (' + esc(p.warn) + ')</span>';
+        return h + '</div>';
     }
 
     function findOrder(ref) {

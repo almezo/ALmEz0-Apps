@@ -186,6 +186,8 @@ function checkFABMode() {
             staffDashboardBtn.onclick = function () { window.location.href = 'staff.html'; };
 
             fabContainerLeft.appendChild(staffDashboardBtn);
+            // زر «تسجيل دخول الخدمة» فوق الأصفر (الحاوية column-reverse: الأحدث يظهر فوق)
+            mzLoadDutyFab(fabContainerLeft, user);
         }
 
         // طباعة الحاويتين في الشاشة
@@ -197,6 +199,19 @@ function checkFABMode() {
             subscribeAdminFabLayout();
         }
     }
+}
+
+// duty.js يتحمّل للمناديب بس (الزبون العادي ما يحمّلهوش)، بنفس رقم نسخة ui.js
+function mzLoadDutyFab(container, user) {
+    if (window.mzDutyFab) { window.mzDutyFab(container, user); return; }
+    var v = '';
+    var me = document.querySelector('script[src*="ui.js"]');
+    var m = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || '');
+    if (m) v = '?v=' + m[1];
+    var s = document.createElement('script');
+    s.src = 'duty.js' + v;
+    s.onload = function () { if (window.mzDutyFab) window.mzDutyFab(container, user); };
+    document.head.appendChild(s);
 }
 
 // =========================================================
@@ -4905,6 +4920,21 @@ var MZ_MY_ORDER_STATUS = {
     'done': { label: 'تم التسليم', icon: 'fa-check-circle', hint: 'اكتمل طلبك.' },
     'cancelled': { label: 'ملغي', icon: 'fa-times-circle', hint: 'هذا الطلب ملغى. إن كان هناك خطأ فتواصل معنا.' }
 };
+// الدفع اليدوي (paybox.js): حالة الدفع داخل الطلب «الجديد»
+var MZ_MY_PAY_STATUS = {
+    'await': { label: 'بانتظار الدفع', icon: 'fa-wallet', hint: 'ادفع المبلغ إلى الرقم الظاهر في «ادفع الآن»، ثم اضغط «دفعت».' },
+    'waiting': { label: 'بانتظار مندوب', icon: 'fa-user-clock', hint: 'لا يوجد مندوب متاح حالياً. سيصلك إشعار أول ما يتوفر مندوب لتكمل الدفع.' },
+    'verifying': { label: 'قيد التحقق من الدفع', icon: 'fa-hourglass-half', hint: 'استلمنا إشعار دفعك، والمندوب يتحقق منه الآن.' },
+    'rejected': { label: 'تعذّر تأكيد الدفع', icon: 'fa-exclamation-triangle', hint: 'افتح «ادفع الآن» لترى السبب وتعيد المحاولة.' },
+    'expired': { label: 'انتهت مهلة الدفع', icon: 'fa-hourglass-end', hint: 'انتهت مهلة الدفع لهذا الطلب. اطلب من جديد، وإن كنت قد دفعت فتواصل معنا.' }
+};
+function mzMyOrderPayKey(o) {
+    if (o.status !== 'new') return '';
+    if (o.payState === 'verifying' || o.payState === 'rejected' || o.payState === 'expired') return o.payState;
+    if (o.hasPayTo) return 'await';
+    if (o.waiting) return 'waiting';
+    return '';
+}
 
 function mzMyOrdersEl(tag, cls, text) {
     var el = document.createElement(tag);
@@ -4964,8 +4994,9 @@ function mzRenderMyOrders(listEl, orders) {
     }
     var canWa = typeof mzCustomerWaLink === 'function';
     orders.forEach(function (o) {
-        var st = MZ_MY_ORDER_STATUS[o.status] || MZ_MY_ORDER_STATUS['new'];
-        var card = mzMyOrdersEl('div', 'my-order-card st-' + (MZ_MY_ORDER_STATUS[o.status] ? o.status : 'new'));
+        var payKey = mzMyOrderPayKey(o);
+        var st = (payKey && MZ_MY_PAY_STATUS[payKey]) || MZ_MY_ORDER_STATUS[o.status] || MZ_MY_ORDER_STATUS['new'];
+        var card = mzMyOrdersEl('div', 'my-order-card st-' + (MZ_MY_ORDER_STATUS[o.status] ? o.status : 'new') + (payKey ? ' pay-' + payKey : ''));
 
         var top = mzMyOrdersEl('div', 'my-order-top');
         var badge = mzMyOrdersEl('span', 'my-order-status');
@@ -4987,9 +5018,21 @@ function mzRenderMyOrders(listEl, orders) {
         card.appendChild(mzMyOrdersEl('div', 'my-order-hint', st.hint));
 
         var actions = mzMyOrdersEl('div', 'my-order-actions');
+        // الدفع اليدوي: «ادفع الآن» / «حالة الدفع» يفتح صندوق الدفع لنفس الطلب
+        var payBoxReady = !!(payKey && window.mzPayBox && typeof window.mzPayBox.open === 'function');
+        if (payBoxReady && payKey !== 'expired') {
+            var pb = mzMyOrdersEl('button', 'my-order-btn pay');
+            pb.type = 'button';
+            pb.appendChild(mzMyOrdersEl('i', 'fas ' + (payKey === 'verifying' ? 'fa-hourglass-half' : 'fa-wallet')));
+            pb.appendChild(document.createTextNode(payKey === 'verifying' ? ' حالة الدفع' : ' ادفع الآن'));
+            pb.addEventListener('click', (function (ref) {
+                return function () { window.mzPayBox.open(ref, { onClose: mzLoadMyOrders }); };
+            })(o.ref));
+            actions.appendChild(pb);
+        }
         if (canWa && o.status !== 'done') {
             var waText;
-            if (o.status === 'new' && typeof mzOrderMessage === 'function' && o.customer) {
+            if (o.status === 'new' && !payKey && typeof mzOrderMessage === 'function' && o.customer) {
                 waText = mzOrderMessage(o);
             } else if (o.status === 'cancelled') {
                 waText = 'السلام عليكم، لدي سؤال عن طلبي رقم ' + o.ref + ' (' + (o.productName || '') + ') الذي أُلغي.';
@@ -4999,7 +5042,7 @@ function mzRenderMyOrders(listEl, orders) {
             var wa = mzMyOrdersEl('button', 'my-order-btn wa');
             wa.type = 'button';
             wa.appendChild(mzMyOrdersEl('i', 'fab fa-whatsapp'));
-            wa.appendChild(document.createTextNode(o.status === 'new' ? ' أكمل عبر واتساب' : ' تواصل عبر واتساب'));
+            wa.appendChild(document.createTextNode(o.status === 'new' && !payKey ? ' أكمل عبر واتساب' : ' تواصل عبر واتساب'));
             wa.addEventListener('click', function () { window.location.href = mzCustomerWaLink(waText); });
             actions.appendChild(wa);
         }

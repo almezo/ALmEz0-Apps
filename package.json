@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.3.4",
+    "version": "2.3.5",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -88,6 +88,10 @@
             "vip-details.html",
             "vip.html",
             "whatsapp.js",
+            "paybox.js",
+            "duty.js",
+            "staff-pay.js",
+            "admin-pay.js",
             "photo/**/*",
             "sounds/**/*", "vendor/**/*"
         ],

@@ -202,8 +202,38 @@ function mzOrderMessage(o) {
         '● ما طريقة إتمام الدفع والحصول على المنتج؟';
 }
 
-/** بعد نجاح الطلب: الرقم يبان في النافذة مع زر «افتح واتساب» و«نسخ الرسالة»، ثم نفتح واتساب. */
+/**
+ * بعد نجاح الطلب: صندوق «ادفع الآن» (paybox.js — الدفع اليدوي) لو مفعّل من المدير. المفتاح مطفي أو
+ * الخدمة غير منشورة → الطريقة السابقة كما هي (رسالة الطلب في واتساب).
+ */
 function mzShowOrderDone(o, btn, originalHTML) {
+    if (window.mzPayBox && typeof window.mzPayBox.open === 'function') {
+        btn.innerHTML = originalHTML;
+        btn.disabled = false;
+        if (typeof logActivity === 'function') {
+            logActivity({
+                action: 'order_confirmed_paybox',
+                category: 'order',
+                severity: 'success',
+                title: 'تأكيد طلب شراء: ' + o.productName + ' — ' + o.ref,
+                details: { ref: o.ref, productId: o.productId, product: o.productName, duration: o.duration, price: o.priceNum, paymentMethod: o.methodLabel }
+            });
+        }
+        if (typeof closeModal === 'function') closeModal();
+        window.mzPayBox.open(o.ref, {
+            onFallback: function () {
+                var m = document.getElementById('checkoutModal');
+                if (m) m.style.display = 'flex';
+                mzShowOrderDoneLegacy(o, btn, originalHTML, true);
+            }
+        });
+        return;
+    }
+    mzShowOrderDoneLegacy(o, btn, originalHTML, false);
+}
+
+/** الطريقة السابقة: الرقم يبان في النافذة مع زر «افتح واتساب» و«نسخ الرسالة»، ثم نفتح واتساب. */
+function mzShowOrderDoneLegacy(o, btn, originalHTML, logged) {
     var msg = mzOrderMessage(o);
     var link = mzCustomerWaLink(msg);
     var box = document.getElementById('checkoutOrderDone');
@@ -224,7 +254,7 @@ function mzShowOrderDone(o, btn, originalHTML) {
             navigator.clipboard.writeText(msg).then(ok, function () { mzCopyFallback(msg) && ok(); });
         } else if (mzCopyFallback(msg)) ok();
     };
-    if (typeof logActivity === 'function') {
+    if (!logged && typeof logActivity === 'function') {
         logActivity({
             action: 'order_confirmed_whatsapp',
             category: 'order',

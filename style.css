@@ -10623,3 +10623,288 @@ html[data-site-performance="balanced"] .custom-alert-box .alert-icon { animation
 .plan-card .plan-duration-bonus{line-height:1.5}
 .plan-card .plan-total{margin:0 0 6px;color:#4ade80;font-weight:800;font-size:14px}
 .plan-card.mz-has-chip{padding-top:46px}
+
+/* =============================================
+   صندوق «ادفع الآن» (paybox.js) — الدفع اليدوي
+   ============================================= */
+.mz-pay-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(5, 8, 12, 0.78);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+}
+.mz-pay-card {
+    position: relative;
+    width: 100%;
+    max-width: 440px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    background: linear-gradient(180deg, #161b22 0%, #10141a 100%);
+    border: 1px solid rgba(76, 175, 80, 0.35);
+    border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    padding: 22px 20px 18px;
+    color: var(--text-primary, #e8eaed);
+    direction: rtl;
+    text-align: right;
+}
+.mz-pay-close {
+    position: absolute;
+    top: 10px;
+    left: 14px;
+    font-size: 1.6rem;
+    line-height: 1;
+    color: #94a3b8;
+    cursor: pointer;
+}
+.mz-pay-close:hover, .mz-pay-close:focus-visible, .mz-pay-close.tv-focused { color: #fff; outline: none; }
+.mz-pay-title {
+    margin: 0 0 14px;
+    font-size: 1.15rem;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.mz-pay-title i { color: var(--green-accent); }
+.mz-pay-summary {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+}
+.mz-pay-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.9rem;
+    padding: 3px 0;
+}
+.mz-pay-row span { color: #94a3b8; flex-shrink: 0; }
+.mz-pay-row strong { text-align: left; }
+.mz-pay-amount {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 4px 0 14px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(76, 175, 80, 0.10);
+    border: 1px dashed rgba(76, 175, 80, 0.5);
+}
+.mz-pay-amount span { font-size: 0.82rem; color: #a7f3d0; }
+.mz-pay-amount strong { font-size: 1.6rem; color: #fff; letter-spacing: 0.5px; }
+.mz-pay-number {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.mz-pay-number-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mz-pay-number-label { font-size: 0.8rem; color: #94a3b8; }
+.mz-pay-number-value { font-size: 1.2rem; color: #fff; letter-spacing: 1px; word-break: break-all; text-align: right; }
+.mz-pay-text { margin: 8px 0; line-height: 1.75; font-size: 0.95rem; }
+.mz-pay-hint { margin: 6px 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.7; }
+.mz-pay-proof {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 179, 0, 0.10);
+    border: 1px solid rgba(255, 179, 0, 0.45);
+    color: #ffe082;
+    font-size: 1rem;
+    line-height: 1.7;
+}
+.mz-pay-reject { color: #ff8a80; font-weight: 600; }
+.mz-pay-error { margin: 8px 0 0; color: #ff8a80; font-size: 0.88rem; }
+.mz-pay-loading { text-align: center; padding: 26px 0; color: #cbd5e1; }
+.mz-pay-loading i { margin-left: 8px; color: var(--green-accent); }
+.mz-pay-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.mz-pay-btn {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e8eaed;
+    font-family: inherit;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: var(--transition, all 0.2s);
+}
+.mz-pay-btn:hover, .mz-pay-btn:focus-visible, .mz-pay-btn.tv-focused {
+    border-color: var(--green-accent);
+    background: rgba(255, 255, 255, 0.12);
+    outline: none;
+}
+.mz-pay-btn:disabled { opacity: 0.55; cursor: wait; }
+.mz-pay-btn.mz-pay-main { background: var(--green-accent); border-color: var(--green-accent); color: #fff; font-weight: 700; }
+.mz-pay-btn.mz-pay-main:hover, .mz-pay-btn.mz-pay-main:focus-visible, .mz-pay-btn.mz-pay-main.tv-focused { filter: brightness(1.1); box-shadow: 0 0 0 3px rgba(76, 175, 80, 0.35); }
+.mz-pay-btn.mz-pay-wa { background: #25d366; border-color: #25d366; color: #fff; }
+.mz-pay-btn.mz-pay-copy { flex: 0 0 auto; min-height: 36px; padding: 6px 12px; font-size: 0.85rem; }
+.mz-pay-form { display: flex; flex-direction: column; gap: 6px; }
+.mz-pay-label { font-size: 0.88rem; color: #cbd5e1; margin-top: 6px; }
+.mz-pay-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+.mz-pay-choice-item {
+    flex: 1 1 40%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+}
+.mz-pay-choice-item:has(input:checked) { border-color: var(--green-accent); background: rgba(76, 175, 80, 0.14); }
+.mz-pay-choice-item input { accent-color: var(--green-accent); width: 18px; height: 18px; }
+.mz-pay-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(0, 0, 0, 0.25);
+    color: #fff;
+    font-size: 1.05rem;
+    font-family: inherit;
+    text-align: left;
+}
+.mz-pay-input:focus { border-color: var(--green-accent); outline: none; }
+html.mz-pay-open body { overflow: hidden; }
+.my-order-card.pay-verifying { border-right-color: var(--blue-accent); }
+.my-order-card.pay-rejected, .my-order-card.pay-expired { border-right-color: var(--red-accent); }
+.my-order-btn.pay {
+    background: rgba(76, 175, 80, 0.18);
+    border-color: rgba(76, 175, 80, 0.55);
+    color: #c8f7d0;
+    font-weight: 700;
+}
+.my-order-btn.pay:hover, .my-order-btn.pay:focus-visible, .my-order-btn.pay.tv-focused { background: rgba(76, 175, 80, 0.32); }
+
+/* ===== زر «تسجيل دخول الخدمة» للمناديب (duty.js) — فوق الزر الأصفر ===== */
+.floating-btn.duty-fab {
+    position: relative;
+    background: linear-gradient(135deg, #546e7a, #37474f) !important;
+    color: #eceff1 !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.35) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+.floating-btn.duty-fab.duty-on {
+    background: linear-gradient(135deg, #66bb6a, #2e7d32) !important;
+    border-color: #c8e6c9 !important;
+    box-shadow: 0 4px 16px rgba(76, 175, 80, 0.6), 0 0 12px rgba(129, 199, 132, 0.45) !important;
+}
+.floating-btn.duty-fab .duty-fab-label {
+    position: absolute;
+    left: 54px;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    max-width: 46vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px 9px;
+    border-radius: 10px;
+    background: rgba(15, 20, 28, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #cfd8dc;
+    font-size: 0.72rem;
+    font-weight: 600;
+    pointer-events: none;
+}
+.floating-btn.duty-fab.duty-on .duty-fab-label { color: #a5d6a7; border-color: rgba(129, 199, 132, 0.5); }
+.floating-btn.duty-fab.duty-other .duty-fab-label { color: #ffe082; }
+.mz-pay-input.duty-pin { text-align: center; letter-spacing: 0.6em; font-size: 1.3rem; }
+.mz-pay-btn.mz-pay-main.duty-stop { background: #c62828; border-color: #c62828; }
+.duty-numbers { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.duty-number {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.duty-number.is-off { opacity: 0.6; }
+.duty-number small { color: #ffab91; }
+.duty-link {
+    display: block; margin: 14px auto 0; background: none; border: none;
+    color: #90caf9; font-family: inherit; font-size: 0.88rem; cursor: pointer; text-decoration: underline;
+}
+
+/* ===== صندوق «طلبات الدفع» في صفحة المبيعات (staff-pay.js) ===== */
+.pay-inbox {
+    margin: 0 auto 18px; padding: 14px; max-width: 1100px;
+    border-radius: 16px; border: 1px solid rgba(255, 193, 7, 0.45);
+    background: linear-gradient(180deg, rgba(255, 193, 7, 0.10), rgba(18, 24, 33, 0.92));
+}
+.pay-inbox[hidden] { display: none; }
+.pay-inbox-title { margin: 0 0 10px; font-size: 1.05rem; color: #ffe082; }
+.pay-inbox-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.pay-inbox-card {
+    padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; gap: 5px; font-size: 0.9rem;
+}
+.pay-inbox-card.is-verifying { border-color: rgba(255, 193, 7, 0.55); }
+.pay-inbox-card.is-confirmed { border-color: rgba(76, 175, 80, 0.6); background: rgba(76, 175, 80, 0.08); }
+.pay-inbox-card.is-mine { box-shadow: 0 0 0 2px rgba(255, 193, 7, 0.35); }
+.pay-inbox-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pay-inbox-state { font-size: 0.8rem; padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
+.pay-inbox-mine { font-size: 0.75rem; padding: 2px 8px; border-radius: 8px; background: #ffb300; color: #000; font-weight: 700; }
+.pay-inbox-time { margin-inline-start: auto; font-size: 0.78rem; color: #90a4ae; }
+.pay-inbox-line { line-height: 1.5; color: #e0e0e0; word-break: break-word; }
+.pay-inbox-hint { color: #b0bec5; font-size: 0.82rem; }
+.pay-inbox-warn { color: #ffab91; font-weight: 600; }
+.pay-inbox-claim { color: #81d4fa; }
+.pay-inbox-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pay-inbox-btn {
+    flex: 1 1 auto; min-height: 40px; padding: 7px 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.07);
+    color: #eceff1; font-family: inherit; font-size: 0.88rem;
+}
+.pay-inbox-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.pay-inbox-btn.ok { background: #2e7d32; border-color: #43a047; color: #fff; font-weight: 700; }
+.pay-inbox-btn.bad { background: rgba(198, 40, 40, 0.85); border-color: #e53935; color: #fff; }
+.pay-inbox-btn:focus-visible, .pay-inbox-btn.tv-focused { outline: 2px solid #ffe082; outline-offset: 2px; }
+.pay-inbox-panel { margin-top: 6px; padding: 10px; border-radius: 10px; background: rgba(76, 175, 80, 0.10); border: 1px solid rgba(76, 175, 80, 0.4); }
+.pay-inbox-panel.bad { background: rgba(198, 40, 40, 0.10); border-color: rgba(229, 57, 53, 0.45); }
+.pay-inbox-q { font-weight: 700; margin-bottom: 6px; }
+.pay-inbox-radios { display: flex; flex-direction: column; gap: 4px; }
+.pay-inbox-radio { display: flex; align-items: center; gap: 6px; padding: 6px 4px; cursor: pointer; }
+.pay-inbox-radio input { width: 18px; height: 18px; accent-color: #4caf50; }
+
+/* ===== لوحة المدير «المناوبات والدفع» (admin-pay.js) ===== */
+.mzp-h { margin: 18px 0 8px; font-size: 1rem; color: #90caf9; }
+.mzp-inline { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 12px; }
+.mzp-time { width: 82px !important; text-align: center; }
+.mzp-staff { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.mzp-card { padding: 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.03); opacity: 0.7; display: flex; flex-direction: column; gap: 4px; }
+.mzp-card.on { opacity: 1; border-color: rgba(76, 175, 80, 0.55); background: rgba(76, 175, 80, 0.06); }
+.mzp-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mzp-sup { font-size: 0.85rem; color: #ffe082; }
+.mzp-lab { display: flex; flex-direction: column; gap: 3px; font-size: 0.82rem; color: #b0bec5; }
+.mzp-card textarea { min-height: 44px; resize: vertical; font-family: inherit; }
+.mzp-pin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.85rem; }
+.mzp-pin-in { width: 90px !important; text-align: center; letter-spacing: 0.3em; }
+.mzp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.mzp-shift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px dashed rgba(255, 255, 255, 0.1); }
+.mzp-who { display: inline-flex; flex-wrap: wrap; gap: 10px; flex: 1 1 200px; }
+.mzp-who label { display: inline-flex; align-items: center; gap: 4px; }
+.mzp-save { position: sticky; bottom: 0; padding: 12px 0 4px; background: linear-gradient(180deg, transparent, rgba(15, 20, 28, 0.95) 40%); }
+.mzp-save .mzo-btn { width: 100%; }

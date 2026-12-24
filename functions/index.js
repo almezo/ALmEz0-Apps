@@ -2068,6 +2068,12 @@ const siteOrders = require("./orders")({ AI_ADMIN_UID, logger, CALLMEBOT_KEY });
 Object.assign(exports, siteOrders.functions);
 
 // =============================================
+// الدفع اليدوي والمناوبات: أرقام الدفع، زر الخدمة بالرقم السري، «دفعت»، تأكيد المندوب — payments.js
+// =============================================
+const sitePayments = require("./payments")({ AI_ADMIN_UID, logger });
+Object.assign(exports, sitePayments.functions);
+
+// =============================================
 // أرقام جودة البث الحقيقية من المشغلات (مركز العملاء ← «جودة البث») — streamstats.js
 // =============================================
 const streamStats = require("./streamstats")({ AI_ADMIN_UID, logger, logClientIp, logEnforceQuota });
