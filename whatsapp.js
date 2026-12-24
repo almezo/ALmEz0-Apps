@@ -106,10 +106,11 @@ async function sendAdminNotification(orderData) {
         '🏙️ المدينة: ' + (orderData.city || '') + '\n' +
         '📦 المنتج: ' + orderData.product + '\n' +
         '⏳ المدة/السعر: ' + orderData.duration + '\n' +
+        mzBonusLine(orderData.bonus, '🎁 ') +
         '💰 طريقة الدفع: ' + orderData.paymentMethod + '\n' +
         '📱 الهاتف:\n' +
         waLink + '\n' +
-        '📅 التاريخ الطلب: ' + getFormattedCurrentDateTime();
+        '📅 تاريخ الطلب: ' + getFormattedCurrentDateTime();
 
     try {
         fireCallMeBotRequest(adminMsg);
@@ -140,8 +141,9 @@ function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
         city: user.city || '',
         product: currentProduct,
         duration: currentDuration + (ck && ck.productId && (methodPrice !== ck.base || methodPrice === null)
-            ? ' (بـ' + paymentMethod + ': ' + (methodPrice !== null ? methodPrice + ' د.ل' : 'السعر يحتاج تأكيد') + ')' : ''),
-        paymentMethod: paymentMethod
+            ? ' (بـ' + paymentMethod + ': ' + (methodPrice !== null ? methodPrice + ' د.ل' : 'السعر يحتاج إلى تأكيد') + ')' : ''),
+        paymentMethod: paymentMethod,
+        bonus: ck && ck.bonus ? ck.bonus : 0
     };
 
     sendAdminNotification(orderData).catch(function (e) {
@@ -162,11 +164,12 @@ function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
     var customerMsg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
         '● المنتج: ' + currentProduct + '\n' +
         '● المدة/السعر: ' + orderData.duration + '\n' +
+        mzBonusLine(ck && ck.bonus) +
         '● طريقة الدفع: ' + paymentMethod + '\n' +
         '● الاسم: ' + fullName + '\n' +
         '● رقم الهاتف: ' + (user.phone || '') + '\n' +
         (user.city ? '● المدينة: ' + user.city + '\n' : '') + '\n' +
-        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+        '● ما طريقة إتمام الدفع والحصول على المنتج؟';
 
     window.location.href = mzCustomerWaLink(customerMsg);
 
@@ -177,18 +180,26 @@ function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
     }, 2500);
 }
 
+/** سطر هدية العرض («🎁 شهران مجانًا») لما الاشتراك عليه عرض أشهر إضافية. */
+function mzBonusLine(n, bullet) {
+    n = Number(n) || 0;
+    if (n <= 0 || typeof window.mzMonthsText !== 'function') return '';
+    return (bullet || '● ') + 'هدية العرض: ' + window.mzMonthsText(n) + ' مجانًا\n';
+}
+
 function mzOrderMessage(o) {
-    var price = (o.priceNum !== null && o.priceNum !== undefined) ? o.priceNum + ' د.ل' : ((o.priceText || '') + ' (السعر يحتاج تأكيد)').trim();
+    var price = (o.priceNum !== null && o.priceNum !== undefined) ? o.priceNum + ' د.ل' : ((o.priceText || '') + ' (السعر يحتاج إلى تأكيد)').trim();
     return 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
         '● رقم الطلب: ' + o.ref + '\n' +
         '● المنتج: ' + o.productName + ' (رقم المنتج: ' + o.productId + ')\n' +
-        '● المدة: ' + o.duration + '\n' +
+        '● المدة: ' + (typeof window.mzDur === 'function' ? window.mzDur(o.duration) : o.duration) + '\n' +
+        mzBonusLine(o.bonusMonths) +
         '● السعر: ' + price + '\n' +
         '● طريقة الدفع: ' + o.methodLabel + '\n' +
         '● الاسم: ' + (o.customer.name || '') + '\n' +
         '● رقم الهاتف: ' + (o.customer.phone || '') + '\n' +
         '● المدينة: ' + (o.customer.city || '') + '\n\n' +
-        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+        '● ما طريقة إتمام الدفع والحصول على المنتج؟';
 }
 
 /** بعد نجاح الطلب: الرقم يبان في النافذة مع زر «افتح واتساب» و«نسخ الرسالة»، ثم نفتح واتساب. */
@@ -258,15 +269,16 @@ function mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownPri
     var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
     var ck = window.mzCheckout || null;
     var priceNote = (ck && ck.productId && (shownPrice !== ck.base || shownPrice === null || shownPrice === undefined))
-        ? ' (بـ' + paymentMethod + ': ' + (shownPrice !== null && shownPrice !== undefined ? shownPrice + ' د.ل' : 'السعر يحتاج تأكيد') + ')' : '';
-    var msg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء (رقم الطلب ما تأكدش بسبب النت):\n' +
+        ? ' (بـ' + paymentMethod + ': ' + (shownPrice !== null && shownPrice !== undefined ? shownPrice + ' د.ل' : 'السعر يحتاج إلى تأكيد') + ')' : '';
+    var msg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء (لم يتأكد رقم الطلب بسبب ضعف الإنترنت):\n' +
         '● المنتج: ' + currentProduct + '\n' +
         '● المدة/السعر: ' + currentDuration + priceNote + '\n' +
+        mzBonusLine(ck && ck.bonus) +
         '● طريقة الدفع: ' + paymentMethod + '\n' +
         '● الاسم: ' + fullName + '\n' +
         '● رقم الهاتف: ' + (user.phone || '') + '\n' +
         (user.city ? '● المدينة: ' + user.city + '\n' : '') + '\n' +
-        '● كيف طريقة إتمام الدفع و الحصول على المنتج؟';
+        '● ما طريقة إتمام الدفع والحصول على المنتج؟';
     btn.innerHTML = originalHTML;
     btn.disabled = false;
     // صندوق داخل النافذة نفسها (صفحات الشراء ما تحمّلش Swal)
@@ -276,17 +288,17 @@ function mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownPri
         box.style.display = '';
         wa.onclick = function () { window.location.href = mzCustomerWaLink(msg); };
     } else {
-        showToast('ما قدرناش نأكد رقم الطلب — عاود اضغط «تأكيد» بعد شوية (ما يتكررش طلبك)', 'error');
+        showToast('تعذّر تأكيد رقم الطلب — اضغط «تأكيد» مرة أخرى بعد قليل (لن يتكرر طلبك)', 'error');
     }
 }
 
 function mzOrderErrorText(err) {
     var code = String((err && err.code) || '').replace('functions/', '');
     var m = String((err && err.message) || '');
-    if (code === 'permission-denied') return 'حسابك موقوف، ما تقدرش تطلب. تواصل معنا لو في غلط.';
-    if (code === 'resource-exhausted') return m === 'daily' ? 'وصلت لحد الطلبات اليوم. تواصل معنا على واتساب مباشرة.' : 'استنى شوية وعاود اضغط تأكيد.';
-    if (code === 'failed-precondition' && m === 'no-profile') return 'بيانات حسابك ناقصة. اطلع وادخل مرة ثانية، ولو تكرر تواصل معنا.';
-    return 'المنتج أو السعر تغيّر. حدّث الصفحة وعاود اختار الباقة.';
+    if (code === 'permission-denied') return 'حسابك موقوف، ولا يمكنك الطلب. تواصل معنا إن كان هناك خطأ.';
+    if (code === 'resource-exhausted') return m === 'daily' ? 'بلغت الحد اليومي للطلبات. تواصل معنا عبر واتساب مباشرة.' : 'انتظر قليلًا ثم اضغط «تأكيد» مرة أخرى.';
+    if (code === 'failed-precondition' && m === 'no-profile') return 'بيانات حسابك ناقصة. سجّل الخروج ثم ادخل مرة أخرى، وإن تكرر ذلك تواصل معنا.';
+    return 'تغيّر المنتج أو السعر. حدّث الصفحة ثم اختر الباقة من جديد.';
 }
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -358,7 +370,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (ck && mzMethodPrice(ck, methodKey) !== shownAtPress) {
                 btn.innerHTML = originalHTML; btn.disabled = false;
                 if (typeof mzRefreshMethodPrices === 'function') mzRefreshMethodPrices();
-                showToast('السعر تحدّث — راجعه واضغط تأكيد مرة ثانية', 'info');
+                showToast('تم تحديث السعر — راجعه واضغط «تأكيد» مرة أخرى', 'info');
                 return;
             }
             if (flagState === 'off' && !(hadAttempt && orderCallable)) {
@@ -369,7 +381,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // جلسة Firebase حقيقية (مش الاسم المحفوظ في الجهاز)
             if (typeof auth === 'undefined' || !auth || !auth.currentUser) {
                 btn.innerHTML = originalHTML; btn.disabled = false;
-                showToast('جلستك انتهت. ادخل لحسابك مرة ثانية وكمّل الطلب', 'info');
+                showToast('انتهت جلستك. سجّل الدخول إلى حسابك مرة أخرى وأكمل الطلب', 'info');
                 if (typeof openLoginModal === 'function') openLoginModal();
                 return;
             }
@@ -394,7 +406,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // مفتاحه يبقى محفوظ: يفتح نفس الباقة ويأكد → يرجع نفس الطلب ويفتح واتساب
             if (!stillSame()) {
                 btn.innerHTML = originalHTML; btn.disabled = false;
-                if (res && res.ok && res.order) showToast('تسجّل طلبك رقم ' + res.order.ref + ' — افتح نفس الباقة واضغط تأكيد عشان تبعته في واتساب', 'success', 9000);
+                if (res && res.ok && res.order) showToast('سُجّل طلبك رقم ' + res.order.ref + ' — افتح الباقة نفسها واضغط «تأكيد» لإرساله عبر واتساب', 'success', 9000);
                 return;
             }
 
@@ -402,12 +414,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 var code = mzErrCode(lastErr);
                 if (code === 'unauthenticated') {
                     btn.innerHTML = originalHTML; btn.disabled = false;
-                    showToast('ادخل لحسابك أولاً', 'info');
+                    showToast('سجّل الدخول إلى حسابك أولًا', 'info');
                     if (typeof openLoginModal === 'function') openLoginModal();
                     return;
                 }
                 if (mzOrderServiceAbsent(lastErr)) {
-                    console.warn('خدمة الطلبات مش شغالة، الطريقة القديمة:', code);
+                    console.warn('خدمة الطلبات لا تعمل، نستخدم الطريقة القديمة:', code);
                     mzOrdersFlagCache = { at: Date.now(), state: 'off' };
                     // «مطفية» من السيرفر = المفتاح ما عندوش طلب (يفحصه قبل)، فالطريقة القديمة ما تكررش تنبيه.
                     // الدالة مش موجودة بعد محاولة ما انحسمتش: بدون تنبيه ثاني، واتساب يدوي بس
@@ -434,8 +446,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 ck.forceRow = true;   // السعر يبان في سطر الطريقة حتى لو كل الطرق صارت نفس السعر
                 if (typeof mzRefreshMethodPrices === 'function') mzRefreshMethodPrices();
                 btn.innerHTML = originalHTML; btn.disabled = false;
-                showToast(newPrice !== null ? 'السعر تحدّث إلى ' + newPrice + ' د.ل — راجعه واضغط تأكيد مرة ثانية'
-                    : 'سعر الباقة هذي يحتاج تأكيد مع الإدارة — اضغط تأكيد مرة ثانية لو تبي تكمّل', 'info');
+                showToast(newPrice !== null ? 'تم تحديث السعر إلى ' + newPrice + ' د.ل — راجعه واضغط «تأكيد» مرة أخرى'
+                    : 'سعر هذه الباقة يحتاج إلى تأكيد من الإدارة — اضغط «تأكيد» مرة أخرى إن أردت المتابعة', 'info');
                 return;
             }
 

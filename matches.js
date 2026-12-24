@@ -614,10 +614,10 @@
                 ? '<div class="mzmc-score" dir="ltr">' + (isEn() ? hs + ' - ' + as : as + ' - ' + hs) + '</div>' +
                   (m.st === 'in' && m.clk ? '<div class="mzmc-clk">⏱ ' + esc(m.clk) + '</div>' : '') +
                   '<div class="mzmc-upd">' + L('آخر تحديث للنتيجة: ', 'Score updated: ') + hhmm(upd) + ' (' + agoText(upd) + ')' +
-                  (m.st === 'in' ? '<br>' + L('البث ممكن يكون متأخر شوية عن النتيجة.', 'The stream may be slightly behind the score.') : '') + '</div>' +
+                  (m.st === 'in' ? '<br>' + L('قد يكون البث متأخرًا قليلًا عن النتيجة.', 'The stream may be slightly behind the score.') : '') + '</div>' +
                   '<button type="button" class="mzmc-btn" data-mc="hide">🙈 ' + L('إخفاء النتيجة', 'Hide score') + '</button>'
                 : '<button type="button" class="mzmc-btn mzmc-reveal" data-mc="show">👁 ' + L('إظهار النتيجة', 'Show score') + '</button>' +
-                  '<div class="mzmc-hint">' + L('مخفية باش ما تحرقش عليك هدف لو البث متأخر.', "Hidden so a late stream doesn't spoil a goal.") + '</div>';
+                  '<div class="mzmc-hint">' + L('مخفية حتى لا تُفسد عليك هدفًا إن كان البث متأخرًا.', "Hidden so a late stream doesn't spoil a goal.") + '</div>';
         }
         var rem = reminders()[m.id];
         var canRemind = m.st === 'pre' && m.ko - now > REMIND_BEFORE;

@@ -155,6 +155,12 @@ public abstract class BaseActivity extends AppCompatActivity {
                 }
             }, 400);
         }
+        // بطاقة مباراة من صفوف شاشة التلفزيون الرئيسية: جدول المباريات فوق هذه الشاشة
+        if (opensContentLinks() && TvHome.takePendingMatches(this)) {
+            ui.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) MatchesDialog.show(this);
+            }, 400);
+        }
         // ضغطة على إشعار فيلم/مسلسل: صفحته فوق هذه الشاشة
         if (opensContentLinks() && ContentLink.hasPending(this)) {
             final ContentLink link = ContentLink.takePending(this);

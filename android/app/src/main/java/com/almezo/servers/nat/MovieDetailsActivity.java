@@ -242,6 +242,8 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
 
         String rating = extractRating(info);
         if (rating.isEmpty()) rating = extractRating(data);
+        // للبطاقات والترتيب بعد الرجوع للقائمة (MetaCache)
+        MetaCache.save(this, account != null ? account.id : null, Models.VOD, id, ratingNumber(rating), MetaCache.validYear(rawYear));
         TextView ratingView = findViewById(R.id.det_rating);
         if (ratingView != null) {
             String displayRating = (!rating.isEmpty() && !"0".equals(rating) && !"0.0".equals(rating)) ? rating : "N/A";
@@ -263,6 +265,10 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
                 root.optString("description")
         );
         translatePlotToArabic(rawPlot);
+        // ما ينقص من التقييم أو القصة العربية يُكمل من TMDB (دالة السيرفر contentMeta)
+        ContentMeta.enrichDetails(this, account != null ? account.id : null, Models.VOD, id, name,
+                firstNonEmpty(info.optString("tmdb_id"), info.optString("tmdb"), data.optString("tmdb_id"), data.optString("tmdb")),
+                MetaCache.validYear(rawYear), rating, rawPlot, findViewById(R.id.det_rating), findViewById(R.id.det_plot));
 
         String director = firstNonEmpty(
                 info.optString("director"),
@@ -375,8 +381,8 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
     }
 
     /**
-     * يعرض القصة بالعربية: إن كانت بلغة أخرى تُترجم في الخلفية (انظر Translate)، وتبقى بلغتها
-     * الأصلية فقط إن فشلت كل محاولات الترجمة.
+     * يعرض القصة بالعربية: إن كانت بلغة أخرى تُترجم في الخلفية (انظر Translate)، وإن فشلت كل
+     * محاولات الترجمة تظهر رسالة بالعربية بدل النص الأجنبي.
      */
     static void showArabicPlot(BaseActivity a, TextView plotView, String rawPlot, String emptyText) {
         if (plotView == null) return;
@@ -392,9 +398,11 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         plotView.setText("جاري تعريب القصة...");
         Xtream.IO.execute(() -> {
             String translated = Translate.toArabic(plot);
-            final String result = translated != null ? translated : plot;
+            // لا نعرض قصة بغير العربية (طلب الإدارة): إن فشل التعريب تظهر رسالة بدل النص الأجنبي
+            final String result = translated != null ? translated : Lang.t(a, "تعذّرت ترجمة القصة إلى العربية الآن.");
             a.ui.post(() -> {
-                if (!a.isFinishing()) plotView.setText(result);
+                // القصة العربية من TMDB (ContentMeta) تُقدَّم على الترجمة الآلية
+                if (!a.isFinishing() && !ContentMeta.PLOT_TAG.equals(plotView.getTag())) plotView.setText(result);
             });
         });
     }
@@ -544,6 +552,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
 
     private void playMovie() {
         store.recordContinueWatching(Models.VOD, id);
+        TvHome.remember(this, Models.VOD, id, name, cover, "");
         // الملف المنزّل أولاً: يعمل بلا إنترنت ولا يفتح اتصالاً بالسيرفر
         String local = Downloads.get(this).localFileFor("vod:" + id, account != null ? account.id : null);
         String url = local != null ? Uri.fromFile(new java.io.File(local)).toString() : api.streamUrl(Models.VOD, id, ext);
@@ -601,6 +610,16 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         return t >= 3600
                 ? String.format(java.util.Locale.US, "%d:%02d:%02d", t / 3600, (t / 60) % 60, t % 60)
                 : String.format(java.util.Locale.US, "%02d:%02d", t / 60, t % 60);
+    }
+
+    /** «7.5» → 7.5، وغير ذلك 0 (للحفظ في MetaCache). */
+    static float ratingNumber(String r) {
+        try {
+            float f = Float.parseFloat(r == null ? "" : r.trim());
+            return f > 0 && f <= 10 ? f : 0f;
+        } catch (Exception e) {
+            return 0f;
+        }
     }
 
     public static String extractRating(JSONObject o) {

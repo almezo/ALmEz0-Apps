@@ -261,9 +261,9 @@ function diskError(e) {
 function friendlyError(err) {
     if (err && err.code === 'SPACE') return 'المساحة غير كافية على الجهاز';
     if (err && err.disk) {
-        if (err.code === 'ENOSPC') return 'امتلأ القرص — احذف ملفات ثم اضغط استئناف، وما نزل محفوظ';
+        if (err.code === 'ENOSPC') return 'امتلأ القرص — احذف ملفات ثم اضغط استئناف، وما تم تنزيله محفوظ';
         if (err.code === 'EACCES' || err.code === 'EPERM' || err.code === 'EROFS') return 'لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل';
-        return 'تعذّرت الكتابة في مكان الحفظ (هل فُصل الفلاش أو القرص؟) — ما نزل محفوظ';
+        return 'تعذّرت الكتابة في مكان الحفظ (هل فُصل الفلاش أو القرص؟) — ما تم تنزيله محفوظ';
     }
     if (err && err.httpCode) {
         const c = err.httpCode;

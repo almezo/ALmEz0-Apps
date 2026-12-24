@@ -93,7 +93,7 @@ public final class DownloadViews {
         secondary.setContentDescription(done ? "حذف" : "إلغاء التنزيل");
         secondary.setOnClickListener(v -> Ui.confirm(a,
                 done ? "حذف الملف" : "إلغاء التنزيل",
-                done ? "سيُحذف \"" + i.title + "\" من الجهاز." : "سيتوقف تنزيل \"" + i.title + "\" ويُحذف ما نزل منه.",
+                done ? "سيُحذف \"" + i.title + "\" من الجهاز." : "سيتوقف تنزيل \"" + i.title + "\" ويُحذف ما تم تنزيله منه.",
                 done ? "حذف" : "إلغاء التنزيل",
                 () -> {
                     dl.remove(i.id);

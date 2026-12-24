@@ -559,13 +559,19 @@
         android:indeterminateTint="#FFE50914"
         android:visibility="gone" />
 
-    <!-- وضع النت الضعيف: علاش الانتظار أطول شوية (نجمعوا احتياطي) مع النسبة -->
+    <!-- وضع الإنترنت الضعيف: علاش الانتظار أطول شوية (نجمعوا احتياطي) مع النسبة -->
     <TextView
         android:id="@+id/tv_buffer_note"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:layout_marginTop="84dp"
+        android:layout_marginTop="92dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:maxWidth="620dp"
+        android:gravity="center"
+        android:lineSpacingExtra="3dp"
+        android:textDirection="rtl"
         android:background="@drawable/nat_osd_bg"
         android:fontFamily="@font/tajawal_bold"
         android:paddingStart="16dp"
@@ -786,7 +792,9 @@
             android:id="@+id/settings_drawer"
             android:layout_width="380dp"
             android:layout_height="match_parent"
-            android:layout_gravity="end"
+            android:layout_gravity="right"
+            android:layoutDirection="rtl"
+            android:textDirection="rtl"
             android:background="#121622"
             android:clickable="true"
             android:focusable="true"
@@ -805,6 +813,7 @@
                     android:id="@+id/btn_close_settings"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
+                    android:scaleX="-1"
                     android:background="@drawable/bg_circle_purple"
                     android:contentDescription="Close Settings"
                     android:src="@drawable/ic_player_back" />

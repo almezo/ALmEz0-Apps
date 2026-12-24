@@ -136,7 +136,7 @@ final class WeatherPanel {
         sky.setImageResource((int)sky(w==null?"partlycloudy_day":w.optString("icon"))[0]);
         degree.setVisibility(w==null?View.GONE:View.VISIBLE);
         if(w!=null)degree.setText(temp(w.optDouble("temp")));
-        place.setText(c!=null?town(c):finding?t("نحدد في مدينتك…","Finding your city…"):t("اختار مدينتك","Choose your city"));
+        place.setText(c!=null?town(c):finding?t("جارٍ تحديد مدينتك…","Finding your city…"):t("اختر مدينتك","Choose your city"));
         nextPrayer(c,now);
         if(panel!=null&&panel.isShowing())prayers(panel,c); // اللوحة مفتوحة: العدّاد والصلاة المميزة يتحدثو كل دقيقة
         if(on("hide")&&panel==null)return;
@@ -165,7 +165,7 @@ final class WeatherPanel {
         if(done!=null){waiting=done;asked=prefs.getString("city","");} // لو فيه تحديد شغال، ننتظر نتيجته بدل ما نقولو فشل
         if(finding||done==null&&!upgrade&&System.currentTimeMillis()<nextTry)return;
         finding=true;
-        if(done==null)place.setText(t("نحدد في مدينتك…","Finding your city…"));
+        if(done==null)place.setText(t("جارٍ تحديد مدينتك…","Finding your city…"));
         IO.execute(()->{
             JSONObject found=null;
             try{found=upgrade?device():locate();}catch(Exception e){if(!upgrade)nextTry=System.currentTimeMillis()+900000;}
@@ -364,9 +364,9 @@ final class WeatherPanel {
         JSONObject c=get("city"),w=recent(c);
         String code=w==null?"":w.optString("icon");
         d.findViewById(R.id.wx_root).setBackgroundResource(code.contains("night")?R.drawable.nat_sky_night:R.drawable.nat_sky_day);
-        ((TextView)d.findViewById(R.id.wx_city)).setText(c==null?t("وين ساكن؟","Where are you?"):city(c));
-        ((TextView)d.findViewById(R.id.wx_text)).setText(w!=null?(String)sky(code)[1]:c==null?t("اختار مدينتك باش يطلعلك الطقس","Choose your city to see the weather"):
-                pending.contains(key(c))?t("جارٍ تحديث الطقس…","Updating…"):t("الطقس مش متاح توا، نعاودو بعد شوية","Weather unavailable, retrying soon"));
+        ((TextView)d.findViewById(R.id.wx_city)).setText(c==null?t("أين تسكن؟","Where are you?"):city(c));
+        ((TextView)d.findViewById(R.id.wx_text)).setText(w!=null?(String)sky(code)[1]:c==null?t("اختر مدينتك ليظهر لك الطقس","Choose your city to see the weather"):
+                pending.contains(key(c))?t("جارٍ تحديث الطقس…","Updating…"):t("الطقس غير متاح الآن، سنعيد المحاولة بعد قليل","Weather unavailable, retrying soon"));
         d.findViewById(R.id.wx_now).setVisibility(w==null?View.GONE:View.VISIBLE);
         LinearLayout days=d.findViewById(R.id.wx_days);
         days.setVisibility(w==null?View.INVISIBLE:View.VISIBLE);
@@ -374,16 +374,16 @@ final class WeatherPanel {
         LinearLayout row=d.findViewById(R.id.wx_buttons);
         int focused=row.indexOfChild(row.getFocusedChild());
         row.removeAllViews();
-        option(row,c==null?t("اختار المدينة","Choose city"):t("غيّر المدينة","Change city"),this::pick);
+        option(row,c==null?t("اختر المدينة","Choose city"):t("غيّر المدينة","Change city"),this::pick);
         // تنبيه الأذان داخل المشغل: تكبير ونص (الافتراضي) ← نص بس ← مطفي
         String mode=Prayer.mode(a);
-        option(row,t("تنبيه الأذان: ","Adhan alert: ")+("off".equals(mode)?t("مطفي","Off"):"text".equals(mode)?t("نص بس","Text only"):t("تكبير ونص","Takbir + text")),()->{
+        option(row,t("تنبيه الأذان: ","Adhan alert: ")+("off".equals(mode)?t("متوقف","Off"):"text".equals(mode)?t("نص فقط","Text only"):t("تكبير ونص","Takbir + text")),()->{
             Prayer.setMode(a,"takbir".equals(mode)?"text":"text".equals(mode)?"off":"takbir");fill();
         });
         prayers(d,c);
         if(focused>=0)row.getChildAt(focused).requestFocus();
         ((TextView)d.findViewById(R.id.wx_foot)).setText((w==null?"":(System.currentTimeMillis()>w.optLong("until")?t("بيانات محفوظة، آخر تحديث ","Saved data, updated "):t("آخر تحديث ","Updated "))+time(w.optLong("time"))+" · ")+
-                (c!=null&&c.optBoolean("approx")?t("المدينة تقريبية حسب خط النت، فعّل الموقع في الجهاز أو اختارها بيدك · ","City is approximate, based on your connection · "):"")+"MET Norway (api.met.no) · GeoNames (geonames.org) · CC BY 4.0");
+                (c!=null&&c.optBoolean("approx")?t("المدينة تقريبية حسب اتصال الإنترنت، فعّل خدمة الموقع في الجهاز أو اخترها يدويًا · ","City is approximate, based on your connection · "):"")+"MET Norway (api.met.no) · GeoNames (geonames.org) · CC BY 4.0");
     }
     private void forecast(NatDialog d,LinearLayout days,JSONObject w){
         ((ImageView)d.findViewById(R.id.wx_icon)).setImageDrawable(a.getDrawable((int)sky(w.optString("icon"))[0]).mutate()); // نسخة مستقلة عن أيقونة الشريط الصغيرة، وإلا تتكبر وتتشوه
@@ -442,16 +442,16 @@ final class WeatherPanel {
         prayerLeft.setText(left(up[1]-now));
         prayer.setVisibility(prayerRoom?View.VISIBLE:View.GONE);
     }
-    /** الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس player-extras.js) */
+    /** الباقي بالدقائق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس player-extras.js) */
     String left(long ms){
         long m=Math.max(1,(ms+59_999)/60_000);
         if(m>=60){
             long h=m/60,mm=m%60;
             if(en)return "In "+h+"h"+(mm>0?" "+mm+"m":"");
-            return "باقي "+h+" س"+(mm>0?" و "+mm+" د":"");
+            return "بعد "+h+" س"+(mm>0?" و "+mm+" د":"");
         }
         if(en)return "In "+m+" min";
-        return "باقي "+(m==1?"دقيقة":m==2?"دقيقتين":m<=10?m+" دقايق":m+" دقيقة");
+        return "بعد "+(m==1?"دقيقة":m==2?"دقيقتين":m<=10?m+" دقائق":m+" دقيقة");
     }
     /** المواقيت الستة؛ الصلاة الجاية بلون ذهبي و«باقي» عليها */
     private void prayers(NatDialog d,JSONObject c){
@@ -470,7 +470,7 @@ final class WeatherPanel {
         String head=t("🕌  مواقيت الصلاة في "+town(c),"🕌  Prayer times in "+town(c));
         if(up!=null){
             String name=en?Prayer.EN[(int)up[0]]:Prayer.AR[(int)up[0]];
-            head+="  ·  "+t("الجاية "+name+" · ","Next: "+name+" · ")+left(up[1]-now); // نفس عدّاد الشريط
+            head+="  ·  "+t("القادمة: "+name+" · ","Next: "+name+" · ")+left(up[1]-now); // نفس عدّاد الشريط
         }
         next.setText(head);
         for(int i=0;i<6;i++){
@@ -535,7 +535,7 @@ final class WeatherPanel {
         first.addAll(rest);return first.subList(0,Math.min(first.size(),10));
     }
     private void pick(){
-        PlayerPanel p=new PlayerPanel(a,t("اختار مدينتك","Choose your city"));
+        PlayerPanel p=new PlayerPanel(a,t("اختر مدينتك","Choose your city"));
         p.setOnDismissListener(d->{++request;render();if(panel!=null&&panel.isShowing())fill();});
         LinearLayout controls=p.row(p.content);
         EditText field=p.search(controls,t("اكتب اسم المدينة بالعربي أو الإنجليزي","Type a city name"));
@@ -550,7 +550,7 @@ final class WeatherPanel {
                 try{matches.addAll(search(q,token));}catch(Exception ignored){}
                 a.runOnUiThread(()->{
                     if(!p.active()||token!=request)return;
-                    p.message(matches.isEmpty()?t("ما لقيناهاش. جرّب مدينة قريبة منك.","Not found. Try a nearby city."):"");
+                    p.message(matches.isEmpty()?t("لم نجدها. جرّب مدينة قريبة منك.","Not found. Try a nearby city."):"");
                     for(JSONObject c:matches)p.item(results,city(c),()->{save(c);p.dismiss();});
                     if(!matches.isEmpty())results.getChildAt(0).requestFocus();
                 });
@@ -562,15 +562,15 @@ final class WeatherPanel {
             if(android.os.Build.VERSION.SDK_INT>=23&&!allowed(a)){
                 try{a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_REQUEST);}catch(Throwable ignored){}
             }
-            p.message(t("نحدد في مدينتك…","Finding your city…"));
+            p.message(t("جارٍ تحديد مدينتك…","Finding your city…"));
             detect(ok->{
                 if(!p.active())return;
                 if(ok)p.dismiss();
-                else p.message(t("ما قدرناش نعرفوها. اكتب اسمها فوق.","Could not detect it. Type its name above."));
+                else p.message(t("تعذّر تحديدها. اكتب اسمها في الأعلى.","Could not detect it. Type its name above."));
             });
         });
         p.content.addView(results);
-        p.text(p.content,t("التحديد التلقائي من موقع الجهاز (لو مسموح)، وإلا تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.","Detection uses the device location when allowed, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city."),14,0xffb4c7da,false);
+        p.text(p.content,t("التحديد التلقائي من موقع الجهاز (إن كان مسموحًا)، وإلا فهو تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.","Detection uses the device location when allowed, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city."),14,0xffb4c7da,false);
         p.show();
     }
 }

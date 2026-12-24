@@ -2141,7 +2141,7 @@ window.handleLogin = handleLogin;
  * (mkv ثم avi ثم ts ...) تفتح اتصالاتها والسابقة ما زالت مفتوحة: 7 اتصالات بالسيرفر في ثانية
  * واحدة عند فشل فيلم، وهذا ما يجعل لوحات Xtream تحظر الـIP.
  */
-/** يدعم البرنامج البث المتواصل (.ts) عبر mpegts.js؟ (وضع النت الضعيف: احتياطي كبير في الجهاز) */
+/** يدعم البرنامج البث المتواصل (.ts) عبر mpegts.js؟ (وضع الإنترنت الضعيف: احتياطي كبير في الجهاز) */
 function mizoTsSupported() {
     try { return typeof mpegts !== 'undefined' && !!mpegts.getFeatureList().mseLivePlayback; } catch (e) { return false; }
 }
@@ -2160,6 +2160,8 @@ function mizoDestroyTs() {
 
 function mizoReleaseVideos() {
     mizoDestroyTs();
+    // التنزيل المسبق (الوضع الضعيف في البرنامج): اتصاله بالسيرفر يتسكّر مع الفيديو
+    try { if (window.MizoWatchMode && window.MizoWatchMode.raStop) window.MizoWatchMode.raStop(); } catch (e) { }
     ['fullscreenVideoContainer', 'liveVideoContainer', 'livePlayerWrapper'].forEach(function (cid) {
         const box = document.getElementById(cid);
         if (!box) return;
@@ -2214,7 +2216,7 @@ function mizoReleaseVideos() {
 
         // عاد الاتصال أو تم التبديل إلى شبكة أخرى (IP جديد)
         if (typeof showToast === 'function') {
-            showToast('تم رصد تبديل شبكة النت.. جاري ضبط الاتصال وتفادي تعارض الحساب بأمان', 'info');
+            showToast('تم رصد تبديل شبكة الإنترنت.. جاري ضبط الاتصال وتفادي تعارض الحساب بأمان', 'info');
         }
 
         // 1. قطع الاتصال القديم فوراً لإرسال إشارة FIN وإغلاق الـ Session في السيرفر
@@ -2421,7 +2423,7 @@ function playStream(id, type, extension, name, icon) {
 
     if (type === 'live') {
         const liveM3u8 = `${hostUrl}/live/${user}/${pass}/${id}.m3u8`, liveTs = `${hostUrl}/live/${user}/${pass}/${id}.ts`;
-        // وضع النت الضعيف: البث المتواصل أولاً (احتياطي كبير في الجهاز، مش محدود بقائمة السيرفر القصيرة)،
+        // وضع الإنترنت الضعيف: البث المتواصل أولاً (احتياطي كبير في الجهاز، مش محدود بقائمة السيرفر القصيرة)،
         // ولو السيرفر رفضه نرجعوا لـ m3u8 وحدنا (نفس مشغل أندرويد)
         if (window.MizoWatchMode && window.MizoWatchMode.useTs()) urlQueue.push(liveTs, liveM3u8);
         else urlQueue.push(liveM3u8, liveTs);
@@ -2657,7 +2659,7 @@ function playStream(id, type, extension, name, icon) {
                 /*
                  * البث المتواصل (.ts) عبر mpegts.js: اتصال واحد مفتوح والسيرفر يبعث البث كأنه نهر، والاحتياطي
                  * يتخزن في الجهاز (يقدر يوصل دقيقتين، عكس m3u8 اللي السيرفر يمسح قطعه بعد نص دقيقة). ما فيش
-                 * لحاق بالمباشر: المشغل يكمل من وين وقف، وهذا المطلوب في وضع النت الضعيف.
+                 * لحاق بالمباشر: المشغل يكمل من وين وقف، وهذا المطلوب في وضع الإنترنت الضعيف.
                  */
                 const playerEl = window.vjsPlayer.el();
                 const videoTag = (window.vjsPlayer.tech() && window.vjsPlayer.tech().el()) ||
@@ -2788,7 +2790,8 @@ function playStream(id, type, extension, name, icon) {
                 // src() في Video.js يُطبَّق بعد جهوزية المشغل، فيجد التعيين المباشر العنصرَ فارغاً فيضع المصدر،
                 // ثم يضعه Video.js مرة أخرى: كل تشغيل كان يفتح طلبين كاملين لنفس الملف في اللحظة نفسها
                 // (مقيس في برنامج الكمبيوتر 30/9/2026)، واللوحة ذات الاتصال الواحد قد ترفض الثاني.
-                window.vjsPlayer.src({ src: playUrl, type: mimeType });
+                // وضع الإنترنت الضعيف في البرنامج: الفيلم يمر على التنزيل المسبق (electron/readahead.js)
+                window.vjsPlayer.src({ src: (type !== 'live' && window.MizoWatchMode && window.MizoWatchMode.vodSrc) ? window.MizoWatchMode.vodSrc(playUrl) : playUrl, type: mimeType });
             }
 
             window.vjsPlayer.ready(function () {
@@ -2889,7 +2892,7 @@ function playStream(id, type, extension, name, icon) {
                                     if (typeof showToast === 'function') {
                                         const fromMoment = window._mzMomentStart && Date.now() - window._mzMomentStart < 60000;
                                         window._mzMomentStart = 0;
-                                        showToast(fromMoment ? '⭐ رجعناك للحظتك المحفوظة' : 'تم استكمال المشاهدة من حيث توقفت', 'info');
+                                        showToast(fromMoment ? '⭐ أعدناك إلى لحظتك المحفوظة' : 'تم استكمال المشاهدة من حيث توقفت', 'info');
                                     }
                                 }
                             } catch (e) { }
@@ -3305,7 +3308,8 @@ function playStream(id, type, extension, name, icon) {
                         setTimeout(() => {
                             if (playToken !== mizoPlayToken || window.vjsPlayer !== player) return; // أُغلق أو شُغّل غيره
                             try {
-                                player.src({ src: playUrl, type: mimeType });
+                                const again = (type !== 'live' && window.MizoWatchMode && window.MizoWatchMode.vodSrc) ? window.MizoWatchMode.vodSrc(playUrl) : playUrl;
+                                player.src({ src: again, type: mimeType });
                                 player.one('loadedmetadata', function () {
                                     if (targetTime > 0) {
                                         player.currentTime(targetTime);
@@ -3324,7 +3328,7 @@ function playStream(id, type, extension, name, icon) {
                         // (كانت تفتحه من الصفر). الموضع محفوظ، ويكمل منه عند تشغيله من جديد.
                         mizoReleaseVideos();
                         if (typeof showToast === 'function') {
-                            showToast('انقطع الإنترنت ولم يرجع — أغلق المشغل وشغّل من جديد بعد رجوعه، ويكمل من نفس المكان', 'warning', 8000);
+                            showToast('انقطع الإنترنت ولم يعد — أغلق المشغل وأعد تشغيله بعد عودته، وسيكمل من الموضع نفسه', 'warning', 8000);
                         }
                         return;
                     }
@@ -3364,13 +3368,13 @@ function playStream(id, type, extension, name, icon) {
                     // لا انتظار ولا امتدادات أخرى: السبب الحقيقي يظهر للمشترك
                     fallbackTimer = null;
                     mizoReleaseVideos();
-                    if (typeof showToast === 'function') showToast('اشتراكك في هذا السيرفر منتهي — جدّده وبعدين ارجع شغّل', 'error', 8000);
+                    if (typeof showToast === 'function') showToast('انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل', 'error', 8000);
                     return;
                 }
                 if (mizoIsBusyStatus(status) && busyRetries < MIZO_BUSY_DELAYS.length) {
                     const wait = MIZO_BUSY_DELAYS[busyRetries++];
                     if (busyRetries === 1 && typeof showToast === 'function') {
-                        showToast(status >= 500 ? 'السيرفر فيه عطل مؤقت (' + status + ')، جاري إعادة المحاولة...'
+                        showToast(status >= 500 ? 'في السيرفر عطل مؤقت (' + status + ')، جاري إعادة المحاولة...'
                             : 'السيرفر ما زال مشغولاً بالحلقة السابقة، جاري إعادة المحاولة...', 'info');
                     }
                     console.warn(`السيرفر مشغول (${status})، فحص نفس الرابط بعد ${wait}ms`);
@@ -5283,25 +5287,77 @@ function translateGenreAndCountry(genreStr, countryStr) {
     };
 }
 
+// تعريب القصص (نفس nat/Translate.java): النص في جسم طلب POST حتى لا تفشل القصص الطويلة، مع خادم ثانٍ
+// احتياطي، وحفظ في الذاكرة. يعيد النص العربي، أو null إن فشلت كل المحاولات (لا نعرض قصة بغير العربية).
+const mzTrCache = new Map();
+function mzNeedsArabic(text) {
+    let ar = 0, la = 0;
+    for (const c of String(text || '')) {
+        if (c >= '\u0600' && c <= '\u06FF') ar++;
+        else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) la++;
+    }
+    return la > ar;
+}
+function mzParseTranslate(d) {
+    if (!Array.isArray(d) || !d.length) return null;
+    const f = d[0];
+    if (typeof f === 'string') return f;
+    if (!Array.isArray(f)) return null;
+    if (typeof f[0] === 'string') return f[0];
+    const out = f.map(seg => (Array.isArray(seg) && typeof seg[0] === 'string') ? seg[0] : '').join('');
+    return out || null;
+}
 async function translateToArabic(text) {
-    if (!text || typeof text !== 'string') return text;
-    const arabicRegex = /[\u0600-\u06FF]/;
-    if (arabicRegex.test(text) && text.length > 20) {
-        return text;
+    if (!text || typeof text !== 'string') return null;
+    const src = text.trim().slice(0, 4500);
+    if (!src) return null;
+    if (!mzNeedsArabic(src)) return src;
+    if (mzTrCache.has(src)) return mzTrCache.get(src);
+    const post = (url) => fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'q=' + encodeURIComponent(src)
+    }).then(r => r.ok ? r.json() : null).then(mzParseTranslate);
+    const tries = [
+        () => post('https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ar'),
+        () => src.length > 1800 ? null : fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(src))
+            .then(r => r.ok ? r.json() : null).then(d => (d && Array.isArray(d[0])) ? d[0].map(x => (x && x[0]) || '').join('') : null),
+        () => post('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=ar')
+    ];
+    for (const t of tries) {
+        try {
+            const out = await t();
+            if (out && out.trim() && !mzNeedsArabic(out)) {
+                const v = out.trim();
+                mzTrCache.set(src, v);
+                if (mzTrCache.size > 80) mzTrCache.delete(mzTrCache.keys().next().value);
+                return v;
+            }
+        } catch (e) { /* الخادم التالي */ }
     }
+    return null;
+}
 
-    try {
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=${encodeURIComponent(text)}`;
-        const res = await fetch(url);
-        if (!res.ok) return text;
-        const data = await res.json();
-        if (data && data[0]) {
-            return data[0].map(item => item[0]).join('');
-        }
-    } catch (e) {
-        console.warn('Translation failed', e);
-    }
-    return text;
+/**
+ * يعرض قصة العمل بالعربية فقط: العربية كما هي، وغيرها تُعرّب، وإن فشل التعريب لا نعرض النص الأجنبي
+ * (طلب الإدارة: «ممنوع الوصف يكون غير اللغة العربية»). token يمنع كتابة قصة عمل قديم فوق عمل فُتح بعده.
+ */
+let mzPlotToken = 0;
+let mzPlotFromMeta = 0;
+function mzShowArabicPlot(elId, rawPlot, emptyText) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const token = ++mzPlotToken;
+    const src = document.getElementById(elId + 'Src');
+    if (src) src.remove();
+    const plot = (rawPlot && String(rawPlot).trim() && String(rawPlot).trim().toLowerCase() !== 'null') ? String(rawPlot).trim() : '';
+    if (!plot) { el.innerText = emptyText; return; }
+    if (!mzNeedsArabic(plot)) { el.innerText = plot; return; }
+    el.innerText = 'جاري تعريب القصة...';
+    translateToArabic(plot).then(ar => {
+        if (token !== mzPlotToken || mzPlotFromMeta === token) return;
+        el.innerText = ar || 'تعذّرت ترجمة القصة إلى العربية الآن.';
+    }).catch(() => { if (token === mzPlotToken) el.innerText = 'تعذّرت ترجمة القصة إلى العربية الآن.'; });
 }
 
 // ==========================================
@@ -5422,17 +5478,11 @@ async function showMovieDetails(movieId, name, cover, ext) {
         document.getElementById('movieCast').innerText = info.cast || info.actors || 'غير معروف';
 
         // Translate Movie Plot to Arabic
-        const rawPlot = info.plot || info.description;
-        if (rawPlot) {
-            document.getElementById('moviePlot').innerText = 'جاري ترجمة القصة...';
-            translateToArabic(rawPlot).then(arPlot => {
-                document.getElementById('moviePlot').innerText = arPlot;
-            }).catch(() => {
-                document.getElementById('moviePlot').innerText = rawPlot;
-            });
-        } else {
-            document.getElementById('moviePlot').innerText = 'لا توجد قصة متاحة.';
-        }
+        mzShowArabicPlot('moviePlot', info.plot || info.description, 'لا توجد قصة متاحة.');
+        mzEnrichDetails('movie', movieId, name, info, 'moviePlot', 'movieRating');
+        // التقييم والسنة للبطاقات والترتيب بعد الرجوع للقائمة
+        mzMetaSave('vod', movieId, info.rating || (Number(info.rating_5based) > 0 ? Number(info.rating_5based) * 2 : 0),
+            info.releasedate || info.release_date || info.releaseDate || info.year);
 
         // تحديث قسم الاقتراحات بدقة وفق تصنيف الفيلم ونوعه المستخرج من السيرفر
         renderPopularShelf('vod', movieId, (data.movie_data && data.movie_data.category_id) || (currentVodItem ? currentVodItem.category_id : null), info.genre);
@@ -5543,17 +5593,10 @@ async function showSeriesDetails(seriesId, name, cover) {
         document.getElementById('seriesCast').innerText = info.cast || 'غير معروف';
 
         // Translate Series Plot to Arabic
-        const rawPlot = info.plot;
-        if (rawPlot) {
-            document.getElementById('seriesPlot').innerText = 'جاري ترجمة القصة...';
-            translateToArabic(rawPlot).then(arPlot => {
-                document.getElementById('seriesPlot').innerText = arPlot;
-            }).catch(() => {
-                document.getElementById('seriesPlot').innerText = rawPlot;
-            });
-        } else {
-            document.getElementById('seriesPlot').innerText = 'لا توجد قصة متاحة.';
-        }
+        mzShowArabicPlot('seriesPlot', info.plot || info.description, 'لا توجد قصة متاحة.');
+        mzEnrichDetails('series', seriesId, name, info, 'seriesPlot', 'seriesRating');
+        mzMetaSave('series', seriesId, info.rating || (Number(info.rating_5based) > 0 ? Number(info.rating_5based) * 2 : 0),
+            info.releaseDate || info.release_date || info.releasedate || info.year);
 
         // 2. Render Episodes grouped by Season with Tabs
         container.innerHTML = '';
@@ -5900,17 +5943,13 @@ function openSortModal(context) {
     currentSortContext = context;
 
     // Hide 'Recently Added' option for live TV
-    const addedOption = document.getElementById('sortOptionAdded');
-    if (addedOption) {
-        if (context === 'live') {
-            addedOption.style.display = 'none';
-            // If 'added' was checked, reset to 'default'
-            const checkedOption = document.querySelector('input[name="sortOption"]:checked');
-            if (checkedOption && checkedOption.value === 'added') {
-                document.querySelector('input[name="sortOption"][value="default"]').checked = true;
-            }
-        } else {
-            addedOption.style.display = '';
+    // القنوات بلا «المضافة حديثاً» ولا تقييم ولا سنة إصدار
+    const vodOnly = ['sortOptionAdded', 'sortOptionRating', 'sortOptionYear'];
+    vodOnly.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = context === 'live' ? 'none' : ''; });
+    if (context === 'live') {
+        const checkedOption = document.querySelector('input[name="sortOption"]:checked');
+        if (checkedOption && ['added', 'rating', 'year'].includes(checkedOption.value)) {
+            document.querySelector('input[name="sortOption"][value="default"]').checked = true;
         }
     }
 
@@ -5956,6 +5995,13 @@ function applySort() {
         sorted.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     } else if (option === 'desc') {
         sorted.sort((a, b) => (b.name || '').localeCompare(a.name || ''));
+    } else if (option === 'rating' || option === 'year') {
+        // الأعلى تقييماً / الأحدث إصداراً أولاً، والأعمال بلا تقييم أو بلا سنة في الآخر بترتيبها الأصلي
+        const ctx = currentSortContext;
+        const val = option === 'rating' ? (x => mzItemRating(x, ctx)) : (x => mzItemYear(x, ctx));
+        const keyed = sorted.map((x, i) => ({ x, i, v: val(x) }));
+        keyed.sort((a, b) => (b.v - a.v) || (a.i - b.i));
+        sorted = keyed.map(k => k.x);
     }
 
     if (!searchTerm) currentItemsArray = sorted;
@@ -6340,6 +6386,158 @@ function updateCatalogWindow(view, targetIndex) {
     }
 }
 
+// ==========================================
+// بيانات الأعمال: التقييم وسنة الإصدار على البطاقات وفي الترتيب (نفس nat/MetaCache.java في الأندرويد)
+// المصدر: قائمة السيرفر نفسها (rating / year / releaseDate)، أو السنة من الاسم «Title (2024)»، أو ما حُفظ
+// من صفحة العمل بعد فتحها مرة (get_vod_info / get_series_info). محفوظة لكل حساب، بحد 4000 عمل لكل نوع.
+// ==========================================
+const MZ_META_MAX = 4000;
+const mzMetaMem = {};
+function mzMetaKey(type) { return mizoAccKey('sp_meta_' + (type === 'series' ? 'series' : 'vod')); }
+function mzMetaMap(type) {
+    const key = mzMetaKey(type);
+    if (!mzMetaMem[key]) {
+        try { mzMetaMem[key] = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { mzMetaMem[key] = {}; }
+    }
+    return mzMetaMem[key];
+}
+function mzValidYear(v) {
+    const m = String(v == null ? '' : v).match(/(?:^|\D)(19[2-9]\d|20\d\d)(?!\d)/);
+    if (!m) return 0;
+    const y = Number(m[1]);
+    return y <= new Date().getFullYear() + 1 ? y : 0;
+}
+function mzNameYear(name) {
+    const n = String(name || '');
+    const m = n.match(/[(\[]\s*(19[2-9]\d|20\d\d)\s*[)\]]/) || n.match(/[-–|]\s*(19[2-9]\d|20\d\d)\s*$/);
+    return m ? mzValidYear(m[1]) : 0;
+}
+function mzMetaSave(type, id, rating, year) {
+    if (!id) return;
+    const r = Number(rating) > 0 && Number(rating) <= 10 ? Math.round(Number(rating) * 10) / 10 : 0;
+    const y = mzValidYear(year);
+    if (!r && !y) return;
+    const m = mzMetaMap(type);
+    const old = m[id] || {};
+    const next = { r: r || old.r || 0, y: y || old.y || 0, t: Date.now() };
+    if (old.r === next.r && old.y === next.y && Date.now() - (old.t || 0) < 86400000) return;
+    m[id] = next;
+    const ids = Object.keys(m);
+    if (ids.length > MZ_META_MAX) {
+        ids.sort((a, b) => (m[a].t || 0) - (m[b].t || 0));
+        ids.slice(0, ids.length - MZ_META_MAX).forEach(k => { delete m[k]; });
+    }
+    try { localStorage.setItem(mzMetaKey(type), JSON.stringify(m)); } catch (e) { }
+}
+function mzItemRating(item, type) {
+    if (!item) return 0;
+    let r = Number(item.rating);
+    if (!(r > 0)) { const r5 = Number(item.rating_5based); if (r5 > 0) r = r5 <= 5 ? r5 * 2 : r5; }
+    if (r > 0 && r <= 10) return Math.round(r * 10) / 10;
+    const c = mzMetaMap(type)[String(item.stream_id || item.series_id || '')];
+    return c && c.r > 0 ? c.r : 0;
+}
+function mzItemYear(item, type) {
+    if (!item) return 0;
+    const y = mzValidYear(item.year) || mzValidYear(item.releaseDate || item.release_date || item.releasedate) || mzNameYear(item.name);
+    if (y) return y;
+    const c = mzMetaMap(type)[String(item.stream_id || item.series_id || '')];
+    return c && c.y > 0 ? c.y : 0;
+}
+function mzRatingLabel(r) { return '★ ' + (r === Math.floor(r) ? String(r) : r.toFixed(1)); }
+
+/**
+ * التقييم العالمي والسنة والقصة العربية من TMDB عبر دالة السيرفر contentMeta (ذاكرة مشتركة لكل العملاء).
+ * list: [{id, t:'movie'|'tv', tid, n, y}] بحد 20. يرجع خريطة id → {r, y, p} أو null عند الفشل.
+ * نفس nat/ContentMeta.java في الأندرويد.
+ */
+const mzMetaAsked = new Map();
+async function mzContentMeta(list) {
+    if (typeof functions === 'undefined' || !functions || !navigator.onLine || !list.length) return null;
+    try {
+        const res = await functions.httpsCallable('contentMeta', { timeout: 30000 })({ items: list.slice(0, 20) });
+        const out = {};
+        ((res && res.data && res.data.items) || []).forEach(x => { if (x && x.id) out[String(x.id)] = x; });
+        return out;
+    } catch (e) {
+        return null;
+    }
+}
+
+/** صفحة الفيلم/المسلسل: ما ينقص من التقييم أو القصة العربية يُكمل من TMDB، ويُذكر المصدر تحته. */
+async function mzEnrichDetails(kind, id, name, info, plotElId, ratingElId) {
+    const type = kind === 'series' ? 'series' : 'vod';
+    const rawPlot = String(info.plot || info.description || '').trim();
+    let r = Number(info.rating);
+    if (!(r > 0)) { const r5 = Number(info.rating_5based); r = r5 > 0 ? (r5 <= 5 ? r5 * 2 : r5) : 0; }
+    const plotArabic = rawPlot && !mzNeedsArabic(rawPlot);
+    if (r > 0 && plotArabic) return;
+    const token = mzPlotToken;
+    const year = mzValidYear(info.releasedate || info.release_date || info.releaseDate || info.year) || mzNameYear(name);
+    const meta = await mzContentMeta([{ id: String(id), t: kind === 'series' ? 'tv' : 'movie', tid: info.tmdb_id || info.tmdb || '', n: name, y: year }]);
+    const m = meta && meta[String(id)];
+    if (!m || token !== mzPlotToken) return;
+    let used = false;
+    if (!(r > 0) && m.r > 0) {
+        const re = document.getElementById(ratingElId);
+        if (re) re.innerText = (m.r === Math.floor(m.r) ? String(m.r) : m.r.toFixed(1));
+        used = true;
+    }
+    if (!plotArabic && m.p) {
+        const pe = document.getElementById(plotElId);
+        if (pe) { pe.innerText = m.p; mzPlotFromMeta = token; used = true; }
+    }
+    if (used) {
+        const pe = document.getElementById(plotElId);
+        if (pe && !document.getElementById(plotElId + 'Src')) {
+            const s = document.createElement('div');
+            s.id = plotElId + 'Src';
+            s.className = 'mz-meta-src';
+            s.textContent = 'المصدر: TMDB';
+            pe.insertAdjacentElement('afterend', s);
+        }
+    }
+    mzMetaSave(type, id, m.r, m.y);
+}
+
+/** البطاقات: أول 20 عملاً بلا تقييم أو بلا سنة في القسم المعروض (مرة لكل عمل في الجلسة). */
+function mzEnrichCards(items, type) {
+    if (type !== 'vod' && type !== 'series') return;
+    const want = [];
+    for (const it of items) {
+        if (want.length >= 20) break;
+        const id = String(it.stream_id || it.series_id || '');
+        if (!id || mzMetaAsked.has(type + id)) continue;
+        if (mzItemRating(it, type) > 0 && mzItemYear(it, type) > 0) continue;
+        mzMetaAsked.set(type + id, 1);
+        want.push({ id, t: type === 'series' ? 'tv' : 'movie', tid: it.tmdb || it.tmdb_id || '', n: it.name || '', y: mzItemYear(it, type) });
+    }
+    if (!want.length) return;
+    mzContentMeta(want).then(meta => {
+        if (!meta) return;
+        let changed = false;
+        Object.keys(meta).forEach(id => { const m = meta[id]; if (m.r > 0 || m.y > 0) { mzMetaSave(type, id, m.r, m.y); changed = true; } });
+        // نرسم البطاقات الظاهرة من جديد حتى يظهر التقييم والسنة (نفس القائمة ونفس مكان التمرير)
+        if (changed && activeCatalog && activeCatalog.type === type && activeCatalog.items === items) {
+            activeCatalog.nodes.forEach((node, idx) => {
+                const it = items[idx];
+                if (!it || !node) return;
+                const rate = (mzCatalogCat === 'continue' && !searchResults && !searchTerm) ? 0 : mzItemRating(it, type);
+                const year = mzItemYear(it, type);
+                if (!rate && !year) return;
+                const b = document.createElement('div');
+                b.className = 'vod-badges';
+                b.setAttribute('aria-hidden', 'true');
+                b.innerHTML = (rate ? '<span class="vod-badge vod-rate">' + mzRatingLabel(rate) + '</span>' : '') +
+                    (year ? '<span class="vod-badge vod-year">' + year + '</span>' : '');
+                const old = node.querySelector('.vod-badges');
+                if (old) old.replaceWith(b);
+                else { const img = node.querySelector('.vod-poster'); if (img) img.insertAdjacentElement('afterend', b); }
+            });
+        }
+    });
+}
+
 function renderItems(items, type) {
     const grid = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
     const scroller = getScrollTarget(type);
@@ -6364,6 +6562,7 @@ function renderItems(items, type) {
     grid.appendChild(view.top);
     grid.appendChild(view.bottom);
     drawCatalogRange(view, 0, Math.min(view.items.length, Math.max(25, view.columns * 5)));
+    if (type !== 'live') mzEnrichCards(view.items, type);
     scroller.scrollTop = 0;
     updateCatalogWindow(view);
     view.schedule = () => {
@@ -6466,8 +6665,16 @@ function buildCatalogCards(view, start, end, imageObserver) {
             const loadingAttr = isPriority ? 'eager' : 'lazy';
             const fetchPriorityAttr = isPriority ? 'fetchpriority="high"' : 'fetchpriority="low"';
 
+            // التقييم أعلى يسار الملصق وسنة الإصدار أسفل يمينه (في «متابعة المشاهدة» زر ✕ مكان التقييم، مثل الأندرويد)
+            const contCard = mzCatalogCat === 'continue' && !searchResults && !searchTerm;
+            const rate = contCard ? 0 : mzItemRating(item, type);
+            const year = mzItemYear(item, type);
+            const badges = (rate || year) ? '<div class="vod-badges" aria-hidden="true">' +
+                (rate ? '<span class="vod-badge vod-rate">' + mzRatingLabel(rate) + '</span>' : '') +
+                (year ? '<span class="vod-badge vod-year">' + year + '</span>' : '') + '</div>' : '';
             card.innerHTML = `
                 <img ${posterSource(cover, isPriority, imageObserver)} class="vod-poster" loading="${loadingAttr}" decoding="async" ${fetchPriorityAttr} referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${OFFSCREEN_IMG_PLACEHOLDER}'">
+                ${badges}
                 <div class="vod-info">
                     <div class="vod-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
                 </div>
@@ -7724,6 +7931,69 @@ window.MizoSubs = (function () {
 })();
 
 // =========================================================================
+// مساعدات الوضع الضعيف (نفس Ui.arMinutes / Ui.arDuration / ChannelQuality في أندرويد حرفياً)
+// =========================================================================
+/** مدة طويلة بالعربي: «دقيقة»، «دقيقتين»، «5 دقائق»، «25 دقيقة»، «ساعة و10 دقيقة». */
+function mzArMinutes(sec) {
+    const m = Math.max(1, Math.round(sec / 60));
+    if (m === 1) return 'دقيقة';
+    if (m === 2) return 'دقيقتين';
+    if (m <= 10) return m + ' دقائق';
+    if (m >= 60) {
+        const h = Math.floor(m / 60), mm = m % 60;
+        const hs = h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات';
+        return mm < 5 ? hs : hs + ' و' + mm + ' دقيقة';
+    }
+    return m + ' دقيقة';
+}
+/** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق». */
+function mzArDuration(sec) {
+    sec = Math.max(1, Math.floor(sec));
+    if (sec < 60) return (sec < 10 ? sec : Math.floor((sec + 4) / 5) * 5) + ' ثانية';
+    let m = Math.floor(sec / 60), s = Math.floor((sec % 60 + 5) / 10) * 10;
+    if (s >= 60) { m++; s = 0; }
+    const ms = m === 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m <= 10 ? m + ' دقائق' : m + ' دقيقة';
+    return s === 0 ? ms : ms + ' و' + s + ' ثانية';
+}
+/** نسبة النت للمحتوى لأقرب 5% (نفس الرقم في كل رسالة، وما يرقصش كل ثانية). */
+function mzPct5(r) {
+    return Math.max(5, Math.round(r * 20) * 5);
+}
+/* جودة القناة من اسمها، باش نلقوا نسخة أخف من نفس القناة في القائمة (beIN SPORTS 1 FHD ← HD ← SD) */
+const MZ_SUP_FROM = 'ᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁᵂᵃᵇᵈᵉᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶠᶜᶻ⁰¹²³⁴⁵⁶⁷⁸⁹';
+const MZ_SUP_TO = 'abdeghijklmnoprtuwabdeghijklmnoprstuvwxyfcz0123456789';
+// الكلمات تتقارن وحدة وحدة (بلا lookbehind ولا \p في نص الملف: المتصفحات القديمة في البوكسات ترفض الملف كله)
+let mzNoiseRe = null;
+try { mzNoiseRe = new RegExp('[^\\p{L}\\p{N}]+', 'gu'); } catch (e) { mzNoiseRe = /[\s!-\/:-@\[-`{-~\u00a0-\u00bf\u060c\u061b\u061f\u0640\u066a-\u066d\u06d4\u2000-\u206f]+/g; }
+const MZ_Q_WORD = /^(4k|8k|uhd|2160p?|fhd|fullhd|1080[pi]?|hd|720p?|sd|576p?|480p?|360p?|240p?|low|lq|hq|hevc|h26[45]|x26[45]|50fps|60fps|fps|raw|backup)$/;
+function mzChannelWords(title) {
+    let s = '';
+    const t = String(title || '');
+    for (const ch of t) {
+        const k = MZ_SUP_FROM.indexOf(ch);
+        s += k >= 0 ? MZ_SUP_TO[k] : ch;
+    }
+    try { s = s.normalize('NFKC'); } catch (e) { }
+    s = ' ' + s.toLowerCase().replace(mzNoiseRe, ' ').trim() + ' ';
+    // نفس «full\s*hd» و«50\s*fps» و«h\.?265» في أندرويد (بعد التنظيف النقطة تولي فراغ)
+    for (let i = 0; i < 2; i++) s = s.replace(/ full hd /g, ' fullhd ').replace(/ (50|60) fps /g, ' $1fps ').replace(/ h (26[45]) /g, ' h$1 ');
+    return s.trim().split(' ').filter(Boolean);
+}
+function mzChannelBase(title) {
+    return mzChannelWords(title).filter(w => !MZ_Q_WORD.test(w)).join(' ');
+}
+function mzChannelRank(title) {
+    const w = mzChannelWords(title);
+    if (w.some(x => /^(4k|8k|uhd|2160p?)$/.test(x))) return 5;
+    if (w.some(x => /^(fhd|fullhd|1080[pi]?)$/.test(x))) return 4;
+    if (w.some(x => /^(sd|576p?|480p?|360p?|240p?|low|lq)$/.test(x))) return 1;
+    return 3;
+}
+function mzChannelHevc(title) {
+    return mzChannelWords(title).some(x => /^(hevc|h265|x265)$/.test(x));
+}
+
+// =========================================================================
 // نظام فحص وقياس سرعة الإنترنت المباشر للمشغل (Mizo In-Player Speed Test)
 // =========================================================================
 /*
@@ -7837,8 +8107,15 @@ window.MizoConnHealth = (function () {
             } catch (err) { }
         });
     }
+    /* الأفلام مع التنزيل المسبق (وضع الإنترنت الضعيف في البرنامج): السرعة الحقيقية من المحرك نفسه،
+       لأن الفيديو يقرا من القرص مش من النت (نفس ConnectionHealth.external في أندرويد) */
+    function raOn() {
+        const wm = window.MizoWatchMode;
+        return !!(st && !st.live && wm && wm.raMbps && wm.raMbps() > 0);
+    }
     function measureMbps(player, v) {
         if (!st.startedPerf) return -1;
+        if (raOn()) { st.approx = false; return window.MizoWatchMode.raMbps(); }
         hookHls(v);
         const hls = window.hlsInstance;
         if (hls && hls.media === v) {
@@ -7890,7 +8167,7 @@ window.MizoConnHealth = (function () {
         const t = v.currentTime;
         // نهاية المخزن لحساب نسبة الوصول
         const end = t + bufferedAhead(v);
-        const held = v.playbackRate === 0; // وضع النت الضعيف يجمّع احتياطي عمداً: مش تقطيع جديد
+        const held = v.playbackRate === 0; // وضع الإنترنت الضعيف يجمّع احتياطي عمداً: مش تقطيع جديد
         if (v.paused || v.ended) {
             // المشترك وقّف بنفسه أو انتهى الفيديو: مش تقطيع، ونسبة الوصول تبدا من جديد بعد الرجوع
             closeEp(now);
@@ -7936,6 +8213,18 @@ window.MizoConnHealth = (function () {
      * -2 جاري الفتح، -1 جاري القياس (أول 4 ثواني)، 0 ممتاز، 1 متوسط، 2 متذبذب، 3 ضعيف، 4 يقطّع الآن.
      */
     const OPENING = -2, MEASURING = -1, MEASURE_MS = 4000, RAISE_AFTER_MS = 8000;
+    /*
+     * السرعة تطلع وتهبط بزاف (الفرق بين قطعة وقطعة كبير مقارنة بالمتوسط): «متذبذب» حتى لو المتوسط
+     * يكفي. من قطع التحميل الفعلية في الأفلام (المباشر يوصل دفعات فالحساب هذا ما ينفعش له).
+     */
+    function unsteady() {
+        if (!st || st.live || raOn() || !st.frags || st.frags.length < 6) return false;
+        const sp = st.frags.filter(f => f.ms > 0).map(f => f.bytes * 8 / f.ms / 1000);
+        if (sp.length < 6) return false;
+        const mean = sp.reduce((a, b) => a + b, 0) / sp.length;
+        const sd = Math.sqrt(Math.max(0, sp.reduce((a, b) => a + b * b, 0) / sp.length - mean * mean));
+        return mean > 0 && sd / mean > 0.55;
+    }
     function sessionStalls(ms) {
         const from = Math.max(Date.now() - ms, st.sessionFrom);
         let n = 0;
@@ -7951,15 +8240,20 @@ window.MizoConnHealth = (function () {
         const recent = sessionStalls(120000);
         const last = sinceLastEnd(), justEnded = last < 5000 && now - last > st.sessionFrom;
         if (recent >= 3) return 3;
-        const buf = bufferedAhead(v);
+        const ra = raOn();
+        const buf = bufferedAhead(v) + (ra ? window.MizoWatchMode.raAheadSec() : 0);
         const r = arrivalRatio();
         // أبطأ من اللي يحتاجه المحتوى والاحتياطي ما يكفيش = بيقطّع قريب
         if (st.live && r >= 0 && r < 0.9 && buf < 8) return 3;
         // السرعة التقديرية (≈ من نمو المخزن) ما نحكموا بيها: الحكم وقتها من الاحتياطي والتقطيع بس.
         // التشغيل الأسرع (×1.5، ×2) يحتاج نت أكثر بنفس النسبة
-        const exact = !st.approx, need = st.need > 0 ? st.need * Math.max(1, v.playbackRate || 1) : -1;
-        if (!st.live && exact && buf < 15 && st.mbps > 0 && need > 0 && st.mbps < need) return 3;
+        const baseNeed = ra ? window.MizoWatchMode.raNeedMbps() : st.need;
+        const exact = !st.approx, need = baseNeed > 0 ? baseNeed * Math.max(1, v.playbackRate || 1) : -1;
+        // الكلمة توصف النت نفسه (طلب المالك 24/12/2026): أبطأ من اللي يحتاجه الفيلم = «ضعيف» حتى لو
+        // الاحتياطي الكبير (الوضع الضعيف) مخلّيه يمشي دون توقف
+        if (!st.live && exact && st.mbps > 0 && need > 0 && st.mbps < need) return 3;
         if (recent >= 1 || justEnded) return 2;
+        if (!st.live && unsteady() && buf < 60) return 2;
         // يمشي بلا تقطيع، لكن الفرق صغير: أي هبوط في النت يبان
         // «ممتاز» يحتاج دليل: احتياطي مريّح (الأفلام 8 ثواني فما فوق) والسرعة فوق الحاجة بمرة ونص،
         // أو المباشر يوصل بسرعة القناة (0.97 لأن HLS يوصل دفعات)
@@ -7972,7 +8266,7 @@ window.MizoConnHealth = (function () {
             return buf >= 8 ? 0 : 1;
         }
         if (!st.live && !v.paused && buf < 8) return 1;
-        if (!st.live && exact && buf < 30 && st.mbps > 0 && need > 0 && st.mbps < need * 1.5) return 1;
+        if (!st.live && exact && st.mbps > 0 && need > 0 && st.mbps < need * 1.5) return 1;
         return 0;
     }
     /* تسوء فوراً وتتحسن بس لما الدرجة الأحسن تثبت 8 ثواني (ما ترمشش بين كلمتين) */
@@ -7987,9 +8281,23 @@ window.MizoConnHealth = (function () {
         return st.shown;
     }
 
-    const LABELS = ['ممتاز', 'متوسط', 'متذبذب', 'ضعيف', 'يقطّع الآن'];
+    const LABELS = ['ممتاز', 'متوسط', 'متذبذب', 'ضعيف', 'يتقطع الآن'];
     const COLORS = ['#22c55e', '#a3e635', '#eab308', '#f97316', '#ef4444'];
     const num = (x) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
+
+    /** الرقم اللي يطلع جنب الحالة (ميجا)، أو -1 (نفس shownMbps في أندرويد). */
+    function shownMbps() {
+        if (st.live) {
+            const r = arrivalRatio();
+            // المباشر يوصل قد القناة بالضبط لما النت يكفي: نوروا قداش توصل (ما يتعداش اللي تحتاجه بالدفعات)
+            return r >= 0 && st.need > 0 ? Math.min(r * st.need, st.need * 1.05) : st.mbps;
+        }
+        return st.mbps;
+    }
+    /** قداش يحتاج المحتوى (ميجا)، أو -1. */
+    function neededNow() {
+        return raOn() ? window.MizoWatchMode.raNeedMbps() : st.need;
+    }
 
     function explain() {
         const p = st && st.player;
@@ -7999,10 +8307,23 @@ window.MizoConnHealth = (function () {
         if (old) { old.remove(); return; }
         const d = document.createElement('div');
         d.className = 'mz-conn-explain';
-        d.textContent = st.live
-            ? 'ℹ️ الرقم الأول: قداش توصل القناة في الثانية، والثاني: قداش تحتاج. في المباشر السيرفر يبعت قد ما تحتاج القناة بس، فالرقم ما يطلعش قد قياس السرعة في الرئيسية (هذاك يقيس أقصى سرعة نتك). لو الأول أقل من الثاني ويقطّع = نتك ما يكفيش القناة هذي.'
-            : 'ℹ️ الرقم هو سرعة تحميل الفيلم من السيرفر الآن. ممكن يطلع أقل من قياس السرعة في الرئيسية، لأن هذاك يقيس أقصى سرعة نتك مع سيرفر قريب، وهذا الطريق لسيرفر القنوات نفسه.';
-        d.style.cssText = 'position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:31;direction:rtl;'
+        // نفس connExplainText في أندرويد: الرقم شنو، والكلمة شنو معناها، بأرقام الفيلم/القناة الحالية
+        const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
+        const what = st.live ? 'القناة' : (info && info.type === 'series' ? 'الحلقة' : 'الفيلم');
+        const got = shownMbps(), need = neededNow();
+        let t = 'ℹ️  ';
+        if (got > 0) t += num(got) + ' ميجا = ' + (st.live ? 'السرعة التي تصل بها القناة الآن' : 'سرعة وصول ' + what + ' من السيرفر الآن');
+        else t += 'يظهر الرقم بعد ثوانٍ من بدء التشغيل';
+        if (need > 0) t += '، و' + what + (st.live ? ' تحتاج' : ' يحتاج') + ' حوالي ' + num(need) + ' ميجا';
+        t += '.\n• ممتاز: الإنترنت أسرع مما يحتاجه ' + what + ' بفرق مريح.'
+            + '\n• متوسط: يكفي، لكن الفرق صغير.'
+            + '\n• متذبذب: السرعة ترتفع وتنخفض، فقد يتوقف لحظات.'
+            + '\n• ضعيف: الإنترنت أبطأ مما يحتاجه ' + what + ' — فعّل وضع الإنترنت الضعيف من زر 📶.';
+        t += st.live
+            ? '\nفي البث المباشر يرسل السيرفر ما تحتاجه القناة فقط، لذا لا يبلغ الرقم نتيجة قياس السرعة في الرئيسية (فذلك يقيس أقصى سرعة لاتصالك).'
+            : '\nقياس السرعة في الرئيسية يقيس أقصى سرعة لاتصالك مع سيرفر قريب، لذا يكون رقمه عادةً أعلى.';
+        d.textContent = t;
+        d.style.cssText = 'white-space:pre-line;position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:31;direction:rtl;'
             + 'max-width:min(92%,760px);background:rgba(15,23,42,.94);color:#f1f5f9;border:1.5px solid rgba(255,255,255,.35);'
             + 'border-radius:18px;padding:10px 18px;font:inherit;font-size:15px;font-weight:700;line-height:1.7;'
             + 'box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer;text-align:start;';
@@ -8033,19 +8354,17 @@ window.MizoConnHealth = (function () {
             if (window.MizoStreamStats) window.MizoStreamStats.tick(st.played && !v.paused && !v.ended && !stallingNow(),
                 !!(window.MizoWatchMode && window.MizoWatchMode.isWeak()), !!window.mpegtsInstance, st.live ? r : -1);
         } catch (e) { }
-        // لسه يفتح أو يقيس: علامة رمادية بلا رقم
+        /*
+         * طلب المالك 24/12/2026 (نفس أندرويد): رقم واحد بالميجا وجنبه الحالة، بلا رقمين يلخبطوا.
+         * من أول ما يفتح «جاري قياس السرعة…»، وبعد ما الصورة تمشي مثلاً «● 4.2 ميجا · ممتاز».
+         */
         const opening = k < 0;
         const measured = st.startedAt && Date.now() - st.startedAt >= MEASURE_MS;
-        let sp = '';
-        if (opening || !measured) sp = '';
-        else if (st.live && r >= 0 && st.need > 0) {
-            sp = `يوصل <bdi>${num(Math.min(r, 1.5) * st.need)}</bdi> من <bdi>${num(st.need)} Mbps</bdi>`;
-        } else if (st.mbps > 0) {
-            sp = `<bdi>${st.approx ? '≈' : ''}${num(st.mbps)} Mbps</bdi>`;
-        }
+        const mb = shownMbps();
         const col = opening ? '#94a3b8' : COLORS[k];
-        const lab = k === OPENING ? 'جاري الفتح…' : k === MEASURING ? 'جاري القياس…' : LABELS[k];
-        const html = `<i style="color:${col}; font-size: 13px; text-shadow: 0 0 6px ${col};">●</i> ${lab}${sp ? ' · ' + sp : ''}`;
+        const lab = opening ? 'جاري قياس السرعة…' : LABELS[k];
+        const sp = !opening && measured && k !== 4 && mb > 0 ? `<bdi>${num(mb)}</bdi> ميجا · ` : '';
+        const html = `<i style="color:${col}; font-size: 13px; text-shadow: 0 0 6px ${col};">●</i> ${sp}${lab}`;
         if (html !== st.html) { el.innerHTML = html; st.html = html; }
         if (!el.onclick) {
             el.style.cursor = 'pointer';
@@ -8089,7 +8408,8 @@ window.MizoConnHealth = (function () {
 
     return {
         attach, detach, stallsWithin, stalledMsWithin, stallingNow, arrivalRatio,
-        isLive: () => !!(st && st.live)
+        isLive: () => !!(st && st.live),
+        neededMbps: () => (st && st.need > 0 ? st.need : -1)
     };
 })();
 
@@ -8262,13 +8582,70 @@ window.MizoWatchMode = (function () {
     // البث المتواصل (.ts) في الوضع الضعيف: الاحتياطي في الجهاز مش محدود بقائمة السيرفر، والتأخير عن
     // المباشر مش مهم في الوضع هذا (المهم القناة تمشي)، فالانتظار بعد التقطيع يكبر أسرع وأبعد
     const TS_REBUF_STEPS = [10, 25, 45, 60];
-    const TS_SLOW_ON = 30, TS_SLOW_OFF = 45; // تبطيء خفيف يبني الاحتياطي بلا وقفات لين 45 ثانية
+    const TS_SLOW_OFF = 45; // البث المتواصل بلا قياس: التبطيء يوقف لما الاحتياطي يوصل 45 ثانية
     const SWITCH_GAP_MS = 3000; // بين إغلاق الرابط القديم وفتح الجديد (اللوحة تسمح باتصال واحد)
-    const SLOW_SPEED = 0.93;
+    const SLOW_SPEED = 0.92;
     const SUGGEST_COOLDOWN_MIN = [0, 3, 6, 10];
     const AUTO_REVERT_MS = 10 * 60 * 1000;
-    let suggestCount = 0, suggestAt = 0, slowHintAt = 0;
+    /*
+     * الحساب الذكي (نفس أرقام أندرويد حرفياً): لما النت أبطأ من الفيلم/القناة، بدل وقفات صغيرة كل شوية
+     * نجمّعوا مرة وحدة قد ما يلزم باش الفرجة تطول (نص ساعة للأفلام، 20 دقيقة للمباشر)، بحد أقصى للانتظار
+     * (5 دقائق للأفلام، 3 للمباشر)، والعرض يبطأ شوية (0.92) يطوّل الاحتياطي. النت يتحسب أقل بـ 7% (هامش).
+     */
+    const PLAN = { playVod: 30 * 60, playLive: 20 * 60, waitVod: 300, waitLive: 180, safety: 0.93 };
+    // حد مخزن كروميوم للفيديو (MSE) في البث المتواصل: منه سقف الاحتياطي بالثواني
+    const TS_MEM_QUOTA = 150 * 1024 * 1024;
+    let suggestCount = 0, suggestAt = 0, slowHintAt = 0, lowNetDownloadHintAt = 0;
+    let lighterSwitchAt = 0, pendingChip = null;
+    const lighterRefused = new Set(); // قنوات رجّعها المشترك للأصلية بنفسه: ما نحوّلوهاش وحدنا مرة ثانية
     let st = null;
+    /*
+     * التنزيل المسبق على القرص (برنامج الكمبيوتر بس، electron/readahead.js): في الوضع الضعيف الفيلم
+     * يمر على خادم صغير داخل البرنامج يسحبه باتصال واحد بأقصى سرعة النت ويخزّنه، فيسبق المشاهدة بدقائق.
+     */
+    let raBase = null, raStats = null, raUsedUrl = null, raPolling = false, autoReverting = false;
+    // رقم كل فتح عبر التنزيل المسبق: أمر «سكّر» يوصل متأخر ما يسكّرش فتح أجدد منه
+    let raGen = 0;
+    try {
+        if (window.electronAPI && window.electronAPI.readAhead) {
+            window.electronAPI.readAhead('info').then((i) => { raBase = (i && i.base) || null; }).catch(() => { });
+        }
+    } catch (e) { }
+
+    /** رابط الفيلم/الحلقة اللي يفتحه المشغل: عبر التنزيل المسبق في الوضع الضعيف، وإلا الرابط نفسه. */
+    function vodSrc(url) {
+        if (weakNow && raBase && /^https?:\/\//i.test(String(url || ''))) {
+            raUsedUrl = url;
+            return raBase + encodeURIComponent(url) + '&g=' + (++raGen);
+        }
+        if (raUsedUrl) raRelease();
+        return url;
+    }
+    function raRelease() {
+        raUsedUrl = null;
+        raStats = null;
+        try { if (window.electronAPI && window.electronAPI.readAhead) window.electronAPI.readAhead('release', raGen); } catch (e) { }
+    }
+    function raProxied(v) {
+        if (!v || !raBase) return false;
+        return String(v.currentSrc || v.src || '').indexOf(raBase.split('?')[0]) === 0;
+    }
+    function raActive() {
+        if (!st || st.live || !raUsedUrl || !raStats || !raStats.active || !(raStats.netBps > 0)) return false;
+        return raProxied(videoOf(st.player));
+    }
+    function raPoll(v) {
+        if (!raUsedUrl || raPolling || !window.electronAPI || !window.electronAPI.readAhead) return;
+        raPolling = true;
+        try {
+            const d = v && v.duration;
+            if (isFinite(d) && d > 0) window.electronAPI.readAhead('duration', d);
+            window.electronAPI.readAhead('stats').then((x) => { raStats = x; }).catch(() => { }).then(() => { raPolling = false; });
+        } catch (e) { raPolling = false; }
+    }
+    function raMbps() { return raActive() ? raStats.netBps * 8 / 1e6 : -1; }
+    function raNeedMbps() { return raActive() && raStats.byteRate > 0 ? raStats.byteRate * 8 / 1e6 : -1; }
+    function raAheadSec() { return raActive() ? raStats.aheadSec || 0 : 0; }
     /*
      * الوضع الضعيف لهذي المشاهدة بس، ما يتحفظش: يرجع عادي لما المشترك يسكّر المشغل (تبديل القنوات
      * والحلقات داخله يحافظ عليه)، باش ما يبقاش طول عمره متأخر عن المباشر لأنه فعّله مرة في يوم النت
@@ -8286,6 +8663,8 @@ window.MizoWatchMode = (function () {
     /** المشترك سكّر المشغل: الجلسة الجاية تبدا بالوضع العادي. */
     function endSession() {
         if (weakNow) { release(); setSlow(false); }
+        raRelease();
+        pendingChip = null;
         weakNow = false; weakSince = 0; autoRevertDone = false; tsRefused = false;
         if (reopenTimer) { clearTimeout(reopenTimer); reopenTimer = null; }
         paintButton();
@@ -8299,7 +8678,7 @@ window.MizoWatchMode = (function () {
     function markTsRefused() {
         if (!weakNow || tsRefused) return;
         tsRefused = true;
-        console.warn('[WatchMode] السيرفر ما قبلش .ts، الوضع الضعيف يكمل بـ m3u8');
+        console.warn('[WatchMode] لم يقبل السيرفر صيغة .ts، فيستمر الوضع الضعيف بصيغة m3u8');
     }
 
     /** القناة الحالية تحتاج رابط ثاني (m3u8 ↔ ts): نسكّروا الحالي ونستنوا قبل ما نفتحوا الجديد. */
@@ -8334,11 +8713,41 @@ window.MizoWatchMode = (function () {
         weakSince = lastTroubleAt = on ? Date.now() : 0;
         paintButton();
         if (!on) { release(); setSlow(false); }
-        // الأفلام والحلقات ما فيهاش "مباشر": الفرق عندها انتظار أطول بعد التقطيع فقط
+        if (st) st.plan = newPlan();
         const live = !!(st && st.live);
-        const reopening = reopenLiveIfNeeded();
-        if (!silent) toast(on ? (live ? '📶 وضع النت الضعيف: نجمّعوا احتياطي كبير باش القناة تمشي بلا تقطيع (متأخرة شوية عن المباشر)' : '📶 وضع النت الضعيف: يستنى شوية أكثر بعد التقطيع، فيقطّع أقل') : 'رجعنا لوضع المشاهدة العادي');
-        else if (reopening) toast(on ? '📶 جاري تحويل القناة لوضع النت الضعيف...' : 'جاري الرجوع للوضع العادي...');
+        const reopening = live ? reopenLiveIfNeeded() : (autoReverting ? false : reopenVodIfNeeded());
+        if (!silent) toast(on ? (live ? '📶 وضع الإنترنت الضعيف: نجمع مخزونًا احتياطيًا كبيرًا لتعمل القناة دون تقطيع (متأخرة قليلًا عن البث المباشر)' : '📶 وضع الإنترنت الضعيف: يجمع مخزونًا احتياطيًا ويستمر دون توقف قدر الإمكان') : 'عدنا إلى وضع المشاهدة العادي');
+        else if (reopening && live) toast(on ? '📶 جاري تحويل القناة لوضع الإنترنت الضعيف...' : 'جاري الرجوع للوضع العادي...');
+    }
+
+    function newPlan() { return { ratio: -1, target: 0, wait: 0, play: 0, ahead: 0, remain: -1, frozen: false }; }
+
+    /*
+     * الفيلم/الحلقة لازم يتحول للتنزيل المسبق أو يرجع منه: نسكّروا الاتصال الحالي ونستنوا شوية (اللوحة
+     * تسمح باتصال واحد) ونفتحوا من نفس المكان (نفس reopenVodHere في أندرويد).
+     */
+    function reopenVodIfNeeded() {
+        if (!st || st.live || !raBase) return false;
+        const p = st.player;
+        const v = videoOf(p);
+        if (!v || !st.origUrl) return false;
+        const want = vodSrc(st.origUrl);
+        if (raProxied(v) === (want !== st.origUrl)) return false;
+        const t = v.currentTime || 0;
+        let type = 'video/mp4';
+        try { type = p.currentType() || type; } catch (e) { }
+        // عدّاد خاص (مش mizoPlayToken: تغييره يقطع إعادة الاتصال التلقائي لباقي المشاهدة)
+        const mine = st, gen = (st.reopenGen = (st.reopenGen || 0) + 1);
+        try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { }
+        setTimeout(() => {
+            if (st !== mine || mine.reopenGen !== gen || window.vjsPlayer !== p || (p.isDisposed && p.isDisposed())) return;
+            try {
+                p.src({ src: want, type: type });
+                p.one('loadedmetadata', () => { if (t > 1) p.currentTime(t); p.play().catch(() => { }); });
+            } catch (e) { }
+        }, SWITCH_GAP_MS / 2);
+        console.log('[WatchMode] vod reopen readAhead=' + (want !== st.origUrl) + ' at ' + Math.round(t));
+        return true;
     }
 
     /** إضافات hls.js للبث المباشر في الوضع الضعيف: نتفرج أبعد شوية عن آخر البث (تنطبق من فتح القناة). */
@@ -8394,6 +8803,7 @@ window.MizoWatchMode = (function () {
         if (!v || v.paused) return;
         const now = Date.now();
         st.holding = { resume: resume, need: resume ? resumeNeed() : (st.live ? START_NEED.live : START_NEED.vod), since: now, best: ahead(v), bestAt: now, rate: v.playbackRate || 1 };
+        if (resume) updatePlan(v); // الهدف يتثبّت من أول لحظة في الوقفة
         try { v.playbackRate = 0; } catch (e) { st.holding = null; return; }
         st.holdTimer = setInterval(check, 250);
         check();
@@ -8410,22 +8820,32 @@ window.MizoWatchMode = (function () {
         // المباشر عبر HLS: الاحتياطي ما يقدرش يتعدى طول قائمة المباشر، ولو آخر المخزن قرّب يطيح برا
         // القائمة نكملوا بما عندنا (الانتظار وقتها يجيب قفزة للمباشر بدل احتياطي)
         const w = st.live ? liveWindow(v) : null;
-        let need = h.need, edgeRisk = false;
+        // الحساب الذكي (بث متواصل أو فيلم مع تنزيل مسبق): الانتظار قد هدف الخطة، مش الدرجات
+        const pl = st.plan;
+        const planOn = !!(h.resume && !w && pl && pl.target > 0);
+        const ra = planOn && raActive();
+        const disk = ra ? raAheadSec() : 0;
+        let need = planOn ? pl.target : h.need, edgeRisk = false;
         if (w) {
             need = Math.min(need, Math.max(4, (w.edge - w.start) - 2 * w.target));
             edgeRisk = v.currentTime + a < w.start + w.target;
         }
-        if (a > h.best + 0.2) { h.best = a; h.bestAt = now; }
+        const have = a + disk;
+        if (have > h.best + 0.2) { h.best = have; h.bestAt = now; }
         const d = v.duration;
-        const nearEnd = isFinite(d) && d > 0 && d - v.currentTime <= need + 0.5;
+        const nearEnd = ra ? !!(raStats && raStats.complete) : (isFinite(d) && d > 0 && d - v.currentTime <= need + 0.5);
         // قطع HLS في المباشر توصل دفعات كل كم ثانية: ما نعتبروش "ما عادش يجي شي" إلا بعد 12 ثانية بلا نمو
-        const noMore = now - h.bestAt > (st.live ? 12000 : 4000) && a >= 1;
-        const tooLong = now - h.since > Math.max(30000, need * 2500);
-        if (a >= need || nearEnd || noMore || tooLong || edgeRisk || v.paused || v.seeking) {
+        // مع التنزيل المسبق الشغال ما نعتبروش «ما عادش يجي شي»: كروميوم يضيف للمخزن دفعات (قطعة كاملة)
+        const noMore = !(ra && raStats && raStats.netBps > 0) && now - h.bestAt > (planOn ? 30000 : st.live ? 12000 : 4000) && a >= 1;
+        const tooLong = now - h.since > (planOn ? Math.max(60000, (h.planWait0 || pl.wait) * 1600 + 30000) : Math.max(30000, need * 2500));
+        if (planOn && !h.planWait0) h.planWait0 = pl.wait;
+        // مع التنزيل المسبق: المخزن نفسه يكفي يبدا (2.5 ثانية) والباقي جاهز على القرص
+        const enough = ra ? (a >= Math.min(need, 2.5) && have >= need) : a >= need;
+        if (enough || nearEnd || noMore || tooLong || edgeRisk || v.paused || v.seeking) {
             release();
         } else {
             try { p.addClass('vjs-waiting'); } catch (e) { } // علامة التحميل تبقى ظاهرة أثناء الانتظار
-            if (h.resume) showNote(Math.min(99, Math.floor(a / need * 100)));
+            if (h.resume) showNote(noteText(have, need));
         }
     }
 
@@ -8441,7 +8861,29 @@ window.MizoWatchMode = (function () {
         try { st.player.removeClass('vjs-waiting'); } catch (e) { }
     }
 
-    function showNote(pct) {
+    /** الكلام تحت علامة التحميل: شنو يصير، قداش باقي، وقداش بنتفرجوا بعدها (نفس bufferNoteText في أندرويد). */
+    function noteText(have, need) {
+        const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
+        const what = st.live ? 'القناة' : (info && info.type === 'series' ? 'الحلقة' : 'الفيلم');
+        const pct = Math.max(0, Math.min(99, Math.floor(have / Math.max(0.001, need) * 100)));
+        const pl = st.plan;
+        if (pl && pl.target > 0 && pl.ratio >= 0) {
+            const rp = mzPct5(pl.ratio);
+            const h = health();
+            const stalls = h ? h.stallsWithin(Math.max(1, Date.now() - weakSince)) : 0;
+            const l1 = '⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو ' + mzArDuration(Math.ceil(pl.wait)) + ' · \u2066' + pct + '%\u2069';
+            const l2 = (stalls >= 2
+                ? 'نفد المخزون الاحتياطي السابق لأن الإنترنت أبطأ مما يحتاجه ' + what + ' (يصل \u2066' + rp + '%\u2069 مما ' + (st.live ? 'تحتاجه' : 'يحتاجه') + ')'
+                : 'يوفّر الإنترنت نحو \u2066' + rp + '%\u2069 مما ' + (st.live ? 'تحتاجه ' : 'يحتاجه ') + what)
+                + (pl.remain >= 0 && pl.play * SLOW_SPEED >= pl.remain - 5
+                    ? ' — بعدها يستمر حتى نهاية ' + what + ' دون توقف'
+                    : ' — بعدها تشاهد نحو ' + mzArMinutes(pl.play) + ' دون توقف');
+            return l1 + '\n' + l2;
+        }
+        return '⏳ انخفضت سرعة الإنترنت قليلًا · نجمع مخزونًا احتياطيًا صغيرًا (' + mzArDuration(Math.max(1, need)) + ') ثم نكمل · \u2066' + pct + '%\u2069';
+    }
+
+    function showNote(text) {
         const host = st && st.player.el();
         if (!host) return;
         let n = host.querySelector('.mz-hold-note');
@@ -8449,11 +8891,12 @@ window.MizoWatchMode = (function () {
             n = document.createElement('div');
             n.className = 'mz-hold-note';
             n.style.cssText = 'position:absolute;top:calc(50% + 56px);left:50%;transform:translateX(-50%);z-index:30;direction:rtl;'
-                + 'background:rgba(0,0,0,.65);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;'
-                + 'padding:7px 18px;font:inherit;font-size:15px;font-weight:800;white-space:nowrap;pointer-events:none;';
+                + 'background:rgba(0,0,0,.72);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:18px;'
+                + 'padding:8px 20px;font:inherit;font-size:15px;font-weight:800;line-height:1.7;text-align:center;'
+                + 'white-space:pre-line;max-width:min(92%,760px);width:max-content;pointer-events:none;';
             host.appendChild(n);
         }
-        n.textContent = '⏳ نجمّعوا احتياطي باش ما يقطّعش تاني · ⁦' + pct + '%⁩';
+        if (n.textContent !== text) n.textContent = text;
     }
 
     function hideNote() {
@@ -8473,6 +8916,60 @@ window.MizoWatchMode = (function () {
         st.settingRate = false;
     }
 
+    /**
+     * الحساب الذكي كل ثانية (نفس updatePlan في أندرويد): نسبة النت للمحتوى (r)، والاحتياطي الحالي، وقداش
+     * لازم يتجمع لو صار تقطيع. r أقل من 1 = كل ثانية فرجة تاكل من الاحتياطي. باش نتفرجوا H ثانية دون توقف
+     * نحتاجوا احتياطي H × (السرعة - r)، وجمعه ياخذ (المطلوب - الموجود) ÷ r.
+     */
+    function updatePlan(v) {
+        if (!st) return;
+        const pl = st.plan || (st.plan = newPlan());
+        const ts = !!(st.live && window.mpegtsInstance);
+        const ra = raActive();
+        if (!weakNow || (!ts && !ra)) { pl.ratio = -1; pl.target = 0; pl.frozen = false; return; }
+        let rawR, aheadS, capS, remainS = -1;
+        const buf = ahead(v);
+        if (ra) {
+            rawR = raStats.byteRate > 0 ? raStats.ratio : -1;
+            aheadS = buf + (raStats.aheadSec || 0);
+            capS = 3600;
+            if (isFinite(v.duration) && v.duration > 0) remainS = Math.max(0, v.duration - v.currentTime);
+        } else {
+            const h = health();
+            rawR = h ? h.arrivalRatio() : -1;
+            aheadS = buf;
+            const need = h && h.neededMbps ? h.neededMbps() : -1;
+            capS = 225;
+            if (need > 0) capS = Math.min(capS, TS_MEM_QUOTA / (need * 125000) * 0.85);
+        }
+        // تهدئة على حوالي 10 ثواني: قراءة وحدة غريبة ما تقلبش الحساب
+        if (rawR >= 0) pl.ratio = pl.ratio < 0 ? rawR : pl.ratio * 0.9 + rawR * 0.1;
+        pl.ahead = aheadS;
+        const r = pl.ratio;
+        if (r < 0 || r >= 1.02) { pl.target = 0; pl.frozen = false; return; }
+        const sp = SLOW_SPEED;
+        const d = Math.max(0.02, sp - r * PLAN.safety);
+        pl.remain = remainS;
+        const stalled = !!(st.holding && st.holding.resume);
+        if (stalled && pl.frozen && pl.target > 0) {
+            // طول الوقفة الهدف ثابت: لو يكبر مع الاحتياطي اللي يتجمع، الانتظار يتأخر وما يخلصش
+            pl.play = pl.target / d;
+            pl.wait = Math.max(0, (pl.target - aheadS) / Math.max(0.05, r));
+            return;
+        }
+        const freezeNow = stalled && !pl.frozen;
+        pl.frozen = stalled;
+        const playS = st.live ? PLAN.playLive : PLAN.playVod;
+        const waitS = st.live ? PLAN.waitLive : PLAN.waitVod;
+        let target = Math.min(playS * d, Math.min(aheadS + waitS * Math.max(0.05, r), capS));
+        if (remainS >= 0) target = Math.min(target, remainS * d / sp + 3);
+        target = Math.max(10, Math.min(target, capS));
+        pl.target = target;
+        pl.play = target / d;
+        pl.wait = Math.max(0, (target - aheadS) / Math.max(0.05, r));
+        if (freezeNow) console.log('[WatchMode] plan r=' + r.toFixed(2) + ' ahead=' + Math.round(aheadS) + 's target=' + Math.round(target) + 's wait=' + Math.round(pl.wait) + 's play=' + Math.round(pl.play) + 's');
+    }
+
     function manage() {
         if (!st) return;
         const p = st.player;
@@ -8480,8 +8977,24 @@ window.MizoWatchMode = (function () {
         const v = videoOf(p);
         if (!v) return;
         const weak = isWeak();
-        if (st.autoSlow && (!weak || !st.live)) setSlow(false);
-        if (weak && st.live && !st.holding && !v.paused && st.played) {
+        raPoll(v);
+        updatePlan(v);
+        const ra = raActive();
+        if (st.autoSlow && (!weak || (!st.live && !ra))) setSlow(false);
+        if (weak && (st.live && window.mpegtsInstance || ra) && !st.holding && !v.paused && st.played) {
+            /*
+             * البث المتواصل والأفلام مع التنزيل المسبق: النت أبطأ من المحتوى = العرض يبطأ شوية على طول
+             * (0.92 يغطي نقص 8% بلا أي وقفة، والأكبر منه يطوّل الفرجة بين الوقفات). يرجع عادي لما النت
+             * يلحق، أو الفيلم كله نزل على الجهاز.
+             */
+            const pr = st.plan ? st.plan.ratio : -1;
+            const done = ra && !!(raStats && raStats.complete);
+            if (!st.autoSlow) {
+                if (pr >= 0 && pr < 0.99 && !done && v.playbackRate === 1) setSlow(true);
+            } else if (pr >= 1.03 || done || (pr < 0 && ahead(v) >= TS_SLOW_OFF)) {
+                setSlow(false);
+            }
+        } else if (weak && st.live && !st.holding && !v.paused && st.played) {
             const h = health();
             const r = h ? h.arrivalRatio() : -1;
             const a = ahead(v);
@@ -8490,15 +9003,7 @@ window.MizoWatchMode = (function () {
             const w = liveWindow(v);
             const len = w ? w.edge - w.start : 0;
             const room = w ? v.currentTime - w.start : Infinity;
-            if (window.mpegtsInstance) {
-                // البث المتواصل: ما فيش قائمة تنمسح، فالتبطيء يبني احتياطي بهدوء لين 45 ثانية لما فيه مشكلة
-                const trouble = (r >= 0 && r < 0.97) || (h && h.stallsWithin(10 * 60000) >= 1);
-                if (!st.autoSlow) {
-                    if (trouble && a < TS_SLOW_ON && v.playbackRate === 1) setSlow(true);
-                } else if (a >= TS_SLOW_OFF) {
-                    setSlow(false);
-                }
-            } else if (!st.autoSlow) {
+            if (!st.autoSlow) {
                 if (r >= 0 && r < 0.97 && a < 15 && v.playbackRate === 1 && room > Math.max(16, len / 2)) setSlow(true);
             } else if ((r >= 1.03 && a >= 6) || a >= 20 || room < Math.max(12, len / 3)) {
                 setSlow(false);
@@ -8521,8 +9026,10 @@ window.MizoWatchMode = (function () {
         if (st.autoSlow || st.holding || (h && h.stallingNow())) lastTroubleAt = now;
         if (now - weakSince < AUTO_REVERT_MS || now - lastTroubleAt < AUTO_REVERT_MS) return;
         autoRevertDone = true;
-        setWeak(false, true);
-        chip('✅ النت استقر — رجعناك للوضع العادي. اضغط هنا لو تبي ترجع لوضع النت الضعيف',
+        // الفيلم يكمل من التنزيل المسبق اللي جاهز (بلا إعادة فتح ولا اتصال جديد)
+        autoReverting = true;
+        try { setWeak(false, true); } finally { autoReverting = false; }
+        chip('✅ استقر الإنترنت — أعدناك إلى الوضع العادي. اضغط هنا إن أردت العودة إلى وضع الإنترنت الضعيف',
             'linear-gradient(135deg,rgba(22,163,74,.95),rgba(22,101,52,.95))', 20000, () => setWeak(true, true));
     }
 
@@ -8559,18 +9066,79 @@ window.MizoWatchMode = (function () {
             if (bad && (suggestCount === 0 || now - suggestAt >= wait)) {
                 suggestCount++;
                 suggestAt = now;
-                chip('📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف', 'linear-gradient(135deg,rgba(14,165,233,.95),rgba(3,105,161,.95))', 20000, () => {
+                chip('📶  هل يتقطع البث؟ اضغط هنا لتفعيل وضع الإنترنت الضعيف', 'linear-gradient(135deg,rgba(14,165,233,.95),rgba(3,105,161,.95))', 20000, () => {
                     setWeak(true, true);
-                    toast('تم تفعيل وضع النت الضعيف لهذي المشاهدة — يرجع عادي وحده لما تسكّر المشغل', 'success');
+                    toast('تم تفعيل وضع الإنترنت الضعيف لهذه المشاهدة — يعود إلى الوضع العادي تلقائيًا عند إغلاق المشغل', 'success');
                 });
             }
-        } else if (st.live && now - slowHintAt >= 10 * 60000 && h.stallsWithin(5 * 60000) >= 3) {
-            const r = h.arrivalRatio();
-            if (r >= 0 && r < 0.95) {
-                slowHintAt = now;
-                chip('📶 نتك أبطأ من اللي تحتاجه القناة هذي — لو تقدر، جرّب نسخة أقل جودة منها (HD أو SD)', 'linear-gradient(135deg,rgba(217,119,6,.95),rgba(180,83,9,.95))', 20000, null);
+        } else if (st.live) {
+            /*
+             * النت أبطأ من القناة نفسها حتى بعد الوضع الضعيف: الحل الجذري نسخة أخف من نفس القناة (SD بدل HD)
+             * لو السيرفر فيه. نحوّلوا وحدنا (نفس تبديل القناة العادي) ونقولوها بزر يرجّع للأصلية (نفس أندرويد).
+             */
+            const r = st.plan && st.plan.ratio >= 0 ? st.plan.ratio : h.arrivalRatio();
+            const inWeak = weakSince ? now - weakSince : 0;
+            const slower = inWeak >= 45000 && r >= 0
+                && (r < 0.88 || (r < 0.97 && h.stallsWithin(Math.min(5 * 60000, inWeak)) >= 2));
+            if (!slower) return;
+            if (lighterSwitchAt && now - lighterSwitchAt < 3 * 60000) return;
+            const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
+            const curTitle = (info && info.name) || '';
+            const q = window.mizoQueue;
+            const idx = lighterRefused.has(mzChannelBase(curTitle)) ? -1 : lighterSibling();
+            if (idx >= 0 && q) {
+                const back = q.index, fromTitle = curTitle, it = q.items[idx];
+                lighterSwitchAt = now;
+                console.log('[WatchMode] lighter copy ' + fromTitle + ' -> ' + it.name + ' r=' + r.toFixed(2));
+                pendingChip = {
+                    text: '📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (' + it.name + ') لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية',
+                    onClick: () => {
+                        lighterRefused.add(mzChannelBase(fromTitle));
+                        const qq = window.mizoQueue;
+                        if (!qq || !qq.items[back]) return;
+                        qq.index = back;
+                        const b = qq.items[back];
+                        playStream(b.stream_id, 'live', 'm3u8', b.name, b.stream_icon);
+                    }
+                };
+                q.index = idx;
+                playStream(it.stream_id, 'live', 'm3u8', it.name, it.stream_icon);
+                if (typeof showTvLiveOsd === 'function') showTvLiveOsd(it.name, it.stream_icon);
+                return;
             }
+            if (slowHintAt && now - slowHintAt < 10 * 60000) return;
+            slowHintAt = now;
+            chip('📶  سرعة اتصالك نحو \u2066' + mzPct5(r) + '%\u2069 فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة',
+                'linear-gradient(135deg,rgba(245,158,11,.95),rgba(180,83,9,.95))', 20000, null);
+        } else if (raActive() && st.plan && st.plan.ratio >= 0 && st.plan.ratio < 0.5
+            && (!lowNetDownloadHintAt || now - lowNetDownloadHintAt > 30 * 60000)) {
+            // الفيلم أكبر من النت بزاف (أقل من النص): الصراحة أحسن، نقترحوا التنزيل
+            lowNetDownloadHintAt = now;
+            const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
+            const what = info && info.type === 'series' ? 'الحلقة' : 'الفيلم';
+            chip('📶  سرعة اتصالك نحو \u2066' + mzPct5(st.plan.ratio) + '%\u2069 فقط مما يحتاجه ' + what + '، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله',
+                'linear-gradient(135deg,rgba(245,158,11,.95),rgba(180,83,9,.95))', 20000, null);
         }
+    }
+
+    /** أقرب نسخة أقل جودة من القناة الحالية في نفس القائمة، أو -1 (نفس lighterSibling في أندرويد). */
+    function lighterSibling() {
+        const q = window.mizoQueue;
+        if (!q || q.kind !== 'live' || !q.items || q.index < 0 || q.index >= q.items.length) return -1;
+        const title = q.items[q.index].name || '';
+        const base = mzChannelBase(title);
+        if (base.length < 3) return -1;
+        const rank = mzChannelRank(title), curHevc = mzChannelHevc(title);
+        let best = -1, bestRank = -1;
+        for (let i = 0; i < q.items.length; i++) {
+            if (i === q.index) continue;
+            const t = q.items[i].name;
+            if (!t || mzChannelBase(t) !== base) continue;
+            if (mzChannelHevc(t) && !curHevc) continue; // HEVC ما يشتغلش على كل الأجهزة
+            const k = mzChannelRank(t);
+            if (k < rank && k > bestRank) { best = i; bestRank = k; }
+        }
+        return best;
     }
 
     function detach() {
@@ -8585,7 +9153,13 @@ window.MizoWatchMode = (function () {
     function attach(player, url, live) {
         detach();
         if (!player || /^(file|blob):/i.test(String(url || ''))) return;
-        const mine = st = { player: player, live: !!live, holding: null, holdTimer: null, tick: null, played: false, lastSeek: Date.now(), autoSlow: false, settingRate: false };
+        const mine = st = { player: player, live: !!live, holding: null, holdTimer: null, tick: null, played: false, lastSeek: Date.now(), autoSlow: false, settingRate: false, origUrl: url, plan: newPlan() };
+        // رسالة تحويل النسخة الأخف: تطلع على المشغل الجديد (القديم انمسح مع التحويل)
+        if (pendingChip && live) {
+            const pc = pendingChip;
+            pendingChip = null;
+            setTimeout(() => { if (st === mine) chip(pc.text, 'linear-gradient(135deg,rgba(14,165,233,.95),rgba(3,105,161,.95))', 20000, pc.onClick); }, 1500);
+        }
         const on = (ev, fn) => player.on(ev, () => { if (st === mine) fn(); });
         on('seeking', () => { mine.lastSeek = Date.now(); release(); });
         on('loadstart', () => { mine.played = false; mine.lastSeek = Date.now(); release(); setSlow(false); });
@@ -8624,14 +9198,20 @@ window.MizoWatchMode = (function () {
     function paintButton() {
         const weak = isWeak();
         document.querySelectorAll('.mz-watch-btn').forEach((b) => {
-            b.title = weak ? 'وضع المشاهدة: نت ضعيف لهذي المشاهدة (اضغط للرجوع للعادي)' : 'وضع المشاهدة: عادي (اضغط لوضع النت الضعيف لهذي المشاهدة)';
+            b.title = weak ? 'وضع المشاهدة: إنترنت ضعيف لهذه المشاهدة (اضغط للعودة إلى العادي)' : 'وضع المشاهدة: عادي (اضغط لتفعيل وضع الإنترنت الضعيف لهذه المشاهدة)';
             b.classList.toggle('active', weak);
             const t = b.querySelector('.mz-watch-label');
             if (t) t.textContent = weak ? ' نت ضعيف' : '';
         });
     }
 
-    return { isWeak: isWeak, setWeak: setWeak, endSession: endSession, hlsOverrides: hlsOverrides, attach: attach, detach: detach, installButton: installButton, useTs: useTs, markTsRefused: markTsRefused };
+    return {
+        isWeak: isWeak, setWeak: setWeak, endSession: endSession, hlsOverrides: hlsOverrides, attach: attach, detach: detach,
+        installButton: installButton, useTs: useTs, markTsRefused: markTsRefused,
+        vodSrc: vodSrc, raStop: () => { if (raUsedUrl) raRelease(); }, raMbps: raMbps, raNeedMbps: raNeedMbps, raAheadSec: raAheadSec,
+        // للتشخيص من أدوات المطور بس (بلا أي بيانات شخصية)
+        debugState: () => ({ ra: raStats, plan: st && st.plan, holding: !!(st && st.holding) })
+    };
 })();
 
 // =========================================================================
@@ -8695,7 +9275,7 @@ window.MizoPip = (function () {
             v.addEventListener('leavepictureinpicture', onLeave, { once: true });
             try { if (window.electronAPI && window.electronAPI.minimizeWindow) setTimeout(() => window.electronAPI.minimizeWindow(), 350); } catch (err) { }
         } catch (e) {
-            if (typeof showToast === 'function') showToast('ما قدرناش نصغّروا الفيديو هنا — جرّب بعد ما يبدا التشغيل', 'info');
+            if (typeof showToast === 'function') showToast('تعذّر تصغير الفيديو هنا — جرّب بعد بدء التشغيل', 'info');
         }
     }
 
@@ -8706,8 +9286,8 @@ window.MizoPip = (function () {
         b.type = 'button';
         b.className = 'vjs-control mz-pip-btn';
         b.style.order = 9;
-        b.title = 'تصغير الفيديو لنافذة عائمة (تقدر تستعمل برامج ثانية وهو شغال)';
-        b.setAttribute('aria-label', 'تصغير الفيديو لنافذة عائمة');
+        b.title = 'تصغير الفيديو إلى نافذة عائمة (يمكنك استخدام برامج أخرى أثناء تشغيله)';
+        b.setAttribute('aria-label', 'تصغير الفيديو إلى نافذة عائمة');
         b.innerHTML = ICON;
         b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); toggle(); };
         bar.appendChild(b);
@@ -9578,13 +10158,13 @@ window.MizoMoments = (function () {
             e.stopPropagation();
             let pos = 0;
             try { pos = player.currentTime() || 0; } catch (err) { }
-            if (pos < 1) { toast(t('شغّل الفيديو أولاً باش تحفظ اللحظة', 'Start the video first to save a moment')); return; }
+            if (pos < 1) { toast(t('شغّل الفيديو أولًا لتحفظ اللحظة', 'Start the video first to save a moment')); return; }
             let wasPlaying = false;
             try { wasPlaying = !player.paused(); player.pause(); } catch (err) { }
             askNote(playerEl, pos, (note) => {
                 if (note !== null) {
                     const saved = add(info, pos, note);
-                    if (saved) toast(t('⭐ انحفظت في لحظاتي — الدقيقة ', '⭐ Saved to My moments — ') + clock(pos));
+                    if (saved) toast(t('⭐ حُفظت في لحظاتي — الدقيقة ', '⭐ Saved to My moments — ') + clock(pos));
                 }
                 if (wasPlaying) { try { player.play(); } catch (err) { } }
                 try { btn.focus(); } catch (err) { }
@@ -9600,9 +10180,9 @@ window.MizoMoments = (function () {
         box.className = 'mzmo-ask';
         box.setAttribute('dir', en() ? 'ltr' : 'rtl');
         box.innerHTML = '<div class="mzmo-ask-card" role="dialog" aria-modal="true">' +
-            '<div class="mzmo-ask-t">⭐ ' + esc(t('احفظ هذي اللحظة', 'Save this moment')) + '</div>' +
+            '<div class="mzmo-ask-t">⭐ ' + esc(t('احفظ هذه اللحظة', 'Save this moment')) + '</div>' +
             '<div class="mzmo-ask-s">' + esc(t('الدقيقة', 'At')) + ' <b dir="ltr">' + clock(pos) + '</b></div>' +
-            '<input type="text" class="mzmo-ask-in" maxlength="80" placeholder="' + esc(t('ملاحظة (اختياري) — مثلاً: المشهد اللي عجبني', 'Note (optional) — e.g. my favourite scene')) + '">' +
+            '<input type="text" class="mzmo-ask-in" maxlength="80" placeholder="' + esc(t('ملاحظة (اختياري) — مثلًا: المشهد الذي أعجبني', 'Note (optional) — e.g. my favourite scene')) + '">' +
             '<div class="mzmo-ask-row"><button type="button" class="mzmo-btn mzmo-save">' + esc(t('حفظ', 'Save')) + '</button>' +
             '<button type="button" class="mzmo-btn mzmo-cancel">' + esc(t('إلغاء', 'Cancel')) + '</button></div></div>';
         playerEl.appendChild(box);
@@ -9641,12 +10221,12 @@ window.MizoMoments = (function () {
             '<span class="mzmo-go">▶</span></button>' +
             '<button type="button" class="mzmo-del" data-del="' + esc(m.id) + '" title="' + esc(t('حذف', 'Delete')) + '" aria-label="' + esc(t('حذف', 'Delete')) + '">🗑</button>' +
             '</div>').join('') :
-            '<div class="mzmo-empty">' + esc(t('ما عندكش لحظات محفوظة. وأنت تتفرج على فيلم أو حلقة اضغط ⭐ فوق في المشغل، وترجعلها من هنا بضغطة.', 'No saved moments yet. While watching a movie or episode, press ⭐ at the top of the player and come back to it here with one tap.')) + '</div>';
+            '<div class="mzmo-empty">' + esc(t('لا توجد لحظات محفوظة. أثناء مشاهدة فيلم أو حلقة اضغط ⭐ أعلى المشغل، ثم عُد إليها من هنا بضغطة واحدة.', 'No saved moments yet. While watching a movie or episode, press ⭐ at the top of the player and come back to it here with one tap.')) + '</div>';
         return '<div class="mzfb-backdrop"></div>' +
             '<div class="mzfb-card mzmo-card" role="dialog" aria-modal="true" dir="' + (en() ? 'ltr' : 'rtl') + '">' +
             '<div class="mzfb-head"><span class="mzfb-head-ico mzmo-head-ico">⭐</span>' +
             '<div class="mzfb-head-txt"><div class="mzfb-title">' + esc(t('لحظاتي', 'My moments')) + '</div>' +
-            '<div class="mzfb-sub">' + esc(t('المشاهد اللي حفظتها — اضغط على أي وحدة وترجع لنفس الثانية', 'Scenes you saved — tap one to jump back to the exact second')) + '</div></div>' +
+            '<div class="mzfb-sub">' + esc(t('المشاهد التي حفظتها — اضغط على أي منها لتعود إلى الثانية نفسها', 'Scenes you saved — tap one to jump back to the exact second')) + '</div></div>' +
             '<button type="button" class="mzfb-x" data-act="close" aria-label="' + esc(t('إغلاق', 'Close')) + '">✕</button></div>' +
             '<div class="mzfb-body"><div class="mzmo-list">' + items + '</div></div></div>';
     }
@@ -9711,7 +10291,7 @@ window.MizoFeedback = (function () {
             key: 'bug', icon: '🐞', ar: 'مشكلة واجهتني', en: 'I had a problem',
             subAr: 'شيء لا يعمل كما يجب', subEn: "Something isn't working right",
             area: { ar: 'أين حدثت المشكلة؟', en: 'Where did it happen?', opts: [['البث المباشر', 'Live TV'], ['الأفلام', 'Movies'], ['المسلسلات', 'Series'], ['التحميلات', 'Downloads'], ['تسجيل الدخول', 'Login'], ['المشغل عموماً', 'The player in general']] },
-            issues: { ar: 'ماذا حدث؟ (اختر ما ينطبق)', en: 'What happened? (pick all that apply)', opts: [['التشغيل يتقطع', 'Playback stutters'], ['لا يشتغل نهائياً', "Doesn't play at all"], ['صورة بدون صوت', 'Picture, no sound'], ['صوت بدون صورة', 'Sound, no picture'], ['الترجمة لا تظهر', 'Subtitles missing'], ['بطء في فتح الصفحات', 'Pages load slowly'], ['البرنامج يغلق وحده', 'App closes by itself'], ['البحث لا يجد شيئاً', 'Search finds nothing'], ['شيء آخر', 'Something else']] },
+            issues: { ar: 'ماذا حدث؟ (اختر ما ينطبق)', en: 'What happened? (pick all that apply)', opts: [['التشغيل يتقطع', 'Playback stutters'], ['لا يعمل نهائيًا', "Doesn't play at all"], ['صورة بدون صوت', 'Picture, no sound'], ['صوت بدون صورة', 'Sound, no picture'], ['الترجمة لا تظهر', 'Subtitles missing'], ['بطء في فتح الصفحات', 'Pages load slowly'], ['البرنامج يغلق وحده', 'App closes by itself'], ['البحث لا يجد شيئاً', 'Search finds nothing'], ['شيء آخر', 'Something else']] },
             when: true, diag: true,
             phAr: 'اشرح لنا ماذا حدث بالضبط… مثال: عند فتح قناة beIN 1 تتوقف الصورة بعد دقيقة',
             phEn: 'Tell us exactly what happened… e.g. beIN 1 freezes after a minute'
@@ -9819,7 +10399,7 @@ window.MizoFeedback = (function () {
             '<div class="mzfb-card" role="dialog" aria-modal="true" dir="' + (en() ? 'ltr' : 'rtl') + '">' +
             '<div class="mzfb-head"><span class="mzfb-head-ico">' + ICON + '</span>' +
             '<div class="mzfb-head-txt"><div class="mzfb-title">' + esc(t('رأيك يهمنا', 'We value your opinion')) + '</div>' +
-            '<div class="mzfb-sub">' + esc(t('ساعدنا نطوّر مشغل الميزو — كل رسالة تصل للإدارة مباشرة', 'Help us improve the ALmEz0 player — every message reaches the team directly')) + '</div></div>' +
+            '<div class="mzfb-sub">' + esc(t('ساعدنا على تطوير مشغل الميزو — كل رسالة تصل إلى الإدارة مباشرة', 'Help us improve the ALmEz0 player — every message reaches the team directly')) + '</div></div>' +
             '<button type="button" class="mzfb-x" data-act="close" aria-label="' + esc(t('إغلاق', 'Close')) + '">✕</button></div>' +
             '<div class="mzfb-body">' + body + '</div></div>';
     }
@@ -9859,9 +10439,9 @@ window.MizoFeedback = (function () {
             h += '<div class="mzfb-mine-empty">' + esc(t('جاري جلب طلباتك…', 'Loading your requests…')) + '</div>';
         } else if (view.error) {
             h += '<div class="mzfb-err" style="display:block">' + esc(view.error) + '</div>' +
-                '<button type="button" class="mzfb-send" data-act="mine">' + esc(t('حاول مرة ثانية', 'Try again')) + '</button>';
+                '<button type="button" class="mzfb-send" data-act="mine">' + esc(t('حاول مرة أخرى', 'Try again')) + '</button>';
         } else if (!view.items.length) {
-            h += '<div class="mzfb-mine-empty">' + esc(t('ما عندكش طلبات لحد الآن. أي رسالة تبعتها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.', "You have no requests yet. Anything you send from \"Your feedback\" shows up here with the team's reply.")) + '</div>';
+            h += '<div class="mzfb-mine-empty">' + esc(t('لا توجد لديك طلبات حتى الآن. أي رسالة ترسلها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.', "You have no requests yet. Anything you send from \"Your feedback\" shows up here with the team's reply.")) + '</div>';
         } else {
             h += '<div class="mzfb-mine-list">' + view.items.map((it) => {
                 const stx = MINE_STATUS[it.status] || MINE_STATUS.new;
@@ -9876,7 +10456,7 @@ window.MizoFeedback = (function () {
                     (it.summary ? '<div class="mzfb-mine-sum">' + esc(it.summary) + '</div>' : '') +
                     '<div class="mzfb-mine-date">' + esc(mineDate(it.createdAt)) + '</div>' +
                     (replies || (it.status === 'new' || it.status === 'progress'
-                        ? '<div class="mzfb-mine-wait">' + esc(t('لما ترد الإدارة يوصلك إشعار ويظهر الرد هنا.', "When the team replies you'll get a notification and see it here.")) + '</div>' : '')) +
+                        ? '<div class="mzfb-mine-wait">' + esc(t('عندما ترد الإدارة يصلك إشعار ويظهر الرد هنا.', "When the team replies you'll get a notification and see it here.")) + '</div>' : '')) +
                     '</div>';
             }).join('') + '</div>';
         }
@@ -9890,7 +10470,7 @@ window.MizoFeedback = (function () {
         st.mine = true;
         const user = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
         if (!user) {
-            return paint(renderMine({ items: [], error: t('سجّل الدخول بحسابك في الموقع باش تشوف طلباتك وردود الإدارة.', 'Sign in to your site account to see your requests and replies.') }), '.mzfb-back');
+            return paint(renderMine({ items: [], error: t('سجّل الدخول بحسابك في الموقع لتشاهد طلباتك وردود الإدارة.', 'Sign in to your site account to see your requests and replies.') }), '.mzfb-back');
         }
         if (typeof functions === 'undefined' || !functions) {
             return paint(renderMine({ items: [], error: t('تعذّر الاتصال، تحقق من الإنترنت', 'Connection failed, check your internet') }), '.mzfb-send');
@@ -9933,7 +10513,7 @@ window.MizoFeedback = (function () {
             '<div class="mzfb-count" aria-hidden="true">\u20660 / 1500\u2069</div>');
         h += '<label class="mzfb-check"><input type="checkbox" id="mzfbContact"> <span>' + esc(t('أريد أن يتواصل معي فريق الدعم', 'I want the support team to contact me')) + '</span></label>';
         if (c.diag) {
-            h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع', 'Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
+            h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع', 'Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
         }
         h += '<div class="mzfb-err" id="mzfbErr"></div>' +
             '<button type="button" class="mzfb-send" data-act="send"><span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤') + '</button>';

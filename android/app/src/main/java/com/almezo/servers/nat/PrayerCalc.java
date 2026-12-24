@@ -25,7 +25,7 @@ final class PrayerCalc {
     static final long NONE = Long.MIN_VALUE;
     static final int[] ADHAN = {0, 2, 3, 4, 5};
 
-    /** f/i = زاوية الفجر/العشاء، im = العشاء بعد المغرب بالدقايق (ram في رمضان)، o = دقايق تعديل [فجر، شروق، ظهر، عصر، مغرب، عشاء]، h = عصر حنفي */
+    /** f/i = زاوية الفجر/العشاء، im = العشاء بعد المغرب بالدقائق (ram في رمضان)، o = دقائق تعديل [فجر، شروق، ظهر، عصر، مغرب، عشاء]، h = عصر حنفي */
     static final class Method {
         final String ar, en;
         final double f, i;

@@ -128,6 +128,14 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- بطاقة من صفوف الميزو في شاشة التلفزيون الرئيسية (nat.TvHome): الشاشة هي اللي تفتحها، فلازم exported -->
+        <activity
+            android:name=".nat.TvRowOpenActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- «ثيم من صورتك»: شاشة شفافة تفتح منتقي الصور وترجّع الصورة (nat.PhotoPick) -->
         <activity
             android:name=".nat.PhotoPick"
@@ -207,6 +215,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- أندرويد 12+: تحديثات البرنامج لنفسه بلا نافذة تأكيد حين يسمح النظام (إذن عادي لا يُطلب من العميل) -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- صفوف الميزو في شاشة التلفزيون الرئيسية (nat.TvHome): كتابة قنوات البرنامج نفسه بس، بلا سؤال للعميل -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />

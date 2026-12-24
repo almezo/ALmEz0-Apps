@@ -122,7 +122,7 @@ final class PhotoTheme {
                     .put("id", PREFIX + System.currentTimeMillis())
                     .put("group", "mine")
                     .put("name", "صورتي " + n).put("en", "My photo " + n)
-                    .put("note", "ثيم من صورتك، محفوظ في جهازك بس").put("noteEn", "Made from your photo, kept on this device only")
+                    .put("note", "ثيم من صورتك، محفوظ في جهازك فقط").put("noteEn", "Made from your photo, kept on this device only")
                     .put("accent", hex(accent))
                     .put("colors", new JSONArray().put(hex(accent)).put("#1b2230").put(hex(accent)))
                     .put("full", new JSONArray().put(put(store, crop(src, bg, BG_W, BG_H, 0, 0f), made)))
@@ -185,7 +185,7 @@ final class PhotoTheme {
     }
 
     /**
-     * يبدّل صورة بطاقة وحدة (0 مباشر، 1 أفلام، 2 مسلسلات) بصورة ثانية، ويرجّع الثيم بعد التعديل.
+     * يغيّر صورة بطاقة وحدة (0 مباشر، 1 أفلام، 2 مسلسلات) بصورة ثانية، ويرجّع الثيم بعد التعديل.
      * ثيم محفوظ يتحفظ بالتعديل، والمسودّة تبقى مسودّة.
      */
     static JSONObject replaceCard(Context c, JSONObject t, int card, Uri uri, boolean current) throws Exception {

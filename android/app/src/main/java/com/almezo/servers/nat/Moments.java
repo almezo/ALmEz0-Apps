@@ -182,13 +182,13 @@ public final class Moments {
         card.setBackground(rounded(a, 18, 0xF5141B2B, 0x80FBBF24, 1.5f));
         card.setLayoutDirection(en ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
 
-        card.addView(text(a, "⭐ " + (en ? "Save this moment" : "احفظ هذي اللحظة"), 19, C_TEXT, true));
+        card.addView(text(a, "⭐ " + (en ? "Save this moment" : "احفظ هذه اللحظة"), 19, C_TEXT, true));
         TextView at = text(a, (en ? "At " : "الدقيقة ") + clock(posMs), 15, C_GOLD_LT, true);
         at.setPadding(0, dp(a, 6), 0, 0);
         card.addView(at);
 
         final EditText note = new EditText(a);
-        note.setHint(en ? "Note (optional) — e.g. my favourite scene" : "ملاحظة (اختياري) — مثلاً: المشهد اللي عجبني");
+        note.setHint(en ? "Note (optional) — e.g. my favourite scene" : "ملاحظة (اختياري) — مثلًا: المشهد الذي أعجبني");
         note.setHintTextColor(0xFF64748B);
         note.setTextColor(0xFFFFFFFF);
         note.setTextSize(15);
@@ -282,7 +282,7 @@ public final class Moments {
         ht.setPadding(dp(a, 12), 0, dp(a, 12), 0);
         ht.addView(text(a, en ? "My moments" : "لحظاتي", 20, C_TEXT, true));
         TextView sub = text(a, en ? "Scenes you saved — tap one to jump back to the exact second"
-                : "المشاهد اللي حفظتها — اضغط على أي وحدة وترجع لنفس الثانية", 12.5f, 0xFFCBD5E1, false);
+                : "المشاهد التي حفظتها — اضغط على أي منها لتعود إلى الثانية نفسها", 12.5f, 0xFFCBD5E1, false);
         ht.addView(sub);
         head.addView(ht, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final TextView close = text(a, "✕", 16, 0xFFE2E8F0, true);
@@ -311,7 +311,7 @@ public final class Moments {
             List<Item> l = list(a);
             if (l.isEmpty()) {
                 TextView e = text(a, en ? "No saved moments yet. While watching a movie or episode, press ⭐ at the top of the player and come back to it here with one tap."
-                        : "ما عندكش لحظات محفوظة. وأنت تتفرج على فيلم أو حلقة اضغط ⭐ فوق في المشغل، وترجعلها من هنا بضغطة.", 14, 0xFFCBD5E1, false);
+                        : "لا توجد لحظات محفوظة. أثناء مشاهدة فيلم أو حلقة اضغط ⭐ أعلى المشغل، ثم عُد إليها من هنا بضغطة واحدة.", 14, 0xFFCBD5E1, false);
                 e.setGravity(Gravity.CENTER);
                 e.setLineSpacing(0, 1.3f);
                 e.setPadding(dp(a, 10), dp(a, 26), dp(a, 10), dp(a, 26));

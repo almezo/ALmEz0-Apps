@@ -12,6 +12,7 @@ public class BroadcastJobService extends JobService {
             BroadcastNotifier.checkNow(getApplicationContext());
             ExpiryReminder.checkNow(getApplicationContext()); // تذكير يومي بتجديد الاشتراك المنتهي
             MatchReminder.checkDue(getApplicationContext()); // احتياط "ذكّرني" لو مُسح المنبّه (إعادة تشغيل الجهاز)
+            TvHome.background(getApplicationContext()); // صفوف شاشة التلفزيون: مباريات اليوم مش البارح، وحساب منتهي = تنمسح
             jobFinished(params, false);
         }, "broadcast-job").start();
         return true;

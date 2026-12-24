@@ -249,7 +249,7 @@ final class ThemeGallery {
         credits.setText(tr("مصادر الصور","Photo credits"));credits.setOnClickListener(v->credits());
         use.setOnClickListener(v->install());
         edit=d.findViewById(R.id.lib_edit);remove=d.findViewById(R.id.lib_delete);
-        edit.setText(tr("بدّل صورة بطاقة","Change a card photo"));edit.setOnClickListener(v->editCard());
+        edit.setText(tr("غيّر صورة بطاقة","Change a card photo"));edit.setOnClickListener(v->editCard());
         remove.setOnClickListener(v->deleteMine());
         reloadMine();
         star.setOnClickListener(v->{prefs.edit().putBoolean("star."+id(sel),!starred(sel)).apply();info();});
@@ -344,7 +344,7 @@ final class ThemeGallery {
             boolean on=group.equals(v.getTag());
             v.setBackgroundResource(on?R.drawable.nat_tab_on:R.drawable.nat_tab);
         }
-        status.setText(shown.isEmpty()?tr("ما اخترتش ثيمات مفضلة لتوا","No favorites yet"):"");
+        status.setText(shown.isEmpty()?tr("لم تختر ثيمات مفضلة بعد","No favorites yet"):"");
     }
     private void info(){
         name.setText(title(sel));
@@ -352,9 +352,9 @@ final class ThemeGallery {
         edit.setVisibility(own?View.VISIBLE:View.GONE);remove.setVisibility(own?View.VISIBLE:View.GONE);
         remove.setText(confirmDelete?tr("اضغط مرة ثانية للحذف","Press again to delete"):tr("احذف","Delete"));
         if(isAdd(sel)){
-            note.setText(tr("اختار صورة من جهازك (نادي، عيلة، منظر…) ونبنيو منها الخلفية والبطاقات والألوان. الصورة تقعد في جهازك بس.",
+            note.setText(tr("اختر صورة من جهازك (نادٍ، عائلة، منظر…) وسنصنع منها الخلفية والبطاقات والألوان. تبقى الصورة في جهازك فقط.",
                     "Pick a photo from your device (a club, family, a view…). We build the background, cards and colors from it. It stays on this device only."));
-            use.setText(tr("اختار صورة","Pick a photo"));
+            use.setText(tr("اختر صورة","Pick a photo"));
             star.setVisibility(View.GONE);
             return;
         }
@@ -423,7 +423,7 @@ final class ThemeGallery {
             a.runOnUiThread(()->{
                 busy=false;rail.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
                 if(!alive())return;
-                if(!done){info();status.setText(tr("ما نزلش الثيم. شوف النت وعاود. ثيمك الحالي زي ما هو.","Download failed. Check your connection. Your theme is unchanged."));return;}
+                if(!done){info();status.setText(tr("لم يُنزَّل الثيم. تحقق من الإنترنت وأعد المحاولة. ثيمك الحالي كما هو.","Download failed. Check your connection. Your theme is unchanged."));return;}
                 try{
                     prefs.edit().putString("active",t==null?new JSONObject().put("id",MODERN_ID).toString():new JSONObject(t.toString()).put("small",lite).toString()).apply();
                 }catch(JSONException ignored){}
@@ -434,7 +434,7 @@ final class ThemeGallery {
     // ------------------------------------------------------------ ثيم من صورة العميل
     private void pickNew(){
         if(!PhotoPick.available(a)){
-            status.setText(tr("جهازك ما فيهوش برنامج لاختيار الصور. جرّب من التلفون أو الكمبيوتر.","No photo picker on this device. Try from a phone or PC."));
+            status.setText(tr("لا يوجد في جهازك برنامج لاختيار الصور. جرّب من الهاتف أو الكمبيوتر.","No photo picker on this device. Try from a phone or PC."));
             return;
         }
         PhotoPick.open(a,uri->{
@@ -444,8 +444,8 @@ final class ThemeGallery {
             PhotoTheme.FILES.execute(()->{
                 JSONObject made=null;String err=null;
                 try{made=PhotoTheme.create(a,uri);}
-                catch(IllegalStateException e){err=tr("عندك 3 ثيمات من صورك. احذف وحدة باش تزيد.","You already have 3 photo themes. Delete one first.");}
-                catch(Throwable e){err=tr("ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.","Couldn't read this photo. Try another one.");}
+                catch(IllegalStateException e){err=tr("لديك 3 ثيمات من صورك. احذف واحدًا لتضيف غيره.","You already have 3 photo themes. Delete one first.");}
+                catch(Throwable e){err=tr("تعذّرت قراءة هذه الصورة. جرّب صورة أخرى.","Couldn't read this photo. Try another one.");}
                 finally{deletePick(uri);}
                 JSONObject t=made;String msg=err;
                 a.runOnUiThread(()->{
@@ -457,7 +457,7 @@ final class ThemeGallery {
                     if(old!=null)PhotoTheme.discard(a,old); // معاينة قبلها ما اعتمدهاش
                     reloadMine();
                     picked=false;render();select(firstMine(t));
-                    status.setText(tr("جاهز! هذي معاينة ثيمك. اضغط «استعمل الثيم» لو عجبك.","Ready! This is a preview. Press «Use theme» if you like it."));
+                    status.setText(tr("جاهز! هذه معاينة ثيمك. اضغط «استعمل الثيم» إن أعجبك.","Ready! This is a preview. Press «Use theme» if you like it."));
                     int at=shown.indexOf(sel);if(at>=0)rail.scrollToPosition(at);
                     use.requestFocus();
                 });
@@ -479,9 +479,9 @@ final class ThemeGallery {
         JSONObject t=sel;
         if(!PhotoTheme.mine(t)||busy)return;
         if(!PhotoPick.available(a)){
-            status.setText(tr("جهازك ما فيهوش برنامج لاختيار الصور.","No photo picker on this device."));return;
+            status.setText(tr("لا يوجد في جهازك برنامج لاختيار الصور.","No photo picker on this device."));return;
         }
-        PlayerPanel p=new PlayerPanel(a,tr("أي بطاقة تبي تبدّل صورتها؟","Which card photo?"));
+        PlayerPanel p=new PlayerPanel(a,tr("أي بطاقة تريد تغيير صورتها؟","Which card photo?"));
         String[][] cards={{"البث المباشر","Live TV"},{"الأفلام","Movies"},{"المسلسلات","Series"}};
         for(int i=0;i<3;i++){
             int card=i;
@@ -504,12 +504,12 @@ final class ThemeGallery {
                     busy=false;
                     // المكتبة تسكّرت وهو يبدّل: لو كانت مسودّة صورها الجديدة تنمسح (المحفوظ صوره محمية)
                     if(!alive()){PhotoTheme.discard(a,n);return;}
-                    if(n==null){status.setText(tr("ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.","Couldn't read this photo. Try another one."));return;}
+                    if(n==null){status.setText(tr("تعذّرت قراءة هذه الصورة. جرّب صورة أخرى.","Couldn't read this photo. Try another one."));return;}
                     if(draft!=null&&draft.optString("id").equals(t.optString("id")))setDraft(n);
                     reloadMine();
                     if(wasCurrent)apply(a); // الثيم مستعمل (اتحفظ في replaceCard): الشاشة الرئيسية تتبدّل معاه
                     picked=false;render();select(firstMine(n));
-                    status.setText(tr("تبدّلت الصورة.","Photo changed."));
+                    status.setText(tr("تم تغيير الصورة.","Photo changed."));
                 });
             });
         });
@@ -528,12 +528,12 @@ final class ThemeGallery {
         if(wasCurrent)apply(a);
         reloadMine();
         picked=false;render();select(classicT);
-        status.setText(tr("انحذف الثيم وصوره من جهازك.","Theme and its photos deleted from this device."));
+        status.setText(tr("حُذف الثيم وصوره من جهازك.","Theme and its photos deleted from this device."));
     }
 
     private void credits(){
         PlayerPanel p=new PlayerPanel(a,tr("مصادر الصور","Photo credits"));
-        p.text(p.content,tr("الصور برخص مفتوحة، وقصّيناها وعدّلنا ألوانها. شعارات الأندية ملك لأصحابها.","Photos are openly licensed, cropped and color graded. Club crests belong to their owners."),16,0xffdfe6ef,false);
+        p.text(p.content,tr("الصور برخص مفتوحة، وقد قصصناها وعدّلنا ألوانها. شعارات الأندية ملك لأصحابها.","Photos are openly licensed, cropped and color graded. Club crests belong to their owners."),16,0xffdfe6ef,false);
         Set<String> seen=new HashSet<>();
         for(JSONObject t:items){
             JSONArray list=t.optJSONArray("credits");

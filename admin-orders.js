@@ -439,7 +439,7 @@
             plans.forEach(function (pl, i) {
                 var key = _planDurationKey(pl.duration);
                 var base = _planPriceNumber(pl.price);
-                var why = !key ? 'المدة مش واضحة (اكتبها مثلاً «3 أشهر» أو «سنة واحدة»)' :
+                var why = !key ? 'المدة مش واضحة (اكتبها مثلاً «3 أشهر» أو «12 شهر»)' :
                     keyCount[key] > 1 ? 'في مدتين بنفس المعنى في المنتج — خلّي وحدة بس' :
                     base === null ? 'السعر الأساسي مش رقم واضح (اكتبه مثلاً «50 د.ل»)' : '';
                 priceCtx.rows.push({ key: key, base: base, ok: !why, duration: pl.duration, priceText: pl.price });

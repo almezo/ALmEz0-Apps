@@ -401,9 +401,9 @@ module.exports = function (deps) {
     /** «طلباتي»: رسائل العميل نفسه وحالتها وردود الإدارة (آخر 30). */
     const myFeedback = onCall(async (request) => {
         const uid = request.auth ? request.auth.uid : "";
-        if (!uid) throw new HttpsError("unauthenticated", "سجّل الدخول بحسابك باش تشوف طلباتك.");
+        if (!uid) throw new HttpsError("unauthenticated", "سجّل الدخول بحسابك لترى طلباتك.");
         if ((await logQuotaCount("fbl_u_" + uid, LIMIT_MINE_PER_USER)) < 0) {
-            throw new HttpsError("resource-exhausted", "فتحت طلباتك هلبة اليوم، حاول بعد شوية.");
+            throw new HttpsError("resource-exhausted", "فتحت طلباتك مرات كثيرة اليوم، حاول بعد قليل.");
         }
         // بلا فهرس مركّب: نجيب رسائل الحساب (قليلة) ونرتبها هنا
         const snap = await db().collection("customer_feedback").where("uid", "==", uid).limit(200).get();

@@ -138,7 +138,7 @@ public final class MatchesDialog {
 
     // ------------------------------------------------------------------ مركز المباراة داخل المشغل
     // زر ⚽ في شريط المشغل العلوي لما القناة المفتوحة تنقل مباراة معروفة. النتيجة مخفية حتى يضغط
-    // العميل «إظهار النتيجة»: تتحدث كل 5 دقائق والبث (خصوصاً وضع النت الضعيف) ممكن يكون متأخر،
+    // العميل «إظهار النتيجة»: تتحدث كل 5 دقائق والبث (خصوصاً وضع الإنترنت الضعيف) ممكن يكون متأخر،
     // فما نحرقوش عليه هدف. بلا تغيير قناة تلقائي. نفس مركز المباراة في الويب (matches.js).
 
     /** من خيط خلفي فقط: رقم المباراة اللي تنقلها هالقناة الآن، أو null. */
@@ -298,7 +298,7 @@ public final class MatchesDialog {
                 long upd = cache != null ? cache.optLong("updatedAt", cacheAt) : cacheAt;
                 if (upd <= 0) upd = cacheAt;
                 TextView u = label(a, (en ? "Score updated: " : "آخر تحديث للنتيجة: ") + hhmm(upd) + " (" + agoText(upd, en) + ")"
-                        + ("in".equals(st) ? "\n" + (en ? "The stream may be slightly behind the score." : "البث ممكن يكون متأخر شوية عن النتيجة.") : ""), 12, C_MUTED, false);
+                        + ("in".equals(st) ? "\n" + (en ? "The stream may be slightly behind the score." : "قد يكون البث متأخرًا قليلًا عن النتيجة.") : ""), 12, C_MUTED, false);
                 u.setPadding(0, dp(a, 6), 0, 0);
                 box.addView(u);
                 TextView hide = centerBtn(a, "🙈  " + (en ? "Hide score" : "إخفاء النتيجة"), false);
@@ -317,7 +317,7 @@ public final class MatchesDialog {
                     });
                 });
                 box.addView(reveal, btnLp(a));
-                TextView hint = label(a, en ? "Hidden so a late stream doesn't spoil a goal." : "مخفية باش ما تحرقش عليك هدف لو البث متأخر.", 12, C_MUTED, false);
+                TextView hint = label(a, en ? "Hidden so a late stream doesn't spoil a goal." : "مخفية حتى لا تُفسد عليك هدفًا إن كان البث متأخرًا.", 12, C_MUTED, false);
                 hint.setPadding(0, dp(a, 6), 0, 0);
                 box.addView(hint);
                 firstFocus = reveal;

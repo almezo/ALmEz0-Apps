@@ -15,6 +15,8 @@ const offerPct=plan=>{
  const a=parseFloat(String(plan.originalPrice).replace(/[^\d.]/g,'')),b=parseFloat(String(plan.price).replace(/[^\d.]/g,''))
  return a>0&&b>0&&b<a?Math.round((1-b/a)*100):0
 }
+// عرض «أشهر إضافية» (offers.js kind:'months'): bonusMonths + offerId + offerEnd، والسعر كما هو
+const offerMonths=plan=>{const n=plan?+plan.bonusMonths:0;return n>0&&plan.offerId&&(!(+plan.offerEnd)||Date.now()<+plan.offerEnd)?n:0}
 const elOf=(state,id)=>((state&&state.elements)||{})[id]||{}
 const uidNow=()=>{const u=window.firebase&&firebase.auth().currentUser;return u?u.uid:''}
 const pages={index:'الرئيسية',iptv:'اشتراكات IPTV',smart:'تطبيقات السمارت',vip:'باقات VIP',devices:'الأجهزة','server-details':'تفاصيل السيرفر','app-details':'تفاصيل التطبيق','vip-details':'تفاصيل الباقة'}
@@ -119,7 +121,7 @@ function tick(doc){
   // عداد العروض: «6 أيام و 23 س»، وفي آخر يوم ساعة «05:12:33»
   if(e.closest('.mz-offer-end')){
    const days=Math.floor(delta/86400),hours=Math.floor(delta/3600)%24
-   const dw=days===1?'يوم':days===2?'يومين':days<=10?days+' أيام':days+' يوم'
+   const dw=days===1?'يوم':days===2?'يومين':days<=10?days+' أيام':days+' يومًا'
    e.dir=delta>0&&!days?'ltr':'rtl'
    e.textContent=delta<=0?'انتهى العرض':days?dw+(hours?' و '+hours+' س':''):[3600,60,1].map(s=>String(Math.floor(delta/s)%(s===3600?24:60)).padStart(2,'0')).join(':')
    continue
@@ -161,7 +163,7 @@ function fill(doc,page,products,id,cards={}){
    }
    const raw=(product.apps||{}).ios
    const ios=typeof raw==='string'?(raw?['تحميل التطبيق']:[]):(Array.isArray(raw)?raw:[]).filter(x=>x&&x.link).map(x=>x.name||'تحميل التطبيق')
-   card('تطبيقات Android',['تحميل مشغل الميزو (APK)'],'للهواتف والشاشات والتي في بوكس والريسيفرات (الأندرويد)')
+   card('تطبيقات Android',['تحميل مشغل الميزو (APK)'],'للهواتف والشاشات وأجهزة TV Box والريسيفرات (أندرويد)')
    if(ios.length)card('تطبيقات iOS / Apple',ios)
    card('تطبيقات Windows',['تحميل برنامج الميزو للكمبيوتر (EXE)'])
   }
@@ -390,7 +392,9 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   // علامة الخصم فوق بطاقة المنتج في القائمة (أكبر نسبة في اشتراكاته)
   const prod=products.find(p=>p.id===pid)
   const best=prod?Math.max(0,...(prod.plans||[]).map(offerPct)):0
+  const gift=prod&&!best?Math.max(0,...(prod.plans||[]).map(offerMonths)):0
   if(best){const tag=make(doc,'span','mz-offer mz-offer-tag','-'+best+'%');a.style.position='relative';a.append(tag)}
+  else if(gift){const tag=make(doc,'span','mz-offer mz-offer-tag mz-offer-months','🎁 +'+gift);a.style.position='relative';a.append(tag)}
  }
  if(id&&doc.querySelector('#plans-container')){
   const label=((d.products||{})[id]||{}).name
@@ -406,10 +410,11 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
    const priceEl=card.querySelector('.plan-price')
    if(plan&&offerLive(plan)&&priceEl)priceEl.before(make(doc,'del','mz-old-price',plan.originalPrice))
    if(plan&&plan.badge)card.prepend(make(doc,'strong','mz-badge',plan.badge))
-   const pct=offerPct(plan)
+   const pct=offerPct(plan),gift=offerMonths(plan)
    if(pct)card.prepend(make(doc,'span','mz-offer mz-offer-chip','-'+pct+'%'))
+   else if(gift)card.prepend(make(doc,'span','mz-offer mz-offer-chip mz-offer-months','🎁 +'+gift))
    // عداد العرض: الوقت الباقي (tick يحدّثه كل ثانية، ولما يخلص يكتب «انتهى العرض»)
-   if(pct&&plan.offerId&&+plan.offerEnd>Date.now()&&priceEl){
+   if((pct||gift)&&plan.offerId&&+plan.offerEnd>Date.now()&&priceEl){
     const end=make(doc,'small','mz-offer mz-offer-end','⏳ ينتهي بعد ')
     const left=make(doc,'strong');left.dataset.until=new Date(+plan.offerEnd).toISOString();end.append(left)
     priceEl.after(end)

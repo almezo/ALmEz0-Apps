@@ -167,8 +167,8 @@ const OFFLINE_HTML = `<!DOCTYPE html>
         // حتى حاجة ما ردت = النت عند الزبون. (انقطاع 29/9/2026 ظهر للكل «لا يوجد إنترنت» والعيب كان في الاستضافة)
         var T = document.getElementById('offTitle'), D = document.getElementById('offDesc'), B = document.getElementById('offBtn');
         function say(title, desc, tab) { T.textContent = title; D.textContent = desc; document.title = tab + ' | سيرفرات الميزو'; }
-        var SITE = ['الموقع غير متاح مؤقتاً', 'سيرفر الموقع متوقف لحظياً، والمشكلة مش من عندك. غالباً يرجع خلال دقائق، والصفحة تعاود المحاولة وحدها.', 'الموقع غير متاح مؤقتاً'];
-        var NET = ['تعذّر الاتصال بالإنترنت', 'النت في جهازك ضعيف أو مقطوع حالياً. جرّب تبدّل بين الواي فاي وبيانات الهاتف، أو تأكد من الرصيد والتغطية، والموقع يفتح وحده أول ما يرجع الاتصال.', 'لا يوجد اتصال بالإنترنت'];
+        var SITE = ['الموقع غير متاح مؤقتاً', 'سيرفر الموقع متوقف مؤقتًا، والمشكلة ليست من جهازك. غالبًا يعود خلال دقائق، وستعيد الصفحة المحاولة تلقائيًا.', 'الموقع غير متاح مؤقتاً'];
+        var NET = ['تعذّر الاتصال بالإنترنت', 'الإنترنت في جهازك ضعيف أو مقطوع حاليًا. جرّب التبديل بين الواي فاي وبيانات الهاتف، أو تأكد من الرصيد والتغطية، وسيُفتح الموقع تلقائيًا فور عودة الاتصال.', 'لا يوجد اتصال بالإنترنت'];
         function probe(url, opts) {
             return new Promise(function (resolve) {
                 var done = false, ctl = (typeof AbortController === 'function') ? new AbortController() : null;
@@ -197,7 +197,7 @@ const OFFLINE_HTML = `<!DOCTYPE html>
                 });
             }).then(function () { checking = false; }, function () { checking = false; });
         }
-        say('جاري التحقق من الاتصال…', 'لحظة، نشوفوا المشكلة من الموقع ولا من النت عندك.', 'جاري التحقق');
+        say('جاري التحقق من الاتصال…', 'لحظة، نتحقق مما إذا كانت المشكلة من الموقع أم من اتصالك.', 'جاري التحقق');
         check();
         window.addEventListener('online', function () { window.location.reload(); });
         var left = 20;

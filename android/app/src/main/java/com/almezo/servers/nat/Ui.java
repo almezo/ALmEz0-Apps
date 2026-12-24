@@ -55,6 +55,30 @@ public final class Ui {
                 c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1, c.get(Calendar.YEAR));
     }
 
+    /** دقائق بالعربي العادي: «دقيقة»، «دقيقتين»، «5 دقائق»، «20 دقيقة» (نفس mzArMinutes في splayer.js). */
+    public static String arMinutes(long sec) {
+        long m = Math.max(1, Math.round(sec / 60.0));
+        if (m == 1) return "دقيقة";
+        if (m == 2) return "دقيقتين";
+        if (m <= 10) return m + " دقائق";
+        if (m >= 60) {
+            long h = m / 60, mm = m % 60;
+            String hs = h == 1 ? "ساعة" : h == 2 ? "ساعتين" : h + " ساعات";
+            return mm < 5 ? hs : hs + " و" + mm + " دقيقة";
+        }
+        return m + " دقيقة";
+    }
+
+    /** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق» (نفس mzArDuration في splayer.js). */
+    public static String arDuration(long sec) {
+        sec = Math.max(1, sec);
+        if (sec < 60) return (sec < 10 ? sec : (sec + 4) / 5 * 5) + " ثانية";
+        long m = sec / 60, s = (sec % 60 + 5) / 10 * 10;
+        if (s >= 60) { m++; s = 0; }
+        String ms = m == 1 ? "دقيقة" : m == 2 ? "دقيقتين" : m <= 10 ? m + " دقائق" : m + " دقيقة";
+        return s == 0 ? ms : ms + " و" + s + " ثانية";
+    }
+
     /** نفس formatRelativeTimeArabic في splayer.js حرفياً. */
     public static String relativeArabic(long ts) {
         if (ts <= 0) return "الآن";

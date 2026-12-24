@@ -168,7 +168,7 @@ public final class Prayer {
                 if (t[i] == Long.MIN_VALUE) continue;
                 for (int kind = 0; kind < 2; kind++) {
                     long at = kind == 0 ? t[i] - PRE_MS : t[i];
-                    // نافذة 3 دقايق (دقيقتين للأذان): اللي فتح البرنامج بعد الوقت بكثير ما يطلعلوش تنبيه قديم
+                    // نافذة 3 دقائق (دقيقتين للأذان): اللي فتح البرنامج بعد الوقت بكثير ما يطلعلوش تنبيه قديم
                     if (now < at || now >= at + (kind == 0 ? 180_000L : 120_000L)) continue;
                     String where = "." + place(a, c);
                     String key = day + "." + i + "." + kind + where;
@@ -181,7 +181,7 @@ public final class Prayer {
                     String name = en ? EN[i] : AR[i];
                     long left = Math.max(1, (t[i] - now + 59_999L) / 60_000L);
                     String text = kind == 0
-                            ? (en ? left + " minutes until the " + name + " adhan" : "باقي " + left + " دقيقة على أذان " + name)
+                            ? (en ? left + " minutes until the " + name + " adhan" : "بقي على أذان " + name + " " + left + " د")
                             : (en ? "It is time for the " + name + " adhan" : "حان موعد أذان " + name);
                     show(a, text);
                     // التكبير في أول دقيقة بس: ما يطلعش متأخر

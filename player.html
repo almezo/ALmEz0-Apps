@@ -17,7 +17,7 @@
 
     <!-- Custom CSS -->
     <script src="site-performance.js?v=6"></script>
-    <link href="splayer.css?v=27.0" rel="stylesheet" />
+    <link href="splayer.css?v=27.1" rel="stylesheet" />
     <link rel="stylesheet" href="player-extras.css?v=2">
     <!-- Font Awesome -->
     <!-- نسخ محلية من المكتبات: المشغل يشتغل للملفات المنزّلة بلا إنترنت -->
@@ -25,13 +25,13 @@
     <!-- Screen Intelligence & App Bridge for Mobile & Desktop -->
     <script src="screen-adapter.js?v=4071.0"></script>
     <script src="intro.js?v=2.0"></script>
-    <script src="app-bridge.js?v=4121.0"></script>
+    <script src="app-bridge.js?v=4122.0"></script>
     <!-- Firebase SDK & Security Tracker -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
-    <script src="firebase-config.js?v=4113.0"></script>
+    <script src="firebase-config.js?v=4114.0"></script>
     <script>
         // قفل مقياس العرض ومنع التكبير تلقائياً مع التوافق الكامل مع معايير HTML5
         (function enforceFixedScale() {
@@ -498,7 +498,7 @@
                     </div>
                 </div>
                 <!-- جولة المشغل: ترجع تطلع في الرئيسية (player-tour.js) -->
-                <div class="mz-tour-replay-wrap"><button type="button" id="mzTourReplay" class="mz-tour-replay" tabindex="0"><i class="fas fa-circle-info"></i><span>عاود جولة المشغل</span></button></div>
+                <div class="mz-tour-replay-wrap"><button type="button" id="mzTourReplay" class="mz-tour-replay" tabindex="0"><i class="fas fa-circle-info"></i><span>إعادة جولة المشغل</span></button></div>
             </div>
             <div class="dash-footer auto-style-15">
                 <div class="social-icons">
@@ -969,18 +969,18 @@
 
             <!-- HLS.js -->
             <script src="vendor/hls.min.js"></script>
-            <!-- mpegts.js: البث المتواصل (.ts) لوضع النت الضعيف، احتياطي كبير في الجهاز -->
+            <!-- mpegts.js: البث المتواصل (.ts) لوضع الإنترنت الضعيف، احتياطي كبير في الجهاز -->
             <script src="vendor/mpegts.min.js"></script>
             <!-- Custom Logic -->
-            <script src="player-lang.js?v=1.4"></script>
-            <script src="splayer.js?v=37.7"></script>
-            <script src="downloads-ui.js?v=4117.0"></script>
-            <script src="matches.js?v=1.1"></script>
-            <script src="player-tour.js?v=1.1"></script>
+            <script src="player-lang.js?v=1.5"></script>
+            <script src="splayer.js?v=37.8"></script>
+            <script src="downloads-ui.js?v=4118.0"></script>
+            <script src="matches.js?v=1.2"></script>
+            <script src="player-tour.js?v=1.2"></script>
             <!-- AlMeZ0 AI Assistant (Voice & Text Intelligence) -->
             <script src="ai-config.js?v=2.0"></script>
             <script src="ai-assistant.js?v=2.1"></script>
-            <script src="player-extras.js?v=3"></script>
+            <script src="player-extras.js?v=4"></script>
             <script>
                 // Immediate Profile Data Renderer
                 function checkAndRenderProfile() {
@@ -1083,6 +1083,12 @@
                     </label>
                     <label class="sort-radio" id="sortOptionAdded">
                         <input type="radio" name="sortOption" value="added"> المضافة حديثاً
+                    </label>
+                    <label class="sort-radio" id="sortOptionRating">
+                        <input type="radio" name="sortOption" value="rating"> الأعلى تقييماً
+                    </label>
+                    <label class="sort-radio" id="sortOptionYear">
+                        <input type="radio" name="sortOption" value="year"> الأحدث إصداراً
                     </label>
                     <label class="sort-radio">
                         <input type="radio" name="sortOption" value="asc"> أ-ي

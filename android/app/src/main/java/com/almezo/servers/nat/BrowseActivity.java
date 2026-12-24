@@ -431,7 +431,13 @@ public class BrowseActivity extends BaseActivity {
             for (Models.Item it : allItems) if (activeCatId.equals(it.categoryId)) base.add(it);
         }
 
+        // التقييم والسنة الناقصة من المحفوظ (صفحات الأعمال المفتوحة سابقاً / TMDB) قبل العرض والترتيب
+        Models.Account acc = store.active();
+        MetaCache.fill(this, acc != null ? acc.id : null, type, base);
         if ("added".equals(sortMode)) Collections.sort(base, (a, b) -> Long.compare(b.added, a.added));
+        // الأعلى تقييماً / الأحدث إصداراً أولاً؛ ما لا يُعرف تقييمه أو سنته في الآخر بترتيبه الأصلي (sort ثابت)
+        else if ("rating".equals(sortMode)) Collections.sort(base, (a, b) -> Float.compare(b.rating, a.rating));
+        else if ("year".equals(sortMode)) Collections.sort(base, (a, b) -> Integer.compare(b.year, a.year));
         else if ("asc".equals(sortMode)) Collections.sort(base, (a, b) -> a.safeName().compareToIgnoreCase(b.safeName()));
         else if ("desc".equals(sortMode)) Collections.sort(base, (a, b) -> b.safeName().compareToIgnoreCase(a.safeName()));
 
@@ -440,6 +446,10 @@ public class BrowseActivity extends BaseActivity {
         gridAdapter.notifyDataSetChanged();
         grid.scrollToPosition(0);
         schedulePreload();
+        // أول 20 بطاقة ناقصة التقييم أو السنة تُكمل من TMDB (مرة لكل عمل في الجلسة)
+        ContentMeta.enrichCards(this, acc != null ? acc.id : null, type, base, () -> {
+            if (gridAdapter != null) gridAdapter.notifyDataSetChanged();
+        });
 
         Models.Category active = null;
         for (Models.Category c : categories) if (c.id.equals(activeCatId)) { active = c; break; }
@@ -580,6 +590,7 @@ public class BrowseActivity extends BaseActivity {
      */
     private void removeFromContinue(Models.Item it, int focusAt) {
         store.removeContinueWatching(type, it.id);
+        TvHome.forget(this, type, it.id);
         refreshSpecialCounts();
         if ("continue".equals(activeCatId)) {
             applyFilter();
@@ -705,7 +716,7 @@ public class BrowseActivity extends BaseActivity {
     private class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.VH> {
         class VH extends RecyclerView.ViewHolder {
             final ImageView img, fav, del;
-            final TextView name, rating;
+            final TextView name, rating, year;
             final android.widget.ProgressBar progress;
             VH(View v) {
                 super(v);
@@ -716,6 +727,7 @@ public class BrowseActivity extends BaseActivity {
                 del = v.findViewById(R.id.poster_del);
                 name = v.findViewById(R.id.poster_title);
                 rating = v.findViewById(R.id.poster_rating);
+                year = v.findViewById(R.id.poster_year);
                 applyFocusScale(v, 1.06f);
                 applyFocusScale(del, 1.2f);
             }
@@ -753,6 +765,17 @@ public class BrowseActivity extends BaseActivity {
             // الريموت يوصل للـ✕ بسهم فوق من البطاقة (Fx.move)، فيقبل التركيز في هذا القسم فقط
             h.del.setFocusable(contMode);
             h.del.setOnClickListener(contMode ? v -> removeFromContinue(it, v.isFocused() ? h.getBindingAdapterPosition() : -1) : null);
+            if (!isLive && (it.rating <= 0 || it.year <= 0)) {
+                // رجع العميل من صفحة العمل: ما حُفظ هناك يظهر على البطاقة فوراً
+                Models.Account acc = store.active();
+                MetaCache.fill(BrowseActivity.this, acc != null ? acc.id : null, type, java.util.Collections.singletonList(it));
+            }
+            if (!isLive && it.year > 0) {
+                h.year.setText(String.valueOf(it.year));
+                h.year.setVisibility(View.VISIBLE);
+            } else {
+                h.year.setVisibility(View.GONE);
+            }
             if (!contMode && !isLive && it.rating > 0) {
                 h.rating.setText(Ui.ratingText(it.rating));
                 h.rating.setVisibility(View.VISIBLE);

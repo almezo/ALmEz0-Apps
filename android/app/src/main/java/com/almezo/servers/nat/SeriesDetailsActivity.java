@@ -256,6 +256,9 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
 
             // التقييم الذهبي
             String rating = MovieDetailsActivity.extractRating(info);
+            MetaCache.save(this, account != null ? account.id : null, Models.SERIES, seriesId, MovieDetailsActivity.ratingNumber(rating),
+                    MetaCache.validYear(MovieDetailsActivity.firstNonEmpty(info.optString("releaseDate"), info.optString("release_date"),
+                            info.optString("releasedate"), info.optString("year"))));
             TextView ratingView = findViewById(R.id.det_rating);
             if (ratingView != null) {
                 String displayRating = (!rating.isEmpty() && !"0".equals(rating) && !"0.0".equals(rating)) ? rating : "N/A";
@@ -281,6 +284,12 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                     root.optString("description")
             );
             translatePlotToArabic(rawPlot);
+            // ما ينقص من التقييم أو القصة العربية يُكمل من TMDB (دالة السيرفر contentMeta)
+            ContentMeta.enrichDetails(this, account != null ? account.id : null, Models.SERIES, seriesId, name,
+                    MovieDetailsActivity.firstNonEmpty(info.optString("tmdb_id"), info.optString("tmdb")),
+                    MetaCache.validYear(MovieDetailsActivity.firstNonEmpty(info.optString("releaseDate"), info.optString("release_date"),
+                            info.optString("releasedate"), info.optString("year"))),
+                    rating, rawPlot, findViewById(R.id.det_rating), findViewById(R.id.det_plot));
 
             // المخرج والممثلين
             String director = MovieDetailsActivity.firstNonEmpty(
@@ -414,7 +423,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             toast("كل حلقات الموسم " + activeSeason + " منزّلة أو في قائمة التنزيل");
             return;
         }
-        toast("أُضيفت " + added + " حلقة إلى التنزيل — تتنزل واحدة بعد الأخرى");
+        toast("أُضيفت " + added + " حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى");
         DownloadDialog.show(this, first);
     }
 
@@ -494,6 +503,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
     private void playEpisode(int position) {
         if (position < 0 || position >= episodes.size()) return;
         store.recordContinueWatching(Models.SERIES, seriesId);
+        TvHome.remember(this, Models.SERIES, seriesId, name, cover, "");
         List<PlayQueue.Entry> list = new ArrayList<>(episodes.size());
         for (int n = 0; n < episodes.size(); n++) {
             JSONObject e = episodes.get(n);

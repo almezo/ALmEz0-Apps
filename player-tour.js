@@ -1,6 +1,6 @@
 /* جولة المشغل — برنامج الكمبيوتر (نفس خطوات وكلام PlayerTour.java في أندرويد؛ أي تعديل هنا يتعدل هناك).
  * مرة وحدة في الشاشة الرئيسية بعد كل تحديث للبرنامج، وترجع تطلع لما تتبدل الخطوات (STEPS_VERSION)،
- * وفي نفس النسخة ما ترجعش إلا من زر «عاود جولة المشغل» في الملف الشخصي.
+ * وفي نفس النسخة ما ترجعش إلا من زر «إعادة جولة المشغل» في الملف الشخصي.
  * - الكيبورد/الريموت: الأسهم بين «التالي» و«تخطي»، Enter يضغط، Escape/رجوع = تخطي. المفاتيح تتمسك قبل محرك
  *   تنقل الريموت في splayer.js (capture على document) فما توصلش للشاشة اللي ورا.
  * - ما نستعملوش inert على الصفحة (علقة inert = البرنامج «يتجمد» للماوس، شوف ملاحظات Electron).
@@ -28,27 +28,27 @@
     function replayWanted() { try { return sessionStorage.getItem(REPLAY) === '1'; } catch (e) { return false; } }
 
     var STEPS = [
-        { ids: [], ar: 'أهلاً بيك في مشغل الميزو 👋\nخلينا نوريك وين كل حاجة في أقل من دقيقة.',
+        { ids: [], ar: 'أهلًا بك في مشغل الميزو 👋\nدعنا نُريك مكان كل شيء في أقل من دقيقة.',
             en: 'Welcome to the Almezo player 👋\nLet us show you where everything is, in under a minute.' },
-        { sel: ['#dashboard-screen .dash-cards-wrapper'], ar: 'هنا البث المباشر والأفلام والمسلسلات.\nوالسهم الدائري في كل بطاقة يحدّث القائمة لو فيها حاجة جديدة.',
+        { sel: ['#dashboard-screen .dash-cards-wrapper'], ar: 'هنا البث المباشر والأفلام والمسلسلات.\nوالسهم الدائري في كل بطاقة يحدّث القائمة إن كان فيها جديد.',
             en: 'Live TV, movies and series are here.\nThe round arrow on each card refreshes its list when something new is added.' },
-        { sel: ['#mzExpiryBar'], ar: 'هنا تشوف قداش باقي في اشتراكك، وزر التجديد يبعتلنا رسالة واتساب جاهزة.',
+        { sel: ['#mzExpiryBar'], ar: 'هنا ترى المدة المتبقية في اشتراكك، وزر التجديد يرسل إلينا رسالة واتساب جاهزة.',
             en: 'See how long your subscription has left. The renew button sends us a ready WhatsApp message.' },
-        { sel: ['#navAccountsBtn'], ar: 'قوائم التشغيل: تبدّل بين سيرفراتك أو تزيد سيرفر جديد.',
+        { sel: ['#navAccountsBtn'], ar: 'قوائم التشغيل: للتبديل بين سيرفراتك أو إضافة سيرفر جديد.',
             en: 'Playlists: switch between your servers or add a new one.' },
-        { sel: ['#navDownloadsBtn'], ar: 'التنزيلات: الأفلام والحلقات اللي نزّلتها تتفرج عليها حتى بلا نت.',
+        { sel: ['#navDownloadsBtn'], ar: 'التنزيلات: شاهد الأفلام والحلقات التي نزّلتها حتى دون إنترنت.',
             en: 'Downloads: watch the movies and episodes you saved, even without internet.' },
-        { sel: ['#navThemes'], ar: 'الثيمات: غيّر شكل المشغل، وتقدر تحط صورتك أنت.',
+        { sel: ['#navThemes'], ar: 'الثيمات: غيّر شكل المشغل، ويمكنك وضع صورتك الخاصة.',
             en: "Themes: change the player's look, or use your own photo." },
-        { sel: ['#mzClock'], ar: 'الوقت والطقس ومواعيد الصلاة في مدينتك.\nاضغط عليهم وتشوف التفاصيل.',
+        { sel: ['#mzClock'], ar: 'الوقت والطقس ومواعيد الصلاة في مدينتك.\nاضغط عليها لترى التفاصيل.',
             en: 'Time, weather and prayer times for your city.\nClick them to see the details.' },
-        { sel: ['#mzMatchesBtn', '#mzNotifBtn'], ar: 'الكورة: مواعيد المباريات وتذكير قبل ما تبدا.\nوالجرس: إشعارات الميزو وأخبارها.',
+        { sel: ['#mzMatchesBtn', '#mzNotifBtn'], ar: 'كرة القدم: مواعيد المباريات وتذكير قبل بدايتها.\nوالجرس: إشعارات الميزو وأخبارها.',
             en: 'The ball: match times and a reminder before kick-off.\nThe bell: Almezo notifications and news.' },
-        { sel: ['#mizoSpeedBtn'], ar: 'قياس السرعة: تعرف سرعة النت عندك قبل ما تتفرج.',
+        { sel: ['#mizoSpeedBtn'], ar: 'قياس السرعة: اعرف سرعة الإنترنت لديك قبل المشاهدة.',
             en: 'Speed test: check your internet speed before you watch.' },
-        { sel: ['#aiFloatingTrigger'], ar: 'المساعد الذكي: اسأله على فيلم أو أي مشكلة.',
+        { sel: ['#aiFloatingTrigger'], ar: 'المساعد الذكي: اسأله عن فيلم أو عن أي مشكلة.',
             en: 'The smart assistant: ask it about a movie or any problem.' },
-        { sel: ['#mizoFeedbackBtn'], ar: 'زر الرسالة: رأيك أو بلّغ عن مشكلة، توصلنا على طول.\nوتقدر تعاود الجولة من الملف الشخصي.',
+        { sel: ['#mizoFeedbackBtn'], ar: 'زر الرسالة: أرسل رأيك أو بلّغ عن مشكلة، وتصلنا فورًا.\nويمكنك إعادة الجولة من الملف الشخصي.',
             en: 'The message button: send your feedback or report a problem straight to us.\nYou can replay this tour from your profile.' }
     ];
 
@@ -155,7 +155,7 @@
         var s = list[p], last = p === list.length - 1, E = en();
         cnt.textContent = E ? (p + 1) + ' of ' + list.length : (p + 1) + ' من ' + list.length;
         msg.textContent = E ? s.en : s.ar;
-        nextBtn.textContent = p === 0 ? (E ? 'Start the tour' : 'ابدا الجولة') : last ? (E ? 'Got it, enjoy!' : 'تمام، استمتع!') : (E ? 'Next' : 'التالي');
+        nextBtn.textContent = p === 0 ? (E ? 'Start the tour' : 'ابدأ الجولة') : last ? (E ? 'Got it, enjoy!' : 'حسنًا، استمتع!') : (E ? 'Next' : 'التالي');
         skipBtn.style.display = last ? 'none' : '';
         place();
         focusBtn(nextBtn);

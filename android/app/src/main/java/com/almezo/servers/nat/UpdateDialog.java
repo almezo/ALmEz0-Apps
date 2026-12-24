@@ -534,7 +534,7 @@ public final class UpdateDialog {
             prog.setVisibility(busy ? View.GONE : View.VISIBLE);
             if (busy) {
                 // رجع من غير ما نعرفوا لو وافق: ما نقولوش «جاري التثبيت» (ممكن ما ضغطش «تحديث»)
-                wTitle.setText(ApkInstaller.LEFT_WAIT_TEXT.equals(text) ? "نستنى نتيجة التثبيت…" : "جاري تثبيت التحديث…");
+                wTitle.setText(ApkInstaller.LEFT_WAIT_TEXT.equals(text) ? "بانتظار نتيجة التثبيت…" : "جاري تثبيت التحديث…");
                 wText.setText(text);
                 d.setCancelable(false); // ما يتسكّرش بالرجوع وسط التثبيت
             } else {
@@ -612,7 +612,7 @@ public final class UpdateDialog {
                     installNow.setVisibility(View.GONE);
                     manual.setVisibility(View.GONE);
                     em.setText("space".equals(why)
-                            ? "⚠  ما فيش مساحة كافية في الجهاز لتنزيل التحديث (يحتاج حوالي 50 ميجا). فضّي شوية مساحة واضغط «إعادة المحاولة»."
+                            ? "⚠  لا توجد مساحة كافية في الجهاز لتنزيل التحديث (يحتاج نحو 50 ميجابايت). أفرغ بعض المساحة واضغط «إعادة المحاولة»."
                             : "⚠  تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.");
                     prog.setVisibility(View.GONE); err.setVisibility(View.VISIBLE); start.setVisibility(View.GONE);
                 });
@@ -658,15 +658,15 @@ public final class UpdateDialog {
         int ap = Math.round(14 * dp);
         ask.setPadding(ap, ap, ap, ap);
         ask.setBackground(round(0x1438BDF8, 16 * dp, Math.round(1 * dp), 0x5538BDF8));
-        TextView askTitle = text(a, "🔄 خلّي البرنامج يرجع يفتح وحده بعد التحديث", 16, 0xFFFFFFFF, true);
+        TextView askTitle = text(a, "🔄 اجعل البرنامج يُفتح تلقائيًا بعد التحديث", 16, 0xFFFFFFFF, true);
         ask.addView(askTitle);
-        TextView askText = text(a, "أندرويد يمنع أي برنامج يفتح وحده بعد ما يتحدّث، إلا لو فعّلت له «الظهور فوق التطبيقات الأخرى». "
-                + "اضغط «تفعيل»، اختار «مشغل الميزو» (ALmEz0 Player) وشغّل الزر، وبعدها ارجع بزر الرجوع — التحديث يبدا وحده. (مرة وحدة بس)", 13.5f, 0xFFCBD5E1, false);
+        TextView askText = text(a, "يمنع أندرويد أي برنامج من الفتح تلقائيًا بعد تحديثه، إلا إذا فعّلت له «الظهور فوق التطبيقات الأخرى». "
+                + "اضغط «تفعيل»، واختر «مشغل الميزو» (ALmEz0 Player) وفعّل الزر، ثم عُد بزر الرجوع — سيبدأ التحديث تلقائيًا. (مرة واحدة فقط)", 13.5f, 0xFFCBD5E1, false);
         askText.setPadding(0, Math.round(6 * dp), 0, 0);
         ask.addView(askText);
         final TextView askYes = button(a, "✅  تفعيل", 0xFF0EA5E9, dp);
         ask.addView(askYes, btnLp(dp, 48, 12));
-        final TextView askSkip = button(a, "تخطي وكمّل التحديث", 0x14FFFFFF, dp);
+        final TextView askSkip = button(a, "تخطٍّ وأكمل التحديث", 0x14FFFFFF, dp);
         ask.addView(askSkip, btnLp(dp, 42, 8));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alp.topMargin = Math.round(14 * dp);
@@ -677,7 +677,7 @@ public final class UpdateDialog {
             if (!hasFocus || !waitingPerm[0]) return;
             waitingPerm[0] = false;
             ask.setVisibility(View.GONE);
-            if (ApkInstaller.canReopenItself(a)) Ui.toast(a, "✅ تمام! البرنامج حيرجع يفتح وحده بعد التحديث");
+            if (ApkInstaller.canReopenItself(a)) Ui.toast(a, "✅ تم! سيُفتح البرنامج تلقائيًا بعد التحديث");
             beginDownload.run();
         });
         askYes.setOnClickListener(v -> {
@@ -724,7 +724,7 @@ public final class UpdateDialog {
                 a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk)));
             } catch (Throwable t) {
                 // بعض البوكسات والريسيفرات ما فيهاش متصفح: كان الزر ما يدير شي
-                em.setText("⚠  ما لقيناش متصفح في جهازك يفتح رابط التحديث. اضغط «إعادة المحاولة»، أو ثبّت متصفح ونزّل التحديث من موقع almezo.store وثبّته فوق البرنامج (بدون ما تمسحه).");
+                em.setText("⚠  لم نجد متصفحًا في جهازك يفتح رابط التحديث. اضغط «إعادة المحاولة»، أو ثبّت متصفحًا ونزّل التحديث من موقع almezo.store وثبّته فوق البرنامج (دون حذفه).");
             }
         });
         pause.setOnClickListener(v -> {
@@ -755,7 +755,7 @@ public final class UpdateDialog {
             if (!ApkInstaller.installManually(a, f)) {
                 // الملف انمسح لأنه خربان، أو جهازك ما فتحش المثبّت: نقولوا السبب الصحيح
                 em.setText("⚠  " + (had && f.exists() ? ApkInstaller.NO_INSTALLER_TEXT
-                        : "ملف التحديث خربان وانمسح. اضغط «إعادة المحاولة» باش يتنزّل من جديد."));
+                        : "ملف التحديث تالف فحُذف. اضغط «إعادة المحاولة» ليُنزَّل من جديد."));
                 installNow.setVisibility(View.GONE);
                 manual.setVisibility(View.GONE);
                 prog.setVisibility(View.GONE);

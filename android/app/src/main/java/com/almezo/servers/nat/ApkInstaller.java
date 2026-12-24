@@ -62,9 +62,9 @@ public final class ApkInstaller {
     public static final String STATE_FAILED = "failed";
     /** الملف المنزّل ناقص أو خربان وانمسح: الصندوق ينزّله من جديد (أزرار التثبيت بلا فايدة عليه) */
     public static final String STATE_REDOWNLOAD = "redownload";
-    public static final String REDOWNLOAD_TEXT = "ملف التحديث وصل ناقص أو خربان (غالباً النت تقطّع). جاري تنزيله من جديد…";
+    public static final String REDOWNLOAD_TEXT = "وصل ملف التحديث ناقصًا أو تالفًا (غالبًا بسبب انقطاع الإنترنت). جارٍ تنزيله من جديد…";
     /** وصل خربان مرة ثانية بعد التنزيل الجديد: ما نعيدوش وحدنا */
-    public static final String BROKEN_AGAIN_TEXT = "ملف التحديث وصل خربان مرة ثانية. اضغط «إعادة المحاولة»، أو نزّله عبر المتصفح.";
+    public static final String BROKEN_AGAIN_TEXT = "وصل ملف التحديث تالفًا مرة أخرى. اضغط «إعادة المحاولة»، أو نزّله عبر المتصفح.";
 
     private static final String PREFS = "almezo_update_install";
     private static final long SLOW_MS = 30_000L;
@@ -92,7 +92,7 @@ public final class ApkInstaller {
     /** جلستين ما يتجهزوش مع بعض (محاولة قديمة ما زالت تنسخ الملف لما بدت الجديدة) */
     private static final Object SESSION_LOCK = new Object();
     /** نص «رجع من غير ما يجاوب»: الصندوق يكتب فوقه «نستنى نتيجة التثبيت» مش «جاري التثبيت» */
-    public static final String LEFT_WAIT_TEXT = "لو ضغطت «تحديث» استنى شوية. لو ما ضغطتش، حيطلعلك زر «تثبيت الآن» بعد ثواني.";
+    public static final String LEFT_WAIT_TEXT = "إن ضغطت «تحديث» فانتظر قليلًا. وإن لم تضغط، فسيظهر لك زر «تثبيت الآن» بعد ثوانٍ.";
     /** ملف المحاولة الحالية: لو أندرويد رفضه نمسحوه هو بس (مش ملف الصندوق الثاني) */
     private static volatile File currentFile;
     /** شاشة التأكيد وصلت والبرنامج في الخلفية: تنفتح أول ما يرجع العميل للبرنامج */
@@ -136,8 +136,8 @@ public final class ApkInstaller {
 
     /** نص صحيح لكل سبب رفض (العميل لازم يعرف السبب الحقيقي). */
     static String problemText(String why) {
-        if ("old".equals(why)) return "الملف اللي نزل هو نفس نسختك أو أقدم منها (التحديث الجديد لسه ما وصلش لسيرفر التنزيل). جرّب بعد دقائق.";
-        if ("other".equals(why)) return "الملف اللي نزل مش ملف مشغل الميزو. جرّب مرة ثانية، أو نزّل التحديث من موقع almezo.store.";
+        if ("old".equals(why)) return "الملف الذي نُزّل هو نسختك نفسها أو أقدم منها (التحديث الجديد لم يصل إلى سيرفر التنزيل بعد). جرّب بعد دقائق.";
+        if ("other".equals(why)) return "الملف الذي نُزّل ليس ملف مشغل الميزو. جرّب مرة أخرى، أو نزّل التحديث من موقع almezo.store.";
         return REDOWNLOAD_TEXT;
     }
 
@@ -171,13 +171,13 @@ public final class ApkInstaller {
             recordTarget(app, apk);
             try {
                 if (!commitSession(app, apk, gen)) return; // محاولة أحدث بدت أثناء التجهيز
-                final String text = "جاري تجهيز التثبيت… حتطلعلك شاشة أندرويد، اضغط فيها «تحديث».";
+                final String text = "جارٍ تجهيز التثبيت… ستظهر لك شاشة أندرويد، فاضغط فيها «تحديث».";
                 // نتيجة الجلسة قد تصل قبل هذا السطر (شاشة التأكيد ظهرت فعلاً): لا نكتب فوقها
                 UI.post(() -> { if (gen == attempt && answered != gen) report(STATE_INSTALLING, text); });
                 // لا نتيجة بعد 30 ثانية (لا شاشة ولا إغلاق): زر «ثبّت يدوياً» يفتح المثبّت العادي
                 UI.postDelayed(() -> {
                     if (gen == attempt && answered != gen) {
-                        report(STATE_SLOW, "التثبيت طوّل شوية. لو ما طلعتلكش شاشة التثبيت، اضغط «تثبيت الآن» أو «ثبّت يدوياً».");
+                        report(STATE_SLOW, "استغرق التثبيت وقتًا أطول. إن لم تظهر لك شاشة التثبيت، فاضغط «تثبيت الآن» أو «ثبّت يدوياً».");
                     }
                 }, SLOW_MS);
             } catch (Throwable t) {
@@ -186,14 +186,14 @@ public final class ApkInstaller {
                 answered = gen;
                 UI.post(() -> {
                     if (gen != attempt) return;
-                    if (legacyInstall(a, apk)) report(STATE_MANUAL, "طلعتلك شاشة التثبيت العادية، اضغط فيها «تثبيت».");
+                    if (legacyInstall(a, apk)) report(STATE_MANUAL, "ظهرت لك شاشة التثبيت العادية، فاضغط فيها «تثبيت».");
                     else report(STATE_FAILED, NO_INSTALLER_TEXT);
                 });
             }
         }, "apk-install").start();
     }
 
-    static final String NO_INSTALLER_TEXT = "جهازك ما فتحش شاشة تثبيت التطبيقات. نزّل التحديث عبر المتصفح أو من موقع almezo.store وثبّته فوق البرنامج (بدون ما تمسحه).";
+    static final String NO_INSTALLER_TEXT = "لم يفتح جهازك شاشة تثبيت التطبيقات. نزّل التحديث عبر المتصفح أو من موقع almezo.store وثبّته فوق البرنامج (دون حذفه).";
 
     /** «ثبّت يدوياً»: المثبّت العادي للملف المنزّل نفسه (بلا تنزيل جديد). false = الملف خربان (انمسح) أو المثبّت ما انفتحش. */
     public static boolean installManually(Context c, File apk) {
@@ -214,14 +214,14 @@ public final class ApkInstaller {
                 // تقول «اضغط تثبيت الآن» والزر مش موجود. رسالة بلا أزرار، وفحص تحديث جديد باش الصندوق يطلع مرة ثانية
                 String t;
                 if (STATE_WORKING.equals(state)) {
-                    t = "لو ضغطت «تحديث» استنى شوية، البرنامج حيتسكّر ويتحدّث وحده.";
+                    t = "إن ضغطت «تحديث» فانتظر قليلًا، سيُغلق البرنامج ويتحدّث تلقائيًا.";
                 } else if (STATE_MANUAL.equals(state)) {
                     t = text; // شاشة التثبيت العادية انفتحت فعلاً: نصها صحيح بلا أزرار
                 } else {
                     UpdateDialog.recheckSoon();
                     t = STATE_CANCELLED.equals(state)
-                            ? "لغيت تثبيت التحديث. صندوق التحديث حيطلعلك مرة ثانية في الشاشة الرئيسية للمشغل."
-                            : "التحديث ما تثبّتش. صندوق التحديث حيطلعلك مرة ثانية في الشاشة الرئيسية للمشغل باش تعيده.";
+                            ? "ألغيت تثبيت التحديث. ستظهر لك نافذة التحديث مرة أخرى في الشاشة الرئيسية للمشغل."
+                            : "لم يُثبَّت التحديث. ستظهر لك نافذة التحديث مرة أخرى في الشاشة الرئيسية للمشغل لتعيد المحاولة.";
                 }
                 Context c = appCtx;
                 if (c != null) try { Toast.makeText(c, t, Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
@@ -451,14 +451,14 @@ public final class ApkInstaller {
                     String text;
                     if (left) text = LEFT_WAIT_TEXT;
                     // يرجع يفتح وحده: أندرويد 9 وأقدم دايماً، و10+ لو إذن «الظهور فوق التطبيقات» مفعّل
-                    else if (canReopenItself(activity)) text = "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني ويرجع يفتح بالنسخة الجديدة.";
+                    else if (canReopenItself(activity)) text = "انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ ثم يُفتح بالنسخة الجديدة.";
                     // الإشعار نوعدوا بيه بس لو الإشعارات مسموحة (أندرويد 13+ ممكن العميل منعها)
-                    else if (notificationsOn(activity)) text = "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني، وبعدها اضغط على إشعار «تم التحديث» اللي يطلع فوق باش يفتح.";
-                    else text = "استنى شوية ولا تسكّر البرنامج. حيتسكّر وحده بعد ثواني، وبعدها افتحه من أيقونته.";
+                    else if (notificationsOn(activity)) text = "انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ، ثم اضغط على إشعار «تم التحديث» الذي يظهر في الأعلى لفتحه.";
+                    else text = "انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ، ثم افتحه من أيقونته.";
                     report(STATE_WORKING, text);
                     UI.postDelayed(() -> {
                         if (g == attempt && seq == resultSeq) {
-                            report(STATE_SLOW, "التثبيت ما كملش. اضغط «تثبيت الآن» وفي شاشة أندرويد اضغط «تحديث»، أو اضغط «ثبّت يدوياً».");
+                            report(STATE_SLOW, "لم يكتمل التثبيت. اضغط «تثبيت الآن» ثم اضغط «تحديث» في شاشة أندرويد، أو اضغط «ثبّت يدوياً».");
                         }
                     }, left ? LEFT_SLOW_MS : WORKING_SLOW_MS);
                     return;
@@ -528,16 +528,16 @@ public final class ApkInstaller {
         } catch (Throwable t) {
             Log.w(TAG, "confirm failed", t);
             confirmGen = -1;
-            report(STATE_SLOW, "ما قدرناش نفتحوا شاشة التثبيت. اضغط «تثبيت الآن»، ولو تكررت اضغط «ثبّت يدوياً».");
+            report(STATE_SLOW, "تعذّر فتح شاشة التثبيت. اضغط «تثبيت الآن»، وإن تكرر ذلك فاضغط «ثبّت يدوياً».");
             return;
         }
-        report(STATE_CONFIRM, "اضغط «تحديث» في شاشة أندرويد اللي طلعتلك.");
+        report(STATE_CONFIRM, "اضغط «تحديث» في شاشة أندرويد التي ظهرت لك.");
         final int seq = resultSeq;
         UI.postDelayed(() -> {
             // برنامجنا ما راحش للخلفية = شاشة أندرويد ما طلعتش (بعض الأجهزة تمنعها بلا أي خطأ)
             if (gen == attempt && confirmGen == gen && !pausedSinceConfirm && seq == resultSeq) {
                 confirmGen = -1;
-                report(STATE_SLOW, "شاشة التثبيت ما طلعتش. اضغط «تثبيت الآن»، ولو ما طلعتش اضغط «ثبّت يدوياً».");
+                report(STATE_SLOW, "لم تظهر شاشة التثبيت. اضغط «تثبيت الآن»، وإن لم تظهر فاضغط «ثبّت يدوياً».");
             }
         }, CONFIRM_SHOW_MS);
     }
@@ -562,7 +562,7 @@ public final class ApkInstaller {
             NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, BroadcastNotifier.CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_almezo)
                     .setContentTitle("📦 تحديث مشغل الميزو جاهز للتثبيت")
-                    .setContentText("اضغط هنا وبعدها اضغط «تحديث».")
+                    .setContentText("اضغط هنا ثم اضغط «تحديث».")
                     .setColor(0xFF22C55E)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
@@ -637,7 +637,7 @@ public final class ApkInstaller {
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm == null) {
-                    report(STATE_SLOW, "ما قدرناش نفتحوا شاشة التثبيت. اضغط «تثبيت الآن»، ولو تكررت اضغط «ثبّت يدوياً».");
+                    report(STATE_SLOW, "تعذّر فتح شاشة التثبيت. اضغط «تثبيت الآن»، وإن تكرر ذلك فاضغط «ثبّت يدوياً».");
                     return;
                 }
                 if (inFront()) {
@@ -649,7 +649,7 @@ public final class ApkInstaller {
                     pendingConfirm = confirm;
                     pendingGen = attempt;
                     postConfirmNotice(ctx, confirm);
-                    report(STATE_CONFIRM, "التحديث جاهز. حتطلعلك شاشة أندرويد، اضغط فيها «تحديث».");
+                    report(STATE_CONFIRM, "التحديث جاهز. ستظهر لك شاشة أندرويد، فاضغط فيها «تحديث».");
                 }
                 return;
             }
@@ -658,7 +658,7 @@ public final class ApkInstaller {
             Log.w(TAG, "install status " + status + " " + msg);
             if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
                 // العميل ضغط إلغاء: الملف المنزّل باقٍ، فزر «تثبيت الآن» يكمل بلا تنزيل جديد
-                report(STATE_CANCELLED, "لغيت التثبيت. اضغط «تثبيت الآن» باش تكمل التحديث.");
+                report(STATE_CANCELLED, "ألغيت التثبيت. اضغط «تثبيت الآن» لتكمل التحديث.");
                 return;
             }
             if (status == PackageInstaller.STATUS_FAILURE_INVALID) {
@@ -669,11 +669,11 @@ public final class ApkInstaller {
                 return;
             }
             String text;
-            if (status == PackageInstaller.STATUS_FAILURE_STORAGE) text = "تعذّر تثبيت التحديث: ما فيش مساحة كافية في الجهاز. فضّي شوية مساحة وجرّب مرة ثانية.";
+            if (status == PackageInstaller.STATUS_FAILURE_STORAGE) text = "تعذّر تثبيت التحديث: لا توجد مساحة كافية في الجهاز. أفرغ بعض المساحة وجرّب مرة أخرى.";
             else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
                 text = "تعذّر تثبيت التحديث على هذا الجهاز. اضغط «ثبّت يدوياً»، أو نزّله من موقع almezo.store.";
             else if (status == PackageInstaller.STATUS_FAILURE_BLOCKED) text = "الجهاز منع تثبيت التحديث. اسمح بتثبيت التطبيقات من مشغل الميزو، ثم اضغط «ثبّت يدوياً».";
-            else text = "تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو جرّب مرة ثانية.";
+            else text = "تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو جرّب مرة أخرى.";
             report(STATE_FAILED, text);
         }
     }

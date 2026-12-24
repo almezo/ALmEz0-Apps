@@ -51,7 +51,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="إدارة وتبديل سيرفرات IPTV المحفوظة والتبديل بينها بنقرة واحدة بدون كتابة البيانات"
+                    android:text="إدارة سيرفرات IPTV المحفوظة والتبديل بينها بنقرة واحدة دون إعادة كتابة البيانات"
                     android:textColor="@color/nat_muted"
                     android:textSize="13sp" />
             </LinearLayout>

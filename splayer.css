@@ -9735,3 +9735,34 @@ body.tv-mode .vod-card .mz-cont-del:focus {
     background: rgba(255, 255, 255, 0.22) !important;
     box-shadow: 0 0 28px rgba(255, 255, 255, 0.6) !important;
 }
+
+/* التقييم وسنة الإصدار على ملصق الفيلم/المسلسل: طبقة بحجم الملصق تماماً (عرض 100% وارتفاع 150% بالـpadding
+   بدل aspect-ratio حتى تعمل في المتصفحات القديمة)، والشارات داخلها: التقييم أعلى اليسار والسنة أسفل اليمين */
+.vod-card .vod-badges {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0;
+    padding-top: 150%;
+    pointer-events: none;
+    z-index: 2;
+}
+.vod-card .vod-badge {
+    position: absolute;
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: rgba(8, 10, 18, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.55;
+    direction: ltr;
+    unicode-bidi: isolate;
+    white-space: nowrap;
+}
+.vod-card .vod-badge.vod-rate { top: 7px; left: 7px; color: #f5c518; }
+.vod-card .vod-badge.vod-year { bottom: 9px; right: 7px; color: #fff; }
+
+/* «المصدر: TMDB» تحت القصة حين تأتي القصة أو التقييم من TMDB (شرط TMDB لاستعمال بياناته) */
+.mz-meta-src { margin-top: 8px; font-size: 12px; opacity: 0.6; direction: rtl; }

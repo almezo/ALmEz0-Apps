@@ -203,6 +203,33 @@ function _vipTier(productName) {
     return m[1] === '1' ? 'vip1' : (m[1] === '2' ? 'vip2' : '');
 }
 
+/**
+ * المدة كما تظهر للزبون (طلب المالك 2026-12-24): بالأشهر دائماً، بلا كلمة «سنة».
+ * «12 شهر (سنة)» = «12 شهر»، «6 أشهر (نصف سنة)» = «6 أشهر»، «سنة واحدة» = «12 شهر».
+ * للعرض فقط: القيمة المخزنة تبقى كما هي لمطابقة الطلبات (نفس normDur في functions/offers.js).
+ */
+window.mzDur = function (v) {
+    var s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    s = s.replace(/\s*\((?:نصف |نص )?(?:سنة|سنه|عام)(?: واحدة| واحده| واحد| كاملة| كامل)?\)\s*/g, ' ').trim();
+    if (/^(?:1 ?)?(?:سنة|سنه|عام)(?: ?(?:واحدة|واحده|واحد|كاملة|كامله|كامل))?$/.test(s)) return '12 شهر';
+    if (/^(?:نصف|نص) (?:سنة|سنه|عام)$/.test(s)) return '6 أشهر';
+    if (/^(?:سنتان|سنتين|عامان|عامين)$/.test(s)) return '24 شهر';
+    if (s === 'شهرين') return 'شهران';
+    return s;
+};
+/** «شهر» / «شهران» / «3 أشهر» … «11 شهرًا» (نفس monthsText في functions/offers.js). */
+window.mzMonthsText = function (n) {
+    n = Number(n) || 0;
+    return n === 1 ? 'شهر' : n === 2 ? 'شهران' : (n >= 3 && n <= 10 ? n + ' أشهر' : n + ' شهرًا');
+};
+/** عرض «أشهر إضافية» شغال الآن على الخطة: عدد الأشهر، أو 0 (عرض فات وقته = 0). */
+window.mzBonusMonths = function (plan) {
+    var n = plan ? Number(plan.bonusMonths) : 0;
+    if (!(n > 0) || !plan.offerId) return 0;
+    var end = Number(plan.offerEnd);
+    return end && Date.now() >= end ? 0 : n;
+};
+
 /** مفتاح المدة: '1m' / '3m' / '6m' / '12m' / 'life' أو ''. */
 function _durationKey(duration) {
     const d = String(duration || '').trim();
@@ -1072,9 +1099,9 @@ window.mzWhenNoUser = function (onExpire) {
 window.mzPanelGate = (function () {
     var el = null, showTimer = null;
     var TEXT = {
-        checking: ['fa-spinner fa-spin', 'جاري التحقق من دخولك…', 'ثواني وتفتح اللوحة.'],
-        expired: ['fa-user-lock', 'لازم تسجّل دخولك من جديد', 'جلسة حسابك في المتصفح هذا انتهت. سجّل الدخول وارجع افتح اللوحة.'],
-        offline: ['fa-wifi', 'ما قدرناش نتأكد من صلاحيتك', 'الاتصال تعثّر. شوف النت وجرّب مرة ثانية.']
+        checking: ['fa-spinner fa-spin', 'جاري التحقق من دخولك…', 'ثوانٍ وتُفتح اللوحة.'],
+        expired: ['fa-user-lock', 'يجب تسجيل الدخول من جديد', 'انتهت جلسة حسابك في هذا المتصفح. سجّل الدخول ثم افتح اللوحة مجددًا.'],
+        offline: ['fa-wifi', 'تعذّر التحقق من صلاحيتك', 'تعثّر الاتصال. تحقق من الإنترنت وجرّب مرة أخرى.']
     };
     function button(text, bg, fn) {
         var b = document.createElement('button');
@@ -3917,7 +3944,7 @@ window.MizoLedger = (function () {
             var icon = isSec ? 'fa-triangle-exclamation' : ({ promo: 'fa-fire', update: 'fa-rocket', product: 'fa-wand-magic-sparkles', match: 'fa-futbol', content: 'fa-film' }[n.type] || 'fa-bullhorn');
             var link = /^https?:\/\//i.test(n.actionUrl || '') ? n.actionUrl : '';
             var deleteBtn = canDelete ? (
-                '<button type="button" class="mz-notif-del-btn" onclick="event.stopPropagation(); window.mzDeleteNotification(\'' + esc(n.id) + '\', \'' + (isSec ? 'security' : 'broadcast') + '\');" title="حذف هذا الإشعار نهائياً (ينحذف من جميع الأجهزة)">' +
+                '<button type="button" class="mz-notif-del-btn" onclick="event.stopPropagation(); window.mzDeleteNotification(\'' + esc(n.id) + '\', \'' + (isSec ? 'security' : 'broadcast') + '\');" title="حذف هذا الإشعار نهائياً (يُحذف من جميع الأجهزة)">' +
                 '<i class="fas fa-trash-alt"></i>' +
                 '</button>'
             ) : '';

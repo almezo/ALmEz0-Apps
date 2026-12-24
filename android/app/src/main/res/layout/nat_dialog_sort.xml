@@ -84,6 +84,30 @@
             android:textSize="17sp" />
 
         <RadioButton
+            android:id="@+id/sort_opt_rating"
+            style="@style/NatText.Bold"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:buttonTint="@color/nat_accent"
+            android:focusable="true"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="الأعلى تقييماً"
+            android:textSize="17sp" />
+
+        <RadioButton
+            android:id="@+id/sort_opt_year"
+            style="@style/NatText.Bold"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:buttonTint="@color/nat_accent"
+            android:focusable="true"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="الأحدث إصداراً"
+            android:textSize="17sp" />
+
+        <RadioButton
             android:id="@+id/sort_opt_asc"
             style="@style/NatText.Bold"
             android:layout_width="match_parent"

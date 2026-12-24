@@ -4446,17 +4446,17 @@ function injectModals() {
         '    <div id="checkoutOrderDone" class="order-summary mz-order-done" style="display:none;">',
         '      <p class="mz-order-done-title">✅ تم تسجيل طلبك</p>',
         '      <p>🧾 رقم الطلب: <strong id="checkoutOrderRef" dir="ltr"></strong></p>',
-        '      <p class="mz-order-done-hint">ابعت الرسالة في واتساب، ولو ما انفتحش اضغط الزر تحت. وتقدر تتابع حالته من «طلباتي» في حسابك.</p>',
+        '      <p class="mz-order-done-hint">أرسل الرسالة عبر واتساب، وإن لم يُفتح فاضغط الزر أدناه. ويمكنك متابعة حالته من «طلباتي» في حسابك.</p>',
         '      <div class="mz-order-done-actions">',
         '        <button type="button" class="confirm-btn" id="checkoutReopenWa"><i class="fab fa-whatsapp"></i> افتح واتساب</button>',
         '        <button type="button" class="confirm-btn mz-copy-btn" id="checkoutCopyMsg"><i class="fas fa-copy"></i> نسخ الرسالة</button>',
         '      </div>',
         '    </div>',
         '    <div id="checkoutUnconfirmed" class="order-summary mz-order-unconfirmed" style="display:none;">',
-        '      <p class="mz-order-done-title">⚠️ ما قدرناش نأكد رقم الطلب</p>',
-        '      <p class="mz-order-done-hint">النت ضعيف أو السيرفر تأخر. عاود اضغط «تأكيد» بعد شوية (طلبك ما يتكررش)، ولا كمّل في واتساب مباشرة.</p>',
+        '      <p class="mz-order-done-title">⚠️ تعذّر تأكيد رقم الطلب</p>',
+        '      <p class="mz-order-done-hint">الإنترنت ضعيف أو تأخر السيرفر. اضغط «تأكيد» مرة أخرى بعد قليل (لن يتكرر طلبك)، أو أكمل عبر واتساب مباشرة.</p>',
         '      <div class="mz-order-done-actions">',
-        '        <button type="button" class="confirm-btn" id="checkoutUnconfirmedWa"><i class="fab fa-whatsapp"></i> كمّل في واتساب</button>',
+        '        <button type="button" class="confirm-btn" id="checkoutUnconfirmedWa"><i class="fab fa-whatsapp"></i> أكمل عبر واتساب</button>',
         '      </div>',
         '    </div>',
         '    <div id="loggedInUserInfo" class="order-summary" style="display:none;">',
@@ -4568,7 +4568,7 @@ function injectModals() {
         '      <div class="input-group">',
         '        <label for="regPassword">كلمة المرور:</label>',
         '        <div class="password-input-wrapper">',
-        '          <input type="password" id="regPassword" placeholder="أكتب كلمة المرور هنا" dir="ltr" style="text-align: center;">',
+        '          <input type="password" id="regPassword" placeholder="اكتب كلمة المرور هنا" dir="ltr" style="text-align: center;">',
         '          <button type="button" class="toggle-password-btn" id="toggleRegPass" title="إظهار/إخفاء الرقم السري">',
         '            <i class="fas fa-eye"></i>',
         '          </button>',
@@ -4900,10 +4900,10 @@ function switchAccountView(view, focusId) {
 // =============================================
 var mzMyOrdersSeq = 0;
 var MZ_MY_ORDER_STATUS = {
-    'new': { label: 'قيد المراجعة', icon: 'fa-hourglass-half', hint: 'وصلنا طلبك. لو ما كمّلتش الدفع، كمّله في واتساب.' },
+    'new': { label: 'قيد المراجعة', icon: 'fa-hourglass-half', hint: 'وصلنا طلبك. إن لم تُكمل الدفع، فأكمله عبر واتساب.' },
     'paid': { label: 'تم استلام الدفع', icon: 'fa-money-bill-wave', hint: 'استلمنا الدفع وجاري تجهيز طلبك.' },
-    'done': { label: 'تم التسليم', icon: 'fa-check-circle', hint: 'طلبك اكتمل.' },
-    'cancelled': { label: 'ملغي', icon: 'fa-times-circle', hint: 'الطلب هذا ملغي. لو في غلط تواصل معنا.' }
+    'done': { label: 'تم التسليم', icon: 'fa-check-circle', hint: 'اكتمل طلبك.' },
+    'cancelled': { label: 'ملغي', icon: 'fa-times-circle', hint: 'هذا الطلب ملغى. إن كان هناك خطأ فتواصل معنا.' }
 };
 
 function mzMyOrdersEl(tag, cls, text) {
@@ -4928,7 +4928,7 @@ function mzMyOrderDate(ms) {
 
 function mzMyOrderPrice(o) {
     if (o.priceNum !== null && o.priceNum !== undefined) return o.priceNum + ' د.ل';
-    return o.priceText ? o.priceText + ' (السعر يتأكد معاك)' : '';
+    return o.priceText ? o.priceText + ' (يُؤكَّد السعر معك)' : '';
 }
 
 function mzMyOrdersMessage(listEl, text, icon, retry) {
@@ -4938,7 +4938,7 @@ function mzMyOrdersMessage(listEl, text, icon, retry) {
     box.appendChild(i);
     box.appendChild(mzMyOrdersEl('p', '', text));
     if (retry) {
-        var b = mzMyOrdersEl('button', 'my-order-btn', 'عاود المحاولة');
+        var b = mzMyOrdersEl('button', 'my-order-btn', 'أعد المحاولة');
         b.type = 'button';
         b.addEventListener('click', mzLoadMyOrders);
         box.appendChild(b);
@@ -4959,7 +4959,7 @@ function mzCopyText(text, okMsg) {
 function mzRenderMyOrders(listEl, orders) {
     listEl.textContent = '';
     if (!orders.length) {
-        mzMyOrdersMessage(listEl, 'ما عندكش طلبات لسه. لما تطلب من الموقع، طلبك يبان هنا برقمه وحالته.', 'fa-box-open', false);
+        mzMyOrdersMessage(listEl, 'لا توجد لديك طلبات بعد. عندما تطلب من الموقع، يظهر طلبك هنا برقمه وحالته.', 'fa-box-open', false);
         return;
     }
     var canWa = typeof mzCustomerWaLink === 'function';
@@ -4978,7 +4978,9 @@ function mzRenderMyOrders(listEl, orders) {
         card.appendChild(top);
 
         card.appendChild(mzMyOrdersEl('div', 'my-order-product', o.productName || '—'));
-        var meta = [o.duration, mzMyOrderPrice(o), o.methodLabel].filter(function (x) { return !!x; }).join(' · ');
+        var oDur = typeof window.mzDur === 'function' ? window.mzDur(o.duration) : o.duration;
+        if (oDur && o.bonusMonths > 0 && typeof window.mzMonthsText === 'function') oDur += ' + 🎁 ' + window.mzMonthsText(o.bonusMonths) + ' مجانًا';
+        var meta = [oDur, mzMyOrderPrice(o), o.methodLabel].filter(function (x) { return !!x; }).join(' · ');
         if (meta) card.appendChild(mzMyOrdersEl('div', 'my-order-meta', meta));
         var date = mzMyOrderDate(o.createdAt);
         if (date) card.appendChild(mzMyOrdersEl('div', 'my-order-date', 'تاريخ الطلب: ' + date));
@@ -4990,14 +4992,14 @@ function mzRenderMyOrders(listEl, orders) {
             if (o.status === 'new' && typeof mzOrderMessage === 'function' && o.customer) {
                 waText = mzOrderMessage(o);
             } else if (o.status === 'cancelled') {
-                waText = 'السلام عليكم، عندي سؤال على طلبي رقم ' + o.ref + ' (' + (o.productName || '') + ') اللي تلغى.';
+                waText = 'السلام عليكم، لدي سؤال عن طلبي رقم ' + o.ref + ' (' + (o.productName || '') + ') الذي أُلغي.';
             } else {
-                waText = 'السلام عليكم، نبي نتابع طلبي رقم ' + o.ref + ' (' + (o.productName || '') + (o.duration ? ' - ' + o.duration : '') + ').';
+                waText = 'السلام عليكم، أريد متابعة طلبي رقم ' + o.ref + ' (' + (o.productName || '') + (oDur ? ' - ' + oDur : '') + ').';
             }
             var wa = mzMyOrdersEl('button', 'my-order-btn wa');
             wa.type = 'button';
             wa.appendChild(mzMyOrdersEl('i', 'fab fa-whatsapp'));
-            wa.appendChild(document.createTextNode(o.status === 'new' ? ' كمّل في واتساب' : ' تواصل في واتساب'));
+            wa.appendChild(document.createTextNode(o.status === 'new' ? ' أكمل عبر واتساب' : ' تواصل عبر واتساب'));
             wa.addEventListener('click', function () { window.location.href = mzCustomerWaLink(waText); });
             actions.appendChild(wa);
         }
@@ -5022,11 +5024,11 @@ function mzLoadMyOrders() {
         return seq === mzMyOrdersSeq && !!v && v.style.display !== 'none';
     };
     if (typeof auth === 'undefined' || !auth || !auth.currentUser) {
-        mzMyOrdersMessage(listEl, 'ادخل لحسابك عشان تشوف طلباتك.', 'fa-user-lock', false);
+        mzMyOrdersMessage(listEl, 'سجّل الدخول إلى حسابك لترى طلباتك.', 'fa-user-lock', false);
         return;
     }
     if (typeof functions === 'undefined' || !functions || typeof functions.httpsCallable !== 'function') {
-        mzMyOrdersMessage(listEl, 'ما قدرناش نجيب طلباتك. حدّث الصفحة وعاود.', 'fa-exclamation-triangle', false);
+        mzMyOrdersMessage(listEl, 'تعذّر جلب طلباتك. حدّث الصفحة وأعد المحاولة.', 'fa-exclamation-triangle', false);
         return;
     }
     listEl.textContent = '';
@@ -5045,11 +5047,11 @@ function mzLoadMyOrders() {
         if (!still()) return;
         var code = String((err && err.code) || '').replace('functions/', '');
         if (code === 'unauthenticated') {
-            mzMyOrdersMessage(listEl, 'جلستك انتهت. ادخل لحسابك مرة ثانية.', 'fa-user-lock', false);
+            mzMyOrdersMessage(listEl, 'انتهت جلستك. سجّل الدخول إلى حسابك مرة أخرى.', 'fa-user-lock', false);
         } else if (code === 'not-found') {
-            mzMyOrdersMessage(listEl, 'صفحة الطلبات مش جاهزة لسه. عاود بعد شوية.', 'fa-tools', true);
+            mzMyOrdersMessage(listEl, 'صفحة الطلبات غير جاهزة بعد. أعد المحاولة بعد قليل.', 'fa-tools', true);
         } else {
-            mzMyOrdersMessage(listEl, 'ما قدرناش نجيب طلباتك. تأكد من النت وعاود.', 'fa-wifi', true);
+            mzMyOrdersMessage(listEl, 'تعذّر جلب طلباتك. تأكد من اتصال الإنترنت وأعد المحاولة.', 'fa-wifi', true);
         }
     });
 }
@@ -5870,11 +5872,15 @@ function renderDetails(categoryKey) {
         }
         let badgeHtml = '';
         // تمت إزالة شارة الأكثر طلباً بناءً على طلب العميل
+        // المدة بالأشهر دائماً (mzDur)، وعرض «أشهر إضافية» شغال: سطر الهدية تحت المدة
+        var shownDur = typeof window.mzDur === 'function' ? window.mzDur(plan.duration) : plan.duration;
+        var bonus = typeof window.mzBonusMonths === 'function' ? window.mzBonusMonths(rawPlan) : 0;
+        var bonusHtml = bonus ? `<p class="plan-bonus">🎁 + ${escEdit(window.mzMonthsText(bonus))} مجانًا</p>` : '';
 
         plansHtml += `
         <div class="product-card plan-card" style="position: relative;">
             ${badgeHtml}
-            <h3 class="plan-duration">${escEdit(plan.duration)}</h3>
+            <h3 class="plan-duration">${escEdit(shownDur)}</h3>${bonusHtml}
             <p class="plan-price">${escEdit(plan.price)}</p>
             <input type="hidden" value="${escEdit(plan.duration + ' - ' + plan.price)}">
             <button class="buy-btn" data-product="${escEdit(item.name)}" data-pid="${escEdit(item.id)}" data-dur="${escEdit(plan.duration)}" onclick="openModal(this.dataset.product, this, '${categoryKey}')">
@@ -5905,7 +5911,7 @@ function renderDetails(categoryKey) {
                     <div class="app-card mz-own-app">
                         <h4><i class="fab fa-android" style="color: #3DDC84; margin-left: 8px;"></i> تطبيقات Android</h4>
                         <a href="${MZ_APP_DOWNLOADS.android}" download="ALmEz0.apk" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل مشغل الميزو (APK)</a>
-                        <p class="mz-own-app-note">للهواتف والشاشات والتي في بوكس والريسيفرات (الأندرويد)</p>
+                        <p class="mz-own-app-note">للهواتف والشاشات وأجهزة TV Box والريسيفرات (أندرويد)</p>
                     </div>`;
 
             const iosApps = getAppList('ios');
@@ -6146,7 +6152,7 @@ function mzMethodPrice(ck, methodKey) {
     if (cents <= 0 || cents > 10000000) return null;
     return cents / 100;
 }
-function mzPriceText(v) { return v !== null && v !== undefined ? v + ' د.ل' : 'السعر يحتاج تأكيد'; }
+function mzPriceText(v) { return v !== null && v !== undefined ? v + ' د.ل' : 'السعر يحتاج إلى تأكيد'; }
 
 function mzRefreshMethodPrices() {
     var ck = window.mzCheckout;
@@ -6203,7 +6209,8 @@ function mzShowCheckout(p) {
     currentDuration = p.duration;
     var found = mzFindProductPlan(p.productId, p.planDuration);
     // نص المدة/السعر من بيانات الموقع الحالية: السعر ممكن تبدّل أثناء تسجيل الدخول
-    if (found) currentDuration = found.plan.duration + ' - ' + found.plan.price;
+    // المدة تنعرض بالأشهر («12 شهر (سنة)» → «12 شهر»)، والمدة الأصلية تبقى في planDuration للمطابقة مع السيرفر
+    if (found) currentDuration = (typeof window.mzDur === 'function' ? window.mzDur(found.plan.duration) : found.plan.duration) + ' - ' + found.plan.price;
     var foundKey = found && typeof _planDurationKey === 'function' ? _planDurationKey(found.plan.duration) : '';
     var ck = {
         productId: found ? p.productId : '',
@@ -6211,6 +6218,7 @@ function mzShowCheckout(p) {
         planKey: foundKey,
         sameKeyCount: foundKey ? (found.product.plans || []).filter(function (x) { return x && _planDurationKey(x.duration) === foundKey; }).length : 0,
         base: found && typeof _planPriceNumber === 'function' ? _planPriceNumber(found.plan.price) : null,
+        bonus: found && typeof window.mzBonusMonths === 'function' ? window.mzBonusMonths(found.plan) : 0,
         override: {},
         isVip: !!p.isVip,
         product: p.product,
@@ -8250,7 +8258,7 @@ const BC_FB_QUICK = [
     'شكراً على اقتراحك الجميل 💡 أضفناه لخطة التطوير القادمة.',
     'تمت إضافة طلبك 🎬 تجده الآن في المشغل، مشاهدة ممتعة!',
     'نعتذر عن الإزعاج 🔧 نعمل على إصلاح المشكلة الآن وسنخبرك فور الانتهاء.',
-    'شكراً على تقييمك 💚 رأيك يساعدنا نطوّر مشغل الميزو.'
+    'شكراً على تقييمك 💚 رأيك يساعدنا على تطوير مشغل الميزو.'
 ];
 const BC_FB_PAGE = 25;   // عدد البطاقات المعروضة أولاً (والباقي بزر "عرض المزيد")
 const bcFb = { items: [], stats: null, status: 'open', cat: 'all', q: '', loading: false, replyFor: '', shown: BC_FB_PAGE, loadedAt: 0, newTotal: 0 };

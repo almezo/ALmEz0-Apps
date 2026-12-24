@@ -45,6 +45,25 @@
             android:textSize="15sp"
             android:visibility="gone" />
 
+        <!-- سنة الإصدار أسفل يمين الملصق (فوق شريط تقدم المشاهدة) -->
+        <TextView
+            android:id="@+id/poster_year"
+            style="@style/NatText.ExtraBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|right"
+            android:layout_marginRight="7dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/nat_bg_poster_rating"
+            android:paddingLeft="8dp"
+            android:paddingTop="2dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="2dp"
+            android:textColor="#FFFFFFFF"
+            android:textDirection="ltr"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <!-- تقدم المشاهدة (للأفلام التي بدأ المستخدم مشاهدتها) -->
         <ProgressBar
             android:id="@+id/poster_progress"

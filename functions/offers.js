@@ -4,6 +4,8 @@
 // يشوفوه طول، حتى النسخ القديمة)، ويرجّع السعر الأصلي وقت النهاية. كل خطة عليها عرض تحمل:
 //   originalPrice (السعر قبل التخفيض) + offerId + offerEnd (وقت النهاية بالمللي ثانية، للعداد).
 // قرارات المالك: نقاط المندوب وربحه ما يتغيروش؛ تقريب لأقرب دينار؛ إشعار تلقائي لكل الزبائن لما يبدا العرض.
+// نوع ثاني (طلب المالك 2026-12-24): «أشهر إضافية» — السيرفر يعطي مثلاً 14 شهر بسعر 12 لفترة. السعر ما يتبدلش؛
+// الخطة تاخذ bonusMonths (عدد الأشهر الزايدة) + offerId + offerEnd، وتتشال وحدها لما يخلص العرض.
 const {HttpsError}=require('firebase-functions/v2/https')
 const {getFirestore,FieldValue}=require('firebase-admin/firestore')
 const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
@@ -25,31 +27,53 @@ function discounted(base,percent){
  return n>0&&n<base?n:null
 }
 // خطة عليها عرض انتهى وقته والسيرفر لسه ما رجّعهاش (الفحص كل 5 دقائق): السعر الفعلي هو الأصلي
+// المدة بالأشهر بدل «سنة» (طلب المالك 2026-12-24): «12 شهر (سنة)» = «12 شهر»، «سنة واحدة» = «12 شهر».
+// المطابقة بين خطط المسودة والخطط الحية وخطط العرض تمشي على الشكل الموحّد هذا، باش تغيير الاسم ما يكسرش العروض.
+function normDur(v){
+ let s=String(v==null?'':v).replace(/\s+/g,' ').trim()
+ s=s.replace(/\s*\((?:نصف |نص )?(?:سنة|سنه|عام)(?: واحدة| واحده| واحد| كاملة| كامل)?\)\s*/g,' ').trim()
+ if(/^(?:1 ?)?(?:سنة|سنه|عام)(?: ?(?:واحدة|واحده|واحد|كاملة|كامله|كامل))?$/.test(s))return '12 شهر'
+ if(/^(?:نصف|نص) (?:سنة|سنه|عام)$/.test(s))return '6 أشهر'
+ if(/^(?:سنتان|سنتين|عامان|عامين)$/.test(s))return '24 شهر'
+ if(s==='شهرين')return 'شهران'
+ return s
+}
+// عدد أشهر الخطة من اسمها (للتحقق إن عرض الأشهر الإضافية على خطة بالأشهر، مش «مدى الحياة»)
+function planMonths(v){const t=normDur(v),m=t.match(/^(\d{1,2})(?!\d)/);return m?Number(m[1]):/^شهر(?: واحد)?$/.test(t)?1:t==='شهران'?2:0}
+// عرض أشهر إضافية شغال على الخطة الآن (عرض فات وقته = ما فيش)
+function bonusLive(plan,now=Date.now()){
+ const n=plan&&Number(plan.bonusMonths)
+ return n>0&&plan.offerId&&(!Number(plan.offerEnd)||now<Number(plan.offerEnd))?n:0
+}
 function effectivePrice(plan,now=Date.now()){
  return plan&&plan.offerId&&plan.originalPrice&&Number(plan.offerEnd)&&now>=Number(plan.offerEnd)?plan.originalPrice:plan&&plan.price
 }
 function validateCreate(x,now){
  check(record(x))
- const percent=Number(x.percent)
- check(Number.isInteger(percent)&&percent>=1&&percent<=90,'النسبة لازم تكون رقم من 1 لين 90')
+ const kind=x.kind===undefined?'percent':x.kind
+ check(kind==='percent'||kind==='months')
+ const percent=kind==='percent'?Number(x.percent):0
+ const bonus=kind==='months'?Number(x.bonus):0
+ if(kind==='percent')check(Number.isInteger(percent)&&percent>=1&&percent<=90,'يجب أن تكون النسبة رقمًا من 1 إلى 90')
+ else check(Number.isInteger(bonus)&&bonus>=1&&bonus<=24,'يجب أن يكون عدد الأشهر الإضافية من 1 إلى 24')
  check(['products','category','all'].includes(x.scope))
  const productIds=x.scope==='products'?x.productIds:[]
  check(Array.isArray(productIds)&&productIds.length<=100&&productIds.every(id=>typeof id==='string'&&/^[\w-]{1,150}$/.test(id)))
- if(x.scope==='products')check(productIds.length>0,'اختار المنتج')
+ if(x.scope==='products')check(productIds.length>0,'اختر المنتج')
  const category=x.scope==='category'?x.category:''
- if(x.scope==='category')check(CATS.includes(category)||isSec(category),'اختار القسم')
+ if(x.scope==='category')check(CATS.includes(category)||isSec(category),'اختر القسم')
  const durations=Array.isArray(x.durations)?x.durations:[]
  check(durations.length<=20&&durations.every(d=>safeText(d,60)&&d.trim()))
  const start=Number(x.start)||now,end=Number(x.end)
  check(Number.isSafeInteger(start)&&start>=now-5*60000&&start<=now+180*DAY,'وقت البداية غير صالح')
- check(Number.isSafeInteger(end)&&end>start+15*60000&&end-start<=90*DAY,'مدة العرض لازم بين ربع ساعة و 90 يوم')
- check(end>now+5*60000,'وقت النهاية فات')
+ check(Number.isSafeInteger(end)&&end>start+15*60000&&end-start<=90*DAY,'يجب أن تكون مدة العرض بين ربع ساعة و90 يومًا')
+ check(end>now+5*60000,'وقت النهاية قد مضى')
  const name=x.name==null?'':x.name
- check(safeText(name,60),'اسم العرض فيه رموز ممنوعة أو طويل')
+ check(safeText(name,60),'اسم العرض يحتوي على رموز ممنوعة أو أنه طويل جدًا')
  const notify=x.notify===true
  const title=x.title==null?'':x.title,message=x.message==null?'':x.message
- check(safeText(title,120)&&safeText(message,400),'نص الإشعار فيه رموز ممنوعة أو طويل')
- return {percent,scope:x.scope,productIds:[...new Set(productIds)],category,durations:durations.map(d=>d.trim()),start:Math.max(start,now),end,name:name.trim(),notify,title:title.trim(),message:message.trim()}
+ check(safeText(title,120)&&safeText(message,400),'نص الإشعار يحتوي على رموز ممنوعة أو أنه طويل جدًا')
+ return {kind,percent,bonus,scope:x.scope,productIds:[...new Set(productIds)],category,durations:durations.map(d=>d.trim()),start:Math.max(start,now),end,name:name.trim(),notify,title:title.trim(),message:message.trim()}
 }
 // المنتجات اللي يمسها العرض (تتقرا وقت البداية: منتج تزاد للقسم قبلها يدخل في العرض)
 async function targets(tx,db,o){
@@ -65,13 +89,16 @@ function notifyTime(now,end){
  const ten=Date.parse(day+'T'+String(QUIET_TO).padStart(2,'0')+':00:00Z')-LIBYA
  return ten<end-3600000?ten:0
 }
+// «شهر»، «شهران»، «3 أشهر»… «11 شهرًا» (العدد بالعربية الفصحى)
+function monthsText(n){return n===1?'شهر':n===2?'شهران':n>=3&&n<=10?n+' أشهر':n+' شهرًا'}
 function fallbackText(o,applied,names){
  const ids=Object.keys(applied)
- const what=ids.length===1?names[ids[0]]:o.scope==='category'?'منتجات مختارة':'كل الاشتراكات'
- const title=(o.name?'🔥 '+o.name+': ':'🔥 ')+'خصم '+o.percent+'% على '+what
+ const what=ids.length===1?names[ids[0]]:o.scope==='category'?'منتجات مختارة':'جميع الاشتراكات'
+ const months=o.kind==='months'
+ const title=(o.name?(months?'🎁 ':'🔥 ')+o.name+': ':(months?'🎁 ':'🔥 '))+(months?monthsText(o.bonus)+' مجانًا على '+what:'خصم '+o.percent+'% على '+what)
  const lines=[]
- for(const id of ids)for(const a of applied[id]){if(lines.length<3)lines.push('• '+(ids.length>1?names[id]+' ('+a.duration+')':a.duration)+': '+a.from+' ← '+a.to)}
- lines.push('اطلب الآن قبل ما يخلص العرض 🛒')
+ for(const id of ids)for(const a of applied[id]){if(lines.length<3)lines.push('• '+(ids.length>1?names[id]+' ('+normDur(a.duration)+')':normDur(a.duration))+': '+(months?(planMonths(a.duration)+o.bonus)+' شهر بسعر '+normDur(a.duration):a.from+' ← '+a.to))}
+ lines.push('اطلب الآن قبل انتهاء العرض 🛒')
  return {title:title.slice(0,120),message:lines.join('\n').slice(0,400)}
 }
 function actionUrl(o,first){
@@ -94,7 +121,7 @@ async function startOffer(db,id,now=Date.now()){
   const ref=db.collection('offers').doc(id),snap=await tx.get(ref)
   const o=snap.data()
   if(!o||o.status!=='scheduled')return {skipped:true}
-  if(o.end<=now){tx.update(ref,{status:'ended',endedAt:now,note:'انتهى وقته قبل ما يبدا'});return {ended:true}}
+  if(o.end<=now){tx.update(ref,{status:'ended',endedAt:now,note:'انتهى وقته قبل أن يبدأ'});return {ended:true}}
   const docs=await targets(tx,db,o)
   const applied={},names={},writes=[]
   let skipped=0,first=null
@@ -106,7 +133,14 @@ async function startOffer(db,id,now=Date.now()){
    for(const plan of plans){
     if(!plan||typeof plan.duration!=='string')continue
     if(o.durations.length&&!o.durations.includes(plan.duration.trim()))continue
-    if(plan.originalPrice||plan.offerId){skipped++;continue}
+    if(plan.originalPrice||plan.offerId||plan.bonusMonths){skipped++;continue}
+    if(o.kind==='months'){
+     // أشهر إضافية: الخطة لازم بالأشهر (مش «مدى الحياة») والسعر يبقى كما هو
+     if(!planMonths(plan.duration)){skipped++;continue}
+     plan.bonusMonths=o.bonus;plan.offerId=id;plan.offerEnd=o.end
+     done.push({duration:plan.duration,from:String(plan.price),to:String(plan.price),bonus:o.bonus})
+     continue
+    }
     const base=priceNum(plan.price),to=base==null?null:discounted(base,o.percent)
     if(to==null){skipped++;continue}
     const from=plan.price
@@ -119,7 +153,7 @@ async function startOffer(db,id,now=Date.now()){
    writes.push([s.ref,plans])
   }
   check(writes.length<=300)
-  if(!writes.length){tx.update(ref,{status:'ended',endedAt:now,skipped,note:'ما فيش أسعار تنفع للتخفيض'});return {empty:true}}
+  if(!writes.length){tx.update(ref,{status:'ended',endedAt:now,skipped,note:o.kind==='months'?'لا توجد اشتراكات بالأشهر تصلح للعرض':'لا توجد أسعار تصلح للتخفيض'});return {empty:true}}
   for(const [r,plans] of writes)tx.update(r,{plans})
   const upd={status:'active',startedAt:now,applied,skipped}
   if(o.notify){
@@ -131,7 +165,7 @@ async function startOffer(db,id,now=Date.now()){
      image:Object.keys(applied).length===1?imageOf(first):'',timestamp:at,createdAt:FieldValue.serverTimestamp(),senderUid:owner,
      active:true,targetUid:'',pending:at>now,scheduledFor:at>now?at:0,auto:false})
     upd.notifId=nRef.id;upd.notifAt=at
-   }else upd.note='الإشعار ما تبعثش: العرض بدا وخلص في ساعات الهدوء'
+   }else upd.note='لم يُرسل الإشعار: بدأ العرض وانتهى في ساعات الهدوء'
   }
   tx.update(ref,upd)
   return {started:true,applied:Object.keys(applied).length,skipped}
@@ -157,9 +191,11 @@ async function endOffer(db,id,why='ended',now=Date.now()){
    const plans=p.plans.map(x=>{
     if(!x||x.offerId!==id)return x
     const y={...x};changed=true
-    const was=(o.applied[s.id]||[]).find(a=>a.duration===x.duration)
-    if(was&&y.price===was.to&&y.originalPrice){y.price=y.originalPrice;restored++}
-    if(was&&y.originalPrice===was.from)delete y.originalPrice
+    // المطابقة بالمدة الموحّدة: المالك ممكن يكون حوّل «12 شهر (سنة)» إلى «12 شهر» أثناء العرض
+    const was=(o.applied[s.id]||[]).find(a=>normDur(a.duration)===normDur(x.duration))
+    if(was&&!was.bonus&&y.price===was.to&&y.originalPrice){y.price=y.originalPrice;restored++}
+    if(was&&!was.bonus&&y.originalPrice===was.from)delete y.originalPrice
+    if(y.bonusMonths){delete y.bonusMonths;restored++}
     delete y.offerId;delete y.offerEnd
     return y
    })
@@ -194,7 +230,7 @@ async function handle(req){
  check(data.action==='create')
  const o=validateCreate(data.offer,now)
  const open=await db.collection('offers').where('status','in',['scheduled','active']).limit(25).get()
- check(open.size<20,'فيه 20 عرض شغال أو مجدول، وقّف شي منهم الأول')
+ check(open.size<20,'يوجد 20 عرضًا نشطًا أو مجدولًا، أوقف أحدها أولًا')
  const ref=db.collection('offers').doc()
  await ref.set({...o,status:'scheduled',createdAt:now})
  if(o.start<=now+60000){
@@ -203,4 +239,4 @@ async function handle(req){
  }
  return {id:ref.id,scheduled:true}
 }
-module.exports={handle,runOffers,startOffer,endOffer,effectivePrice,discounted,validateCreate,notifyTime}
+module.exports={handle,runOffers,startOffer,endOffer,effectivePrice,discounted,validateCreate,notifyTime,normDur,planMonths,bonusLive,monthsText}

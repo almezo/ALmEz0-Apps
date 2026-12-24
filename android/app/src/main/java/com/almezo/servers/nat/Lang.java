@@ -172,6 +172,18 @@ public final class Lang {
         put("صوت الإشعار", "Notification sound");
         put("مفعّل", "On");
         put("متوقف", "Off");
+        put("صفوف شاشة التلفزيون", "TV home screen rows");
+        put("صفوف الميزو في شاشة التلفزيون", "Almezo rows on the TV home screen");
+        put("تظهر في الشاشة الرئيسية للتلفزيون خارج البرنامج. الضغط على أي بطاقة يفتحها في الميزو.",
+                "They show on the TV home screen outside the app. Pressing any card opens it in Almezo.");
+        put("متابعة المشاهدة", "Continue watching");
+        put("الفيلم أو المسلسل الذي توقفت عنده، ليُفتح وتكمل من حيث توقفت", "The movie or series you stopped; it opens so you carry on where you left off");
+        put("جديد الميزو", "New on Almezo");
+        put("آخر الأفلام والمسلسلات في سيرفرك", "The latest movies and series on your server");
+        put("مباريات اليوم", "Today's matches");
+        put("المباريات المهمة اليوم ووقتها والقناة", "Today's big matches, their time and channel");
+        put("إن لم يظهر صف: من الشاشة الرئيسية للتلفزيون ← «تخصيص القنوات» وفعّل صفوف الميزو. بعض شاشات البوكسات لا تدعم هذه الصفوف.",
+                "If a row doesn't show: on the TV home screen open \"Customize channels\" and turn on the Almezo rows. Some box home screens don't have these rows.");
         put("التحديثات والتنبيهات المهمة وتذكيرات المباريات التي طلبتها تصلك دائماً. الإشعارات المطفأة تبقى في هذه القائمة.",
                 "Updates, important alerts and match reminders you asked for always reach you. Turned-off notifications stay in this list.");
         put("سيرفرات الميزو - ALmEz0", "ALmEz0 Servers");
@@ -234,7 +246,7 @@ public final class Lang {
         put("✓ الحساب النشط حالياً", "✓ Currently active account");
         put("تم حذف الحساب", "Account deleted");
         put("معلومات الحساب", "Account information");
-        put("عاود جولة المشغل", "Replay the player tour");
+        put("إعادة جولة المشغل", "Replay the player tour");
         put("حالة الحساب", "Account status");
         put("الملف الشخصي", "Profile");
         put("متصل", "Online");
@@ -309,6 +321,10 @@ public final class Lang {
         put("الترتيب والعرض", "Sort and display");
         put("الترتيب الافتراضي", "Default order");
         put("الاسم (أ - ي)", "Name (A - Z)");
+        put("الأعلى تقييماً", "Highest rated");
+        put("المصدر: TMDB", "Source: TMDB");
+        put("الأحدث إصداراً", "Newest release");
+        put("تعذّرت ترجمة القصة إلى العربية الآن.", "The story could not be translated right now.");
         put("الاسم (ي - أ)", "Name (Z - A)");
         put("أُضيفت", "Added");
         put("+ جديدة", "+ new");
@@ -384,19 +400,19 @@ public final class Lang {
         put("لا توجد تنزيلات بعد", "No downloads yet");
         put("اضغط زر التنزيل في صفحة أي فيلم أو حلقة لتشاهدها لاحقاً بدون إنترنت",
                 "Press the download button on any movie or episode to watch it later offline");
-        put("التنزيل يكمل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج",
+        put("يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج",
                 "The download continues in the background even if you close this window or the app");
-        put("إخفاء — يكمل في الخلفية", "Hide — continues in the background");
+        put("إخفاء — يستمر في الخلفية", "Hide — continues in the background");
         put("متوقف أثناء المشاهدة", "Paused while watching");
         put("· متوقف أثناء المشاهدة", "· paused while watching");
-        put("متوقف أثناء المشاهدة — يكمل بعد إغلاق المشغل",
+        put("متوقف أثناء المشاهدة — يُستكمل بعد إغلاق المشغل",
                 "Paused while watching — resumes after the player closes");
         put("المساحة غير كافية على الجهاز", "Not enough space on the device");
         put("الملف غير موجود على الجهاز", "The file is not on the device");
         put("الملف غير موجود على السيرفر", "The file is not on the server");
         put("تعذّر حفظ الملف", "Could not save the file");
         put("ملف جاهز للمشاهدة بدون إنترنت (", "File ready to watch offline (");
-        put("حلقة إلى التنزيل — تتنزل واحدة بعد الأخرى", "episodes queued — downloaded one after another");
+        put("حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى", "episodes queued — downloaded one after another");
         put("— تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال",
                 "— one download at a time so the server does not block the connection");
 

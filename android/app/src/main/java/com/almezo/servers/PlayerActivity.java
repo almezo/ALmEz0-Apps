@@ -119,7 +119,7 @@ public class PlayerActivity extends AppCompatActivity {
     private RadioGroup rgWatchMode;
     /** وضع المشاهدة (عادي / نت ضعيف): يتبدل أثناء التشغيل بدون فتح الرابط من جديد. */
     private WatchModeLoadControl loadControl;
-    /** اقتراح وضع النت الضعيف يظهر مرة وحدة فقط في كل تشغيلة للتطبيق. */
+    /** اقتراح وضع الإنترنت الضعيف يظهر مرة وحدة فقط في كل تشغيلة للتطبيق. */
     private RadioGroup rgSubtitleTracks;
     private TextView tvNoSubtitles;
 
@@ -213,9 +213,30 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView tvConnHealth;
     /** ملاحظة تحت علامة التحميل في الوضع الضعيف: "نجمعوا احتياطي…" مع النسبة. */
     private TextView tvBufferNote;
-    /** إبطاء خفيف (0.93x) في الوضع الضعيف لما القناة توصل أبطأ مما تنعرض. */
+    /** إبطاء خفيف في الوضع الضعيف لما النت أبطأ من الفيلم/القناة (الصوت بنفس طبقته، ما ينحسش تقريباً). */
     private boolean autoSlow;
-    private static final float WEAK_SLOW_SPEED = 0.93f;
+    private static final float WEAK_SLOW_SPEED = 0.92f;
+    /** التنزيل المسبق على ذاكرة الجهاز للأفلام والحلقات في الوضع الضعيف (ReadAhead). */
+    private ReadAhead readAhead;
+    /**
+     * الحساب الذكي للوضع الضعيف (نفس الأرقام في مشغل الكمبيوتر): لما النت أبطأ من الفيلم/القناة، بدل وقفات
+     * صغيرة كل شوية نجمّعوا مرة وحدة قد ما يلزم باش الفرجة تطول (نص ساعة للأفلام، 20 دقيقة للمباشر)، بحد
+     * أقصى للانتظار (5 دقائق للأفلام، 3 للمباشر)، والعرض يبطأ شوية (0.92) يطوّل الاحتياطي. مجموع الانتظار
+     * نفسه في الحالتين (قانون: النت أبطأ = لازم وقت تجميع)، بس وقفة وحدة طويلة واضحة أحسن من عشر قصيرة.
+     * الحساب ياخذ النت أقل بـ 7% من المقاس (هامش لو هبط شوية بعد الحساب، وإلا ترجع وقفة قبل وقتها).
+     */
+    private static final int PLAN_PLAY_VOD_S = 30 * 60, PLAN_PLAY_LIVE_S = 20 * 60;
+    private static final int PLAN_WAIT_VOD_S = 300, PLAN_WAIT_LIVE_S = 180;
+    private static final double PLAN_SAFETY = 0.93;
+    /** نسبة النت للمحتوى (1 = قده بالضبط) مهدّية على حوالي 10 ثواني، -1 قبل القياس. */
+    private float planRatio = -1f;
+    private double planTargetS, planWaitS, planPlayS, planAheadS, planRemainS = -1;
+    private boolean planFrozen;
+    /** بداية وقفة الخطة الحالية، والانتظار المحسوب وقتها، وهل استسلمنا (النت وقف خالص مثلاً). */
+    private long planStallAt;
+    private double planWait0;
+    private boolean planGaveUp;
+    private static long lowNetDownloadHintAt;
     /**
      * المباشر m3u8: التبطيء يوقّف لحاق المشغل بالمباشر (المحرك ما يعدّلش السرعة إلا لو هي 1x)، فالتأخير
      * يكبر لين نطيحوا برا قائمة البث. نبطّؤوا بس لو باقي على أول القائمة أكثر من هذا، ونرجعوا عادي تحته.
@@ -349,17 +370,59 @@ public class PlayerActivity extends AppCompatActivity {
         } catch (Throwable ignored) { }
     }
 
+    /** الأفلام مع التنزيل المسبق: السرعة الحقيقية من المحرك نفسه (مخزن المشغل يقرا من الجهاز مش من النت). */
+    private boolean readAheadActive() {
+        return readAhead != null && readAhead.isEnabled() && !isLiveStream && readAhead.netBytesPerSec() > 0;
+    }
+
     private int connVerdict() {
         if (player == null) return ConnectionHealth.OPENING;
         int bitrate = 0;
-        try {
-            androidx.media3.common.Format f = player.getVideoFormat();
-            if (f != null && f.bitrate > 0) bitrate = f.bitrate;
-        } catch (Throwable ignored) { }
-        return connHealth.verdict(player.getTotalBufferedDuration(), player.getPlayWhenReady(), bitrate, isLiveStream,
+        long ahead = player.getTotalBufferedDuration();
+        if (readAheadActive()) {
+            connHealth.external(readAhead.netBytesPerSec() * 8f / 1e6f);
+            double br = readAhead.byteRate();
+            if (br > 0) bitrate = (int) Math.min(Integer.MAX_VALUE, br * 8);
+            ahead += (long) (readAhead.aheadSec() * 1000);
+        } else {
+            connHealth.external(-1f);
+            try {
+                androidx.media3.common.Format f = player.getVideoFormat();
+                if (f != null && f.bitrate > 0) bitrate = f.bitrate;
+            } catch (Throwable ignored) { }
+        }
+        return connHealth.verdict(ahead, player.getPlayWhenReady(), bitrate, isLiveStream,
                 player.getPlaybackParameters().speed);
     }
 
+    /** الرقم اللي يطلع جنب الحالة (ميجا)، أو -1. */
+    private float shownMbps() {
+        if (isLiveStream) {
+            float got = connHealth.arrivalMbps();
+            float need = connHealth.neededMbps();
+            // المباشر يوصل قد القناة بالضبط لما النت يكفي: نوروا قداش توصل (ما يتعداش اللي تحتاجه بالدفعات)
+            return got > 0 && need > 0 ? Math.min(got, need * 1.05f) : got;
+        }
+        if (readAheadActive()) return readAhead.netBytesPerSec() * 8f / 1e6f;
+        return connHealth.mbps();
+    }
+
+    /** قداش يحتاج المحتوى (ميجا)، أو -1. */
+    private float neededMbpsNow() {
+        if (!isLiveStream && readAhead != null && readAhead.isEnabled() && readAhead.byteRate() > 0) {
+            return (float) (readAhead.byteRate() * 8 / 1e6);
+        }
+        try {
+            androidx.media3.common.Format f = player != null ? player.getVideoFormat() : null;
+            if (f != null && f.bitrate > 0) return f.bitrate / 1e6f;
+        } catch (Throwable ignored) { }
+        return connHealth.neededMbps();
+    }
+
+    /**
+     * المؤشر (طلب المالك 24/12/2026): رقم واحد بالميجا وجنبه الحالة، بلا رقمين يلخبطوا.
+     * قبل الصورة «جاري الفتح»، وأول ثواني «جاري قياس السرعة»، وبعدين مثلاً «● 4.2 ميجا · ممتاز».
+     */
     private void renderConnHealth() {
         if (tvConnHealth == null) return;
         // ملف منزّل على الجهاز: لا يوجد اتصال نقيسه
@@ -369,21 +432,34 @@ public class PlayerActivity extends AppCompatActivity {
         }
         int v = connVerdict();
         String text;
-        float got = connHealth.arrivalMbps(), need = connHealth.neededMbps();
-        if (v < ConnectionHealth.GOOD || !connHealth.measured()) {
-            text = "● " + ConnectionHealth.label(v); // لسه يفتح/يقيس: بلا رقم
-        } else if (isLiveStream && got > 0 && need > 0) {
-            // المباشر: السيرفر يبعت قد ما تحتاج القناة بس، فنوروا الاثنين: الواصل والمطلوب
-            text = "● " + ConnectionHealth.label(v) + " · يوصل ⁦" + ConnectionHealth.num(got) + "⁩ من ⁦"
-                    + ConnectionHealth.num(need) + " Mbps⁩";
+        float mbps = shownMbps();
+        if (v < ConnectionHealth.GOOD || !connHealth.measured() || v == ConnectionHealth.STALL || mbps <= 0) {
+            text = "● " + ConnectionHealth.label(v);
         } else {
-            String speed = ConnectionHealth.mbpsText(connHealth.mbps());
-            text = "● " + ConnectionHealth.label(v) + (speed != null ? " · ⁦" + speed + "⁩" : "");
+            text = "● ⁦" + ConnectionHealth.num(mbps) + "⁩ ميجا · " + ConnectionHealth.label(v);
         }
         android.text.SpannableString s = new android.text.SpannableString(text);
         s.setSpan(new android.text.style.ForegroundColorSpan(ConnectionHealth.color(v)), 0, 1, 0);
         tvConnHealth.setText(s);
         tvConnHealth.setVisibility(View.VISIBLE);
+    }
+
+    /** الشرح لما العميل يضغط على المؤشر: الرقم شنو، والكلمة شنو معناها، بأرقام الفيلم/القناة الحالية. */
+    private String connExplainText() {
+        String what = isLiveStream ? "القناة" : (videoUrl != null && videoUrl.contains("/series/") ? "الحلقة" : "الفيلم");
+        float got = shownMbps(), need = neededMbpsNow();
+        StringBuilder b = new StringBuilder("ℹ️  ");
+        if (got > 0) b.append("⁦").append(ConnectionHealth.num(got)).append("⁩ ميجا = ").append(isLiveStream ? "السرعة التي تصل بها القناة الآن" : "سرعة وصول " + what + " من السيرفر الآن");
+        else b.append("يظهر الرقم بعد ثوانٍ من بدء التشغيل");
+        if (need > 0) b.append("، و").append(what).append(isLiveStream ? " تحتاج" : " يحتاج").append(" حوالي ⁦").append(ConnectionHealth.num(need)).append("⁩ ميجا");
+        b.append(".\n• ممتاز: الإنترنت أسرع مما يحتاجه ").append(what).append(" بفرق مريح.")
+                .append("\n• متوسط: يكفي، لكن الفرق صغير.")
+                .append("\n• متذبذب: السرعة ترتفع وتنخفض، فقد يتوقف لحظات.")
+                .append("\n• ضعيف: الإنترنت أبطأ مما يحتاجه ").append(what).append(" — فعّل وضع الإنترنت الضعيف من ⚙️.");
+        b.append(isLiveStream
+                ? "\nفي البث المباشر يرسل السيرفر ما تحتاجه القناة فقط، لذا لا يبلغ الرقم نتيجة قياس السرعة في الرئيسية (فذلك يقيس أقصى سرعة لاتصالك)."
+                : "\nقياس السرعة في الرئيسية يقيس أقصى سرعة لاتصالك مع سيرفر قريب، لذا يكون رقمه عادةً أعلى.");
+        return b.toString();
     }
 
     // Keep progress persistence on its normal cadence, even in PiP. Draw only visible controls.
@@ -631,10 +707,7 @@ public class PlayerActivity extends AppCompatActivity {
             // شرح الأرقام: علاش رقم المشغل غير رقم قياس السرعة في الرئيسية
             tvConnHealth.setOnClickListener(v -> {
                 chipIsFailureReport = false;
-                showActionChip(isLiveStream
-                                ? "ℹ️  الرقم الأول: قداش توصل القناة في الثانية، والثاني: قداش تحتاج. في المباشر السيرفر يبعت قد ما تحتاج القناة بس، فالرقم ما يطلعش قد قياس السرعة في الرئيسية (هذاك يقيس أقصى سرعة نتك). لو الأول أقل من الثاني ويقطّع = نتك ما يكفيش القناة هذي."
-                                : "ℹ️  هذي سرعة وصول الفيلم من السيرفر. قياس السرعة في الرئيسية يقيس نتك مع سيرفر قياس قريب وبأكثر من اتصال، فرقمه عادة أعلى.",
-                        new int[]{0xF21F2937, 0xF2111827}, () -> { });
+                showActionChip(connExplainText(), new int[]{0xF21F2937, 0xF2111827}, () -> { });
                 resetControlsHideTimer();
             });
         }
@@ -1338,7 +1411,7 @@ public class PlayerActivity extends AppCompatActivity {
                     if (o.getType() == C.TRACK_TYPE_VIDEO) { pinned = true; break; }
                 }
                 final boolean autoVideo = !videoOff && !pinned;
-                addRadioButton(rgVideoTracks, "تلقائي (حسب سرعة النت)", autoVideo, (buttonView, isChecked) -> {
+                addRadioButton(rgVideoTracks, "تلقائي (حسب سرعة الإنترنت)", autoVideo, (buttonView, isChecked) -> {
                     if (isChecked) {
                         TrackSelectionParameters params = player.getTrackSelectionParameters()
                                 .buildUpon()
@@ -1390,7 +1463,7 @@ public class PlayerActivity extends AppCompatActivity {
                 // جودة وحدة: نوضح إن "تلقائي" ما يقدرش يخفف الاستهلاك في هذي القناة
                 if (videoIndex == 1) {
                     android.widget.TextView note = new android.widget.TextView(this);
-                    note.setText("جودة وحدة ثابتة من السيرفر");
+                    note.setText("جودة واحدة ثابتة من السيرفر");
                     note.setTextColor(0xFF9CA3AF);
                     note.setTextSize(12f);
                     note.setPadding(12, 4, 12, 6);
@@ -1495,7 +1568,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     /*
-     * وضع النت الضعيف لهذي المشاهدة بس: ما يتحفظش. كل فتحة جديدة للمشغل تبدا بالوضع العادي (تبديل
+     * وضع الإنترنت الضعيف لهذي المشاهدة بس: ما يتحفظش. كل فتحة جديدة للمشغل تبدا بالوضع العادي (تبديل
      * القنوات والحلقات داخل نفس المشغل يحافظ عليه)، باش المشترك ما يبقاش طول عمره متأخر عن المباشر
      * لأنه فعّله مرة وحدة في يوم النت فيه ضعيف. وكمان لو النت استقر 10 دقائق كاملة (بلا تقطيع وبلا
      * تبطيء) نرجعوه للعادي وحدنا ونقولوله، مرة وحدة في الجلسة، وبزر يرجّعه لو يبي.
@@ -1504,6 +1577,7 @@ public class PlayerActivity extends AppCompatActivity {
     private long weakSince;
     private long weakLastTroubleAt;
     private boolean weakAutoRevertDone;
+    private boolean autoReverting;
     private static final long WEAK_AUTO_REVERT_MS = 10 * 60_000L;
 
     private boolean isWeakMode() {
@@ -1519,9 +1593,56 @@ public class PlayerActivity extends AppCompatActivity {
         if (rgWatchMode != null && settingsDrawerOverlay != null && settingsDrawerOverlay.getVisibility() == View.VISIBLE) {
             try { populateWatchMode(); } catch (Throwable ignored) { }
         }
+        planRatio = -1f;
+        planTargetS = 0;
+        planFrozen = false;
+        if (loadControl != null) { loadControl.setPlanNeedMs(0); loadControl.setDiskAheadMs(0); loadControl.setDiskMode(false); }
         // المباشر: الوضع الضعيف بالبث المتواصل والعادي بـ m3u8، فالتبديل يحتاج فتح الرابط من جديد
         String want = liveUrlForMode(videoUrl);
-        if (player != null && want != null && !want.equals(videoUrl)) reopenForMode(want);
+        if (player != null && want != null && !want.equals(videoUrl)) { reopenForMode(want); return; }
+        // الأفلام والحلقات: التنزيل المسبق يشتغل/يوقف بفتح الرابط من جديد من نفس الدقيقة. الرجوع التلقائي
+        // للعادي (النت استقر) ما يوقفوش: الفتح من جديد يرمي اللي نزل على الجهاز، وهو ما يضرش في العادي
+        boolean ra = readAheadWanted();
+        if (autoReverting && !on) return;
+        if (readAhead != null && ra != readAhead.isEnabled()) {
+            readAhead.setEnabled(ra);
+            if (!ra) readAhead.reset(); // اتصال المحرك يتسكّر قبل ما المشغل يفتح اتصاله المباشر
+            if (player != null && everReady) reopenVodHere();
+        }
+    }
+
+    /** التنزيل المسبق: أفلام وحلقات من السيرفر في الوضع الضعيف بس (الملفات المنزّلة والمباشر لا). */
+    private boolean readAheadWanted() {
+        return isWeakMode() && !isLiveStream && videoUrl != null && videoUrl.startsWith("http");
+    }
+
+    /** نفتحوا الفيلم/الحلقة من جديد من نفس الدقيقة (اتصال واحد: نسكّروا القديم ونستنوا مهلة الإغلاق). */
+    private void reopenVodHere() {
+        final long at = Math.max(0, player.getCurrentPosition());
+        cancelReconnect();
+        handler.removeCallbacks(openPendingItem);
+        try {
+            player.stop();
+            player.clearMediaItems();
+        } catch (Throwable t) {
+            Log.w(TAG, "reopenVodHere stop error", t);
+        }
+        setAutoSlow(false);
+        if (pbBuffering != null) pbBuffering.setVisibility(View.VISIBLE);
+        android.util.Log.d("MZNET", "vod reopen readAhead=" + (readAhead != null && readAhead.isEnabled()) + " at " + at);
+        switchPending = true;
+        handler.postDelayed(() -> {
+            switchPending = false;
+            if (player == null || isFinishing() || videoUrl == null) return;
+            try {
+                player.setMediaItem(buildMediaItem(videoUrl), at);
+                player.prepare();
+                player.setPlayWhenReady(true);
+                isUserPaused = false;
+            } catch (Throwable t) {
+                Log.w(TAG, "reopenVodHere open error", t);
+            }
+        }, SWITCH_GAP_MS);
     }
 
     /** رابط المباشر حسب الوضع: الضعيف = .ts (لو السيرفر يقبله)، العادي = الرابط الأصلي (m3u8). */
@@ -1569,11 +1690,12 @@ public class PlayerActivity extends AppCompatActivity {
         if (!playingReady) return;
         if (now - weakSince < WEAK_AUTO_REVERT_MS || now - weakLastTroubleAt < WEAK_AUTO_REVERT_MS) return;
         weakAutoRevertDone = true;
-        setWeakMode(false);
+        autoReverting = true;
+        try { setWeakMode(false); } finally { autoReverting = false; }
         android.util.Log.d("MZNET", "weak auto-revert");
         if (reportChip != null && reportChip.getVisibility() == View.VISIBLE) return;
         chipIsFailureReport = false;
-        showActionChip("✅  النت استقر — رجعناك للوضع العادي. اضغط هنا لو تبي ترجع لوضع النت الضعيف",
+        showActionChip("✅  استقر الإنترنت — أعدناك إلى الوضع العادي. اضغط هنا إن أردت العودة إلى وضع الإنترنت الضعيف",
                 new int[]{0xF216A34A, 0xF2166534}, () -> setWeakMode(true));
     }
 
@@ -1585,8 +1707,8 @@ public class PlayerActivity extends AppCompatActivity {
             if (isChecked && isWeakMode()) setWeakMode(false);
         });
         // الأفلام والحلقات ما فيهاش "مباشر": الفرق الوحيد عندها انتظار أطول قبل التشغيل وبعد التقطيع
-        addRadioButton(rgWatchMode, isLiveStream ? "نت ضعيف — احتياطي كبير باش القناة تمشي بلا تقطيع (متأخرة عن المباشر)"
-                : "نت ضعيف — يستنى شوية أكثر بعد التقطيع، فيقطّع أقل", weak, (b, isChecked) -> {
+        addRadioButton(rgWatchMode, isLiveStream ? "إنترنت ضعيف — مخزون احتياطي كبير لتعمل القناة دون تقطيع (متأخرة عن البث المباشر)"
+                : "إنترنت ضعيف — يجمع مخزونًا احتياطيًا على الجهاز ويستمر دون توقف قدر الإمكان", weak, (b, isChecked) -> {
             if (isChecked && !isWeakMode()) setWeakMode(true);
         });
     }
@@ -1612,24 +1734,82 @@ public class PlayerActivity extends AppCompatActivity {
             weakSuggestCount++;
             android.util.Log.d("MZNET", "suggest weak #" + weakSuggestCount);
             chipIsFailureReport = false;
-            showActionChip("📶  البث يقطّع؟ اضغط هنا لتفعيل وضع النت الضعيف",
+            showActionChip("📶  هل يتقطع البث؟ اضغط هنا لتفعيل وضع الإنترنت الضعيف",
                     new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
                         setWeakMode(true);
-                        com.almezo.servers.nat.Ui.toast(this, "تم تفعيل وضع النت الضعيف لهذي المشاهدة — يرجع عادي وحده لما تطلع من المشغل", true);
+                        com.almezo.servers.nat.Ui.toast(this, "تم تفعيل وضع الإنترنت الضعيف لهذه المشاهدة — يعود إلى الوضع العادي تلقائيًا عند الخروج من المشغل", true);
                     });
         } else if (isLiveStream) {
-            float r = connHealth.arrivalRatio();
-            // التقطيع المحسوب من بعد تفعيل الوضع الضعيف بس: كان يطلع لحظة التفعيل نفسها من تقطيع الوضع العادي
+            /*
+             * النت أبطأ من القناة نفسها حتى بعد الوضع الضعيف: الحل الجذري نسخة أخف من نفس القناة (SD بدل HD)
+             * لو السيرفر فيه. نحوّلوا وحدنا (اتصال واحد، نفس تبديل القناة العادي) ونقولوها بزر يرجّع للأصلية.
+             */
+            float r = planRatio >= 0 ? planRatio : connHealth.arrivalRatio();
             long inWeak = weakSince > 0 ? now - weakSince : 0;
-            boolean slowerThanChannel = inWeak >= 2 * 60_000L
-                    && connHealth.stallsWithin(Math.min(5 * 60_000L, inWeak)) >= 3 && r >= 0 && r < 0.95f;
-            if (!slowerThanChannel || (slowNetHintAt > 0 && now - slowNetHintAt < 10 * 60_000L)) return;
+            boolean slowerThanChannel = inWeak >= 45_000 && r >= 0
+                    && (r < 0.88f || (r < 0.97f && connHealth.stallsWithin(Math.min(5 * 60_000L, inWeak)) >= 2));
+            if (!slowerThanChannel) return;
+            if (lighterSwitchAt > 0 && now - lighterSwitchAt < 3 * 60_000L) return;
+            String curTitle = currentTitle();
+            int idx = lighterRefused.contains(ChannelQuality.base(curTitle)) ? -1 : lighterSibling();
+            if (idx >= 0) {
+                final int back = PlayQueue.index();
+                final String fromTitle = curTitle;
+                lighterSwitchAt = now;
+                java.util.List<PlayQueue.Entry> list = PlayQueue.entries();
+                String toTitle = list.get(idx).title;
+                android.util.Log.d("MZNET", "lighter copy " + fromTitle + " -> " + toTitle + " r=" + r);
+                playIndex(idx);
+                chipIsFailureReport = false;
+                showActionChip("📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (" + toTitle + ") لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية",
+                        new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
+                            lighterRefused.add(ChannelQuality.base(fromTitle));
+                            playIndex(back);
+                        });
+                return;
+            }
+            if (slowNetHintAt > 0 && now - slowNetHintAt < 10 * 60_000L) return;
             slowNetHintAt = now;
             android.util.Log.d("MZNET", "hint slower than channel");
             chipIsFailureReport = false;
-            showActionChip("📶  نتك أبطأ من اللي تحتاجه القناة هذي — لو تقدر، جرّب نسخة أقل جودة منها (HD أو SD)",
+            showActionChip("📶  سرعة اتصالك نحو ⁦" + pct5(r) + "%⁩ فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة",
+                    new int[]{0xF2F59E0B, 0xF2B45309}, () -> { });
+        } else if (readAheadActive() && planRatio >= 0 && planRatio < 0.5f && everReady
+                && (lowNetDownloadHintAt == 0 || now - lowNetDownloadHintAt > 30 * 60_000L)) {
+            // الفيلم أكبر من النت بزاف (أقل من النص): الصراحة أحسن، نقترحوا التنزيل
+            lowNetDownloadHintAt = now;
+            String what = videoUrl != null && videoUrl.contains("/series/") ? "الحلقة" : "الفيلم";
+            chipIsFailureReport = false;
+            showActionChip("📶  سرعة اتصالك نحو ⁦" + pct5(planRatio) + "%⁩ فقط مما يحتاجه " + what + "، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله",
                     new int[]{0xF2F59E0B, 0xF2B45309}, () -> { });
         }
+    }
+
+    // ---- النسخة الأخف من نفس القناة ----
+    private static long lighterSwitchAt;
+    /** قنوات رجّعها المشترك للأصلية بنفسه: ما نحوّلوهاش وحدنا مرة ثانية في الجلسة. */
+    private static final java.util.HashSet<String> lighterRefused = new java.util.HashSet<>();
+
+    /** أقرب نسخة أقل جودة من القناة الحالية في نفس القائمة، أو -1. */
+    private int lighterSibling() {
+        java.util.List<PlayQueue.Entry> list = PlayQueue.entries();
+        int cur = PlayQueue.index();
+        if (list == null || cur < 0 || cur >= list.size()) return -1;
+        String title = list.get(cur).title;
+        String base = ChannelQuality.base(title);
+        if (base.length() < 3) return -1;
+        int rank = ChannelQuality.rank(title);
+        boolean curHevc = ChannelQuality.hevc(title);
+        int best = -1, bestRank = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (i == cur) continue;
+            String t = list.get(i).title;
+            if (t == null || !base.equals(ChannelQuality.base(t))) continue;
+            if (ChannelQuality.hevc(t) && !curHevc) continue; // HEVC ما يشتغلش على كل الأجهزة
+            int q = ChannelQuality.rank(t);
+            if (q < rank && q > bestRank) { best = i; bestRank = q; }
+        }
+        return best;
     }
 
     /** عدد الإطارات اللي انعرضت فعلاً (لكشف الصورة الواقفة)، أو -1 لو ما فيش فيديو. */
@@ -1666,6 +1846,12 @@ public class PlayerActivity extends AppCompatActivity {
         boolean playingReady = player.getPlaybackState() == Player.STATE_READY && player.getPlayWhenReady();
         long buf = player.getTotalBufferedDuration();
         float r = connHealth.arrivalRatio();
+        boolean ra = readAhead != null && readAhead.isEnabled() && !isLiveStream;
+        if (ra) {
+            long dur = player.getDuration();
+            if (dur > 0) readAhead.setDurationMs(dur);
+        }
+        updatePlan(weak, ra, buf);
         /*
          * m3u8 المباشر واقف يحمّل، وآخر ما تحمّل قرّب يطيح برا القائمة (القطع القديمة تنمسح من السيرفر):
          * الانتظار هنا ما يجيبش احتياطي، يجيب "تأخرنا عن القائمة" بعد ثواني. نقفزوا لآخر البث بصمت
@@ -1686,16 +1872,23 @@ public class PlayerActivity extends AppCompatActivity {
         // في قائمة قصيرة الحدود تكبر معاها: نبطّؤوا بس لو قدامنا أكثر من نصفها، ونوقفوا تحت الثلث
         long slowMinRoom = winMs == C.TIME_UNSET ? 0 : Math.max(SLOW_MIN_ROOM_MS, winMs / 2);
         long slowStopRoom = winMs == C.TIME_UNSET ? 0 : Math.max(SLOW_STOP_ROOM_MS, winMs / 3);
-        if (!weak || !isLiveStream || userSpeed != 1f) {
+        if (!weak || userSpeed != 1f) {
             setAutoSlow(false);
-        } else if (loadControl.isTsLive()) {
-            // البث المتواصل: ما فيش قائمة تنمسح، فالتبطيء يبني احتياطي بهدوء لين 45 ثانية لما فيه مشكلة
-            boolean trouble = (r >= 0 && r < 0.97f) || connHealth.stallsWithin(10 * 60_000L) >= 1;
+        } else if (loadControl.isTsLive() || ra) {
+            /*
+             * البث المتواصل والأفلام مع التنزيل المسبق: النت أبطأ من المحتوى = العرض يبطأ شوية على طول
+             * (0.92 يغطي نقص 8% بلا أي وقفة، والأكبر منه يطوّل الفرجة بين الوقفات). يرجع عادي لما النت
+             * يلحق، أو الفيلم كله نزل على الجهاز.
+             */
+            float pr = planRatio;
+            boolean done = ra && readAhead.completeAhead();
             if (!autoSlow) {
-                if (playingReady && trouble && buf < TS_SLOW_ON_MS) setAutoSlow(true);
-            } else if (buf >= TS_SLOW_OFF_MS) {
+                if (playingReady && pr >= 0 && pr < 0.99f && !done) setAutoSlow(true);
+            } else if (pr >= 1.03f || done || (pr < 0 && buf >= TS_SLOW_OFF_MS)) {
                 setAutoSlow(false);
             }
+        } else if (!isLiveStream) {
+            setAutoSlow(false);
         } else if (!autoSlow) {
             if (playingReady && r >= 0 && r < 0.97f && buf < 15_000 && room > slowMinRoom) setAutoSlow(true);
         } else if ((r >= 1.03f && buf >= 6_000) || buf >= 20_000 || room < slowStopRoom) {
@@ -1707,14 +1900,125 @@ public class PlayerActivity extends AppCompatActivity {
             boolean show = weak && player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady()
                     && connHealth.stallingNow();
             if (show) {
-                long target = loadControl.rebufferTargetMs();
-                int pct = (int) Math.max(0, Math.min(99, buf * 100 / Math.max(1, target)));
-                tvBufferNote.setText("⏳ نجمّعوا احتياطي باش ما يقطّعش تاني · ⁦" + pct + "%⁩");
+                tvBufferNote.setText(bufferNoteText(buf));
                 tvBufferNote.setVisibility(View.VISIBLE);
             } else if (tvBufferNote.getVisibility() != View.GONE) {
                 tvBufferNote.setVisibility(View.GONE);
             }
         }
+    }
+
+    /**
+     * الحساب الذكي كل ثانية: نسبة النت للمحتوى (r)، والاحتياطي الحالي، وقداش لازم يتجمع لو صار تقطيع.
+     * r أقل من 1 = كل ثانية فرجة تاكل من الاحتياطي (1 - r) ثانية. باش نتفرجوا H ثانية دون توقف نحتاجوا
+     * احتياطي H × (السرعة - r)، وجمعه ياخذ (المطلوب - الموجود) ÷ r. نختاروا أكبر فرجة ممكنة بشرط الانتظار
+     * ما يتعداش 3 دقائق (أفلام) أو دقيقتين (مباشر)، ولا يتعدى سعة الاحتياطي.
+     */
+    private void updatePlan(boolean weak, boolean ra, long bufMs) {
+        boolean ts = loadControl.isTsLive();
+        if (!weak || (!ts && !ra)) {
+            planRatio = -1f;
+            planTargetS = 0;
+            planFrozen = false;
+            loadControl.setPlanNeedMs(0);
+            loadControl.setDiskAheadMs(0);
+            loadControl.setDiskMode(false);
+            return;
+        }
+        loadControl.setDiskMode(ra);
+        float rawR;
+        double aheadS, capS, remainS = -1;
+        if (ra) {
+            rawR = readAhead.ratio();
+            double disk = readAhead.aheadSec();
+            loadControl.setDiskAheadMs((long) (disk * 1000));
+            aheadS = bufMs / 1000.0 + disk;
+            double br = readAhead.byteRate();
+            capS = 3600;
+            long dur = player.getDuration();
+            if (dur > 0) remainS = Math.max(0, (dur - player.getCurrentPosition()) / 1000.0);
+            if (br <= 0) rawR = -1f;
+        } else {
+            rawR = connHealth.arrivalRatio();
+            aheadS = bufMs / 1000.0;
+            float need = connHealth.neededMbps();
+            capS = 225;
+            if (need > 0) capS = Math.min(capS, Runtime.getRuntime().maxMemory() / 3.0 / (need * 125_000.0) * 0.85);
+        }
+        // تهدئة على حوالي 10 ثواني: قراءة وحدة غريبة ما تقلبش الحساب
+        if (rawR >= 0) planRatio = planRatio < 0 ? rawR : planRatio * 0.9f + rawR * 0.1f;
+        planAheadS = aheadS;
+        float r = planRatio;
+        if (r < 0 || r >= 1.02f) {
+            // النت يكفي (أو لسه ما انقاسش): التقطيع لو صار = هبوط مؤقت، الدرجات العادية تكفي
+            planTargetS = 0;
+            planFrozen = false;
+            loadControl.setPlanNeedMs(0);
+            return;
+        }
+        double sp = WEAK_SLOW_SPEED;
+        double d = Math.max(0.02, sp - r * PLAN_SAFETY);
+        planRemainS = remainS;
+        boolean stalled = everReady && player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady();
+        if (stalled && planFrozen && planTargetS > 0) {
+            // طول الوقفة الهدف ثابت: لو يكبر مع الاحتياطي اللي يتجمع، الانتظار يتأخر وما يخلصش
+            planPlayS = planTargetS / d;
+            planWaitS = Math.max(0, (planTargetS - aheadS) / Math.max(0.05, r));
+            /*
+             * الانتظار طوّل بزاف على المحسوب (النت وقف خالص، أو السيرفر بطّأ فجأة): ما نخلّوش العميل
+             * يستنى للأبد، نشغّلوا باللي جاهز ونعاودوا الحساب في الوقفة الجاية. نفس حد الكمبيوتر.
+             */
+            long lim = (long) (Math.max(60, planWait0 * 1.6 + 30) * 1000);
+            if (!planGaveUp && android.os.SystemClock.elapsedRealtime() - planStallAt > lim) {
+                planGaveUp = true;
+                android.util.Log.d("MZNET", String.format(java.util.Locale.US,
+                        "plan give up after %ds ahead=%.0fs target=%.0fs", lim / 1000, aheadS, planTargetS));
+            }
+            if (planGaveUp) { loadControl.setPlanNeedMs(0); loadControl.releaseHold(); }
+            else loadControl.setPlanNeedMs((long) (planTargetS * 1000));
+            return;
+        }
+        boolean freezeNow = stalled && !planFrozen;
+        planFrozen = stalled;
+        if (!stalled) planGaveUp = false;
+        double playS = isLiveStream ? PLAN_PLAY_LIVE_S : PLAN_PLAY_VOD_S;
+        double waitS = isLiveStream ? PLAN_WAIT_LIVE_S : PLAN_WAIT_VOD_S;
+        double target = Math.min(playS * d, Math.min(aheadS + waitS * Math.max(0.05, r), capS));
+        if (remainS >= 0) target = Math.min(target, remainS * d / sp + 3);
+        target = Math.max(10, Math.min(target, capS));
+        planTargetS = target;
+        planPlayS = target / d;
+        planWaitS = Math.max(0, (target - aheadS) / Math.max(0.05, r));
+        loadControl.setPlanNeedMs((long) (target * 1000));
+        if (freezeNow) { planStallAt = android.os.SystemClock.elapsedRealtime(); planWait0 = planWaitS; planGaveUp = false; }
+        if (freezeNow) android.util.Log.d("MZNET", String.format(java.util.Locale.US,
+                "plan r=%.2f ahead=%.0fs target=%.0fs wait=%.0fs play=%.0fs", r, aheadS, target, planWaitS, planPlayS));
+    }
+
+    /** نسبة النت للمحتوى لأقرب 5% (نفس الرقم في كل رسالة، وما يرقصش كل ثانية). */
+    private static int pct5(float r) {
+        return Math.max(5, Math.round(r * 20) * 5);
+    }
+
+    /** الكلام تحت علامة التحميل في الوضع الضعيف: شنو يصير، قداش باقي، وقداش بنتفرجوا بعدها. */
+    private CharSequence bufferNoteText(long bufMs) {
+        String what = isLiveStream ? "القناة" : (videoUrl != null && videoUrl.contains("/series/") ? "الحلقة" : "الفيلم");
+        long target = loadControl.rebufferTargetMs();
+        double ahead = planTargetS > 0 ? planAheadS : bufMs / 1000.0;
+        int pct = (int) Math.max(0, Math.min(99, ahead * 1000 * 100 / Math.max(1, target)));
+        if (planTargetS > 0 && planRatio >= 0) {
+            int rp = pct5(planRatio);
+            int stalls = connHealth.stallsWithin(Math.max(1, android.os.SystemClock.elapsedRealtime() - weakSince));
+            String l1 = "⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو " + Ui.arDuration((long) Math.ceil(planWaitS)) + " · ⁦" + pct + "%⁩";
+            String l2 = (stalls >= 2
+                    ? "نفد المخزون الاحتياطي السابق لأن الإنترنت أبطأ مما يحتاجه " + what + " (يصل ⁦" + rp + "%⁩ مما يحتاجه)"
+                    : "يوفّر الإنترنت نحو ⁦" + rp + "%⁩ مما " + (isLiveStream ? "تحتاجه " : "يحتاجه ") + what)
+                    + (planRemainS >= 0 && planPlayS * WEAK_SLOW_SPEED >= planRemainS - 5
+                    ? " — بعدها يستمر حتى نهاية " + what + " دون توقف"
+                    : " — بعدها تشاهد نحو " + Ui.arMinutes((long) planPlayS) + " دون توقف");
+            return l1 + "\n" + l2;
+        }
+        return "⏳ انخفضت سرعة الإنترنت قليلًا · نجمع مخزونًا احتياطيًا صغيرًا (" + Ui.arDuration(Math.max(1, target / 1000)) + ") ثم نكمل · ⁦" + pct + "%⁩";
     }
 
     private void setAutoSlow(boolean on) {
@@ -2016,8 +2320,12 @@ public class PlayerActivity extends AppCompatActivity {
                     .setTransferListener(connHealth);
 
             // DefaultDataSource: الروابط تمر عبر مصدر HTTP نفسه، والملفات المنزّلة (file://) تُقرأ من الجهاز
+            // الأفلام والحلقات في الوضع الضعيف: المصدر يمر بالتنزيل المسبق (اتصال واحد يسبق المشاهدة على ذاكرة
+            // الجهاز)؛ غير ذلك يمر مباشرة لمصدر HTTP نفسه كيف قبل
+            readAhead = new ReadAhead(httpDataSourceFactory, new java.io.File(getCacheDir(), "readahead"));
+            readAhead.setEnabled(readAheadWanted());
             DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this)
-                    .setDataSourceFactory(new androidx.media3.datasource.DefaultDataSource.Factory(this, httpDataSourceFactory));
+                    .setDataSourceFactory(new androidx.media3.datasource.DefaultDataSource.Factory(this, readAhead.factory()));
             // البث المباشر أيضاً: تبديل القناة يلقى نفس رفض "مشغول" من اللوحة ذات الاتصال الواحد
             errorPolicy = new PanelErrorPolicy(!isLiveStream);
             mediaSourceFactory.setLoadErrorHandlingPolicy(errorPolicy);
@@ -2025,6 +2333,11 @@ public class PlayerActivity extends AppCompatActivity {
             // مخزن مؤقت واحد لكل الأجهزة بلا تفرقة بين ضعيف وقوي. الوضع العادي = نفس الأرقام القديمة
             // (حي 8/25 ث، أفلام 15/50 ث، بدء بعد 1 ث، استئناف بعد 2.5 ث)؛ "نت ضعيف" يختاره المشترك بنفسه
             loadControl = new WatchModeLoadControl(isLiveStream, isWeakMode());
+            final ReadAhead ra = readAhead;
+            loadControl.setGate(new WatchModeLoadControl.Gate() {
+                @Override public boolean canHold() { return ra.isEnabled() && ra.canHold(); }
+                @Override public void setHold(boolean on) { ra.setHold(on); }
+            });
 
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -2312,7 +2625,7 @@ public class PlayerActivity extends AppCompatActivity {
                         com.almezo.servers.nat.StreamStats.failed(why);
                         if (device) {
                             showDeviceChip(sawFrame
-                                    ? tr("⚠️  صار خلل في عرض الفيديو على جهازك — اضغط تشغيل وتكمل من نفس المكان",
+                                    ? tr("⚠️  حدث خلل في عرض الفيديو على جهازك — اضغط تشغيل لتكمل من الموضع نفسه",
                                          "⚠️  Your device had a problem showing this video — press play to continue")
                                     : unsupportedVideoText());
                         } else {
@@ -2320,9 +2633,9 @@ public class PlayerActivity extends AppCompatActivity {
                             if (!busy) showReportChip();
                             com.almezo.servers.nat.Ui.toast(PlayerActivity.this, busy
                                     ? busyMessage(httpCode(error))
-                                    : connLoss ? "انقطع الإنترنت ولم يرجع — اضغط تشغيل بعد رجوعه وتكمل من نفس المكان"
-                                    : "missing".equals(why) && !isLiveStream ? tr(whatItIs() + " مش موجود على السيرفر حالياً", "This video is not on the server right now")
-                                    : "file".equals(why) && !isLiveStream ? tr("الملف على السيرفر فيه مشكلة وما ينقراش", "The file on the server is damaged or unreadable")
+                                    : connLoss ? "انقطع الإنترنت ولم يعد — اضغط تشغيل بعد عودته لتكمل من الموضع نفسه"
+                                    : "missing".equals(why) && !isLiveStream ? tr(whatItIs() + " غير موجود على السيرفر حاليًا", "This video is not on the server right now")
+                                    : "file".equals(why) && !isLiveStream ? tr("الملف على السيرفر فيه مشكلة ولا يمكن قراءته", "The file on the server is damaged or unreadable")
                                     : "تعذر استكمال البث من السيرفر");
                         }
                         if (!isLiveStream) {
@@ -2443,7 +2756,7 @@ public class PlayerActivity extends AppCompatActivity {
     // "أبلغنا بالمشكلة" بعد فشل التشغيل (رأيك يهمنا)
     // ==========================================
     private android.widget.TextView reportChip;
-    /** true = زر "أبلغنا بالمشكلة"، false = اقتراح وضع النت الضعيف (نفس الزر بنص مختلف). */
+    /** true = زر "أبلغنا بالمشكلة"، false = اقتراح وضع الإنترنت الضعيف (نفس الزر بنص مختلف). */
     private boolean chipIsFailureReport = true;
     private final Runnable hideReportChipRunnable = this::hideReportChip;
 
@@ -2504,8 +2817,8 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private String whatItIs() {
-        if (isLiveStream) return "القناة هذي";
-        return videoUrl != null && videoUrl.contains("/series/") ? "ملف الحلقة هذي" : "الفيلم هذا";
+        if (isLiveStream) return "هذه القناة";
+        return videoUrl != null && videoUrl.contains("/series/") ? "ملف هذه الحلقة" : "هذا الفيلم";
     }
 
     /** طلعت صورة. لو كنا شكّينا في الجهاز فكان تأخير بس: نشيلوا الرسالة والتشخيص من الإحصائيات. */
@@ -2585,7 +2898,7 @@ public class PlayerActivity extends AppCompatActivity {
         String f = what.isEmpty() ? "" : " \u2068(" + what + ")\u2069";
         // «حتى بالطريقة البرمجية» بس لو جرّبناها فعلاً
         boolean soft = audioFallback.triedSoftware();
-        showDeviceChip(tr("🔇  صوت " + whatItIs() + f + " ما قدرش جهازك يشغّله" + (soft ? " حتى بالطريقة البرمجية" : "") + " — الصورة تكمل بلا صوت",
+        showDeviceChip(tr("🔇  صوت " + whatItIs() + f + " لم يتمكن جهازك من تشغيله" + (soft ? " حتى بالطريقة البرمجية" : "") + " — تستمر الصورة دون صوت",
                 "🔇  Your device could not play this audio" + f + (soft ? " even in software" : "") + " — picture continues without sound"));
         return true;
     }
@@ -2597,13 +2910,13 @@ public class PlayerActivity extends AppCompatActivity {
     private String unsupportedVideoText() {
         String f = formatName(codec != null ? codec.video : "");
         boolean series = videoUrl != null && videoUrl.contains("/series/");
-        String what = isLiveStream ? "القناة هذي" : series ? "الحلقة هذي" : "الفيلم هذا";
+        String what = isLiveStream ? "هذه القناة" : series ? "هذه الحلقة" : "هذا الفيلم";
         // الجهاز نفسه يعلن إن الصيغة فوق قدرته وما طلعتش صورة: نقولوها. غير هكي ممكن الملف تالف أو المفكك علّق
         if (codec != null && codec.videoDoubtful()) {
-            return tr("⚠️  الظاهر إن جهازك ما يدعمش صيغة " + what + " \u2068" + f + "\u2069 — جرّب على جهاز ثاني، أو اضغط هنا وأبلغنا",
+            return tr("⚠️  يبدو أن جهازك لا يدعم صيغة " + what + " \u2068" + f + "\u2069 — جرّب على جهاز آخر، أو اضغط هنا وأبلغنا",
                     "⚠️  Your device does not seem to support this video format " + f + " — try another device, or tap here to tell us");
         }
-        return tr("⚠️  ما قدرناش نعرضوا الصورة على جهازك — اطلع وجرّب مرة ثانية، ولو تكررت اضغط هنا وأبلغنا",
+        return tr("⚠️  تعذّر عرض الصورة على جهازك — اخرج وجرّب مرة أخرى، وإن تكرر ذلك فاضغط هنا وأبلغنا",
                 "⚠️  We could not show the picture on your device — go back and try again, or tap here to tell us");
     }
 
@@ -2639,12 +2952,12 @@ public class PlayerActivity extends AppCompatActivity {
             soundNoted = true;
             com.almezo.servers.nat.StreamStats.noSound();
             String f = formatName(codec.audio);
-            showDeviceChip(tr("🔇  جهازك ما يدعمش صيغة الصوت هنا \u2068" + f + "\u2069 — الصورة تخدم بلا صوت",
+            showDeviceChip(tr("🔇  جهازك لا يدعم صيغة الصوت هنا \u2068" + f + "\u2069 — تعمل الصورة دون صوت",
                     "🔇  Your device does not support this audio format " + f + " — picture only, no sound"));
         }
     }
 
-    /** زر صغير أعلى الشاشة (يصله الريموت بسهم أعلى): بلاغ عن مشكلة، أو اقتراح وضع النت الضعيف. يختفي وحده بعد 20 ثانية. */
+    /** زر صغير أعلى الشاشة (يصله الريموت بسهم أعلى): بلاغ عن مشكلة، أو اقتراح وضع الإنترنت الضعيف. يختفي وحده بعد 20 ثانية. */
     private void showActionChip(String text, int[] colors, Runnable action) {
         try {
             if (isFinishing() || isInPipNow()) return;
@@ -2823,6 +3136,14 @@ public class PlayerActivity extends AppCompatActivity {
         PlayQueue.setIndex(i);
         PlayQueue.Entry e = PlayQueue.current();
         if (e == null) return;
+        planRatio = -1f; // نسبة النت للمحتوى تخص القناة/الحلقة اللي فاتت
+        planTargetS = 0;
+        planFrozen = false;
+        // التنزيل المسبق للحلقة اللي فاتت يوقف فوراً (اتصاله يتسكّر قبل اتصال الجديدة)
+        if (readAhead != null) {
+            readAhead.reset();
+            readAhead.setEnabled(isWeakMode() && !isLiveStream && e.url.startsWith("http"));
+        }
         handler.removeCallbacks(nextCountdownRunnable);
         handler.removeCallbacks(openPendingItem);
         if (nextPanel != null) nextPanel.setVisibility(View.GONE);
@@ -2928,11 +3249,11 @@ public class PlayerActivity extends AppCompatActivity {
                 String raw = acc == null || acc.userInfoJson == null ? "" : new org.json.JSONObject(acc.userInfoJson).optString("exp_date", "").trim();
                 long exp = raw.matches("\\d+") ? Long.parseLong(raw) : 0;
                 if (exp > 0 && exp * 1000L < System.currentTimeMillis()) {
-                    return "اشتراكك في هذا السيرفر منتهي — جدّده وبعدين ارجع شغّل";
+                    return "انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل";
                 }
             } catch (Throwable ignored) { }
         }
-        if (code >= 500) return "السيرفر فيه عطل مؤقت (" + code + ")، جرّب بعد شوية";
+        if (code >= 500) return "في السيرفر عطل مؤقت (" + code + ")، جرّب بعد قليل";
         return isLiveStream ? "السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات"
                 : "السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات";
     }
@@ -3134,7 +3455,7 @@ public class PlayerActivity extends AppCompatActivity {
             momentApplied = true;
             resumeChecked = true;
             player.seekTo(moment);
-            if (resumeText != null) resumeText.setText("⭐ رجعناك للحظتك " + formatTime(moment));
+            if (resumeText != null) resumeText.setText("⭐ أعدناك إلى لحظتك " + formatTime(moment));
             fade(resumeChip, true);
             handler.removeCallbacks(hideResumeRunnable);
             handler.postDelayed(hideResumeRunnable, 8000);
@@ -3161,7 +3482,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (player == null || isLiveStream || contentKey == null) return;
         final long pos = player.getCurrentPosition();
         if (pos < 1000) {
-            com.almezo.servers.nat.Ui.toast(this, "شغّل الفيديو أولاً باش تحفظ اللحظة");
+            com.almezo.servers.nat.Ui.toast(this, "شغّل الفيديو أولًا لتحفظ اللحظة");
             return;
         }
         final boolean wasPlaying = player.isPlaying();
@@ -3186,7 +3507,7 @@ public class PlayerActivity extends AppCompatActivity {
         com.almezo.servers.nat.Moments.askNote(this, pos, note -> {
             if (note != null) {
                 com.almezo.servers.nat.Moments.Item m = com.almezo.servers.nat.Moments.add(this, fType, fSid, contentKey, fExt, fTitle, fPoster, pos, note);
-                if (m != null) com.almezo.servers.nat.Ui.toast(this, "⭐ انحفظت في لحظاتي — الدقيقة " + com.almezo.servers.nat.Moments.clock(pos), true);
+                if (m != null) com.almezo.servers.nat.Ui.toast(this, "⭐ حُفظت في لحظاتي — الدقيقة " + com.almezo.servers.nat.Moments.clock(pos), true);
             }
             if (wasPlaying && player != null) player.play();
             resetControlsHideTimer();
@@ -3220,11 +3541,15 @@ public class PlayerActivity extends AppCompatActivity {
             if (dur <= 0) return;
             if (pos > dur - 60000) store.clearPosition(contentKey);
             else if (pos > 10000) store.savePosition(contentKey, pos, dur);
+            // «كمّل المشاهدة» في شاشة التلفزيون الرئيسية (كل 45 ثانية، وفوراً عند الخروج أو الإيقاف)
+            com.almezo.servers.nat.TvHome.progress(this, contentKey, currentTitle(), pos, dur,
+                    pos > dur - 60000, isFinishing() || !player.getPlayWhenReady());
         } catch (Throwable ignored) { }
     }
 
     private void onPlaybackEnded() {
         if (store != null && contentKey != null) store.clearPosition(contentKey);
+        if (contentKey != null) com.almezo.servers.nat.TvHome.progress(this, contentKey, null, 1, 1, true, true);
         boolean hasNext = !isLiveStream && queue != null && PlayQueue.index() < queue.size() - 1;
         if (!hasNext) {
             showControls();
@@ -3311,7 +3636,7 @@ public class PlayerActivity extends AppCompatActivity {
             pipShownPlaying = null;
             if (!enterPictureInPictureMode(buildPipParams())) {
                 pipUsed = false;
-                com.almezo.servers.nat.Ui.toast(this, "النافذة الصغيرة مقفولة في إعدادات جهازك لهذا التطبيق");
+                com.almezo.servers.nat.Ui.toast(this, "النافذة الصغيرة معطّلة في إعدادات جهازك لهذا التطبيق");
             } else {
                 pipEverUsed = true;
                 pipDismissed = false;
@@ -3319,7 +3644,7 @@ public class PlayerActivity extends AppCompatActivity {
         } catch (Throwable t) {
             pipUsed = false;
             Log.w(TAG, "enter PiP failed", t);
-            com.almezo.servers.nat.Ui.toast(this, "جهازك ما يدعمش النافذة الصغيرة");
+            com.almezo.servers.nat.Ui.toast(this, "جهازك لا يدعم النافذة الصغيرة");
         }
     }
 
@@ -3412,6 +3737,7 @@ public class PlayerActivity extends AppCompatActivity {
                 player.release();
                 player = null;
             }
+            if (readAhead != null) readAhead.release();
         } catch (Throwable t) {
             Log.w(TAG, "closeForNewPlayer", t);
         }
@@ -3559,6 +3885,7 @@ public class PlayerActivity extends AppCompatActivity {
                 player.release();
                 player = null;
             }
+            if (readAhead != null) readAhead.release();
         } catch (Throwable t) {
             Log.w(TAG, "Error during onDestroy", t);
         }

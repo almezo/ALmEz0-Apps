@@ -62,11 +62,18 @@ public class ProfileActivity extends BaseActivity {
         if (sFb != null) sFb.setOnClickListener(v -> openUrl("https://facebook.com/ALMEZ0SERVERS"));
         if (sWa != null) sWa.setOnClickListener(v -> openUrl("https://wa.me/218945772649"));
 
-        // «عاود جولة المشغل»: نرجعو للرئيسية والجولة تبدا من أولها
+        // «إعادة جولة المشغل»: نرجعو للرئيسية والجولة تبدا من أولها
         View replay = findViewById(R.id.prof_replay_tour);
         if (replay != null) {
             applyFocusScale(replay, 1.06f);
             replay.setOnClickListener(v -> { PlayerTour.requestReplay(this); finish(); });
+        }
+        // «صفوف شاشة التلفزيون»: مفاتيح «كمّل المشاهدة» و«جديد الميزو» و«مباريات اليوم» (أندرويد TV 8+ بس)
+        View tvRows = findViewById(R.id.prof_tv_rows);
+        if (tvRows != null && TvHome.supported(this)) {
+            tvRows.setVisibility(View.VISIBLE);
+            applyFocusScale(tvRows, 1.06f);
+            tvRows.setOnClickListener(v -> TvHome.showSettings(this));
         }
 
         render(parse(acc.userInfoJson));

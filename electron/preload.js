@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     platform: process.platform,
     isElectron: true,
     playerExtras: (op, arg) => ipcRenderer.invoke('player-extras', op, arg),
+    // التنزيل المسبق في وضع النت الضعيف (electron/readahead.js): info / duration / stats / release
+    readAhead: (op, arg) => ipcRenderer.invoke('readahead', op, arg),
     appVersion: appVersion,
     deviceId: deviceId,
     setFullScreen: (enabled) => ipcRenderer.send('set-fullscreen', enabled),

@@ -73,38 +73,38 @@ public final class PlayerTour extends FrameLayout {
     private static List<Step> steps() {
         List<Step> s = new ArrayList<>();
         s.add(new Step(new int[0],
-                "أهلاً بيك في مشغل الميزو 👋\nخلينا نوريك وين كل حاجة في أقل من دقيقة.",
+                "أهلًا بك في مشغل الميزو 👋\nدعنا نُريك مكان كل شيء في أقل من دقيقة.",
                 "Welcome to the Almezo player 👋\nLet us show you where everything is, in under a minute."));
         s.add(new Step(new int[]{R.id.dash_cards},
-                "هنا البث المباشر والأفلام والمسلسلات.\nوالسهم الدائري في كل بطاقة يحدّث القائمة لو فيها حاجة جديدة.",
+                "هنا البث المباشر والأفلام والمسلسلات.\nوالسهم الدائري في كل بطاقة يحدّث القائمة إن كان فيها جديد.",
                 "Live TV, movies and series are here.\nThe round arrow on each card refreshes its list when something new is added."));
         s.add(new Step(new int[]{R.id.dash_expiry_bar},
-                "هنا تشوف قداش باقي في اشتراكك، وزر التجديد يبعتلنا رسالة واتساب جاهزة.",
+                "هنا ترى المدة المتبقية في اشتراكك، وزر التجديد يرسل إلينا رسالة واتساب جاهزة.",
                 "See how long your subscription has left. The renew button sends us a ready WhatsApp message."));
         s.add(new Step(new int[]{R.id.nav_btn_accounts},
-                "قوائم التشغيل: تبدّل بين سيرفراتك أو تزيد سيرفر جديد.",
+                "قوائم التشغيل: للتبديل بين سيرفراتك أو إضافة سيرفر جديد.",
                 "Playlists: switch between your servers or add a new one."));
         s.add(new Step(new int[]{R.id.nav_btn_downloads},
-                "التنزيلات: الأفلام والحلقات اللي نزّلتها تتفرج عليها حتى بلا نت.",
+                "التنزيلات: شاهد الأفلام والحلقات التي نزّلتها حتى دون إنترنت.",
                 "Downloads: watch the movies and episodes you saved, even without internet."));
         s.add(new Step(new int[]{R.id.nav_btn_device},
-                "الثيمات: غيّر شكل المشغل، وتقدر تحط صورتك أنت.",
+                "الثيمات: غيّر شكل المشغل، ويمكنك وضع صورتك الخاصة.",
                 "Themes: change the player's look, or use your own photo."));
         s.add(new Step(new int[]{R.id.nav_time},
-                "الوقت والطقس ومواعيد الصلاة في مدينتك.\nاضغط عليهم وتشوف التفاصيل.",
+                "الوقت والطقس ومواعيد الصلاة في مدينتك.\nاضغط عليها لترى التفاصيل.",
                 "Time, weather and prayer times for your city.\nTap them to see the details."));
         s.add(new Step(new int[]{R.id.dash_btn_matches, R.id.dash_btn_notif},
-                "الكورة: مواعيد المباريات وتذكير قبل ما تبدا.\nوالجرس: إشعارات الميزو وأخبارها.",
+                "كرة القدم: مواعيد المباريات وتذكير قبل بدايتها.\nوالجرس: إشعارات الميزو وأخبارها.",
                 "The ball: match times and a reminder before kick-off.\nThe bell: Almezo notifications and news."));
         s.add(new Step(new int[]{R.id.dash_btn_speed},
-                "قياس السرعة: تعرف سرعة النت عندك قبل ما تتفرج.",
+                "قياس السرعة: اعرف سرعة الإنترنت لديك قبل المشاهدة.",
                 "Speed test: check your internet speed before you watch."));
         // المساعد والرسالة في طرفين من الشريط اللي تحت: كل واحد خطوة (مع بعض كان الضوء ياخذ الشريط كله)
         s.add(new Step(new int[]{R.id.dash_btn_ai},
-                "المساعد الذكي: اسأله على فيلم أو أي مشكلة.",
+                "المساعد الذكي: اسأله عن فيلم أو عن أي مشكلة.",
                 "The smart assistant: ask it about a movie or any problem."));
         s.add(new Step(new int[]{R.id.dash_btn_feedback},
-                "زر الرسالة: رأيك أو بلّغ عن مشكلة، توصلنا على طول.\nوتقدر تعاود الجولة من الملف الشخصي.",
+                "زر الرسالة: أرسل رأيك أو بلّغ عن مشكلة، وتصلنا فورًا.\nويمكنك إعادة الجولة من الملف الشخصي.",
                 "The message button: send your feedback or report a problem straight to us.\nYou can replay this tour from your profile."));
         return s;
     }
@@ -236,7 +236,7 @@ public final class PlayerTour extends FrameLayout {
 
         next = button(R.drawable.nat_tour_next);
         skip = button(R.drawable.nat_tour_skip);
-        skip.setText(en ? "Skip" : "تخطي");
+        skip.setText(en ? "Skip" : "تخطٍّ");
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, dp(48), 1.4f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(48), 1f);
         slp.setMarginStart(dp(12));

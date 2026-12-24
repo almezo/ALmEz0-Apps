@@ -132,7 +132,7 @@ const MINE_MAX=3;
 const isMine=t=>!!t&&String(t.id||'').startsWith('mine-');
 const mineList=()=>get('mine',[]).filter(isMine);
 const addT={id:'add-photo',group:'mine',name:'ثيم من صورتك',en:'Theme from your photo',
-    note:'اختار صورة من جهازك (نادي، عيلة، منظر…) ونبنيو منها الخلفية والبطاقات والألوان. الصورة تقعد في جهازك بس.',
+    note:'اختر صورة من جهازك (نادٍ، عائلة، منظر…) وسنصنع منها الخلفية والبطاقات والألوان. تبقى الصورة في جهازك فقط.',
     noteEn:'Pick a photo (a club, family, a view…). We build the background, cards and colors from it. It stays on this device only.'};
 const ADD_SVG='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect x="2" y="2" width="476" height="266" rx="28" fill="#16202e" stroke="#ffffff66" stroke-width="4"/><path d="M150 190l55-70 40 45 25-25 60 50z" fill="#ffffff33"/><circle cx="300" cy="92" r="18" fill="#ffffff4d"/><circle cx="330" cy="190" r="46" fill="#0a0e16"/><path d="M323 165h14v18h18v14h-18v18h-14v-18h-18v-14h18z" fill="#fff"/></svg>');
 function pickFile() {
@@ -216,7 +216,7 @@ async function createMine(file) {
     for(const z of [1,1.6,1]){const r=e.best(640/760,taken,z);taken.push(r);cards.push(r)}
     let n=1;while(list.some(t=>t.name==='صورتي '+n))n++;
     const t={id:'mine-'+Date.now(),group:'mine',name:'صورتي '+n,en:'My photo '+n,
-        note:'ثيم من صورتك، محفوظ في جهازك بس',noteEn:'Made from your photo, kept on this device only',
+        note:'ثيم من صورتك، محفوظ في جهازك فقط',noteEn:'Made from your photo, kept on this device only',
         accent:hexOf(accent),colors:[hexOf(accent),'#1b2230',hexOf(accent)],
         full:[await cut(src,bg,1920,1080)],lite:[await cut(src,bg,1280,720)],thumb:await cut(src,bg,480,270),
         cards:{full:[],lite:[]}};
@@ -284,7 +284,7 @@ async function gallery() {
         edits.forEach(b=>b.hidden=!own);remove.hidden=!own;
         remove.textContent=confirmDelete?tr('اضغط مرة ثانية للحذف','Press again to delete'):tr('احذف','Delete');
         if(sel===addT){
-            use.textContent=tr('اختار صورة','Pick a photo');use.classList.remove('mxNow');star.hidden=true;
+            use.textContent=tr('اختر صورة','Pick a photo');use.classList.remove('mxNow');star.hidden=true;
             for(const b of rail.children)b.classList.toggle('mxOn',b.theme===sel);
             return;
         }
@@ -340,7 +340,7 @@ async function gallery() {
         }catch{
             restore();
             if(id!==epoch)return;
-            status(tr('ما نزلش الثيم. شوف النت وعاود. ثيمك الحالي زي ما هو.','Download failed. Check your connection. Your theme is unchanged.'),true);
+            status(tr('لم يُنزَّل الثيم. تحقق من الإنترنت وأعد المحاولة. ثيمك الحالي كما هو.','Download failed. Check your connection. Your theme is unchanged.'),true);
             native('installed').then(x=>{installed=x;if(id===epoch)show()}).catch(()=>{});
         }finally{busy=false;if(id===epoch)show()}
     }
@@ -357,11 +357,11 @@ async function gallery() {
             installed=await native('installed');
             busy=false;if(id!==epoch)return;
             again(t);use.focus();
-            status(tr('جاهز! هذي معاينة ثيمك. اضغط «استعمل الثيم» لو عجبك.','Ready! This is a preview. Press «Use theme» if you like it.'));
+            status(tr('جاهز! هذه معاينة ثيمك. اضغط «استعمل الثيم» إن أعجبك.','Ready! This is a preview. Press «Use theme» if you like it.'));
         }catch(e){
             busy=false;if(id!==epoch)return;
-            status(e?.message==='max'?tr('عندك 3 ثيمات من صورك. احذف وحدة باش تزيد.','You already have 3 photo themes. Delete one first.')
-                :tr('ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.','Couldn\'t read this photo. Try another one.'),true);
+            status(e?.message==='max'?tr('لديك 3 ثيمات من صورك. احذف واحدًا لتضيف غيره.','You already have 3 photo themes. Delete one first.')
+                :tr('تعذّرت قراءة هذه الصورة. جرّب صورة أخرى.','Couldn\'t read this photo. Try another one.'),true);
         }
     }
     async function replaceCard(card) {
@@ -382,9 +382,9 @@ async function gallery() {
             await dropUnused(mineFiles(t),[next,...(draft?[draft]:[])]);
             installed=await native('installed');
             busy=false;if(id!==epoch)return;
-            again(next);status(tr('تبدّلت الصورة.','Photo changed.'));
+            again(next);status(tr('تم تغيير الصورة.','Photo changed.'));
         }catch{
-            busy=false;if(id===epoch)status(tr('ما قدرناش نقروا الصورة هذي. جرّب صورة ثانية.','Couldn\'t read this photo. Try another one.'),true);
+            busy=false;if(id===epoch)status(tr('تعذّرت قراءة هذه الصورة. جرّب صورة أخرى.','Couldn\'t read this photo. Try another one.'),true);
         }
     }
     async function deleteMine() {
@@ -399,7 +399,7 @@ async function gallery() {
         await dropUnused(mineFiles(t),draft?[draft]:[]);
         installed=await native('installed');
         if(id!==epoch)return;
-        again(classic);status(tr('انحذف الثيم وصوره من جهازك.','Theme and its photos deleted from this device.'));
+        again(classic);status(tr('حُذف الثيم وصوره من جهازك.','Theme and its photos deleted from this device.'));
     }
     function render() {
         const fav=get('stars',[]);
@@ -416,7 +416,7 @@ async function gallery() {
             el('small',t.id===current()?tr('الحالي','Current'):t===addT?tr('جديد','New'):t===classic||t===defs?tr('من الميزو','By ALmEz0'):tr(...(tabs[t.group]||['من الميزو','By ALmEz0'])),'',b);
             b.onfocus=()=>{if(keys){select(t);b.scrollIntoView({inline:'center',block:'nearest'})}};
         }
-        if(!list.length)el('p',tr('ما اخترتش ثيمات مفضلة لتوا','No favorites yet'),'',rail);
+        if(!list.length)el('p',tr('لم تختر ثيمات مفضلة بعد','No favorites yet'),'',rail);
     }
     button(tools,tr('مصادر الصور','Photo credits'),()=>credits(items));
     const mark=l=>l.map(t=>t.id+t.thumb?.id).join();
@@ -447,7 +447,7 @@ async function gallery() {
 }
 function credits(items) {
     start('mxCredits',tr('مصادر الصور','Photo credits'),gallery);
-    el('p',tr('الصور برخص مفتوحة، وقصّيناها وعدّلنا ألوانها. شعارات الأندية ملك لأصحابها.','Photos are openly licensed, cropped and color graded. Club crests belong to their owners.'),'',panel);
+    el('p',tr('الصور برخص مفتوحة، وقد قصصناها وعدّلنا ألوانها. شعارات الأندية ملك لأصحابها.','Photos are openly licensed, cropped and color graded. Club crests belong to their owners.'),'',panel);
     const seen=new Set();
     for(const c of items.flatMap(t=>t.credits||[])) {
         if(seen.has(c.source))continue;
@@ -531,7 +531,7 @@ function tick() {
             picture(box,w?w.icon:'partlycloudy_day');
             const t=el('span',null,'',box);
             if(w)el('b',temp(w.temp),'',t);
-            el('span',c?town(c):finding?tr('نحدد في مدينتك…','Finding your city…'):tr('اختار مدينتك','Choose your city'),'',t).id='mzPlace';
+            el('span',c?town(c):finding?tr('جارٍ تحديد مدينتك…','Finding your city…'):tr('اختر مدينتك','Choose your city'),'',t).id='mzPlace';
         }
     }
     nextPrayerBar(c,!native); // الصلاة تبقى حتى لو الزبون خبّى الطقس من الشريط (نفس أندرويد)
@@ -598,9 +598,9 @@ function settings(){
     }
     panel.classList.toggle('mxNight',!!w&&/night/.test(w.icon));
     const body=el('div',null,'mxSky',panel),info=el('div',null,'',body);
-    el('h3',c?cityText(c):tr('وين ساكن؟','Where are you?'),'',info);
-    el('p',w?tr(...sky(w.icon).slice(1)):!c?tr('اختار مدينتك باش يطلعلك الطقس','Choose your city to see the weather'):
-        loading?tr('جارٍ تحديث الطقس…','Updating…'):tr('الطقس مش متاح توا، نعاودو بعد شوية','Weather unavailable, retrying soon'),'',info);
+    el('h3',c?cityText(c):tr('أين تسكن؟','Where are you?'),'',info);
+    el('p',w?tr(...sky(w.icon).slice(1)):!c?tr('اختر مدينتك ليظهر لك الطقس','Choose your city to see the weather'):
+        loading?tr('جارٍ تحديث الطقس…','Updating…'):tr('الطقس غير متاح الآن، سنعيد المحاولة بعد قليل','Weather unavailable, retrying soon'),'',info);
     if(w){
         const big=el('div',null,'mxBig',info);
         picture(big,w.icon);el('b',temp(w.temp),'',big);
@@ -611,10 +611,10 @@ function settings(){
         fact(temp(w.days[0].max)+' / '+temp(w.days[0].min),tr('اليوم','Today'));
     }
     const actions=el('div',null,'mxRow',info);
-    const change=button(actions,c?tr('غيّر المدينة','Change city'):tr('اختار المدينة','Choose city'),cityPicker,true);change.dataset.k='city';
+    const change=button(actions,c?tr('غيّر المدينة','Change city'):tr('اختر المدينة','Choose city'),cityPicker,true);change.dataset.k='city';
     // تنبيه الأذان داخل البرنامج: تكبير ونص (الافتراضي) ← نص بس ← مطفي
     const mode=prefs.adhan||'takbir';
-    button(actions,tr('تنبيه الأذان: ','Adhan alert: ')+(mode==='off'?tr('مطفي','Off'):mode==='text'?tr('نص بس','Text only'):tr('تكبير ونص','Takbir + text')),()=>{
+    button(actions,tr('تنبيه الأذان: ','Adhan alert: ')+(mode==='off'?tr('متوقف','Off'):mode==='text'?tr('نص فقط','Text only'):tr('تكبير ونص','Takbir + text')),()=>{
         prefs.adhan=mode==='takbir'?'text':mode==='text'?'off':'takbir';save('clock',prefs);settings();
     }).dataset.k='adhan';
     if(w){
@@ -631,12 +631,12 @@ function settings(){
     }
     if(c)prayerBox(el('div',null,'mxPrayerWrap',panel),c);
     const foot=el('p',(w?(Date.now()>w.until?tr('بيانات محفوظة، آخر تحديث ','Saved data, updated '):tr('آخر تحديث ','Updated '))+hourMinute(new Date(w.time)).join(' ')+' · ':'')+
-        (c?.approx?tr('المدينة تقريبية حسب خط النت، فعّل الموقع في ويندوز أو اختارها بيدك · ','City is approximate, based on your connection · '):''),'mxFoot',panel);
+        (c?.approx?tr('المدينة تقريبية حسب اتصال الإنترنت، فعّل خدمة الموقع في ويندوز أو اخترها يدويًا · ','City is approximate, based on your connection · '):''),'mxFoot',panel);
     link(foot,'MET Norway','https://api.met.no/');link(foot,'GeoNames','https://www.geonames.org/');link(foot,'CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
     (panel.querySelector('[data-k="'+focused+'"]')||change).focus();
 }
 function cityPicker() {
-    const {id}=start('mxPick',tr('اختار مدينتك','Choose your city'),settings);
+    const {id}=start('mxPick',tr('اختر مدينتك','Choose your city'),settings);
     const line=el('div',null,'mxRow',panel),input=el('input',null,'',line);
     input.maxLength=50;input.placeholder=tr('اكتب اسم المدينة بالعربي أو الإنجليزي','Type a city name');
     const results=el('div',null,'mxRow',panel);
@@ -649,19 +649,19 @@ function cityPicker() {
         if(id!==epoch||input.value.trim()!==q)return;
         status('');results.replaceChildren();
         for(const c of list) button(results,cityText(c),()=>{setCity(c);settings()});
-        if(!list.length)el('p',tr('ما لقيناهاش. جرّب مدينة قريبة منك.','Not found. Try a nearby city.'),'',results);
+        if(!list.length)el('p',tr('لم نجدها. جرّب مدينة قريبة منك.','Not found. Try a nearby city.'),'',results);
     }
     const fail=()=>status(tr('تعذّر البحث','Search failed'),true);
     input.oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>search().catch(fail),250)};
     input.onkeydown=e=>{if(e.key==='Enter')search().then(()=>results.querySelector('button')?.focus()).catch(fail)};
     button(line,tr('حدد مدينتي تلقائياً','Detect my city'),async()=>{
-        status(tr('نحدد في مدينتك…','Finding your city…'));
+        status(tr('جارٍ تحديد مدينتك…','Finding your city…'));
         const ok=await detect(true);
         if(id!==epoch)return;
         if(ok)settings();
-        else status(tr('ما قدرناش نعرفوها. اكتب اسمها فوق.','Could not detect it. Type its name above.'),true);
+        else status(tr('تعذّر تحديدها. اكتب اسمها في الأعلى.','Could not detect it. Type its name above.'),true);
     });
-    el('p',tr('التحديد التلقائي من خدمة الموقع في ويندوز لو مفعّلة، وإلا تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.','Detection uses Windows location when enabled, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city.'),'mxFoot',panel);
+    el('p',tr('التحديد التلقائي من خدمة الموقع في ويندوز إن كانت مفعّلة، وإلا فهو تقريبي من عنوان الإنترنت (ipapi.is). الطقس من MET Norway، والمواقيت محسوبة لنفس المدينة.','Detection uses Windows location when enabled, otherwise your internet address (ipapi.is). Weather by MET Norway; prayer times are calculated for the same city.'),'mxFoot',panel);
     input.focus();
 }
 /* ===== مواقيت الصلاة وتنبيه الأذان (نفس Prayer.java في أندرويد، أي تعديل هنا يتعدّل هناك) =====
@@ -675,7 +675,7 @@ function code(country) {
     const c=String(country||'').trim();
     return c.length===2?c.toUpperCase():({libya:'LY',egypt:'EG','saudi arabia':'SA'})[c.toLowerCase()]||c;
 }
-// f/i = زاوية الفجر/العشاء، im = العشاء بعد المغرب بالدقايق (ram في رمضان)، o = دقايق تعديل [فجر، شروق، ظهر، عصر، مغرب، عشاء]، h = عصر حنفي
+// f/i = زاوية الفجر/العشاء، im = العشاء بعد المغرب بالدقائق (ram في رمضان)، o = دقائق تعديل [فجر، شروق، ظهر، عصر، مغرب، عشاء]، h = عصر حنفي
 const METHODS={
     MWL:{ar:'رابطة العالم الإسلامي',en:'Muslim World League',f:18,i:17},
     EG:{ar:'الهيئة المصرية العامة للمساحة',en:'Egyptian General Authority of Survey',f:19.5,i:17.5,o:[0,0,1,0,0,0]},
@@ -712,7 +712,7 @@ const addDay=([y,m,d],n)=>{const x=new Date(Date.UTC(y,m-1,d+n));return [x.getUT
 const ymdKey=([y,m,d])=>y+String(m).padStart(2,'0')+String(d).padStart(2,'0');
 // ----- ليبيا: جداول الأوقاف (تتحمّل أول مرة تنحتاج)
 const lyDecoded={};
-// null = لسه يتحمّل (المواقيت «--» ولا تنبيه: الحساب المؤقت يطلع قبل الرسمي بدقايق ويحرق مفتاح التنبيه)، false = فشل نهائي
+// null = لسه يتحمّل (المواقيت «--» ولا تنبيه: الحساب المؤقت يطلع قبل الرسمي بدقائق ويحرق مفتاح التنبيه)، false = فشل نهائي
 function lyData() {
     if(window.MZ_PRAYER_LY)return window.MZ_PRAYER_LY;
     if(lyData.failed)return false;
@@ -808,12 +808,12 @@ function nextPrayer(c,now) {
     }
     return best;
 }
-// الباقي بالدقايق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس Java)
+// الباقي بالدقائق للأعلى: الساعة 13:05 والعصر 15:47 = «باقي 2 س و 42 د» (طلب المالك 2026-12-22، نفس Java)
 function prayerLeft(ms) {
     const m=Math.max(1,Math.ceil(ms/60000));
-    if(m>=60){const h=Math.floor(m/60),mm=m%60;return en()?'In '+h+'h'+(mm?' '+mm+'m':''):'باقي '+h+' س'+(mm?' و '+mm+' د':'');}
+    if(m>=60){const h=Math.floor(m/60),mm=m%60;return en()?'In '+h+'h'+(mm?' '+mm+'m':''):'بعد '+h+' س'+(mm?' و '+mm+' د':'');}
     if(en())return 'In '+m+' min';
-    return 'باقي '+(m===1?'دقيقة':m===2?'دقيقتين':m<=10?m+' دقايق':m+' دقيقة');
+    return 'بعد '+(m===1?'دقيقة':m===2?'دقيقتين':m<=10?m+' دقائق':m+' دقيقة');
 }
 // الشريط العلوي: اسم الصلاة الجاية وتحته الباقي عليها. لو الشريط ضيّق (الأزرار أو الاسم يتغطّوا) تختفي
 function nextPrayerBar(c,off) {
@@ -850,7 +850,7 @@ function prayerBox(parent,c) {
     const next=up&&up[1]===t[up[0]]?up[0]:-1;
     let head=tr('مواقيت الصلاة في '+town(c),'Prayer times in '+town(c));
     if(up){
-        head+='  ·  '+tr('الجاية '+names[up[0]]+' · ','Next: '+names[up[0]]+' · ')+prayerLeft(up[1]-now); // نفس عدّاد الشريط
+        head+='  ·  '+tr('القادمة: '+names[up[0]]+' · ','Next: '+names[up[0]]+' · ')+prayerLeft(up[1]-now); // نفس عدّاد الشريط
     }
     parent=el('div',null,'mxPrayerLive',parent); // هذا بس يتجدد كل دقيقة (tick)، المصدر وروابطه تحت ما يتمسحوش
     el('p','🕌  '+head,'mxNext',parent);
@@ -911,7 +911,7 @@ async function prayerCheck() {
             for(const x in seen)if(x.slice(0,8)>=keep)next[x]=1;
             save('adhanSeen',{...next,[k]:1,[key+'.'+i+'.0'+where]:1});
             const name=(en()?PRAYER_EN:PRAYER_AR)[i],left=Math.max(1,Math.ceil((t[i]-now)/60000));
-            prayerNotice(kind?tr('حان موعد أذان '+name,'It is time for the '+name+' adhan'):tr('باقي '+left+' دقيقة على أذان '+name,left+' minutes until the '+name+' adhan'),
+            prayerNotice(kind?tr('حان موعد أذان '+name,'It is time for the '+name+' adhan'):tr('بقي على أذان '+name+' '+left+' د',left+' minutes until the '+name+' adhan'),
                 kind===1&&mode==='takbir'&&now<t[i]+60000); // التكبير في أول دقيقة بس
             return;
         }

@@ -1324,7 +1324,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.3.2';
+    const CURRENT_APP_VERSION = '2.3.3';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -1662,7 +1662,7 @@
             bar.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:999999998;' +
                 'background:#1f2937;border:1px solid rgba(251,191,36,0.5);color:#fde68a;padding:12px 18px;border-radius:14px;' +
                 'font-weight:700;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,0.4);text-align:center;line-height:1.7;';
-            bar.textContent = '⚠️ تحديث v' + version + ' ما كملش. جرّب مرة ثانية من صندوق التحديث، أو نزّله عبر المتصفح.';
+            bar.textContent = '⚠️ تحديث v' + version + ' لم يكتمل. جرّب مرة أخرى من نافذة التحديث، أو نزّله عبر المتصفح.';
             document.body.appendChild(bar);
             setTimeout(() => { if (bar.parentNode) bar.remove(); }, 10000);
             return;
@@ -2084,16 +2084,16 @@
                 });
                 window.electronAPI.onUpdateComplete(() => {
                     markUpdateInstalling();
-                    onDownloadDone('اكتمل التنزيل ✅ حيفتح برنامج التثبيت والبرنامج يتسكّر. كمّل خطوات التثبيت، وفي آخر شاشة خلّي خانة تشغيل البرنامج مختارة (مختارة من نفسها) واضغط «Finish»، فيفتح البرنامج بالنسخة الجديدة.');
+                    onDownloadDone('اكتمل التنزيل ✅ سيُفتح برنامج التثبيت ويُغلق البرنامج. أكمل خطوات التثبيت، وفي الشاشة الأخيرة اترك خانة تشغيل البرنامج محددة (وهي محددة تلقائيًا) واضغط «Finish»، فيُفتح البرنامج بالنسخة الجديدة.');
                 });
                 window.electronAPI.onUpdateError((data) => {
                     const why = data && data.error ? String(data.error) : '';
                     showError(data && data.install
-                        ? 'تعذر تشغيل ملف التثبيت (ممكن برنامج الحماية منعه). نزّل التحديث عبر المتصفح وثبّته فوق البرنامج.'
+                        ? 'تعذر تشغيل ملف التثبيت (ربما منعه برنامج الحماية). نزّل التحديث عبر المتصفح وثبّته فوق البرنامج.'
                         : why === 'nospace'
-                            ? 'ما فيش مساحة كافية في الكمبيوتر لتنزيل التحديث. فضّي شوية مساحة واضغط "إعادة المحاولة".'
+                            ? 'لا توجد مساحة كافية في الكمبيوتر لتنزيل التحديث. أفرغ بعض المساحة واضغط "إعادة المحاولة".'
                             : why === 'badfile'
-                                ? 'ملف التحديث وصل خربان وانمسح. اضغط "إعادة المحاولة" باش يتنزّل من جديد.'
+                                ? 'وصل ملف التحديث تالفًا فحُذف. اضغط "إعادة المحاولة" ليُنزَّل من جديد.'
                                 : 'انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
                 });
                 return 'electron';
@@ -2115,8 +2115,8 @@
                         if (btnInstallNow) btnInstallNow.classList.add('hidden');
                         if (btnInstallManual) btnInstallManual.classList.add('hidden');
                         // «نفس نسختك» أو «مش ملفنا»: تنزيل ثاني ما يفيدش، السبب على طول
-                    if (text.indexOf('ناقص أو خربان') < 0) { showError(text); return; }
-                    if (redownloadedOnce) { showError('ملف التحديث وصل خربان مرة ثانية. اضغط "إعادة المحاولة"، أو نزّله عبر المتصفح.'); return; }
+                    if (text.indexOf('ناقص أو خربان') < 0 && text.indexOf('ناقص أو تالف') < 0) { showError(text); return; }
+                    if (redownloadedOnce) { showError('وصل ملف التحديث تالفًا مرة أخرى. اضغط "إعادة المحاولة"، أو نزّله عبر المتصفح.'); return; }
                         redownloadedOnce = true;
                         isDownloadRunning = false;
                         startDownload(false);
@@ -2141,7 +2141,7 @@
                 };
                 window.onAndroidUpdateError = (msg) => {
                     showError(msg === 'NOSPACE'
-                        ? 'ما فيش مساحة كافية في الجهاز لتنزيل التحديث (يحتاج حوالي 50 ميجا). فضّي شوية مساحة واضغط "إعادة المحاولة".'
+                        ? 'لا توجد مساحة كافية في الجهاز لتنزيل التحديث (يحتاج نحو 50 ميجابايت). أفرغ بعض المساحة واضغط "إعادة المحاولة".'
                         : 'انقطع التنزيل. اضغط "إعادة المحاولة" ليكمل من حيث توقف، أو تأكد من اتصال الإنترنت.');
                 };
                 // السيرفر ما كمّلش من النص وبدا من الصفر: النسبة كانت تقعد واقفة على القديمة (مثلاً 84%)
@@ -2222,7 +2222,7 @@
         if (btnInstallNow) btnInstallNow.addEventListener('click', () => {
             const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installDownloadedUpdate === 'function'
                 && window.AndroidNativeBridge.installDownloadedUpdate();
-            if (!ok) { showError('ملف التحديث مش موجود أو انمسح لأنه خربان. اضغط "إعادة المحاولة" باش يتنزّل من جديد.'); return; }
+            if (!ok) { showError('ملف التحديث غير موجود أو حُذف لأنه تالف. اضغط "إعادة المحاولة" ليُنزَّل من جديد.'); return; }
             btnInstallNow.classList.add('hidden');
             if (btnInstallManual) btnInstallManual.classList.add('hidden');
             progressStatus.textContent = 'جاري تثبيت التحديث…';
@@ -2230,7 +2230,7 @@
         if (btnInstallManual) btnInstallManual.addEventListener('click', () => {
             const ok = window.AndroidNativeBridge && typeof window.AndroidNativeBridge.installUpdateManually === 'function'
                 && window.AndroidNativeBridge.installUpdateManually();
-            if (!ok) showError('ما قدرناش نفتحوا ملف التحديث (يا انمسح لأنه خربان، يا جهازك ما فتحش المثبّت). اضغط "إعادة المحاولة"، أو نزّل التحديث عبر المتصفح وثبّته فوق البرنامج بدون ما تمسحه.');
+            if (!ok) showError('تعذّر فتح ملف التحديث (إما أنه حُذف لأنه تالف، وإما أن جهازك لم يفتح المثبّت). اضغط "إعادة المحاولة"، أو نزّل التحديث عبر المتصفح وثبّته فوق البرنامج دون حذفه.');
         });
 
         function markUpdateInstalling() {

@@ -216,9 +216,22 @@ public final class Xtream {
         }
     }
 
+    /**
+     * صفوف شاشة التلفزيون (TvHome): القوائم من ذاكرة الجهاز بس، ولا طلب واحد للسيرفر (لوحات Xtream
+     * تحظر على الطلبات الزايدة). الملف القديم مقبول، وما يتحطش في ذاكرة البرنامج باش التصفح العادي
+     * يجدّده في وقته كالعادة.
+     */
+    private boolean cacheOnly;
+
+    public Xtream cacheOnly() { cacheOnly = true; return this; }
+
     /** يعيد ملف الاستجابة: من الكاش إن كان صالحاً، وإلا يحمّله من السيرفر ويحفظه. */
     private File fetchToCache(String key, String url, boolean force) throws IOException {
         File f = cacheFile(key);
+        if (cacheOnly) {
+            if (f.exists() && f.length() > 2) return f;
+            throw new IOException("not cached");
+        }
         boolean fresh = f.exists() && f.length() > 2 && (System.currentTimeMillis() - f.lastModified()) < DISK_TTL_MS;
         if (fresh && !force) return f;
         File tmp = new File(f.getPath() + ".tmp");
@@ -287,7 +300,7 @@ public final class Xtream {
             }
             r.endArray();
         }
-        MEM_CATS.put(memKey, out);
+        if (!cacheOnly) MEM_CATS.put(memKey, out);
         return out;
     }
 
@@ -306,7 +319,7 @@ public final class Xtream {
             while (r.hasNext()) {
                 if (r.peek() != JsonToken.BEGIN_OBJECT) { r.skipValue(); continue; }
                 Models.Item it = new Models.Item();
-                String rating = null, rating5 = null, added = null, modified = null;
+                String rating = null, rating5 = null, added = null, modified = null, year = null;
                 r.beginObject();
                 while (r.hasNext()) {
                     String k = r.nextName();
@@ -332,6 +345,13 @@ public final class Xtream {
                             else r.skipValue();
                             break;
                         case "genre": it.genre = loose(r); break;
+                        case "year":
+                        case "releaseDate":
+                        case "release_date":
+                        case "releasedate":
+                            if (year == null || MetaCache.validYear(year) == 0) year = loose(r);
+                            else r.skipValue();
+                            break;
                         case "rating_5based": rating5 = loose(r); break;
                         case "added": added = loose(r); break;
                         case "last_modified": modified = loose(r); break;
@@ -348,11 +368,13 @@ public final class Xtream {
                     }
                 }
                 it.added = parseLong(added != null ? added : modified);
+                it.year = MetaCache.validYear(year);
+                if (it.year == 0) it.year = MetaCache.nameYear(it.name);
                 out.add(it);
             }
             r.endArray();
         }
-        MEM_STREAMS.put(memKey, out);
+        if (!cacheOnly) MEM_STREAMS.put(memKey, out);
         return out;
     }
 

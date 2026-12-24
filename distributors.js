@@ -138,7 +138,7 @@
         }
         box.textContent = '';
         var p = document.createElement('p');
-        p.textContent = 'افتح صفحة ' + name + ' من نقالك:';
+        p.textContent = 'افتح صفحة ' + name + ' من هاتفك:';
         var u = document.createElement('div');
         u.className = 'mz-dist-url';
         u.dir = 'ltr';
@@ -149,7 +149,7 @@
         btn.textContent = 'نسخ الرابط';
         btn.addEventListener('click', function () {
             copyText(url).then(function (ok) {
-                if (typeof showToast === 'function') showToast(ok ? 'تم نسخ الرابط' : 'ما قدرناش ننسخ — اكتبه من الشاشة', ok ? 'success' : 'error');
+                if (typeof showToast === 'function') showToast(ok ? 'تم نسخ الرابط' : 'تعذّر النسخ — اكتبه من الشاشة', ok ? 'success' : 'error');
             });
         });
         box.appendChild(p);

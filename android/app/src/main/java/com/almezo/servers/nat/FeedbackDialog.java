@@ -107,7 +107,7 @@ public final class FeedbackDialog {
                 {"البث المباشر", "Live TV"}, {"الأفلام", "Movies"}, {"المسلسلات", "Series"}, {"التحميلات", "Downloads"},
                 {"تسجيل الدخول", "Login"}, {"المشغل عموماً", "The player in general"}}));
         bug.groups.add(new Group("issues", "ماذا حدث؟ (اختر ما ينطبق)", "What happened? (pick all that apply)", true, new String[][]{
-                {"التشغيل يتقطع", "Playback stutters"}, {"لا يشتغل نهائياً", "Doesn't play at all"}, {"صورة بدون صوت", "Picture, no sound"},
+                {"التشغيل يتقطع", "Playback stutters"}, {"لا يعمل نهائيًا", "Doesn't play at all"}, {"صورة بدون صوت", "Picture, no sound"},
                 {"صوت بدون صورة", "Sound, no picture"}, {"الترجمة لا تظهر", "Subtitles missing"}, {"بطء في فتح الصفحات", "Pages load slowly"},
                 {"البرنامج يغلق وحده", "App closes by itself"}, {"البحث لا يجد شيئاً", "Search finds nothing"}, {"شيء آخر", "Something else"}}));
         bug.when = true;
@@ -264,7 +264,7 @@ public final class FeedbackDialog {
         ((TextView) d.findViewById(R.id.fb_title)).setText(st.en ? "We value your opinion" : "رأيك يهمنا");
         ((TextView) d.findViewById(R.id.fb_subtitle)).setText(st.en
                 ? "Help us improve the ALmEz0 player — every message reaches the team directly"
-                : "ساعدنا نطوّر مشغل الميزو — كل رسالة تصل للإدارة مباشرة");
+                : "ساعدنا على تطوير مشغل الميزو — كل رسالة تصل إلى الإدارة مباشرة");
         View close = d.findViewById(R.id.fb_btn_close);
         if (a instanceof BaseActivity) ((BaseActivity) a).applyFocusScale(close, 1.1f);
         close.setOnClickListener(v -> d.dismiss());
@@ -431,7 +431,7 @@ public final class FeedbackDialog {
                 if (items == null) items = new JSONArray();
             } catch (AiClient.AuthRequiredException e) {
                 err = st.en ? "Sign in to your site account to see your requests and replies."
-                        : "سجّل الدخول بحسابك في الموقع باش تشوف طلباتك وردود الإدارة.";
+                        : "سجّل الدخول بحسابك في الموقع لتشاهد طلباتك وردود الإدارة.";
             } catch (ServerMessage m) {
                 err = m.getMessage();
             } catch (Throwable t) {
@@ -447,7 +447,7 @@ public final class FeedbackDialog {
                 mineHeader(st);
                 if (fe != null) {
                     mineNote(st, fe);
-                    TextView retry = bigButton(st, st.en ? "Try again" : "حاول مرة ثانية");
+                    TextView retry = bigButton(st, st.en ? "Try again" : "حاول مرة أخرى");
                     retry.setOnClickListener(v -> renderMine(st));
                     st.body.addView(retry);
                     focusLater(st, retry);
@@ -455,7 +455,7 @@ public final class FeedbackDialog {
                 }
                 if (fi.length() == 0) {
                     mineNote(st, st.en ? "You have no requests yet. Anything you send from \"Your feedback\" shows up here with the team's reply."
-                            : "ما عندكش طلبات لحد الآن. أي رسالة تبعتها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.");
+                            : "لا توجد لديك طلبات حتى الآن. أي رسالة ترسلها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.");
                     return;
                 }
                 View first = null;
@@ -523,7 +523,7 @@ public final class FeedbackDialog {
         }
         if (n == 0 && ("new".equals(status) || "progress".equals(status))) {
             TextView w = text(st, st.en ? "When the team replies you'll get a notification and see it here."
-                    : "لما ترد الإدارة يوصلك إشعار ويظهر الرد هنا.", 12, C_MUTED, false);
+                    : "عندما ترد الإدارة يصلك إشعار ويظهر الرد هنا.", 12, C_MUTED, false);
             w.setPadding(0, dp(a, 8), 0, 0);
             card.addView(w);
         }
@@ -616,7 +616,7 @@ public final class FeedbackDialog {
         if (c.diag) {
             final TextView diag = toggle(st, st.en
                     ? "Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster"
-                    : "أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا نحل المشكلة أسرع", true);
+                    : "أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع", true);
             diag.setOnClickListener(v -> { st.attachDiag = !st.attachDiag; setToggle(st, diag, st.attachDiag); });
             st.diagView = diag;
             st.body.addView(diag);

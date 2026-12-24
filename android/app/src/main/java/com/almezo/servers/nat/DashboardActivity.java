@@ -452,6 +452,7 @@ public class DashboardActivity extends BaseActivity {
         confirm.setOnClickListener(v -> {
             dialog.dismiss();
             PlayerPresence.ping(this, false, "");
+            TvHome.clearAccount(this);
             store.logout();
             Intent i = new Intent(this, AuthActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -505,6 +506,8 @@ public class DashboardActivity extends BaseActivity {
         updateExpiryBar();
         NotificationsDialog.unreadCount(this, this::setNotifBadge);
         refreshMatchesBadge();
+        // صفوف الميزو في شاشة التلفزيون الرئيسية (أندرويد TV 8+ بس، من ذاكرة الجهاز)
+        TvHome.refresh(this);
         // بعد تثبيت نسخة جديدة: «تم تحديث الميزو بنجاح» مرة واحدة، وإلا صندوق التحديث داخل المشغل
         if (!UpdateDialog.showUpdatedIfNeeded(this)) UpdateDialog.check(this);
         scheduleTour();

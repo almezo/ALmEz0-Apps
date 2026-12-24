@@ -66,7 +66,7 @@
         switch (i.state) {
             case 'running': return 'جاري التنزيل';
             case 'queued':
-                if (state.playbackActive) return 'متوقف أثناء المشاهدة — يكمل بعد إغلاق المشغل';
+                if (state.playbackActive) return 'متوقف أثناء المشاهدة — يُستكمل بعد إغلاق المشغل';
                 return i.error ? i.error : 'في قائمة الانتظار';
             case 'paused': return 'متوقف مؤقتاً';
             case 'done': return 'تم التنزيل — جاهز للمشاهدة بدون إنترنت';
@@ -148,7 +148,7 @@
 
     function confirmRemove(i) {
         var done = i.state === 'done';
-        var msg = done ? 'سيُحذف "' + i.title + '" من الجهاز.' : 'سيتوقف تنزيل "' + i.title + '" ويُحذف ما نزل منه.';
+        var msg = done ? 'سيُحذف "' + i.title + '" من الجهاز.' : 'سيتوقف تنزيل "' + i.title + '" ويُحذف ما تم تنزيله منه.';
         var go = function () { api.remove(i.id).then(apply); };
         if (typeof window.showConfirm === 'function') {
             Promise.resolve(window.showConfirm(msg, { title: done ? 'حذف الملف' : 'إلغاء التنزيل', okText: done ? 'حذف' : 'إلغاء التنزيل', cancelText: 'تراجع' })).then(function (ok) { if (ok) go(); });
@@ -186,7 +186,7 @@
                 '<div class="mdl-line mdl-muted" id="mizoDlBoxQueue"></div>' +
                 '<div class="mdl-foot">' +
                 '<button type="button" class="mdl-foot-btn mdl-foot-main" id="mizoDlBoxAll"><i class="fas fa-list"></i> كل التنزيلات</button>' +
-                '<button type="button" class="mdl-foot-btn" id="mizoDlBoxHide">إخفاء — يكمل في الخلفية</button>' +
+                '<button type="button" class="mdl-foot-btn" id="mizoDlBoxHide">إخفاء — يستمر في الخلفية</button>' +
                 '</div></div>';
             document.body.appendChild(el);
             el.addEventListener('click', function (e) { if (e.target === el) closeBox(); });
@@ -223,7 +223,7 @@
         var waiting = state.items.filter(function (x) { return x.state === 'queued' && x.id !== i.id; }).length;
         document.getElementById('mizoDlBoxQueue').textContent = waiting > 0
             ? 'في قائمة الانتظار بعده: ' + waiting + ' — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال'
-            : 'التنزيل يكمل في الخلفية حتى لو أغلقت هذه النافذة';
+            : 'يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة';
     }
 
     // ------------------------------------------------------------------ صفحة التنزيلات
@@ -421,7 +421,7 @@
         todo.forEach(function (r) { chain = chain.then(function () { return api.enqueue(r); }); });
         chain.then(function () { return api.list(); }).then(function (snap) {
             apply(snap);
-            if (typeof showToast === 'function') showToast('أُضيفت ' + todo.length + ' حلقة إلى التنزيل — تتنزل واحدة بعد الأخرى', 'success');
+            if (typeof showToast === 'function') showToast('أُضيفت ' + todo.length + ' حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى', 'success');
             openBox(todo[0].id);
         });
     }

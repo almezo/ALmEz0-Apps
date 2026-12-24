@@ -41,7 +41,7 @@ public class NotifOpenActivity extends Activity {
         // فيلم/مسلسل: تفتحه أول شاشة للمشغل تظهر بحساب مفعّل (BaseActivity.onResume)
         ContentLink link = opened ? null : ContentLink.fromIntent(in);
         if (link != null) ContentLink.setPending(this, link);
-        if (!opened && !bringAppToFront()) {
+        if (!opened && !bringAppToFront(this)) {
             // البرنامج غير مفتوح: يبدأ من البوابة ثم المشغل
             Intent main = new Intent(this, MainActivity.class);
             main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -55,9 +55,9 @@ public class NotifOpenActivity extends Activity {
      * إحضار البرنامج كما تركه العميل (المشغل غالباً). أي تشغيل لـMainActivity (singleTask) كان يغلق
      * كل شاشات المشغل فوقها ويكشف صفحة البوابة، فنُقدّم مهمة البرنامج الموجودة نفسها بدل ذلك.
      */
-    private boolean bringAppToFront() {
+    static boolean bringAppToFront(Activity a) {
         try {
-            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager am = (android.app.ActivityManager) a.getSystemService(ACTIVITY_SERVICE);
             if (am == null) return false;
             for (android.app.ActivityManager.AppTask t : am.getAppTasks()) {
                 android.app.ActivityManager.RecentTaskInfo info = t.getTaskInfo();

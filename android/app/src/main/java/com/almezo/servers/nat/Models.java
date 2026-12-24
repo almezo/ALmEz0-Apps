@@ -33,6 +33,8 @@ public final class Models {
         public String extension;
         public float rating;
         public long added;
+        /** سنة الإصدار (0 = غير معروفة): من القائمة أو الاسم أو MetaCache */
+        public int year;
         /** التصنيف كما يرسله السيرفر (متوفر غالباً في قائمة المسلسلات، ونادراً في قائمة الأفلام) */
         public String genre;
 

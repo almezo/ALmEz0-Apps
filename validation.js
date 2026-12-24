@@ -62,7 +62,7 @@ function validateName(name) {
         return { valid: false, error: '❌ الرجاء إدخال اسم صحيح (حرفين على الأقل)' };
     }
     if (name.trim().length > 50) {
-        return { valid: false, error: '❌ الاسم طويل جداً (50 حرف كحد أقصى)' };
+        return { valid: false, error: '❌ الاسم طويل جداً (50 حرفًا كحد أقصى)' };
     }
     return { valid: true, error: '' };
 }

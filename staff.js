@@ -1307,13 +1307,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="6 أشهر" data-points="12">6 أشهر (12 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="12 شهر" data-points="15">12 شهر (15 د.ل)</option>');
             } else if (category === 'smartApps' || category === 'smart') {
-                selectDuration.insertAdjacentHTML('beforeend', '<option value="سنة واحدة" data-points="10">سنة واحدة (10 د.ل)</option>');
+                selectDuration.insertAdjacentHTML('beforeend', '<option value="سنة واحدة" data-points="10">12 شهر (10 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="مدى الحياة" data-points="20">مدى الحياة (20 د.ل)</option>');
             } else if (category === 'vip') {
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="شهر واحد" data-points="7.5">شهر واحد (7.5 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="3 أشهر" data-points="7.5">3 أشهر (7.5 د.ل)</option>');
                 selectDuration.insertAdjacentHTML('beforeend', '<option value="6 أشهر" data-points="7.5">6 أشهر (7.5 د.ل)</option>');
-                selectDuration.insertAdjacentHTML('beforeend', '<option value="سنة واحدة" data-points="7.5">سنة واحدة (7.5 د.ل)</option>');
+                selectDuration.insertAdjacentHTML('beforeend', '<option value="سنة واحدة" data-points="7.5">12 شهر (7.5 د.ل)</option>');
             } else if (mzIsSectionCat(category)) {
                 // قسم جديد: المدد هي اشتراكات المنتج نفسه في الموقع (السعر ينكتب وحده، النقاط يدوي)
                 const prod = ((window.allProductsData || {})[category] || []).find(x => x.name === productName);
@@ -2705,7 +2705,8 @@ window.listenToStaffInventory = function () {
                 return;
             }
             staffInventoryDocs = [];
-            snapshot.forEach(doc => staffInventoryDocs.push({ id: doc.id, data: doc.data() }));
+            // صنف «محوّل» (المنتج تغير اسمه الحقيقي من الاستوديو): مخفي، والسيرفر يحوّل أي نقاط ترجعله للاسم الجديد
+            snapshot.forEach(doc => { if (!doc.data().movedTo) staffInventoryDocs.push({ id: doc.id, data: doc.data() }); });
             renderStaffInventory();
         }, err => {
             console.warn('Error fetching inventory for staff:', err);

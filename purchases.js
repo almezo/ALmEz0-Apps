@@ -283,6 +283,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             inventoryItemsList = [];
             snapshot.forEach(doc => {
+                // صنف «محوّل» (المنتج تغير اسمه الحقيقي من الاستوديو): مخفي، والسيرفر يحوّل نقاطه للاسم الجديد
+                if (doc.data().movedTo) return;
                 inventoryItemsList.push({
                     id: doc.id,
                     data: doc.data()

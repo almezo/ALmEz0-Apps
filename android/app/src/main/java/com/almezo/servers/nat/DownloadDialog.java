@@ -78,6 +78,6 @@ public final class DownloadDialog implements Downloads.Listener {
         for (Downloads.Item x : dl.all()) if (Downloads.QUEUED.equals(x.state) && !x.id.equals(i.id)) waiting++;
         ((TextView) dialog.findViewById(R.id.dld_queue)).setText(waiting > 0
                 ? "في قائمة الانتظار بعده: " + waiting + " — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال"
-                : "التنزيل يكمل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج");
+                : "يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج");
     }
 }

@@ -134,7 +134,34 @@ final class ConnectionHealth implements TransferListener {
     }
 
     /** سرعة التحميل وقت ما يكون شغال (ميجابت)، أو -1 قبل أول قياس. في الأفلام = سرعة الوصول من السيرفر. */
-    float mbps() { return lastMbps; }
+    float mbps() { return externalMbps > 0 ? externalMbps : lastMbps; }
+
+    /**
+     * الأفلام مع التنزيل المسبق: مخزن المشغل يقرا من الجهاز، فالسرعة الحقيقية تجي من المحرك نفسه.
+     * -1 = نرجعوا لقياسنا العادي.
+     */
+    void external(float mbps) { externalMbps = mbps; }
+
+    private float externalMbps = -1f;
+
+    /**
+     * السرعة تطلع وتهبط بزاف (الفرق بين ثانية وثانية كبير مقارنة بالمتوسط): «متذبذب» حتى لو المتوسط
+     * يكفي. من عيّنات التحميل الفعلي في الأفلام (المباشر يوصل دفعات فالحساب هذا ما ينفعش له).
+     */
+    private boolean unsteady() {
+        if (externalMbps > 0 || samples.size() < 6) return false;
+        double sum = 0, sq = 0;
+        int n = 0;
+        for (long[] x : samples) {
+            if (x[1] <= 0) continue;
+            double m = x[0] * 8.0 / x[1] / 1000.0;
+            sum += m; sq += m * m; n++;
+        }
+        if (n < 6) return false;
+        double mean = sum / n;
+        double sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+        return mean > 0 && sd / mean > 0.55;
+    }
 
     /**
      * بعد tick() مباشرة: كم ثانية فيديو وصلت في الثانية هذي (نمو الاحتياطي + اللي انعرض منه).
@@ -359,8 +386,12 @@ final class ConnectionHealth implements TransferListener {
         // التشغيل الأسرع (×1.5، ×2) يحتاج نت أكثر بنفس النسبة
         float need = (videoBitrate > 0 ? videoBitrate / 1e6f : neededMbps()) * Math.max(1f, speed);
         if (live && r >= 0 && r < 0.9f && bufferedAheadMs < 8000) return POOR;
-        if (!live && need > 0 && lastMbps > 0 && lastMbps < need && bufferedAheadMs < 15_000) return POOR;
+        float sp = mbps();
+        // الكلمة توصف النت نفسه (طلب المالك 24/12/2026): أبطأ من اللي يحتاجه الفيلم = «ضعيف» حتى لو
+        // الاحتياطي الكبير (الوضع الضعيف) مخلّيه يمشي دون توقف
+        if (!live && need > 0 && sp > 0 && sp < need) return POOR;
         if (recent >= 1 || justEnded) return SHAKY;
+        if (!live && unsteady() && bufferedAheadMs < 60_000) return SHAKY;
         // يمشي بلا تقطيع، لكن الفرق صغير: أي هبوط في النت يبان. «ممتاز» يحتاج دليل: احتياطي مريّح
         // (الأفلام 8 ثواني فما فوق) والسرعة فوق الحاجة بمرة ونص، أو المباشر يوصل بسرعة القناة (0.97 لأن HLS دفعات)
         if (playWhenReady && bufferedAheadMs >= 0 && bufferedAheadMs < 2000) return OK;
@@ -372,7 +403,7 @@ final class ConnectionHealth implements TransferListener {
             return bufferedAheadMs >= 8000 ? GOOD : OK;
         }
         if (!live && bufferedAheadMs >= 0 && bufferedAheadMs < 8000) return OK;
-        if (!live && need > 0 && lastMbps > 0 && lastMbps < need * 1.5f && bufferedAheadMs < 30_000) return OK;
+        if (!live && need > 0 && sp > 0 && sp < need * 1.5f) return OK;
         return GOOD;
     }
 
@@ -410,8 +441,8 @@ final class ConnectionHealth implements TransferListener {
 
     static String label(int v) {
         switch (v) {
-            case OPENING: return "جاري الفتح…";
-            case MEASURING: return "جاري القياس…";
+            case OPENING: return "جاري قياس السرعة…"; // طلب المالك 24/12/2026: من أول ما يفتح
+            case MEASURING: return "جاري قياس السرعة…";
             case STALL: return "يقطّع الآن";
             case POOR: return "ضعيف";
             case SHAKY: return "متذبذب";

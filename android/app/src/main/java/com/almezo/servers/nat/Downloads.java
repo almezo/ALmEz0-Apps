@@ -487,9 +487,9 @@ public final class Downloads {
         if (t instanceof SpaceException) return "المساحة غير كافية على الجهاز";
         if (t instanceof DiskException) {
             String m = String.valueOf(t.getCause() != null ? t.getCause().getMessage() : "");
-            if (m.contains("ENOSPC")) return "امتلأت الذاكرة — احذف ملفات ثم اضغط استئناف، وما نزل محفوظ";
+            if (m.contains("ENOSPC")) return "امتلأت الذاكرة — احذف ملفات ثم اضغط استئناف، وما تم تنزيله محفوظ";
             if (m.contains("EACCES") || m.contains("EROFS") || m.contains("EPERM")) return "لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل";
-            return "تعذّرت الكتابة في مكان الحفظ (هل أُخرجت بطاقة الذاكرة؟) — ما نزل محفوظ";
+            return "تعذّرت الكتابة في مكان الحفظ (هل أُخرجت بطاقة الذاكرة؟) — ما تم تنزيله محفوظ";
         }
         if (t instanceof HttpException) {
             int c = ((HttpException) t).code;
@@ -760,7 +760,7 @@ public final class Downloads {
         switch (i.state) {
             case RUNNING: return "جاري التنزيل";
             case QUEUED:
-                if (playbackActive) return "متوقف أثناء المشاهدة — يكمل بعد إغلاق المشغل";
+                if (playbackActive) return "متوقف أثناء المشاهدة — يُستكمل بعد إغلاق المشغل";
                 if (i.error != null && !i.error.isEmpty()) return i.error;
                 return "في قائمة الانتظار";
             case PAUSED: return "متوقف مؤقتاً";

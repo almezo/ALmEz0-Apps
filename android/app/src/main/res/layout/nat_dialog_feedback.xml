@@ -53,7 +53,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="ساعدنا نطوّر مشغل الميزو — كل رسالة تصل للإدارة مباشرة"
+                android:text="ساعدنا على تطوير مشغل الميزو — كل رسالة تصل إلى الإدارة مباشرة"
                 android:textSize="12.5sp" />
         </LinearLayout>
 

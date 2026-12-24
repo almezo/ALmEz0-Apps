@@ -19,6 +19,7 @@ const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
+const { bonusLive, monthsText, normDur } = require("./offers");
 
 const ORDERS = "orders";
 const KEYS = "order_keys";
@@ -170,7 +171,7 @@ function adminAlertText(o, at) {
         "👤 الاسم: " + o.customer.name + "\n" +
         "🏙️ المدينة: " + (o.customer.city || "") + "\n" +
         "📦 المنتج: " + o.productName + " (رقم المنتج: " + o.productId + ")\n" +
-        "⏳ المدة: " + o.duration + "\n" +
+        "⏳ المدة: " + normDur(o.duration) + (o.bonusMonths ? " + 🎁 " + monthsText(o.bonusMonths) + " مجانًا (عرض)" : "") + "\n" +
         "💵 السعر: " + priceLabel(o) + "\n" +
         "💰 طريقة الدفع: " + o.methodLabel + "\n" +
         "📱 الهاتف:\n" + waLink(o.customer.phone) + "\n" +
@@ -180,7 +181,7 @@ function adminAlertText(o, at) {
 /** ما يرجع للزبون صاحب الطلب. */
 function publicOrder(o) {
     return {
-        ref: o.ref, productId: o.productId, productName: o.productName, duration: o.duration,
+        ref: o.ref, productId: o.productId, productName: o.productName, duration: o.duration, bonusMonths: o.bonusMonths || 0,
         priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
         method: o.method, methodLabel: o.methodLabel,
         customer: { name: o.customer.name, phone: o.customer.phone, city: o.customer.city }
@@ -355,6 +356,8 @@ module.exports = function (deps) {
                 productName: line(p.name, 120),
                 category: line(p.category, 20),
                 duration: line(plan.duration, 60),
+                // عرض «أشهر إضافية» شغال وقت الطلب (offers.js): المندوب يفعّل المدة + الأشهر الإضافية
+                bonusMonths: bonusLive(plan, now),
                 planKey: priced.planKey,
                 priceNum: priced.priceNum,
                 priceText: line(plan.price, 40),
@@ -488,6 +491,7 @@ module.exports = function (deps) {
             return {
                 ref: o.ref || d.id, status: ["new", "paid", "done", "cancelled"].indexOf(o.status) === -1 ? "new" : o.status,
                 productId: o.productId || "", productName: o.productName || "", duration: o.duration || "",
+                bonusMonths: o.bonusMonths || 0,
                 priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
                 method: o.method || "", methodLabel: o.methodLabel || "",
                 createdAt: toMs(o.createdAt), updatedAt: toMs(o.linkedAt) || toMs(o.updatedAt),
