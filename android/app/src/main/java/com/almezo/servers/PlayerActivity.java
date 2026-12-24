@@ -202,7 +202,7 @@ public class PlayerActivity extends AppCompatActivity {
                 playNext();
                 return;
             }
-            if (btnNextNow != null) btnNextNow.setText("تشغيل الآن (" + nextCountdown + ")");
+            if (btnNextNow != null) btnNextNow.setText(tr("تشغيل الآن (", "Play now (") + nextCountdown + ")");
             nextCountdown--;
             handler.postDelayed(this, 1000);
         }
@@ -227,6 +227,19 @@ public class PlayerActivity extends AppCompatActivity {
      */
     private static final int PLAN_PLAY_VOD_S = 30 * 60, PLAN_PLAY_LIVE_S = 20 * 60;
     private static final int PLAN_WAIT_VOD_S = 300, PLAN_WAIT_LIVE_S = 180;
+    /*
+     * انتظار متدرج (ملاحظة المجرّبين 2026-12-24: «يعطّل هلبا من البداية»): الوقفة الأولى قصيرة، الثانية أطول،
+     * ومن الثالثة الحساب الكامل أعلاه. يرجع للأولى لما النت يكفي دقيقتين متواصلتين أو يتبدل المحتوى.
+     * كل صف: {فرجة أفلام، فرجة مباشر، أقصى انتظار أفلام، أقصى انتظار مباشر} بالثواني. نفس PLAN_STEPS في splayer.js.
+     */
+    private static final int[][] PLAN_STEPS = {
+            {3 * 60, 2 * 60, 60, 45},
+            {8 * 60, 6 * 60, 150, 90},
+            {PLAN_PLAY_VOD_S, PLAN_PLAY_LIVE_S, PLAN_WAIT_VOD_S, PLAN_WAIT_LIVE_S}
+    };
+    private static final long PLAN_STEP_RESET_MS = 120_000L;
+    private int planStep;
+    private long planOkSince;
     private static final double PLAN_SAFETY = 0.93;
     /** نسبة النت للمحتوى (1 = قده بالضبط) مهدّية على حوالي 10 ثواني، -1 قبل القياس. */
     private float planRatio = -1f;
@@ -434,9 +447,9 @@ public class PlayerActivity extends AppCompatActivity {
         String text;
         float mbps = shownMbps();
         if (v < ConnectionHealth.GOOD || !connHealth.measured() || v == ConnectionHealth.STALL || mbps <= 0) {
-            text = "● " + ConnectionHealth.label(v);
+            text = "● " + com.almezo.servers.nat.Lang.t(this, ConnectionHealth.label(v));
         } else {
-            text = "● ⁦" + ConnectionHealth.num(mbps) + "⁩ ميجا · " + ConnectionHealth.label(v);
+            text = "● ⁦" + ConnectionHealth.num(mbps) + "⁩ " + tr("ميجا", "Mbps") + " · " + com.almezo.servers.nat.Lang.t(this, ConnectionHealth.label(v));
         }
         android.text.SpannableString s = new android.text.SpannableString(text);
         s.setSpan(new android.text.style.ForegroundColorSpan(ConnectionHealth.color(v)), 0, 1, 0);
@@ -449,6 +462,20 @@ public class PlayerActivity extends AppCompatActivity {
         String what = isLiveStream ? "القناة" : (videoUrl != null && videoUrl.contains("/series/") ? "الحلقة" : "الفيلم");
         float got = shownMbps(), need = neededMbpsNow();
         StringBuilder b = new StringBuilder("ℹ️  ");
+        if (com.almezo.servers.nat.Lang.isEnglish(this)) {
+            String w = isLiveStream ? "the channel" : ("الحلقة".equals(what) ? "the episode" : "the movie");
+            if (got > 0) b.append("⁦").append(ConnectionHealth.num(got)).append("⁩ Mbps = ").append(isLiveStream ? "the speed the channel arrives at now" : "the speed " + w + " arrives from the server now");
+            else b.append("The number appears a few seconds after playback starts");
+            if (need > 0) b.append(", and ").append(w).append(" needs about ⁦").append(ConnectionHealth.num(need)).append("⁩ Mbps");
+            b.append(".\n• Excellent: your internet is comfortably faster than ").append(w).append(" needs.")
+                    .append("\n• Fair: enough, but with a small margin.")
+                    .append("\n• Unstable: the speed goes up and down, so it may pause for moments.")
+                    .append("\n• Weak: your internet is slower than ").append(w).append(" needs — turn on weak internet mode from ⚙️.");
+            b.append(isLiveStream
+                    ? "\nOn live TV the server sends only what the channel needs, so the number does not reach the speed test result on the home screen (that measures your maximum speed)."
+                    : "\nThe speed test on the home screen measures your maximum speed to a nearby server, so its number is usually higher.");
+            return b.toString();
+        }
         if (got > 0) b.append("⁦").append(ConnectionHealth.num(got)).append("⁩ ميجا = ").append(isLiveStream ? "السرعة التي تصل بها القناة الآن" : "سرعة وصول " + what + " من السيرفر الآن");
         else b.append("يظهر الرقم بعد ثوانٍ من بدء التشغيل");
         if (need > 0) b.append("، و").append(what).append(isLiveStream ? " تحتاج" : " يحتاج").append(" حوالي ⁦").append(ConnectionHealth.num(need)).append("⁩ ميجا");
@@ -580,6 +607,8 @@ public class PlayerActivity extends AppCompatActivity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
             setContentView(R.layout.activity_player);
             Fx.install(getWindow());
+            // شاشة التشغيل ليست BaseActivity: بدون هذا تبقى أزرارها ورسائلها عربية في الإنجليزية
+            com.almezo.servers.nat.Lang.install(getWindow().getDecorView());
             store = new Store(this);
             // تقليل إعادة الرسم (Overdraw): الثيم يرسم خلفية نافذة سوداء كاملة، ثم يرسم الـ layout
             // الجذري (player_root) خلفية سوداء كاملة أخرى فوقها مباشرة في كل إطار. إزالة خلفية النافذة
@@ -703,6 +732,7 @@ public class PlayerActivity extends AppCompatActivity {
         tvTitle = findViewById(R.id.tv_title);
         tvConnHealth = findViewById(R.id.tv_conn_health);
         tvBufferNote = findViewById(R.id.tv_buffer_note);
+        if (tvBufferNote != null) tvBufferNote.setOnClickListener(v -> playNowSkipWait());
         if (tvConnHealth != null) {
             // شرح الأرقام: علاش رقم المشغل غير رقم قياس السرعة في الرئيسية
             tvConnHealth.setOnClickListener(v -> {
@@ -734,7 +764,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (playerView != null) {
             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
             currentAspectIndex = 3;
-            if (tvAspectText != null) tvAspectText.setText("تمديد");
+            if (tvAspectText != null) tvAspectText.setText(tr("تمديد", "Stretch"));
         }
         if (isTvDevice) {
             if (btnLock != null) btnLock.setVisibility(View.GONE);
@@ -864,7 +894,7 @@ public class PlayerActivity extends AppCompatActivity {
                             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
                             if (contentFrame != null) contentFrame.setAspectRatio(0);
                             toastMsg = "الأبعاد: أصلي (تناسب)";
-                            if (tvAspectText != null) tvAspectText.setText("أصلي");
+                            if (tvAspectText != null) tvAspectText.setText(tr("أصلي", "Original"));
                             break;
                         case 1: // 1: 16:9
                             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
@@ -881,12 +911,12 @@ public class PlayerActivity extends AppCompatActivity {
                         case 3: // 3: تمديد كامل (Fill)
                             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
                             toastMsg = "الأبعاد: تمديد كامل (Fill)";
-                            if (tvAspectText != null) tvAspectText.setText("تمديد");
+                            if (tvAspectText != null) tvAspectText.setText(tr("تمديد", "Stretch"));
                             break;
                         case 4: // 4: تكبير وقص (Zoom)
                             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
                             toastMsg = "الأبعاد: تكبير وقص (Zoom)";
-                            if (tvAspectText != null) tvAspectText.setText("تكبير");
+                            if (tvAspectText != null) tvAspectText.setText(tr("تكبير", "Zoom"));
                             break;
                     }
                     if (!silentAspect) com.almezo.servers.nat.Ui.toast(this, toastMsg);
@@ -908,7 +938,7 @@ public class PlayerActivity extends AppCompatActivity {
                         player.setPlaybackParameters(new PlaybackParameters(speed));
                     }
                     if (tvSpeedText != null) {
-                        tvSpeedText.setText("السرعة (" + (speed == (int) speed ? (int) speed + "x" : speed + "x") + ")");
+                        tvSpeedText.setText(tr("السرعة (", "Speed (") + (speed == (int) speed ? (int) speed + "x" : speed + "x") + ")");
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "speed change error", t);
@@ -1308,12 +1338,12 @@ public class PlayerActivity extends AppCompatActivity {
         g.removeAllViews();
         android.widget.TextView title = findViewById(R.id.tv_sleep_title);
         long left = sleepAtMs > 0 ? sleepAtMs - System.currentTimeMillis() : 0;
-        if (title != null) title.setText(left > 0 ? "مؤقت النوم (يتبقى " + Math.max(1, left / 60000) + " دقيقة)" : "مؤقت النوم");
+        if (title != null) title.setText(left > 0 ? tr("مؤقت النوم (يتبقى " + Math.max(1, left / 60000) + " دقيقة)", "Sleep timer (" + Math.max(1, left / 60000) + " min left)") : tr("مؤقت النوم", "Sleep timer"));
         int[] opts = {0, 30, 60, 90, 120};
         for (int m : opts) {
             final int mins = m;
             boolean checked = (sleepAtMs <= 0 && m == 0) || (sleepAtMs > 0 && m == sleepMinutes);
-            addRadioButton(g, m == 0 ? "إيقاف" : (m == 60 ? "ساعة" : (m == 120 ? "ساعتان" : m + " دقيقة")), checked, (b, isChecked) -> {
+            addRadioButton(g, m == 0 ? tr("إيقاف", "Off") : (m == 60 ? tr("ساعة", "1 hour") : (m == 120 ? tr("ساعتان", "2 hours") : m + tr(" دقيقة", " minutes"))), checked, (b, isChecked) -> {
                 if (!isChecked) return;
                 setSleepTimer(mins);
             });
@@ -1325,7 +1355,8 @@ public class PlayerActivity extends AppCompatActivity {
         sleepMinutes = minutes;
         sleepAtMs = minutes > 0 ? System.currentTimeMillis() + minutes * 60_000L : 0L;
         if (minutes > 0) {
-            com.almezo.servers.nat.Ui.toast(this, "سيتوقف المشغل بعد " + (minutes == 60 ? "ساعة" : minutes == 120 ? "ساعتين" : minutes + " دقيقة"), true);
+            com.almezo.servers.nat.Ui.toast(this, tr("سيتوقف المشغل بعد " + (minutes == 60 ? "ساعة" : minutes == 120 ? "ساعتين" : minutes + " دقيقة"),
+                    "The player will stop in " + (minutes == 60 ? "1 hour" : minutes == 120 ? "2 hours" : minutes + " minutes")), true);
             handler.postDelayed(sleepTick, 30_000L);
         } else {
             com.almezo.servers.nat.Ui.toast(this, "تم إيقاف مؤقت النوم");
@@ -1463,7 +1494,7 @@ public class PlayerActivity extends AppCompatActivity {
                 // جودة وحدة: نوضح إن "تلقائي" ما يقدرش يخفف الاستهلاك في هذي القناة
                 if (videoIndex == 1) {
                     android.widget.TextView note = new android.widget.TextView(this);
-                    note.setText("جودة واحدة ثابتة من السيرفر");
+                    note.setText(tr("جودة واحدة ثابتة من السيرفر", "One fixed quality from the server"));
                     note.setTextColor(0xFF9CA3AF);
                     note.setTextSize(12f);
                     note.setPadding(12, 4, 12, 6);
@@ -1596,6 +1627,8 @@ public class PlayerActivity extends AppCompatActivity {
         planRatio = -1f;
         planTargetS = 0;
         planFrozen = false;
+        planStep = 0;
+        planOkSince = 0;
         if (loadControl != null) { loadControl.setPlanNeedMs(0); loadControl.setDiskAheadMs(0); loadControl.setDiskMode(false); }
         // المباشر: الوضع الضعيف بالبث المتواصل والعادي بـ m3u8، فالتبديل يحتاج فتح الرابط من جديد
         String want = liveUrlForMode(videoUrl);
@@ -1761,7 +1794,8 @@ public class PlayerActivity extends AppCompatActivity {
                 android.util.Log.d("MZNET", "lighter copy " + fromTitle + " -> " + toTitle + " r=" + r);
                 playIndex(idx);
                 chipIsFailureReport = false;
-                showActionChip("📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (" + toTitle + ") لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية",
+                showActionChip(tr("📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (" + toTitle + ") لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية",
+                        "📉  Your connection is not enough for this channel's quality, so we switched you to a lighter copy (" + toTitle + ") so it plays without cuts. Tap here to go back to the original"),
                         new int[]{0xF20EA5E9, 0xF20369A1}, () -> {
                             lighterRefused.add(ChannelQuality.base(fromTitle));
                             playIndex(back);
@@ -1772,7 +1806,8 @@ public class PlayerActivity extends AppCompatActivity {
             slowNetHintAt = now;
             android.util.Log.d("MZNET", "hint slower than channel");
             chipIsFailureReport = false;
-            showActionChip("📶  سرعة اتصالك نحو ⁦" + pct5(r) + "%⁩ فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة",
+            showActionChip(tr("📶  سرعة اتصالك نحو ⁦" + pct5(r) + "%⁩ فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة",
+                    "📶  Your connection is only about ⁦" + pct5(r) + "%⁩ of what this channel needs. The player builds a buffer and slows down a little to reduce stops; the best fix is to choose a lower-quality copy (SD) if the list has one"),
                     new int[]{0xF2F59E0B, 0xF2B45309}, () -> { });
         } else if (readAheadActive() && planRatio >= 0 && planRatio < 0.5f && everReady
                 && (lowNetDownloadHintAt == 0 || now - lowNetDownloadHintAt > 30 * 60_000L)) {
@@ -1780,7 +1815,8 @@ public class PlayerActivity extends AppCompatActivity {
             lowNetDownloadHintAt = now;
             String what = videoUrl != null && videoUrl.contains("/series/") ? "الحلقة" : "الفيلم";
             chipIsFailureReport = false;
-            showActionChip("📶  سرعة اتصالك نحو ⁦" + pct5(planRatio) + "%⁩ فقط مما يحتاجه " + what + "، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله",
+            showActionChip(tr("📶  سرعة اتصالك نحو ⁦" + pct5(planRatio) + "%⁩ فقط مما يحتاجه " + what + "، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله",
+                    "📶  Your connection is only about ⁦" + pct5(planRatio) + "%⁩ of what " + ("الحلقة".equals(what) ? "the episode" : "the movie") + " needs, so it will stop now and then to build a buffer. Better: download it with the download button and watch it when the download finishes"),
                     new int[]{0xF2F59E0B, 0xF2B45309}, () -> { });
         }
     }
@@ -1949,6 +1985,14 @@ public class PlayerActivity extends AppCompatActivity {
         if (rawR >= 0) planRatio = planRatio < 0 ? rawR : planRatio * 0.9f + rawR * 0.1f;
         planAheadS = aheadS;
         float r = planRatio;
+        if (r >= 1.02f) {
+            // النت يكفي دقيقتين متواصلتين: الوقفة الجاية (لو صارت) ترجع قصيرة
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (planOkSince == 0) planOkSince = nowMs;
+            else if (nowMs - planOkSince > PLAN_STEP_RESET_MS) planStep = 0;
+        } else if (r >= 0) {
+            planOkSince = 0;
+        }
         if (r < 0 || r >= 1.02f) {
             // النت يكفي (أو لسه ما انقاسش): التقطيع لو صار = هبوط مؤقت، الدرجات العادية تكفي
             planTargetS = 0;
@@ -1981,8 +2025,9 @@ public class PlayerActivity extends AppCompatActivity {
         boolean freezeNow = stalled && !planFrozen;
         planFrozen = stalled;
         if (!stalled) planGaveUp = false;
-        double playS = isLiveStream ? PLAN_PLAY_LIVE_S : PLAN_PLAY_VOD_S;
-        double waitS = isLiveStream ? PLAN_WAIT_LIVE_S : PLAN_WAIT_VOD_S;
+        int[] stepP = PLAN_STEPS[Math.min(planStep, PLAN_STEPS.length - 1)];
+        double playS = isLiveStream ? stepP[1] : stepP[0];
+        double waitS = isLiveStream ? stepP[3] : stepP[2];
         double target = Math.min(playS * d, Math.min(aheadS + waitS * Math.max(0.05, r), capS));
         if (remainS >= 0) target = Math.min(target, remainS * d / sp + 3);
         target = Math.max(10, Math.min(target, capS));
@@ -1991,8 +2036,9 @@ public class PlayerActivity extends AppCompatActivity {
         planWaitS = Math.max(0, (target - aheadS) / Math.max(0.05, r));
         loadControl.setPlanNeedMs((long) (target * 1000));
         if (freezeNow) { planStallAt = android.os.SystemClock.elapsedRealtime(); planWait0 = planWaitS; planGaveUp = false; }
+        if (freezeNow) planStep = Math.min(planStep + 1, PLAN_STEPS.length - 1);
         if (freezeNow) android.util.Log.d("MZNET", String.format(java.util.Locale.US,
-                "plan r=%.2f ahead=%.0fs target=%.0fs wait=%.0fs play=%.0fs", r, aheadS, target, planWaitS, planPlayS));
+                "plan step=" + planStep + " r=%.2f ahead=%.0fs target=%.0fs wait=%.0fs play=%.0fs", r, aheadS, target, planWaitS, planPlayS));
     }
 
     /** نسبة النت للمحتوى لأقرب 5% (نفس الرقم في كل رسالة، وما يرقصش كل ثانية). */
@@ -2009,16 +2055,37 @@ public class PlayerActivity extends AppCompatActivity {
         if (planTargetS > 0 && planRatio >= 0) {
             int rp = pct5(planRatio);
             int stalls = connHealth.stallsWithin(Math.max(1, android.os.SystemClock.elapsedRealtime() - weakSince));
-            String l1 = "⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو " + Ui.arDuration((long) Math.ceil(planWaitS)) + " · ⁦" + pct + "%⁩";
-            String l2 = (stalls >= 2
+            String l1 = tr("⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو ", "⏳ Building a buffer · about ") + Ui.arDuration((long) Math.ceil(planWaitS)) + tr("", " left") + " · ⁦" + pct + "%⁩";
+            String enW = isLiveStream ? "the channel" : ("الحلقة".equals(what) ? "the episode" : "the movie");
+            String l2 = com.almezo.servers.nat.Lang.isEnglish(this) ? ((stalls >= 2
+                    ? "The previous buffer ran out because your internet is slower than " + enW + " needs (it gets ⁦" + rp + "%⁩ of it)"
+                    : "Your internet gives about ⁦" + rp + "%⁩ of what " + enW + " needs")
+                    + (planRemainS >= 0 && planPlayS * WEAK_SLOW_SPEED >= planRemainS - 5
+                    ? " — after that it plays to the end of " + enW + " without stopping"
+                    : " — after that you can watch about " + Ui.arMinutes((long) planPlayS) + " without stopping")) : (stalls >= 2
                     ? "نفد المخزون الاحتياطي السابق لأن الإنترنت أبطأ مما يحتاجه " + what + " (يصل ⁦" + rp + "%⁩ مما يحتاجه)"
                     : "يوفّر الإنترنت نحو ⁦" + rp + "%⁩ مما " + (isLiveStream ? "تحتاجه " : "يحتاجه ") + what)
                     + (planRemainS >= 0 && planPlayS * WEAK_SLOW_SPEED >= planRemainS - 5
                     ? " — بعدها يستمر حتى نهاية " + what + " دون توقف"
                     : " — بعدها تشاهد نحو " + Ui.arMinutes((long) planPlayS) + " دون توقف");
-            return l1 + "\n" + l2;
+            // «شغّل الآن»: العميل اللي ما يبيش يستنى يكمل باللي تجمّع (الوقفة الجاية تنحسب من جديد)
+            String l3 = planFrozen && !planGaveUp
+                    ? "\n" + (isTvDevice || usingRemote ? tr("▶ اضغط OK للمشاهدة الآن", "▶ Press OK to watch now") : tr("▶ اضغط هنا للمشاهدة الآن", "▶ Tap here to watch now")) : "";
+            return l1 + "\n" + l2 + l3;
         }
-        return "⏳ انخفضت سرعة الإنترنت قليلًا · نجمع مخزونًا احتياطيًا صغيرًا (" + Ui.arDuration(Math.max(1, target / 1000)) + ") ثم نكمل · ⁦" + pct + "%⁩";
+        return tr("⏳ انخفضت سرعة الإنترنت قليلًا · نجمع مخزونًا احتياطيًا صغيرًا (", "⏳ Your internet slowed a little · building a small buffer (")
+                + Ui.arDuration(Math.max(1, target / 1000)) + tr(") ثم نكمل · ⁦", ") then we continue · ⁦") + pct + "%⁩";
+    }
+
+    /** «شغّل الآن» في انتظار الوضع الضعيف: نشغّلوا باللي جاهز (نفس مهلة «طوّل بزاف» لكن بطلب العميل). */
+    private boolean playNowSkipWait() {
+        if (loadControl == null || !(planTargetS > 0 && planFrozen) || planGaveUp) return false;
+        if (tvBufferNote == null || tvBufferNote.getVisibility() != View.VISIBLE) return false;
+        planGaveUp = true;
+        loadControl.setPlanNeedMs(0);
+        loadControl.releaseHold();
+        android.util.Log.d("MZNET", "plan play now (customer skipped the wait)");
+        return true;
     }
 
     private void setAutoSlow(boolean on) {
@@ -2137,6 +2204,8 @@ public class PlayerActivity extends AppCompatActivity {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                // انتظار الوضع الضعيف ظاهر والتحكم مخفي: OK = «شغّل الآن»
+                if (controlsOverlay != null && controlsOverlay.getVisibility() != View.VISIBLE && playNowSkipWait()) return true;
                 if (controlsOverlay != null && controlsOverlay.getVisibility() != View.VISIBLE) {
                     showControls();
                     return true;
@@ -3076,9 +3145,9 @@ public class PlayerActivity extends AppCompatActivity {
     private void setupQueueUi() {
         boolean hasNext = queue != null && queue.size() > 1;
         if (btnNextItem != null) btnNextItem.setVisibility(hasNext ? View.VISIBLE : View.GONE);
-        if (tvNextItem != null) tvNextItem.setText(isLiveStream ? "القناة التالية" : "الحلقة التالية");
+        if (tvNextItem != null) tvNextItem.setText(isLiveStream ? tr("القناة التالية", "Next channel") : tr("الحلقة التالية", "Next episode"));
         if (btnPrevItem != null) btnPrevItem.setVisibility(hasNext ? View.VISIBLE : View.GONE);
-        if (tvPrevItem != null) tvPrevItem.setText(isLiveStream ? "القناة السابقة" : "الحلقة السابقة");
+        if (tvPrevItem != null) tvPrevItem.setText(isLiveStream ? tr("القناة السابقة", "Previous channel") : tr("الحلقة السابقة", "Previous episode"));
         if (isLiveStream && queue != null) showChannelOsd();
     }
 
@@ -3139,6 +3208,8 @@ public class PlayerActivity extends AppCompatActivity {
         planRatio = -1f; // نسبة النت للمحتوى تخص القناة/الحلقة اللي فاتت
         planTargetS = 0;
         planFrozen = false;
+        planStep = 0;
+        planOkSince = 0;
         // التنزيل المسبق للحلقة اللي فاتت يوقف فوراً (اتصاله يتسكّر قبل اتصال الجديدة)
         if (readAhead != null) {
             readAhead.reset();
@@ -3327,7 +3398,7 @@ public class PlayerActivity extends AppCompatActivity {
         boolean show = isLiveStream && list != null && prevChannelIndex >= 0 && prevChannelIndex < list.size();
         b.setVisibility(show ? View.VISIBLE : View.GONE);
         android.widget.TextView t = findViewById(R.id.tv_last_channel);
-        if (show && t != null) t.setText("آخر قناة: " + list.get(prevChannelIndex).title);
+        if (show && t != null) t.setText(tr("آخر قناة: ", "Last channel: ") + list.get(prevChannelIndex).title);
     }
 
     private void switchToPreviousChannel() {
@@ -3418,11 +3489,11 @@ public class PlayerActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 if (isFinishing() || PlayQueue.current() != e) return;
                 if (fNow != null && osdNow != null) {
-                    osdNow.setText("الآن: " + fNow);
+                    osdNow.setText(tr("الآن: ", "Now: ") + fNow);
                     osdNow.setVisibility(View.VISIBLE);
                 }
                 if (fNext != null && osdNext != null) {
-                    osdNext.setText("التالي: " + fNext);
+                    osdNext.setText(tr("التالي: ", "Next: ") + fNext);
                     osdNext.setVisibility(View.VISIBLE);
                 }
             });
@@ -3455,7 +3526,7 @@ public class PlayerActivity extends AppCompatActivity {
             momentApplied = true;
             resumeChecked = true;
             player.seekTo(moment);
-            if (resumeText != null) resumeText.setText("⭐ أعدناك إلى لحظتك " + formatTime(moment));
+            if (resumeText != null) resumeText.setText(tr("⭐ أعدناك إلى لحظتك ", "⭐ Back to your moment at ") + formatTime(moment));
             fade(resumeChip, true);
             handler.removeCallbacks(hideResumeRunnable);
             handler.postDelayed(hideResumeRunnable, 8000);
@@ -3469,7 +3540,7 @@ public class PlayerActivity extends AppCompatActivity {
         long pos = saved[0];
         if (pos < 30000 || (dur > 0 && pos > dur - 90000)) return;
         player.seekTo(pos);
-        if (resumeText != null) resumeText.setText("تم الاستئناف من " + formatTime(pos));
+        if (resumeText != null) resumeText.setText(tr("تم الاستئناف من ", "Resumed from ") + formatTime(pos));
         fade(resumeChip, true);
         handler.removeCallbacks(hideResumeRunnable);
         handler.postDelayed(hideResumeRunnable, 8000);
@@ -3667,7 +3738,7 @@ public class PlayerActivity extends AppCompatActivity {
         android.content.Intent i = new android.content.Intent(ACTION_PIP_TOGGLE).setPackage(getPackageName());
         android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, 7301, i,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
-        String label = playing ? "إيقاف مؤقت" : "تشغيل";
+        String label = playing ? tr("إيقاف مؤقت", "Pause") : tr("تشغيل", "Play");
         android.app.RemoteAction a = new android.app.RemoteAction(
                 android.graphics.drawable.Icon.createWithResource(this, playing ? R.drawable.ic_player_pause : R.drawable.ic_player_play),
                 label, label, pi);

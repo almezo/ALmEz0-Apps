@@ -39,6 +39,8 @@ public final class ContentMeta {
         public float r;
         public int y;
         public String p = "";
+        /** نوع العمل بالإنجليزية («Action, Drama») وبلده («United States») لشريط «الرائجة». */
+        public String g = "", c = "";
     }
 
     public interface Done {
@@ -58,6 +60,27 @@ public final class ContentMeta {
     /** items: كل عنصر {id, t:"movie"|"tv", tid, n, y}. يُستدعى done في خيط الخلفية (null عند الفشل). */
     private static void request(JSONArray items, Done done) {
         EXEC.execute(() -> {
+            Map<String, Meta> out = call(items);
+            try {
+                done.on(out);
+            } catch (Throwable ignored) { }
+        });
+    }
+
+    /** نفس الطلب لكن في الخيط الحالي (خيط خلفي فقط): لشريط «الرائجة» في Related. null عند الفشل. */
+    static Map<String, Meta> fetchSync(JSONArray items) {
+        return items == null || items.length() == 0 ? null : call(items);
+    }
+
+    static JSONObject itemJson(String id, boolean series, String tid, String name, int year) {
+        try {
+            return item(id, series, tid, name, year);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Map<String, Meta> call(JSONArray items) {
             Map<String, Meta> out = null;
             try {
                 JSONObject body = new JSONObject().put("data", new JSONObject().put("items", items));
@@ -85,6 +108,8 @@ public final class ContentMeta {
                                 m.r = r > 0 && r <= 10 ? (float) r : 0f;
                                 m.y = x.optInt("y", 0);
                                 m.p = x.optString("p", "").trim();
+                                m.g = x.optString("g", "").trim();
+                                m.c = x.optString("c", "").trim();
                                 out.put(x.optString("id"), m);
                             }
                         }
@@ -95,10 +120,7 @@ public final class ContentMeta {
             } catch (Throwable ignored) {
                 out = null;
             }
-            try {
-                done.on(out);
-            } catch (Throwable ignored) { }
-        });
+            return out;
     }
 
     private static String read(InputStream in) throws Exception {

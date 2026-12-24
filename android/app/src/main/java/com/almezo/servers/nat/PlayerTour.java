@@ -282,7 +282,7 @@ public final class PlayerTour extends FrameLayout {
         boolean last = p == shown.size() - 1;
         counter.setText(en ? (p + 1) + " of " + shown.size() : (p + 1) + " من " + shown.size());
         message.setText(en ? s.en : s.ar);
-        next.setText(p == 0 ? (en ? "Start the tour" : "ابدا الجولة") : last ? (en ? "Got it, enjoy!" : "تمام، استمتع!") : (en ? "Next" : "التالي"));
+        next.setText(p == 0 ? (en ? "Start the tour" : "ابدأ الجولة") : last ? (en ? "Got it, enjoy!" : "حسنًا، استمتع!") : (en ? "Next" : "التالي"));
         skip.setVisibility(last ? View.GONE : View.VISIBLE);
         place();
         next.requestFocus();

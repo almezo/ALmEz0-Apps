@@ -38,6 +38,23 @@
             android:textColor="@color/nat_gold"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <!-- سنة الإصدار أسفل الملصق (ملاحظة المجرّبين 2026-12-24)، كبطاقات القوائم -->
+        <TextView
+            android:id="@+id/pop_poster_year"
+            style="@style/NatText.ExtraBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="8dp"
+            android:background="@drawable/nat_badge"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </com.almezo.servers.nat.RatioFrameLayout>
 
     <TextView

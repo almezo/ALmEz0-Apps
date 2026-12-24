@@ -9766,3 +9766,28 @@ body.tv-mode .vod-card .mz-cont-del:focus {
 
 /* «المصدر: TMDB» تحت القصة حين تأتي القصة أو التقييم من TMDB (شرط TMDB لاستعمال بياناته) */
 .mz-meta-src { margin-top: 8px; font-size: 12px; opacity: 0.6; direction: rtl; }
+
+/* سنة الإصدار على بطاقات «الرائجة» (أسفل الملصق، مقابل التقييم) */
+.popular-card-year { position: absolute; bottom: 8px; left: 8px; background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.15); padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; color: #fff; }
+
+/* مساعد الميزو: زر «صفحة المنتج» لمنتجات الموقع اللي يذكرها الرد (2026-12-24) */
+.ai-card-shop {width:48px;height:48px;min-width:48px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+    background:rgba(245,158,11,.14);color:#f59e0b;font-size:20px;flex-shrink:0}
+
+/* =========================================================
+   الإنجليزية (2.3.4): أجزاء كان اتجاهها أو محاذاتها عربية ثابتة
+   ========================================================= */
+html.lang-en .list-item .cat-name,
+html.lang-en .popular-card-title,
+html.lang-en .episode-card-title,
+html.lang-en .episode-card-duration { text-align: left; }
+html.lang-en .mizo-conn,
+html.lang-en .mz-toast,
+html.lang-en .ai-chat-messages,
+html.lang-en .ai-chat-input { direction: ltr; }
+html.lang-en .ai-modal-card,
+html.lang-en .mdl-dialog,
+html.lang-en .mdl-page { direction: ltr; text-align: left; }
+html.lang-en #liveChannels .list-item { justify-content: flex-start; }
+html.lang-en #liveChannels .list-item > span { flex: 1; min-width: 0; text-align: left; }
+html.lang-en body.tv-device-mode #live-screen .col-list .col-header .header-actions { margin-right: 0 !important; margin-left: auto !important; }

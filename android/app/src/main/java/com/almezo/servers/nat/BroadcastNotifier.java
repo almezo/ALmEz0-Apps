@@ -387,7 +387,7 @@ public final class BroadcastNotifier {
             NotificationCompat.Builder b = new NotificationCompat.Builder(context, channelFor(type))
                     .setSmallIcon(R.drawable.ic_stat_almezo)
                     .setLargeIcon(appLogo(context))
-                    .setContentTitle(title != null && !title.isEmpty() ? title : "سيرفرات الميزو")
+                    .setContentTitle(title != null && !title.isEmpty() ? title : (Lang.isEnglish(context) ? "ALmEz0 Servers" : "سيرفرات الميزو"))
                     .setContentText(body)
                     .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)

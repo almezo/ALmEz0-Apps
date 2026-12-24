@@ -17,6 +17,9 @@ const offerPct=plan=>{
 }
 // عرض «أشهر إضافية» (offers.js kind:'months'): bonusMonths + offerId + offerEnd، والسعر كما هو
 const offerMonths=plan=>{const n=plan?+plan.bonusMonths:0;return n>0&&plan.offerId&&(!(+plan.offerEnd)||Date.now()<+plan.offerEnd)?n:0}
+const monthsWord=n=>typeof window.mzMonthsText==='function'?window.mzMonthsText(n):n+' أشهر'
+// كلمة العرض: أشهر مجانية = «عرض»، سعر أقل = «تخفيض»؛ بطاقة القسم في الرئيسية بالجمع (عروض/تخفيضات)
+const offerLabel=(disc,gift,plural,pct=0)=>disc&&gift?(plural?'عروض وتخفيضات':'عرض وتخفيض'):gift?(plural?'🎁 عروض':'🎁 عرض'):disc?(plural?'تخفيضات':'تخفيض '+pct+'%'):''
 const elOf=(state,id)=>((state&&state.elements)||{})[id]||{}
 const uidNow=()=>{const u=window.firebase&&firebase.auth().currentUser;return u?u.uid:''}
 const pages={index:'الرئيسية',iptv:'اشتراكات IPTV',smart:'تطبيقات السمارت',vip:'باقات VIP',devices:'الأجهزة','server-details':'تفاصيل السيرفر','app-details':'تفاصيل التطبيق','vip-details':'تفاصيل الباقة'}
@@ -149,7 +152,11 @@ function fill(doc,page,products,id,cards={}){
   if(desc)desc.textContent=(product.description||'').replace(/<br\s*\/?>/gi,'\n')
   for(const plan of product.plans||[]){
    const card=make(doc,'div','product-card plan-card')
-   card.append(make(doc,'h3','plan-duration',plan.duration),make(doc,'p','plan-price',plan.price),make(doc,'button','buy-btn','شراء الآن'))
+   const gift=offerMonths(plan),dur=typeof window.mzDur==='function'?window.mzDur(plan.duration):plan.duration
+   const base=gift&&typeof window.mzDurMonths==='function'?window.mzDurMonths(plan.duration):0
+   card.append(make(doc,'h3','plan-duration'+(gift?' plan-duration-bonus':''),gift?dur+' + '+monthsWord(gift)+' مجانًا':dur))
+   if(base)card.append(make(doc,'p','plan-total','المجموع: '+monthsWord(base+gift)))
+   card.append(make(doc,'p','plan-price',plan.price),make(doc,'button','buy-btn','شراء الآن'))
    doc.querySelector('#plans-container').append(card)
   }
   const appsGrid=doc.querySelector('#apps-grid-container')
@@ -382,6 +389,14 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   const key=a.dataset.mz||'index.card.'+card
   register(a,key,'بطاقة');register(a.querySelector('img'),key+'.image','صورة','شعار '+a.textContent.trim())
   register(a.querySelector('h3'),key+'.title','نص')
+  // ملاحظة المجرّبين 2026-12-24: بطاقة القسم في الرئيسية تقول إن فيه «عروض» (أشهر مجانية) أو «تخفيضات» (سعر أقل) أو الاثنين
+  const cat=catOf(card)
+  if(cat){
+   const list=products.filter(p=>p.category===cat).flatMap(p=>p.plans||[])
+   const disc=list.some(x=>offerPct(x)>0),gift=list.some(x=>offerMonths(x)>0)
+   const label=offerLabel(disc,gift,true)
+   if(label){const tag=make(doc,'span','mz-offer mz-offer-tag mz-offer-word mz-offer-home'+(gift&&!disc?' mz-offer-months':''),label);a.style.position='relative';a.append(tag)}
+  }
  }
  for(const a of main.querySelectorAll('a.product-card')){
   const pid=new URL(a.href,location.href).searchParams.get('id')
@@ -391,10 +406,11 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
   register(a,'product.'+pid,'منتج',a.textContent.trim(),pid)
   // علامة الخصم فوق بطاقة المنتج في القائمة (أكبر نسبة في اشتراكاته)
   const prod=products.find(p=>p.id===pid)
+  // ملاحظة المجرّبين 2026-12-24: كلمة واضحة بدل «🎁 +2»: «عرض» / «تخفيض 25%» / «عرض وتخفيض»
   const best=prod?Math.max(0,...(prod.plans||[]).map(offerPct)):0
-  const gift=prod&&!best?Math.max(0,...(prod.plans||[]).map(offerMonths)):0
-  if(best){const tag=make(doc,'span','mz-offer mz-offer-tag','-'+best+'%');a.style.position='relative';a.append(tag)}
-  else if(gift){const tag=make(doc,'span','mz-offer mz-offer-tag mz-offer-months','🎁 +'+gift);a.style.position='relative';a.append(tag)}
+  const gift=prod?Math.max(0,...(prod.plans||[]).map(offerMonths)):0
+  const label=offerLabel(best>0,gift>0,false,best)
+  if(label){const tag=make(doc,'span','mz-offer mz-offer-tag mz-offer-word'+(best&&!gift?'':' mz-offer-months'),label);a.style.position='relative';a.append(tag)}
  }
  if(id&&doc.querySelector('#plans-container')){
   const label=((d.products||{})[id]||{}).name
@@ -411,8 +427,10 @@ function apply(doc,page,d,products=[],id='',logged=false,editing=false){
    if(plan&&offerLive(plan)&&priceEl)priceEl.before(make(doc,'del','mz-old-price',plan.originalPrice))
    if(plan&&plan.badge)card.prepend(make(doc,'strong','mz-badge',plan.badge))
    const pct=offerPct(plan),gift=offerMonths(plan)
-   if(pct)card.prepend(make(doc,'span','mz-offer mz-offer-chip','-'+pct+'%'))
-   else if(gift)card.prepend(make(doc,'span','mz-offer mz-offer-chip mz-offer-months','🎁 +'+gift))
+   if(pct)card.prepend(make(doc,'span','mz-offer mz-offer-chip mz-offer-word','تخفيض '+pct+'%'))
+   else if(gift)card.prepend(make(doc,'span','mz-offer mz-offer-chip mz-offer-word mz-offer-months','🎁 عرض'))
+   // مسافة فوق العنوان حتى لا تغطيه الشارة (العنوان صار أطول: «12 شهر + شهران مجانًا»)
+   card.classList.toggle('mz-has-chip',!!(pct||gift))
    // عداد العرض: الوقت الباقي (tick يحدّثه كل ثانية، ولما يخلص يكتب «انتهى العرض»)
    if((pct||gift)&&plan.offerId&&+plan.offerEnd>Date.now()&&priceEl){
     const end=make(doc,'small','mz-offer mz-offer-end','⏳ ينتهي بعد ')

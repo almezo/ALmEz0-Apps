@@ -561,8 +561,8 @@ public final class ApkInstaller {
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, BroadcastNotifier.CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_almezo)
-                    .setContentTitle("📦 تحديث مشغل الميزو جاهز للتثبيت")
-                    .setContentText("اضغط هنا ثم اضغط «تحديث».")
+                    .setContentTitle(Lang.isEnglish(ctx) ? "📦 ALmEz0 Player update ready to install" : "📦 تحديث مشغل الميزو جاهز للتثبيت")
+                    .setContentText(Lang.isEnglish(ctx) ? "Tap here, then tap \"Update\"." : "اضغط هنا ثم اضغط «تحديث».")
                     .setColor(0xFF22C55E)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)

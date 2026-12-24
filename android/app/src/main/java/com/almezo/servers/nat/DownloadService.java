@@ -98,9 +98,10 @@ public class DownloadService extends Service implements Downloads.Listener {
     private void createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "التنزيلات", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("تقدّم تنزيل الأفلام والحلقات");
+        if (nm == null) return;
+        // يُعاد إنشاؤها كل مرة حتى يتبع اسمها لغة المشغل (أندرويد يحدّث الاسم والوصف فقط ويُبقي إعدادات العميل)
+        NotificationChannel ch = new NotificationChannel(CHANNEL, tr("التنزيلات", "Downloads"), NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription(tr("تقدّم تنزيل الأفلام والحلقات", "Progress of movie and episode downloads"));
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
     }
@@ -113,14 +114,14 @@ public class DownloadService extends Service implements Downloads.Listener {
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 // شعار الميزو في شريط الحالة مثل باقي إشعارات التطبيق، و"التنزيلات" بجانب اسم التطبيق
                 .setSmallIcon(R.drawable.ic_stat_almezo)
-                .setSubText("التنزيلات")
+                .setSubText(tr("التنزيلات", "Downloads"))
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
         if (cur == null) {
-            b.setContentTitle("التنزيلات").setContentText(downloads.isPlaybackActive()
-                    ? "متوقف أثناء المشاهدة" : "في قائمة الانتظار").setProgress(0, 0, true);
+            b.setContentTitle(tr("التنزيلات", "Downloads")).setContentText(downloads.isPlaybackActive()
+                    ? tr("متوقف أثناء المشاهدة", "Paused while watching") : tr("في قائمة الانتظار", "Queued")).setProgress(0, 0, true);
         } else {
             b.setContentTitle(cur.title)
                     .setContentText(cur.percent() + "% · " + Downloads.formatBytes(cur.done) + " / "
@@ -128,10 +129,13 @@ public class DownloadService extends Service implements Downloads.Listener {
                     .setProgress(100, cur.percent(), cur.total <= 0);
             PendingIntent pause = PendingIntent.getService(this, 1,
                     new Intent(this, DownloadService.class).setAction(ACTION_PAUSE), flags);
-            b.addAction(R.drawable.fa_pause, "إيقاف مؤقت", pause);
+            b.addAction(R.drawable.fa_pause, tr("إيقاف مؤقت", "Pause"), pause);
         }
         return b.build();
     }
+
+    /** الإشعار خارج شاشات البرنامج فلا يمر عليه مترجم الشاشات: النص يُختار هنا حسب لغة المشغل. */
+    private String tr(String ar, String en) { return Lang.isEnglish(this) ? en : ar; }
 
     @Nullable
     @Override

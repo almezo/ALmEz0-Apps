@@ -268,6 +268,13 @@ public final class AiAssistantDialog {
             + "• اقترح لي فيلم أكشن للسهرة\n"
             + "• هل فيلم Inception متوفر؟\n"
             + "• متى مباراة ريال مدريد القادمة وعلى أي قناة؟";
+    private static final String WELCOME_EN = "Welcome to the ALmEz0 assistant ✨\n"
+            + "I know every movie, series and channel on your current server, and I search the internet for match times and the channels showing them. For example, try:\n"
+            + "• Suggest an action movie for tonight\n"
+            + "• Is Inception available?\n"
+            + "• When is Real Madrid's next match and on which channel?";
+
+    private static String welcome(android.content.Context c) { return Lang.isEnglish(c) ? WELCOME_EN : WELCOME; }
 
     private AiAssistantDialog() { }
 
@@ -301,7 +308,7 @@ public final class AiAssistantDialog {
         }
 
         final List<Message> messages = new ArrayList<>();
-        messages.add(Message.bot(WELCOME));
+        messages.add(Message.bot(welcome(a)));
 
         final RecyclerView chatList = d.findViewById(R.id.ai_chat_list);
         final LinearLayoutManager llm = new LinearLayoutManager(a);
@@ -442,7 +449,7 @@ public final class AiAssistantDialog {
                     currentSession[0] = null;
                     brain.clearHistory();
                     messages.clear();
-                    messages.add(Message.bot(WELCOME));
+                    messages.add(Message.bot(welcome(a)));
                     adapter.notifyDataSetChanged();
                 }
                 // الصف المحذوف كان يحمل التركيز: ننقله للصف الذي حل مكانه (أو السابق، أو "جديدة")
@@ -992,6 +999,18 @@ public final class AiAssistantDialog {
             TextView title = card.findViewById(R.id.ai_card_title);
             TextView subtitle = card.findViewById(R.id.ai_card_subtitle);
             TextView action = card.findViewById(R.id.ai_card_action);
+            if ("product".equals(c.type)) { // منتج في الموقع: زر يفتح صفحته (2026-12-24)
+                poster.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                poster.setImageResource(R.drawable.fa_cart_shopping);
+                poster.setColorFilter(0xFFF59E0B);
+                title.setText(it.safeName());
+                subtitle.setText(Lang.t(activity, "منتج في موقع الميزو"));
+                action.setText(Lang.t(activity, "صفحة المنتج"));
+                BaseActivity.applyFocusScale(card, 1.03f);
+                card.setOnClickListener(v -> open(c));
+                return;
+            }
+            poster.clearColorFilter();
             boolean isLive = "channel".equals(c.type);
             poster.setScaleType(isLive ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             String cardIcon = it.icon;
@@ -1008,6 +1027,12 @@ public final class AiAssistantDialog {
 
         private void open(AiBrain.Card c) {
             Models.Item it = c.item;
+            if ("product".equals(c.type)) {
+                if (!AiBrain.PRODUCT_PAGE.matcher(String.valueOf(it.id)).matches()) return;
+                dialog.dismiss();
+                IntroActivity.showSitePage(activity, it.id);
+                return;
+            }
             dialog.dismiss();
             Intent i;
             if ("channel".equals(c.type)) {

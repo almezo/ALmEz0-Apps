@@ -39,13 +39,30 @@ public final class Related {
     /** خيطان: البوابة المركزية في Xtream تكبح المعدل أصلاً، وهذا يقلّل الطلبات المعلّقة. */
     private static final ExecutorService META_IO = Executors.newFixedThreadPool(2);
     private static final int BATCH = 16;
+    /** خيط شريط «الرائجة» في صفحتي الفيلم والمسلسل (بعيداً عن Xtream.IO). */
+    public static final ExecutorService RECS = Executors.newSingleThreadExecutor();
     private static final Map<String, Map<String, String[]>> META = new HashMap<>();
 
     private Related() { }
 
+    /** قائمة أولية فورية (من المحفوظ فقط، بلا أي طلب) تظهر قبل النتيجة النهائية. */
+    public interface Early {
+        void show(List<Models.Item> items);
+    }
+
     /** يُستدعى من خيط خلفي. */
     public static List<Models.Item> similar(Context ctx, Xtream api, String accountId, String type,
                                             String currentId, String currentGenre, String currentCountry, int limit) {
+        return similar(ctx, api, accountId, type, currentId, currentGenre, currentCountry, limit, null);
+    }
+
+    /**
+     * ملاحظة المجرّبين 2026-12-24 («يعطّل بش تطلع الرائجة»): كانت تنتظر حتى 32 طلب get_vod_info من سيرفر
+     * الـ IPTV واحداً بعد الآخر. الآن: (1) قائمة فورية من المحفوظ، (2) نوع العمل وبلده من TMDB لأول 40 مرشحاً
+     * بطلبين لسيرفرنا (contentMeta، ذاكرة مشتركة لكل العملاء)، (3) سيرفر الـ IPTV فقط لما لم يجده TMDB.
+     */
+    public static List<Models.Item> similar(Context ctx, Xtream api, String accountId, String type,
+                                            String currentId, String currentGenre, String currentCountry, int limit, Early early) {
         List<Models.Item> all;
         try {
             all = api.streams(type, false);
@@ -73,6 +90,16 @@ public final class Related {
             if (a.added != b.added) return Long.compare(b.added, a.added);
             return Float.compare(b.rating, a.rating);
         });
+
+        Map<String, String[]> meta = metaFor(ctx, accountId, type);
+        if (early != null) {
+            try {
+                early.show(quick(pool, curGenres, curCountry, cat, limit, meta));
+            } catch (Throwable ignored) { }
+        }
+        String[] curMeta = tmdbFill(ctx, accountId, type, current, currentId, pool, meta, curGenres.isEmpty() || curCountry == null);
+        if (curGenres.isEmpty() && curMeta != null) curGenres = genres(curMeta[0]);
+        if (curCountry == null && curMeta != null) curCountry = country(curMeta[1]);
 
         if (curGenres.isEmpty()) {
             // تصنيف العمل غير معروف: أقرب بديل صادق هو نفس القسم ونفس اللغة
@@ -109,22 +136,8 @@ public final class Related {
             fetchMissing(api, type, batch, meta, wantCountry != null);
             checked += batch.size();
             for (Models.Item it : batch) {
-                String[] m = meta.get(it.id);
-                int overlap = 0;
-                if (!wantGenres.isEmpty()) {
-                    for (String x : genres(firstNonEmpty(it.genre, m != null ? m[0] : null))) {
-                        if (wantGenres.contains(x)) overlap++;
-                    }
-                    if (overlap == 0) continue;
-                }
-                String cc = country(m != null ? m[1] : null);
-                if (wantCountry != null && cc != null && !cc.equals(wantCountry)) continue;
-                float score = overlap * 10f
-                        + (!wantGenres.isEmpty() && overlap == wantGenres.size() ? 6f : 0f)
-                        + (wantCountry != null && wantCountry.equals(cc) ? 4f : 0f)
-                        + (preferCategory != null && preferCategory.equals(it.categoryId) ? 3f : 0f)
-                        + Math.min(10f, it.rating) * 0.3f;
-                matches.add(new Scored(it, score));
+                float score = score(it, meta.get(it.id), wantGenres, wantCountry, preferCategory);
+                if (score >= 0) matches.add(new Scored(it, score));
             }
             if (matches.size() >= limit) break;
         }
@@ -140,6 +153,96 @@ public final class Related {
             if (out.size() >= limit) break;
         }
         return out;
+    }
+
+    /** درجة التطابق، أو -1 لو العمل لا يشترك في أي تصنيف أو من بلد آخر. */
+    private static float score(Models.Item it, String[] m, Set<String> wantGenres, String wantCountry, String preferCategory) {
+        int overlap = 0;
+        if (!wantGenres.isEmpty()) {
+            for (String x : genres(firstNonEmpty(it.genre, m != null ? m[0] : null))) {
+                if (wantGenres.contains(x)) overlap++;
+            }
+            if (overlap == 0) return -1;
+        }
+        String cc = country(m != null ? m[1] : null);
+        if (wantCountry != null && cc != null && !cc.equals(wantCountry)) return -1;
+        return overlap * 10f
+                + (!wantGenres.isEmpty() && overlap == wantGenres.size() ? 6f : 0f)
+                + (wantCountry != null && wantCountry.equals(cc) ? 4f : 0f)
+                + (preferCategory != null && preferCategory.equals(it.categoryId) ? 3f : 0f)
+                + Math.min(10f, it.rating) * 0.3f;
+    }
+
+    /** القائمة الفورية: المطابق من المحفوظ أولاً، ثم أعمال نفس القسم حتى يكتمل العدد. بلا أي طلب. */
+    private static List<Models.Item> quick(List<Models.Item> pool, Set<String> wantGenres, String wantCountry,
+                                           String cat, int limit, Map<String, String[]> meta) {
+        List<Scored> matches = new ArrayList<>();
+        if (!wantGenres.isEmpty() || wantCountry != null) {
+            for (Models.Item it : pool) {
+                String[] m = meta.get(it.id);
+                if (m == null && (it.genre == null || it.genre.trim().isEmpty())) continue;
+                float s = score(it, m, wantGenres, wantCountry, cat);
+                if (s >= 0) matches.add(new Scored(it, s));
+            }
+            Collections.sort(matches, (a, b) -> {
+                if (a.score != b.score) return Float.compare(b.score, a.score);
+                return Long.compare(b.item.added, a.item.added);
+            });
+        }
+        List<Models.Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Scored s : matches) {
+            if (out.size() >= limit) break;
+            if (seen.add(s.item.id)) out.add(s.item);
+        }
+        for (Models.Item it : pool) {
+            if (out.size() >= limit || cat == null || !cat.equals(it.categoryId)) break;
+            if (seen.add(it.id)) out.add(it);
+        }
+        return out;
+    }
+
+    /**
+     * نوع العمل وبلده من TMDB (contentMeta) للعمل المفتوح (إن لزم) ولأول 40 مرشحاً لا نعرف نوعهم، بطلبين
+     * لسيرفرنا بدل عشرات الطلبات لسيرفر الـ IPTV. يحفظها في نفس ذاكرة القرص. يرجع {نوع، بلد} العمل المفتوح أو null.
+     */
+    private static String[] tmdbFill(Context ctx, String accountId, String type, Models.Item current, String currentId,
+                                     List<Models.Item> pool, Map<String, String[]> meta, boolean needCurrent) {
+        boolean series = Models.SERIES.equals(type);
+        List<org.json.JSONObject> want = new ArrayList<>();
+        String curKey = null;
+        if (needCurrent && current != null) {
+            String[] known = meta.get(current.id);
+            if (known != null && known[0] != null && !known[0].isEmpty()) return known;
+            org.json.JSONObject o = ContentMeta.itemJson(current.id, series, null, current.name, current.year);
+            if (o != null) { want.add(o); curKey = current.id; }
+        }
+        for (Models.Item it : pool) {
+            if (want.size() >= 40) break;
+            if (meta.containsKey(it.id) || (it.genre != null && !it.genre.trim().isEmpty())) continue;
+            org.json.JSONObject o = ContentMeta.itemJson(it.id, series, null, it.name, it.year);
+            if (o != null) want.add(o);
+        }
+        if (want.isEmpty()) return null;
+        boolean any = false;
+        String[] cur = null;
+        for (int i = 0; i < want.size(); i += 20) {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (int j = i; j < Math.min(want.size(), i + 20); j++) arr.put(want.get(j));
+            Map<String, ContentMeta.Meta> got = ContentMeta.fetchSync(arr);
+            if (got == null) break; // سيرفرنا غير متاح: يكمل الطريق القديم (سيرفر الـ IPTV) كما كان
+            for (Map.Entry<String, ContentMeta.Meta> e : got.entrySet()) {
+                ContentMeta.Meta m = e.getValue();
+                if (m.r > 0 || m.y > 0) MetaCache.save(ctx, accountId, type, e.getKey(), m.r, m.y);
+                if (m.g.isEmpty()) continue;
+                String[] v = new String[]{m.g, m.c};
+                meta.put(e.getKey(), v);
+                if (e.getKey().equals(curKey)) cur = v;
+                any = true;
+            }
+        }
+        if (any) saveMeta(ctx, accountId, type, meta);
+        return cur;
     }
 
     private static final class Scored {

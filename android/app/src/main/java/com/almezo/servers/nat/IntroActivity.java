@@ -62,6 +62,17 @@ public class IntroActivity extends BaseActivity {
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
+    /** صفحة منتج في الموقع (زر «صفحة المنتج» في مساعد الميزو): نفس طريق زر الهوم، ثم الصفحة نفسها (index.html?go=) */
+    public static void showSitePage(android.app.Activity a, String page) {
+        if (a == null || a.isFinishing()) return;
+        Intent i = new Intent(a, com.almezo.servers.MainActivity.class);
+        i.putExtra(com.almezo.servers.MainActivity.EXTRA_OPEN_SITE, true);
+        i.putExtra(com.almezo.servers.MainActivity.EXTRA_SITE_PAGE, page);
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        a.startActivity(i);
+        a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
     /** افتتاحية المشغل (مكعب الميزو) ثم الدخول للمشغل: تُستعمل بعد تغيير اللغة. */
     public static void showPlayer(android.app.Activity a) {
         if (a == null || a.isFinishing()) return;

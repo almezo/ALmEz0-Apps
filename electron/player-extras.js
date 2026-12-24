@@ -95,8 +95,9 @@ async function device() {
 }
 async function forecast(city) {
     if(!(Number.isFinite(city.lat)&&Number.isFinite(city.lon)&&Math.abs(city.lat)<=90&&Math.abs(city.lon)<=180)) throw Error('city');
-    const u='https://api.met.no/weatherapi/locationforecast/2.0/compact?lat='+city.lat.toFixed(2)+'&lon='+city.lon.toFixed(2);
-    const {body,until}=await request(u,512000);
+    // «complete» (نفس المصدر والرخصة): فيه زيادة الإحساس بالحرارة ونقطة الندى ومؤشر الأشعة فوق البنفسجية (~70 ك.ب)
+    const u='https://api.met.no/weatherapi/locationforecast/2.0/complete?lat='+city.lat.toFixed(2)+'&lon='+city.lon.toFixed(2);
+    const {body,until}=await request(u,1048576);
     const rows=JSON.parse(body).properties.timeseries;
     const days=new Map();
     let fmt,hour;
@@ -107,22 +108,42 @@ async function forecast(city) {
         const day=fmt.format(new Date(row.time));
         const t=row.data.instant.details.air_temperature;
         if(!Number.isFinite(t)) continue;
-        const d=days.get(day)||{day,min:t,max:t,near:99,icon:''};
-        // رمز اليوم: أقرب توقّع لوقت الظهر بتوقيت المدينة
-        const noon=Math.abs(+hour.format(new Date(row.time))%24-12), n=row.data;
+        const d=days.get(day)||{day,min:t,max:t,near:99,nnear:99,icon:'',nicon:'',rain:0,uv:0};
+        // رمز اليوم: أقرب توقّع لوقت الظهر بتوقيت المدينة، ورمز الليل: أقرب توقّع لنص الليل
+        const hr=+hour.format(new Date(row.time))%24,noon=Math.abs(hr-12),night=Math.min(hr,24-hr), n=row.data;
         const icon=(n.next_6_hours||n.next_1_hours||n.next_12_hours)?.summary?.symbol_code;
         if(icon&&noon<d.near){d.near=noon;d.icon=icon}
+        if(icon&&night<d.nnear){d.nnear=night;d.nicon=icon}
+        // المطر: الساعة القادمة لو موجودة، وإلا الست ساعات (الأيام البعيدة كل 6 ساعات)
+        const mm=n.next_1_hours?n.next_1_hours.details?.precipitation_amount:n.next_6_hours?.details?.precipitation_amount;
+        if(Number.isFinite(mm))d.rain+=mm;
+        const uvx=n.instant.details.ultraviolet_index_clear_sky;
+        if(Number.isFinite(uvx))d.uv=Math.max(d.uv,uvx);
         d.min=Math.min(t,d.min);
         d.max=Math.max(t,d.max);
         days.set(day,d);
     }
-    const now=Date.now(), row=rows.reduce((a,b)=>Math.abs(Date.parse(b.time)-now)<Math.abs(Date.parse(a.time)-now)?b:a);
+    const now=Date.now(), at=rows.findIndex(r=>Date.parse(r.time)>now-1800000), row=rows[Math.max(0,at)];
     const details=row.data.instant.details;
-    if(!days.size||!Number.isFinite(details.air_temperature)||Math.abs(Date.parse(row.time)-now)>10800000) throw Error('stale');
+    if(at<0||!days.size||!Number.isFinite(details.air_temperature)||Math.abs(Date.parse(row.time)-now)>10800000) throw Error('stale');
+    const num=v=>Number.isFinite(v)?Math.round(v*10)/10:null;
+    // الساعات الـ 24 القادمة: الوقت، الحرارة، الرمز، المطر (مم)
+    const hours=[];
+    for(let i=at;i<rows.length&&hours.length<24;i++){
+        const r=rows[i],h1=r.data.next_1_hours;
+        if(!h1)break;
+        hours.push([Date.parse(r.time),num(r.data.instant.details.air_temperature),h1.summary?.symbol_code||'',num(h1.details?.precipitation_amount)||0]);
+    }
+    // الضغط بعد 3 ساعات: يرتفع / ينخفض / مستقر (فرق ساعة ونص هكتوباسكال)
+    const later=rows.find(r=>Date.parse(r.time)>=Date.parse(row.time)+10800000)?.data.instant.details.air_pressure_at_sea_level;
+    const p=details.air_pressure_at_sea_level;
     return {temp:details.air_temperature, wind:details.wind_speed, humidity:details.relative_humidity,
-        icon:(row.data.next_1_hours||row.data.next_6_hours)?.summary?.symbol_code||'',
-        days:[...days.values()].filter(d=>d.day>=fmt.format(now)).slice(0,5).map(({day,min,max,icon})=>({day,min,max,icon})),
-        time:now, until:Math.max(now+1800000,until)};
+        feels:num(details.apparent_air_temperature), dew:num(details.dew_point_temperature), dir:num(details.wind_from_direction),
+        pressure:num(p), ptrend:Number.isFinite(p)&&Number.isFinite(later)?(later-p>=1.5?1:p-later>=1.5?-1:0):0,
+        uv:num(details.ultraviolet_index_clear_sky), cloud:num(details.cloud_area_fraction),
+        icon:(row.data.next_1_hours||row.data.next_6_hours)?.summary?.symbol_code||'', hours,
+        days:[...days.values()].filter(d=>d.day>=fmt.format(now)).slice(0,7).map(({day,min,max,icon,nicon,rain,uv})=>({day,min,max,icon,nicon,rain:Math.round(rain*10)/10,uv:num(uv)})),
+        v:2, time:now, until:Math.max(now+1800000,until)};
 }
 function verify(payload, key) {
     const {content,signature}=JSON.parse(payload);

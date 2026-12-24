@@ -10616,3 +10616,10 @@ html[data-site-performance="balanced"] .custom-alert-box .alert-icon { animation
 /* عرض «أشهر إضافية» (طلب المالك 2026-12-24): سطر الهدية تحت المدة، وشارة خضراء بدل شارة الخصم */
 .plan-card .plan-bonus{margin:2px 0 6px;color:#4ade80;font-weight:800;font-size:15px}
 .mz-offer-chip.mz-offer-months,.mz-offer-tag.mz-offer-months{background:linear-gradient(135deg,#16a34a,#22c55e);box-shadow:0 4px 14px rgba(34,197,94,.35);direction:rtl}
+
+/* ملاحظة المجرّبين 2026-12-24: كلمات العروض («عرض»، «تخفيض 25%»، «عروض وتخفيضات») بدل الرموز، والمدة مع الأشهر المجانية في سطر واحد */
+.mz-offer-chip.mz-offer-word,.mz-offer-tag.mz-offer-word{direction:rtl;letter-spacing:0}
+.mz-offer-tag.mz-offer-home{top:12px;left:12px;font-size:14px;padding:5px 13px}
+.plan-card .plan-duration-bonus{line-height:1.5}
+.plan-card .plan-total{margin:0 0 6px;color:#4ade80;font-weight:800;font-size:14px}
+.plan-card.mz-has-chip{padding-top:46px}

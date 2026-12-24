@@ -115,12 +115,16 @@ public final class AiBrain {
         Catalog cat = new Catalog();
         JSONObject intent = understand(question);
         Map<String, Models.Item> known = new LinkedHashMap<>();
-        String context = buildContext(question, intent, cat, known);
+        // أسئلة الموقع والتحية: بلا قوائم السيرفر (أسرع بكثير). المنتجات والأسعار يضيفها السيرفر نفسه (نفس الكمبيوتر)
+        boolean light = intent.optBoolean("quick") || "site".equals(intent.optString("intent"));
+        String context = light ? "" : buildContext(question, intent, cat, known);
 
         // التعليمات وإعدادات النموذج في السيرفر (العقل المشترك مع نسخة الكمبيوتر)، والجهاز يرسل
         // السؤال وبيانات سيرفر العميل والمحادثة السابقة فقط.
         JSONObject payload = new JSONObject();
         payload.put("mode", "answer");
+        payload.put("caps", new JSONArray().put("product")); // النسخة هذي تعرض وسم المنتج زراً يفتح صفحته
+        if (Lang.isEnglish(app)) payload.put("lang", "en"); // المشغل بالإنجليزية: الرد بالإنجليزية
         payload.put("question", question);
         payload.put("context", context);
         JSONArray hist = new JSONArray();
@@ -153,6 +157,19 @@ public final class AiBrain {
 
         List<Card> cards = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        // منتجات الموقع اللي ذكرها الرد (السيرفر يرجّع اسمها وصفحتها): زر «صفحة المنتج»
+        JSONArray prods = result.optJSONArray("products");
+        if (prods != null) {
+            for (int i = 0; i < prods.length() && i < 6; i++) {
+                JSONObject p = prods.optJSONObject(i);
+                if (p == null || !PRODUCT_PAGE.matcher(p.optString("page")).matches() || !seen.add("product:" + p.optString("page"))) continue;
+                Models.Item it = new Models.Item();
+                it.id = p.optString("page");
+                it.name = p.optString("name", "");
+                it.icon = "";
+                cards.add(new Card("product", it));
+            }
+        }
         Matcher m = TAG.matcher(raw);
         while (m.find() && cards.size() < MAX_CARDS) {
             String key = m.group(1).toLowerCase(Locale.ROOT) + ":" + m.group(2).trim();
@@ -160,7 +177,7 @@ public final class AiBrain {
             if (it == null) it = cat.lookup(m.group(1).toLowerCase(Locale.ROOT), m.group(2).trim());
             if (it != null && seen.add(key)) cards.add(new Card(m.group(1).toLowerCase(Locale.ROOT), it));
         }
-        String text = TAG.matcher(raw).replaceAll("").replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n").trim();
+        String text = TAG.matcher(raw).replaceAll("").replaceAll("\\[\\[[^\\]]*\\]\\]", "").replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n").trim();
         int remaining = result.optInt("remaining", 99);
         if (remaining <= 5) {
             text += "\n\n" + (remaining == 0 ? "ℹ️ هذا آخر سؤال متاح لك اليوم، ويتجدد الحد غداً."
@@ -179,6 +196,9 @@ public final class AiBrain {
         return new Reply(text, cards, sources);
     }
 
+    /** صفحات منتجات الموقع المسموحة (نفس PRODUCT_PAGE_RE في ai-assistant.js وgo= في index.html) */
+    public static final Pattern PRODUCT_PAGE = Pattern.compile("^(server-details|app-details|vip-details|section-details)\\.html\\?id=[A-Za-z0-9_-]{1,64}$");
+
     private static final Pattern TAG = Pattern.compile("\\[\\[\\s*(movie|series|channel)\\s*:\\s*([^\\]\\s]+)\\s*\\]\\]", Pattern.CASE_INSENSITIVE);
 
     private static JSONObject userTurn(String text) throws Exception {
@@ -189,6 +209,13 @@ public final class AiBrain {
     // ------------------------------------------------------------------ فهم الطلب
 
     private JSONObject understand(String question) {
+        JSONObject local = guessIntent(question);
+        boolean hasHistory;
+        synchronized (history) { hasHistory = !history.isEmpty(); }
+        // تحية/شكر وأسئلة الموقع، والطلبات الواضحة في أول المحادثة: التخمين المحلي يكفي (طلب أقل = رد أسرع، نفس الكمبيوتر)
+        String li = local.optString("intent");
+        if (local.optBoolean("quick") || "site".equals(li)
+                || (!hasHistory && ("recommend".equals(li) || "sports".equals(li) || "channel".equals(li)))) return local;
         try {
             StringBuilder prev = new StringBuilder();
             synchronized (history) {
@@ -214,20 +241,57 @@ public final class AiBrain {
     }
 
     /** تخمين محلي بسيط إن تعذر فهم الطلب عبر النموذج. */
+    // نفس SITE_RE / MEDIA_RE / QUICK_RE / DESCRIPTOR_WORDS في ai-assistant.js
+    private static final Pattern SITE = Pattern.compile("(سعر|اسعار|بكم|بقداش|قداش|ثمن|تكلف|اشتراك|اشترك|نشترك|باقه|باقات|عروض|تخفيض|خصم|دفع|ندفع|تجديد|جدد|نجدد|مندوب|شراء|اشتري|نشري|نشتري|price|cost|subscri|renew|buy|offer|discount)");
+    private static final Pattern MEDIA = Pattern.compile("(فيلم|افلام|مسلسل|حلقه|قناه|قنوات|مباراه|مباريات|ماتش|movie|series|channel|match)");
+    private static final Pattern QUICK = Pattern.compile("^(السلام عليكم|سلام|مرحبا|اهلا|اهلين|هلا|اهلا وسهلا|شكرا|شكرا لك|مشكور|تسلم|يعطيك العافيه|صباح الخير|مساء الخير|كيفك|كيف حالك|شن حالك|hi|hello|hey|thanks|thank you)( (يا )?(صاحبي|خوي|اخي|حبيبي))?$");
+    private static final Pattern TITLE = Pattern.compile("(?:فيلم|مسلسل|قناة|قناه|عرض|شغل)\\s+([a-zA-Z0-9\\u0621-\\u064A\\s:]{2,30})", Pattern.CASE_INSENSITIVE);
+    private static final Set<String> DESCRIPTOR = new HashSet<>(java.util.Arrays.asList("سهره", "اكشن", "رعب", "كوميدي", "كوميديا", "دراما", "رومانسي", "رومانسيه", "جديد", "جديده", "حلو", "حلوه",
+            "زين", "باهي", "مميز", "قوي", "عربي", "تركي", "هندي", "اجنبي", "كوري", "مصري", "خليجي", "سوري", "متوفر", "موجود", "في", "على", "عندكم",
+            "سيرفري", "السيرفر", "سيرفر", "الليله", "اليوم", "للعائله", "عائلي", "حماسي", "افضل", "احسن", "اقوي", "اقوى", "نشوفه", "نتفرج", "خيال", "علمي",
+            "وثائقي", "انمي", "كرتون", "لي", "ليا", "عن", "من", "نوع", "شي", "حاجه", "مضحك", "مخيف", "جميل", "ممتع", "مشوق", "قصير", "طويل", "كامل", "مترجم", "مدبلج"));
+
     private static JSONObject guessIntent(String q) {
-        String n = BrowseActivity.normalize(q);
+        String n = BrowseActivity.normalize(q).trim();
         String intent = "chat", type = "any";
+        try {
+            if (QUICK.matcher(n).matches()) return new JSONObject().put("intent", "chat").put("type", "any").put("quick", true).put("titles", new JSONArray()).put("genres", new JSONArray());
+            if (SITE.matcher(n).find() && !MEDIA.matcher(n).find()) return new JSONObject().put("intent", "site").put("type", "any").put("titles", new JSONArray()).put("genres", new JSONArray());
+        } catch (Exception ignored) { }
+        // اسم عمل بعد «فيلم/مسلسل/قناة…»، بلا كلمات الوصف («فيلم سهرة أكشن» = بلا عنوان)
+        JSONArray titles = new JSONArray();
+        Matcher tm = TITLE.matcher(q);
+        if (tm.find()) {
+            StringBuilder t = new StringBuilder();
+            for (String w : BrowseActivity.normalize(tm.group(1)).trim().split(" ")) {
+                if (w.isEmpty() || DESCRIPTOR.contains(w) || (w.startsWith("ال") && w.length() > 3 && DESCRIPTOR.contains(w.substring(2)))) continue;
+                if (t.length() > 0) t.append(' ');
+                t.append(w);
+            }
+            if (t.length() > 0) titles.put(t.toString());
+        }
         if (containsAny(n, "مباراه", "مباريات", "ماتش", "دوري", "كاس", "بطوله", "match", "league")) { intent = "sports"; type = "channel"; }
         else if (containsAny(n, "قناه", "قنوات", "channel")) { intent = "channel"; type = "channel"; }
         else if (containsAny(n, "مسلسل", "حلقه", "series")) { intent = "recommend"; type = "series"; }
         else if (containsAny(n, "فيلم", "افلام", "سهره", "movie")) { intent = "recommend"; type = "movie"; }
         try {
             return new JSONObject().put("intent", intent).put("type", type)
-                    .put("titles", new JSONArray()).put("genres", new JSONArray(new ArrayList<>(Related.genres(q))))
-                    .put("language", "").put("country", "").put("keywords", new JSONArray());
+                    .put("titles", titles).put("genres", new JSONArray(new ArrayList<>(Related.genres(q))))
+                    .put("language", language(n)).put("country", "").put("keywords", new JSONArray());
         } catch (Exception e) {
             return new JSONObject();
         }
+    }
+
+    /** لغة العمل من كلمات واضحة (نفس guessLanguage في ai-assistant.js) */
+    private static String language(String n) {
+        if (n.contains("تركي")) return "turkish";
+        if (n.contains("هندي")) return "indian";
+        if (n.contains("كوري")) return "korean";
+        if (containsAny(n, "ياباني", "انمي")) return "japanese";
+        if (containsAny(n, "عربي", "مصري", "خليجي", "سوري", "ليبي", "شامي")) return "arabic";
+        if (containsAny(n, "اجنبي", "امريكي", "انجليزي")) return "english";
+        return "";
     }
 
     private static boolean containsAny(String s, String... words) {

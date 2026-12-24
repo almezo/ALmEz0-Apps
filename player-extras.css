@@ -145,26 +145,60 @@ html.lang-en .mxHero::after {background:linear-gradient(#0609108c,#06091033 30%,
 
 #mxPanel.mxWx,#mxPanel.mxPick {background:linear-gradient(160deg,#1a5c9c,#0d2f5c 55%,#081a35)}
 #mxPanel.mxNight {background:linear-gradient(160deg,#232c62,#0f1638 60%,#070a1c)}
-.mxSky {flex:1;display:grid;grid-template-columns:1fr 1.1fr;gap:calc(48*var(--u));align-items:center;padding:calc(12*var(--u)) calc(64*var(--u))}
-#mxPanel .mxSky h3 {font-size:calc(34*var(--u));font-weight:800;line-height:1.4}
-#mxPanel .mxSky p {font-size:calc(20*var(--u));color:#dbe8f6}
-.mxBig {display:flex;align-items:center;gap:calc(22*var(--u))}
-.mxBig svg {width:calc(160*var(--u));height:calc(160*var(--u))}
-.mxBig b {font-size:calc(124*var(--u));font-weight:800;line-height:1;direction:ltr}
-.mxFacts {display:flex;gap:calc(34*var(--u));margin:calc(14*var(--u)) 0 calc(24*var(--u))}
-.mxFacts b {display:block;font-size:calc(26*var(--u));line-height:1.3;unicode-bidi:plaintext}
-.mxFacts span {font-size:calc(16*var(--u));color:#cfe0f2}
-.mxSky .mxRow {margin-top:calc(16*var(--u))}
-#mxPanel .mxSky .mxRow button {font-size:calc(16*var(--u));padding-inline:calc(18*var(--u))}
-.mxDays {background:#ffffff17;border-radius:calc(24*var(--u));padding:calc(8*var(--u)) calc(28*var(--u))}
-.mxDays>div {display:grid;grid-template-columns:calc(96*var(--u)) calc(46*var(--u)) calc(46*var(--u)) 1fr calc(46*var(--u));gap:calc(14*var(--u));align-items:center;font-size:calc(21*var(--u));font-weight:700;padding:calc(12*var(--u)) 0}
-.mxDays>div+div {border-top:1px solid #ffffff2b}
-.mxDays svg {width:calc(44*var(--u));height:calc(44*var(--u))}
-.mxDays span+svg~span {direction:ltr;text-align:center}
-.mxDays .mxLow {color:#cfe0f2}
-.mxDays s {position:relative;height:calc(8*var(--u));border-radius:9px;background:#0000003d}
-.mxDays i {position:absolute;top:0;bottom:0;border-radius:9px;background:linear-gradient(to left,#ffb23e,#7fd0ff)}
-html.lang-en .mxDays i {background:linear-gradient(to right,#7fd0ff,#ffb23e)}
+/* لوحة الطقس (2026-12-24): الأزرار فوق، بطاقات واضحة، بلا أشرطة الحرارة القديمة. نفس ترتيب WeatherPanel في أندرويد */
+#mxPanel :is(h3,h4) {margin:0}
+.mxWxTop {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:calc(16*var(--u));padding:calc(18*var(--u)) calc(64*var(--u)) calc(10*var(--u))}
+#mxPanel .mxWxTop h3 {font-size:calc(30*var(--u));font-weight:800;line-height:1.35}
+#mxPanel .mxWxTop p {font-size:calc(18*var(--u));color:#dbe8f6}
+#mxPanel .mxWxTop .mxRow button {font-size:calc(16*var(--u));padding-inline:calc(18*var(--u))}
+.mxWxGrid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:calc(16*var(--u));padding:calc(6*var(--u)) calc(64*var(--u)) calc(16*var(--u))}
+.mxCard,.mxTileW {background:#ffffff17;border:1px solid #ffffff1f;border-radius:calc(22*var(--u));padding:calc(16*var(--u)) calc(22*var(--u));min-width:0}
+#mxPanel .mxCard h4 {font-size:calc(16*var(--u));font-weight:700;color:#cfe0f2;margin-bottom:calc(8*var(--u))}
+.mxNow {display:flex;flex-direction:column;justify-content:center}
+.mxBig {display:flex;align-items:center;gap:calc(16*var(--u))}
+.mxBig svg {width:calc(118*var(--u));height:calc(118*var(--u));flex:none}
+.mxBig b {font-size:calc(96*var(--u));font-weight:800;line-height:1;direction:ltr}
+#mxPanel .mxNowSub {display:flex;flex-wrap:wrap;gap:calc(6*var(--u)) calc(16*var(--u));margin-top:calc(10*var(--u));font-size:calc(19*var(--u));font-weight:700}
+.mxNowSub span {unicode-bidi:isolate}
+#mxPanel .mxNowDate {margin-top:calc(6*var(--u));font-size:calc(16*var(--u));color:#cfe0f2}
+.mxStrip {display:flex;gap:calc(4*var(--u));overflow-x:auto;scrollbar-width:thin;scrollbar-color:#ffffff59 transparent;padding-bottom:calc(6*var(--u))}
+.mxStrip>div {flex:none;width:calc(78*var(--u));display:flex;flex-direction:column;align-items:center;gap:calc(2*var(--u));padding:calc(6*var(--u)) 0;border-radius:calc(14*var(--u))}
+.mxStrip>div:first-child {background:#ffffff1a}
+.mxStrip span {font-size:calc(15*var(--u));color:#cfe0f2;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
+.mxStrip svg {width:calc(44*var(--u));height:calc(44*var(--u))}
+.mxStrip b {font-size:calc(21*var(--u));font-weight:800;direction:ltr}
+.mxStrip small {min-height:1.4em;font-size:calc(13*var(--u));color:#9fd3ff;white-space:nowrap}
+.mxStrip .mxSunEv {background:#ffd36b1f}
+.mxStrip .mxSunEv i {font-style:normal;font-size:calc(30*var(--u));line-height:calc(44*var(--u))}
+.mxStrip .mxSunEv b {font-size:calc(15*var(--u));color:#ffe7a8}
+.mxWeek>div {display:grid;grid-template-columns:minmax(0,1fr) calc(40*var(--u)) calc(40*var(--u)) calc(58*var(--u)) calc(58*var(--u));gap:calc(8*var(--u));align-items:center;padding:calc(6*var(--u)) 0;font-size:calc(18*var(--u));font-weight:700}
+.mxWeek>div+div {border-top:1px solid #ffffff21}
+.mxWeek svg {width:calc(40*var(--u));height:calc(40*var(--u))}
+.mxWeek .mxDay {min-width:0;line-height:1.3}
+.mxWeek .mxDay span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mxWeek .mxRain {display:block;font-size:calc(13*var(--u));color:#9fd3ff;white-space:nowrap}
+.mxWeek :is(.mxHi,.mxLo) {direction:ltr;text-align:center;unicode-bidi:isolate}
+.mxWeek .mxLo {color:#a9c4e0}
+.mxDetails {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(16*var(--u))}
+.mxTileW {position:relative;display:flex;flex-direction:column;gap:calc(2*var(--u))}
+.mxTileW>span {font-size:calc(15*var(--u));color:#cfe0f2}
+.mxTileW>b {font-size:calc(30*var(--u));font-weight:800;line-height:1.3;unicode-bidi:plaintext}
+.mxTileW>small {font-size:calc(15*var(--u));color:#e3edf8}
+.mxArrow {position:absolute;top:calc(16*var(--u));inset-inline-end:calc(18*var(--u));width:calc(46*var(--u));height:calc(46*var(--u))}
+.mxUvBar {position:relative;display:block;height:calc(8*var(--u));margin-top:calc(10*var(--u));border-radius:9px;background:linear-gradient(to left,#4ade80,#facc15,#fb923c,#f87171,#c084fc)}
+html.lang-en .mxUvBar {background:linear-gradient(to right,#4ade80,#facc15,#fb923c,#f87171,#c084fc)}
+.mxUvBar em {position:absolute;top:50%;width:calc(16*var(--u));height:calc(16*var(--u));margin-inline-start:calc(-8*var(--u));transform:translateY(-50%);border-radius:50%;background:#fff;box-shadow:0 0 0 3px #0005}
+.mxSun svg {width:100%;height:auto;max-height:calc(96*var(--u));margin-top:calc(4*var(--u))}
+.mxSunTimes {display:flex;justify-content:space-between}
+.mxSunTimes small {display:block;font-size:calc(14*var(--u));color:#cfe0f2}
+.mxSunTimes b {font-size:calc(17*var(--u));direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.mxMoon>div {display:flex;align-items:center;gap:calc(14*var(--u));margin-top:calc(6*var(--u))}
+.mxMoon i {font-style:normal;font-size:calc(52*var(--u));line-height:1}
+.mxMoon b {display:block;font-size:calc(21*var(--u))}
+.mxMoon small {font-size:calc(15*var(--u));color:#cfe0f2}
+@media (max-width:860px){.mxWxGrid {grid-template-columns:minmax(0,1fr)}.mxDetails {grid-template-columns:repeat(2,minmax(0,1fr))}}
+#mxPanel .mxWxMore {display:flex;justify-content:flex-end;padding:calc(6*var(--u)) calc(64*var(--u)) calc(24*var(--u))}
+#mxPanel .mxWxMore button {font-size:calc(14*var(--u));min-height:calc(36*var(--u));padding:calc(4*var(--u)) calc(16*var(--u));background:#0a0e1666}
 #mxPanel .mxFoot {padding:calc(10*var(--u)) calc(64*var(--u)) calc(22*var(--u));font-size:calc(14*var(--u));color:#c4d6ea}
 #mxPanel.mxPick>.mxRow {margin:calc(24*var(--u)) calc(48*var(--u)) 0}
 #mxPanel.mxCredits {padding-bottom:calc(40*var(--u))}
@@ -172,8 +206,26 @@ html.lang-en .mxDays i {background:linear-gradient(to right,#7fd0ff,#ffb23e)}
 @media(prefers-reduced-motion:reduce){.mxHero img.mxIn {transition:none}}
 
 /* ===== مواقيت الصلاة في لوحة الطقس، وتنبيه الأذان (5 ثواني، فوق كل شي حتى الفيديو) ===== */
-#mxPanel p.mxNext {margin:0 calc(64*var(--u)) calc(8*var(--u));font-size:calc(19*var(--u));font-weight:800;color:#ffe7a8}
-.mxPrayers {display:grid;grid-template-columns:repeat(6,1fr);gap:calc(10*var(--u));margin:0 calc(64*var(--u)) calc(10*var(--u));padding:calc(8*var(--u));background:#ffffff17;border-radius:calc(20*var(--u))}
+.mxPrayerWrap {margin:0 calc(64*var(--u)) calc(6*var(--u));padding:calc(16*var(--u)) calc(22*var(--u));background:#ffffff12;border:1px solid #ffffff1f;border-radius:calc(22*var(--u))}
+.mxPrayHead {display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:calc(6*var(--u)) calc(16*var(--u));margin-bottom:calc(12*var(--u))}
+#mxPanel .mxPrayHead h4 {font-size:calc(21*var(--u));font-weight:800}
+.mxPrayHead span {font-size:calc(16*var(--u));color:#cfe0f2}
+.mxPrayNext {display:grid;grid-template-columns:1fr auto;align-items:center;gap:calc(10*var(--u)) calc(20*var(--u));margin-bottom:calc(12*var(--u));padding:calc(14*var(--u)) calc(20*var(--u));border-radius:calc(18*var(--u));background:linear-gradient(120deg,#ffd36b2e,#ffd36b12);box-shadow:inset 0 0 0 1.5px #ffd36b8c}
+.mxPrayNext>div {display:flex;align-items:baseline;flex-wrap:wrap;gap:calc(4*var(--u)) calc(14*var(--u))}
+.mxPrayNext small {width:100%;font-size:calc(14*var(--u));color:#f5e2b0}
+.mxPrayNext>div b {font-size:calc(30*var(--u));font-weight:800;color:#ffe7a8}
+.mxPrayNext>div span {font-size:calc(21*var(--u));font-weight:700;direction:ltr;unicode-bidi:isolate}
+.mxPrayNext .mxPrayLeft {font-size:calc(28*var(--u));font-weight:800;color:#fff;white-space:nowrap}
+.mxPrayBar {grid-column:1/-1;display:block;height:calc(8*var(--u));border-radius:9px;background:#0000003d;overflow:hidden}
+.mxPrayBar em {display:block;height:100%;border-radius:9px;background:linear-gradient(to left,#ffd36b,#ffb23e)}
+html.lang-en .mxPrayBar em {background:linear-gradient(to right,#ffd36b,#ffb23e)}
+.mxPrayers {display:grid;grid-template-columns:repeat(6,1fr);gap:calc(10*var(--u));padding:calc(8*var(--u));background:#0000001f;border-radius:calc(18*var(--u))}
+.mxAdhkar {display:flex;align-items:center;gap:calc(12*var(--u));margin-top:calc(12*var(--u));padding:0 calc(16*var(--u));height:calc(54*var(--u));border-radius:calc(27*var(--u));background:#0b5d3b59;border:1px solid #5fd39a59}
+.mxAdhkarIcon {flex:none;font-size:calc(24*var(--u))}
+.mxAdhkarLane {position:relative;flex:1;height:100%;overflow:hidden}
+#mxPanel .mxAdhkarLane p {position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;gap:calc(10*var(--u));white-space:nowrap;font-size:calc(19*var(--u));font-weight:700;will-change:transform}
+.mxAdhkarLane small {font-size:calc(15*var(--u));color:#b8f0d2}
+#mxPanel .mxAdhkarLane p.mxStill {position:static;height:100%;white-space:normal;overflow:hidden;justify-content:center;text-align:center;font-size:calc(16*var(--u))}
 .mxPrayers>div {display:flex;flex-direction:column;align-items:center;padding:calc(6*var(--u)) 0;border-radius:calc(14*var(--u))}
 .mxPrayers span {font-size:calc(17*var(--u));color:#cfe0f2}
 .mxPrayers b {font-size:calc(23*var(--u));font-weight:800;direction:ltr;unicode-bidi:isolate}

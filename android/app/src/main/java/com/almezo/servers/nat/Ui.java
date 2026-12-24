@@ -58,6 +58,10 @@ public final class Ui {
     /** دقائق بالعربي العادي: «دقيقة»، «دقيقتين»، «5 دقائق»، «20 دقيقة» (نفس mzArMinutes في splayer.js). */
     public static String arMinutes(long sec) {
         long m = Math.max(1, Math.round(sec / 60.0));
+        if (Lang.englishNow()) {
+            if (m >= 60) { long h = m / 60, mm = m % 60; return h + " h" + (mm < 5 ? "" : " " + mm + " min"); }
+            return m + " min";
+        }
         if (m == 1) return "دقيقة";
         if (m == 2) return "دقيقتين";
         if (m <= 10) return m + " دقائق";
@@ -70,8 +74,37 @@ public final class Ui {
     }
 
     /** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق» (نفس mzArDuration في splayer.js). */
+    /**
+     * بالإنجليزية: نص المدة العربي المختصر («1 س 40 د»، «45 دقيقة»، «حلقة كاملة») بصيغة
+     * المشغل في الكمبيوتر («1 h 40 min»). بالعربية يرجع كما هو.
+     */
+    public static String enDuration(String s) {
+        if (s == null || s.isEmpty() || !Lang.englishNow()) return s;
+        return s.replace("حلقة كاملة", "Full episode").replace(" دقيقة", " min").replace(" ساعة", " h")
+                .replace(" س", " h").replace(" د", " min");
+    }
+
+    /** بالإنجليزية: النوع كما يرسله السيرفر (Drama، Action...) بدل الترجمة العربية. */
+    public static String enGenre(String raw, String fallback) {
+        if (raw == null || raw.trim().isEmpty() || "null".equalsIgnoreCase(raw.trim())) return fallback;
+        StringBuilder sb = new StringBuilder();
+        for (String p : raw.split("[,|/]")) {
+            String t = p.trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(t);
+        }
+        return sb.length() > 0 ? sb.toString() : fallback;
+    }
+
     public static String arDuration(long sec) {
         sec = Math.max(1, sec);
+        if (Lang.englishNow()) {
+            if (sec < 60) return (sec < 10 ? sec : (sec + 4) / 5 * 5) + " s";
+            long em = sec / 60, es = (sec % 60 + 5) / 10 * 10;
+            if (es >= 60) { em++; es = 0; }
+            return em + " min" + (es == 0 ? "" : " " + es + " s");
+        }
         if (sec < 60) return (sec < 10 ? sec : (sec + 4) / 5 * 5) + " ثانية";
         long m = sec / 60, s = (sec % 60 + 5) / 10 * 10;
         if (s >= 60) { m++; s = 0; }
@@ -353,8 +386,9 @@ public final class Ui {
      * النظام)، وحينها لا تظهر أي رسالة. رسم الكبسولة في النافذة لا يخضع لأي قيد.
      * رسالة النظام الافتراضية تبقى فقط حين لا توجد أي نافذة للتطبيق.
      */
-    public static void toast(Context ctx, String msg, boolean green) {
-        if (ctx == null || msg == null) return;
+    public static void toast(Context ctx, String rawMsg, boolean green) {
+        if (ctx == null || rawMsg == null) return;
+        final String msg = Lang.t(ctx, rawMsg); // الرسائل لا تمر بشجرة الشاشة: تُترجم هنا
         final Context app = ctx.getApplicationContext();
         final android.app.Activity activity = activityOf(ctx);
         // النافذة تُختار في الدورة التالية لا الآن: كثيراً ما تُغلق النافذة المنبثقة مباشرة بعد

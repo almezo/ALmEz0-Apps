@@ -7,6 +7,9 @@
  */
 
 (function () {
+    // لغة المشغل: الإنجليزية تُطبَّق هنا مباشرة للنصوص المتغيرة، والثابتة يترجمها player-lang.js
+    const isEn = () => !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish());
+    const L = (ar, en) => (isEn() ? en : ar);
     let aiModal = null;
     let isListening = false;
     let speechRecognition = null;
@@ -61,7 +64,7 @@
             currentSessionId = 'session_' + Date.now();
             const newSession = {
                 id: currentSessionId,
-                title: initialTitle ? (initialTitle.length > 30 ? initialTitle.slice(0, 30) + '...' : initialTitle) : 'محادثة جديدة',
+                title: initialTitle ? (initialTitle.length > 30 ? initialTitle.slice(0, 30) + '...' : initialTitle) : L('محادثة جديدة', 'New chat'),
                 createdAt: Date.now(),
                 accId: activeAccId(),
                 messages: []
@@ -77,7 +80,7 @@
             currentSessionId = 'session_' + Date.now();
             session = {
                 id: currentSessionId,
-                title: initialTitle ? (initialTitle.length > 30 ? initialTitle.slice(0, 30) + '...' : initialTitle) : 'محادثة جديدة',
+                title: initialTitle ? (initialTitle.length > 30 ? initialTitle.slice(0, 30) + '...' : initialTitle) : L('محادثة جديدة', 'New chat'),
                 createdAt: Date.now(),
                 accId: activeAccId(),
                 messages: []
@@ -150,7 +153,7 @@
         }
         closeHistoryDrawer();
         renderHistoryDrawer();
-        showAiStatus('جاهز لمساعدتك ✨');
+        showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
     }
 
     function loadSession(sessionId) {
@@ -172,11 +175,11 @@
                 conversationHistory.push({ role: m.sender === 'user' ? 'user' : 'model', text: String(m.text || '').replace(/^🎙️ /, '') });
             });
         } else {
-            appendMessage('model', 'محادثة سابقة فارغة. كيف يمكنني مساعدتك؟', '', false);
+            appendMessage('model', L('محادثة سابقة فارغة. كيف يمكنني مساعدتك؟', 'This chat is empty. How can I help you?'), '', false);
         }
         closeHistoryDrawer();
         renderHistoryDrawer();
-        showAiStatus('تم استرجاع المحادثة ✨');
+        showAiStatus(L('تم استرجاع المحادثة ✨', 'Chat restored ✨'));
     }
 
     function deleteSession(sessionId, event) {
@@ -220,11 +223,11 @@
             const isActive = s.id === currentSessionId ? 'active' : '';
             const d = new Date(s.createdAt);
             const dateStr = `${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-            const safeTitle = (s.title || 'محادثة').replace(/"/g, '&quot;');
+            const safeTitle = (s.title || L('محادثة', 'Chat')).replace(/"/g, '&quot;');
             return `
                 <div class="ai-history-item ${isActive}" onclick="window.AlMeZ0AI.loadSession('${s.id}')">
                     <div class="ai-history-item-info">
-                        <span class="ai-history-item-title" title="${safeTitle}">${escHtml(s.title || 'محادثة')}</span>
+                        <span class="ai-history-item-title" title="${safeTitle}">${escHtml(s.title || L('محادثة', 'Chat'))}</span>
                         <span class="ai-history-item-date">${dateStr}</span>
                     </div>
                     <button class="ai-history-btn-del" title="حذف" onclick="window.AlMeZ0AI.deleteSession('${s.id}', event)">
@@ -261,12 +264,12 @@
                 speechRecognition = new SpeechRec();
                 speechRecognition.continuous = false;
                 speechRecognition.interimResults = false;
-                speechRecognition.lang = 'ar-SA';
+                speechRecognition.lang = L('ar-SA', 'en-US');
 
                 speechRecognition.onstart = () => {
                     isListening = true;
                     updateMicButtonState(true);
-                    showAiStatus('جاري الاستماع لصوتك الآن 🎙️...');
+                    showAiStatus(L('جاري الاستماع لصوتك الآن 🎙️...', 'Listening to you now 🎙️...'));
                 };
 
                 speechRecognition.onresult = (event) => {
@@ -291,7 +294,7 @@
                 speechRecognition.onend = () => {
                     isListening = false;
                     updateMicButtonState(false);
-                    showAiStatus('جاهز لمساعدتك ✨');
+                    showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
                 };
             } catch (e) {
                 console.warn('[AlMeZ0 AI] Failed to init SpeechRec', e);
@@ -301,7 +304,7 @@
 
     async function startMediaRecorderVoice() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            showAlert('التعرف الصوتي غير مدعوم في هذا الجهاز، يمكنك الكتابة في الحقل أدناه.', 'info');
+            showAlert(L('التعرف الصوتي غير مدعوم في هذا الجهاز، يمكنك الكتابة في الحقل أدناه.', 'Voice input is not supported on this device. You can type your question below.'), 'info');
             return;
         }
         try {
@@ -310,7 +313,7 @@
             mediaRecorder = new MediaRecorder(stream);
             isRecordingMedia = true;
             updateMicButtonState(true);
-            showAiStatus('جاري تسجيل صوتك... تحدث واضغط الميكروفون مجدداً للإرسال 🎙️');
+            showAiStatus(L('جاري تسجيل صوتك... تحدث واضغط الميكروفون مجدداً للإرسال 🎙️', 'Recording... speak, then press the microphone again to send 🎙️'));
 
             mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) audioChunks.push(e.data);
@@ -320,11 +323,11 @@
                 isRecordingMedia = false;
                 updateMicButtonState(false);
                 stream.getTracks().forEach(t => t.stop());
-                showAiStatus('جاري تحليل وفهم الصوت ⏳...');
+                showAiStatus(L('جاري تحليل وفهم الصوت ⏳...', 'Understanding your voice message ⏳...'));
 
                 const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
                 if (audioBlob.size < 100) {
-                    showAiStatus('جاهز لمساعدتك ✨');
+                    showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
                     return;
                 }
                 const reader = new FileReader();
@@ -347,8 +350,8 @@
             console.error('[AlMeZ0 AI] getUserMedia error', err);
             isRecordingMedia = false;
             updateMicButtonState(false);
-            showAiStatus('جاهز لمساعدتك ✨');
-            showAlert('يرجى السماح بصلاحية الميكروفون للتحدث صوتياً.', 'warning');
+            showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
+            showAlert(L('يرجى السماح بصلاحية الميكروفون للتحدث صوتياً.', 'Please allow microphone access to talk to the assistant.'), 'warning');
         }
     }
 
@@ -369,7 +372,7 @@
             if (!window.AndroidNativeBridge.hasRecordAudioPermission()) {
                 if (typeof window.AndroidNativeBridge.requestRecordAudioPermission === 'function') {
                     window.AndroidNativeBridge.requestRecordAudioPermission();
-                    showAiStatus('يرجى السماح بصلاحية الميكروفون للتحدث 🎙️');
+                    showAiStatus(L('يرجى السماح بصلاحية الميكروفون للتحدث 🎙️', 'Please allow microphone access 🎙️'));
                     return;
                 }
             }
@@ -394,7 +397,7 @@
         const micBtn = document.getElementById('aiBtnMic');
         if (micBtn) {
             micBtn.classList.toggle('is-recording', listening);
-            micBtn.title = listening ? 'جاري الاستماع/التسجيل... اضغط للإيقاف والإرسال' : 'اضغط للتحدث بالصوت';
+            micBtn.title = listening ? L('جاري الاستماع/التسجيل... اضغط للإيقاف والإرسال', 'Listening... press to stop and send') : L('اضغط للتحدث بالصوت', 'Press to talk');
         }
     }
 
@@ -548,9 +551,22 @@
     // نبحث في قوائم السيرفر النشط ونرسل النتائج مع وسم لكل عمل. النموذج يضع الوسم بعد كل عمل يذكره
     // فتُبنى بطاقات التشغيل من الوسوم نفسها، فلا تظهر بطاقة لعمل لم يذكره ولا لعمل غير موجود.
 
+    // أسئلة الموقع والأسعار، والتحية والشكر: ما تحتاجش فهم بالذكاء الاصطناعي ولا قوائم السيرفر (رد أسرع، طلب المالك 2026-12-24).
+    // نفس الكلمات في AiBrain.java (أندرويد)
+    const SITE_RE = /(سعر|اسعار|بكم|بقداش|قداش|ثمن|تكلف|اشتراك|اشترك|نشترك|باقه|باقات|عروض|تخفيض|خصم|دفع|ندفع|تجديد|جدد|نجدد|مندوب|شراء|اشتري|نشري|نشتري|price|cost|subscri|renew|buy|offer|discount)/;
+    const MEDIA_RE = /(فيلم|افلام|مسلسل|حلقه|قناه|قنوات|مباراه|مباريات|ماتش|movie|series|channel|match)/;
+    const QUICK_RE = /^(السلام عليكم|سلام|مرحبا|اهلا|اهلين|هلا|اهلا وسهلا|شكرا|شكرا لك|مشكور|تسلم|يعطيك العافيه|صباح الخير|مساء الخير|كيفك|كيف حالك|شن حالك|hi|hello|hey|thanks|thank you)( (يا )?(صاحبي|خوي|اخي|حبيبي))?[ !.؟?]*$/;
+    // وصف وليس اسم عمل («فيلم سهرة أكشن متوفر في سيرفري»): ما يتبحثش عنه كعنوان
+    const DESCRIPTOR_WORDS = new Set(['سهره', 'اكشن', 'رعب', 'كوميدي', 'كوميديا', 'دراما', 'رومانسي', 'رومانسيه', 'جديد', 'جديده', 'حلو', 'حلوه',
+        'زين', 'باهي', 'مميز', 'قوي', 'عربي', 'تركي', 'هندي', 'اجنبي', 'كوري', 'مصري', 'خليجي', 'سوري', 'متوفر', 'موجود', 'في', 'على', 'عندكم',
+        'سيرفري', 'السيرفر', 'سيرفر', 'الليله', 'اليوم', 'للعائله', 'عائلي', 'حماسي', 'افضل', 'احسن', 'اقوى', 'نشوفه', 'نتفرج', 'خيال', 'علمي',
+        'وثائقي', 'انمي', 'كرتون', 'لي', 'ليا', 'عن', 'من', 'نوع', 'شي', 'حاجه', 'مضحك', 'مخيف', 'جميل', 'ممتع', 'مشوق', 'قصير', 'طويل', 'كامل', 'مترجم', 'مدبلج']);
+
     function guessIntent(question) {
         const n = normalizeArabic(question);
         let intent = 'chat', type = 'any';
+        if (QUICK_RE.test(n)) return { intent: 'chat', type: 'any', quick: true, titles: [], genres: [], language: '', country: '', keywords: [] };
+        if (SITE_RE.test(n) && !MEDIA_RE.test(n)) return { intent: 'site', type: 'any', titles: [], genres: [], language: '', country: '', keywords: [] };
         if (isSportsQuery(question)) { intent = 'sports'; type = 'channel'; }
         else if (/قناه|قنوات|channel/.test(n)) { intent = 'channel'; type = 'channel'; }
         else if (/مسلسل|حلقه|series/.test(n)) { intent = 'recommend'; type = 'series'; }
@@ -559,9 +575,22 @@
         // استخراج العناوين المحتملة مباشرة محلياً عند ذكر اسم عمل أو قناة
         const titles = [];
         const m = question.match(/(?:فيلم|مسلسل|قناة|قناه|عرض|شغل)\s+([a-zA-Z0-9\u0621-\u064A\s:]{2,30})/i);
-        if (m && m[1]) titles.push(m[1].trim());
+        if (m && m[1]) {
+            const words = normalizeArabic(m[1]).split(' ').filter(w => w && !DESCRIPTOR_WORDS.has(w.replace(/^ال(?=..)/, '')) && !DESCRIPTOR_WORDS.has(w));
+            if (words.length) titles.push(words.join(' '));
+        }
 
-        return { intent, type, titles, genres: detectGenres(n), language: '', country: '', keywords: [] };
+        return { intent, type, titles, genres: detectGenres(n), language: guessLanguage(n), country: '', keywords: [] };
+    }
+    // لغة العمل من كلمات واضحة (نفس aiUnderstandPrompt في السيرفر، ونفس AiBrain.language في أندرويد)
+    function guessLanguage(n) {
+        if (/تركي/.test(n)) return 'turkish';
+        if (/هندي/.test(n)) return 'indian';
+        if (/كوري/.test(n)) return 'korean';
+        if (/ياباني|انمي/.test(n)) return 'japanese';
+        if (/عربي|مصري|خليجي|سوري|ليبي|شامي/.test(n)) return 'arabic';
+        if (/اجنبي|امريكي|انجليزي/.test(n)) return 'english';
+        return '';
     }
 
     async function understandQuestion(question) {
@@ -570,7 +599,7 @@
 
         // للأسئلة المباشرة الواضحة (مثل طلب فيلم سهرة، أفلام أكشن، مسلسلات، مباريات):
         // نوفر طلب الذكاء الاصطناعي لفهم السؤال ونعتمد على التخمين المحلي فائق السرعة!
-        if (!hasHistory && (local.intent === 'recommend' || local.intent === 'sports' || local.intent === 'channel')) {
+        if (local.quick || local.intent === 'site' || (!hasHistory && (local.intent === 'recommend' || local.intent === 'sports' || local.intent === 'channel'))) {
             return local;
         }
 
@@ -757,6 +786,7 @@
     }
 
     const TAG_RE = /\[\[\s*(movie|series|channel)\s*:\s*([^\]\s]+)\s*\]\]/gi;
+    const ANY_TAG_RE = /\[\[[^\]]*\]\]/g; // وسم المنتج أو أي وسم ثاني: ما يظهرش نصاً خاماً
 
     function cardsFromReply(raw, known, byType) {
         const movies = [], series = [], channels = [];
@@ -783,7 +813,7 @@
     }
 
     function stripTags(raw) {
-        return raw.replace(TAG_RE, '').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        return raw.replace(TAG_RE, '').replace(ANY_TAG_RE, '').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     }
 
     // ملاحظة أمنية: مفتاح Gemini على الخادم فقط، والطلبات تمر عبر Cloud Function (generateAiReply)،
@@ -812,31 +842,40 @@
 
     async function askAssistant(question) {
         const intent = await understandQuestion(question);
-        const { context, known, byType } = await buildServerContext(question, intent);
+        // أسئلة الموقع والتحية: بلا قوائم السيرفر (أسرع بكثير). المنتجات والأسعار يضيفها السيرفر نفسه
+        const light = intent.quick || intent.intent === 'site';
+        const empty = { items: [], cats: {} };
+        const { context, known, byType } = light ? { context: '', known: {}, byType: { vod: empty, series: empty, live: empty } }
+            : await buildServerContext(question, intent);
         const data = await callAi({
             mode: 'answer',
+            caps: ['product'], // النسخة هذي تعرض وسم المنتج زراً يفتح صفحته
+            lang: isEn() ? 'en' : 'ar', // المشغل بالإنجليزية: الرد بالإنجليزية
             question,
             context,
             history: conversationHistory.slice(-12),
             useSearch: intent.intent === 'sports' || intent.intent === 'info'
         }, 60000);
         const raw = String(data.text || '').trim();
-        if (!raw) throw new Error('لم يتم استلام رد من النموذج');
+        if (!raw) throw new Error(L('لم يتم استلام رد من النموذج', 'No reply was received'));
         let text = stripTags(raw);
         const remaining = typeof data.remaining === 'number' ? data.remaining : 99;
         if (remaining <= 5) {
-            text += '\n\n' + (remaining === 0 ? 'ℹ️ هذا آخر سؤال متاح لك اليوم، ويتجدد الحد غداً.' : `ℹ️ متبقٍ لك اليوم ${remaining} أسئلة.`);
+            text += '\n\n' + (remaining === 0 ? L('ℹ️ هذا آخر سؤال متاح لك اليوم، ويتجدد الحد غداً.', 'ℹ️ This was your last question for today. The limit renews tomorrow.') : L(`ℹ️ متبقٍ لك اليوم ${remaining} أسئلة.`, `ℹ️ ${remaining} questions left for today.`));
         }
-        return { raw, text, cards: cardsFromReply(raw, known, byType), sources: Array.isArray(data.sources) ? data.sources : [] };
+        const cards = cardsFromReply(raw, known, byType);
+        // منتجات الموقع اللي ذكرها الرد (السيرفر يرجّع اسمها وصفحتها)
+        cards.products = (Array.isArray(data.products) ? data.products : []).filter(p => p && typeof p.page === 'string' && PRODUCT_PAGE_RE.test(p.page)).slice(0, 6);
+        return { raw, text, cards, sources: Array.isArray(data.sources) ? data.sources : [] };
     }
 
     function sourcesHtml(sources) {
         if (!sources.length) return '';
-        return '<div class="ai-msg-sources"><span class="ai-src-title"><i class="fas fa-globe"></i> المصادر:</span>' +
+        return '<div class="ai-msg-sources"><span class="ai-src-title"><i class="fas fa-globe"></i> ' + L('المصادر:', 'Sources:') + '</span>' +
             sources.map(s => {
                 let host = '';
                 try { host = new URL(s.uri).hostname.replace(/^www\./, ''); } catch (e) { }
-                const label = s.title || host || 'مصدر';
+                const label = s.title || host || L('مصدر', 'Source');
                 const safeUri = /^https?:\/\//i.test(s.uri) ? s.uri : '#';
                 return `<a class="ai-src-chip" href="${escHtml(safeUri)}" target="_blank" rel="noopener noreferrer">${escHtml(label).slice(0, 40)}</a>`;
             }).join('') + '</div>';
@@ -848,19 +887,19 @@
     function toFriendlyAiError(err) {
         const raw = String((err && err.message) || '');
         if (/مهلة|timeout|deadline/i.test(raw)) {
-            return 'عذراً، استغرق الرد وقتاً أطول من المعتاد. تحقق من اتصال الإنترنت وحاول مجدداً.';
+            return L('عذراً، استغرق الرد وقتاً أطول من المعتاد. تحقق من اتصال الإنترنت وحاول مجدداً.', 'Sorry, the reply took longer than usual. Check your internet connection and try again.');
         }
         if (/unauthenticated|مسجلاً للدخول/i.test(raw)) {
-            return 'يرجى تسجيل الدخول أولاً لاستخدام مساعد الميزو.';
+            return L('يرجى تسجيل الدخول أولاً لاستخدام مساعد الميزو.', 'Please sign in first to use the ALmEz0 assistant.');
         }
         if (/resource-exhausted/i.test(String(err && err.code)) || /الحد اليومي|الحد المسموح/.test(raw)) {
-            return /[\u0600-\u06FF]/.test(raw) ? raw + ' 🙏' : 'مساعد الميزو وصل للحد المسموح من الطلبات حالياً. أعد المحاولة بعد قليل. 🙏';
+            return (!isEn() && /[\u0600-\u06FF]/.test(raw)) ? raw + ' 🙏' : L('مساعد الميزو وصل للحد المسموح من الطلبات حالياً. أعد المحاولة بعد قليل. 🙏', 'The ALmEz0 assistant has reached its request limit for now. Please try again shortly. 🙏');
         }
-        if (/طويل جداً/.test(raw)) return raw;
+        if (/طويل جداً/.test(raw)) return L(raw, 'Your question is too long. Please make it shorter.');
         if (/غير متاحة/.test(raw)) {
-            return 'مساعد الميزو غير متاح في هذه الصفحة حالياً.';
+            return L('مساعد الميزو غير متاح في هذه الصفحة حالياً.', 'The ALmEz0 assistant is not available on this page right now.');
         }
-        return 'عذراً، حدث خطأ في الاتصال. يرجى المحاولة لاحقاً.';
+        return L('عذراً، حدث خطأ في الاتصال. يرجى المحاولة لاحقاً.', 'Sorry, a connection error occurred. Please try again later.');
     }
 
     // =========================================================================
@@ -872,7 +911,7 @@
         const modal = document.createElement('div');
         modal.id = 'almezoAiModal';
         modal.className = 'ai-modal-overlay hidden';
-        modal.dir = 'rtl';
+        modal.dir = L('rtl', 'ltr');
 
         modal.innerHTML = `
             <div class="ai-modal-card" role="dialog" aria-modal="true">
@@ -935,16 +974,16 @@
 
                 <!-- أزرار الاقتراحات السريعة (Quick Chips للريموت واللمس) -->
                 <div class="ai-quick-chips" id="aiQuickChips">
-                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt('ما هي أهم مباريات اليوم ومواعيدها والقنوات الناقلة؟')">
+                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt(${JSON.stringify(L('ما هي أهم مباريات اليوم ومواعيدها والقنوات الناقلة؟', 'What are today\'s top matches, their times and the channels showing them?')).replace(/"/g, '&quot;')})">
                         ⚽ مباريات الليلة
                     </button>
-                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt('اقترح لي أفضل فيلم سهرة أكشن متوفر في سيرفري')">
+                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt(${JSON.stringify(L('اقترح لي أفضل فيلم سهرة أكشن متوفر في سيرفري', 'Suggest the best action movie for tonight available on my server')).replace(/"/g, '&quot;')})">
                         🎬 فيلم سهرة
                     </button>
-                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt('ما هي أحدث المسلسلات المتوفرة في السيرفر؟')">
+                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt(${JSON.stringify(L('ما هي أحدث المسلسلات المتوفرة في السيرفر؟', 'What are the newest series available on my server?')).replace(/"/g, '&quot;')})">
                         📺 أحدث المسلسلات
                     </button>
-                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt('ما هي القنوات الرياضية المتوفرة في السيرفر؟')">
+                    <button class="ai-chip-btn" onclick="window.AlMeZ0AI.sendQuickPrompt(${JSON.stringify(L('ما هي القنوات الرياضية المتوفرة في السيرفر؟', 'Which sports channels are available on my server?')).replace(/"/g, '&quot;')})">
                         🏆 القنوات الرياضية
                     </button>
                 </div>
@@ -1022,6 +1061,19 @@
 
     function buildInteractiveCardsHtml(ctx) {
         let cards = '';
+        (ctx.products || []).forEach(p => {
+            cards += `
+                <div class="ai-card-item product">
+                    <div class="ai-card-shop"><i class="fas fa-cart-shopping"></i></div>
+                    <div class="ai-card-info">
+                        <div class="ai-card-name" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
+                        <span class="ai-card-badge">منتج في موقع الميزو</span>
+                    </div>
+                    <button class="ai-card-btn-play" onclick="window.AlMeZ0AI.openProduct('${jsArg(p.page)}')">
+                        <i class="fas fa-arrow-up-right-from-square"></i> صفحة المنتج
+                    </button>
+                </div>`;
+        });
         (ctx.movies || []).forEach(m => {
             const cover = m.stream_icon || 'photo/logo.ico';
             const ext = m.container_extension || 'mp4';
@@ -1095,7 +1147,7 @@
 
     async function answerQuestion(text) {
         const sessionId = currentSessionId; // المحادثة التي سُئل فيها (أنشأها حفظ السؤال قبل قليل)
-        showTyping('جاري البحث في سيرفرك وتحليل طلبك ⚡...');
+        showTyping(L('جاري البحث في سيرفرك وتحليل طلبك ⚡...', 'Searching your server and analysing your request ⚡...'));
         try {
             const reply = await askAssistant(text);
             const stillShown = currentSessionId === sessionId;
@@ -1108,7 +1160,7 @@
                 conversationHistory.push({ role: 'user', text }, { role: 'model', text: reply.raw });
                 if (conversationHistory.length > 12) conversationHistory = conversationHistory.slice(-12);
             }
-            showAiStatus('جاهز لمساعدتك ✨');
+            showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
         } catch (err) {
             console.error('[AlMeZ0 AI] Error handling message:', err);
             const stillShown = currentSessionId === sessionId;
@@ -1117,13 +1169,13 @@
                 hideTyping();
                 appendMessage('model', toFriendlyAiError(err), '', false);
             }
-            showAiStatus('جاهز لمساعدتك ✨');
+            showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
         }
     }
 
     async function handleSendMessage(msgText) {
         if (!msgText || !msgText.trim()) return;
-        if (busy) { showAiStatus('انتظر حتى يكتمل الرد السابق ⏳'); return; }
+        if (busy) { showAiStatus(L('انتظر حتى يكتمل الرد السابق ⏳', 'Please wait for the previous reply to finish ⏳')); return; }
         const text = msgText.trim().slice(0, 1500);
         const inputEl = document.getElementById('aiChatInput');
         if (inputEl) inputEl.value = '';
@@ -1148,7 +1200,7 @@
         if (!base64Data || busy) return;
         busy = true;
         try {
-            showTyping('جاري الاستماع للرسالة الصوتية 🎙️...');
+            showTyping(L('جاري الاستماع للرسالة الصوتية 🎙️...', 'Listening to the voice message 🎙️...'));
             let text = '';
             try {
                 const data = await callAi({ mode: 'transcribe', audio: base64Data, mimeType: mimeType || 'audio/webm' }, 45000);
@@ -1157,13 +1209,13 @@
                 hideTyping();
                 console.error('[AlMeZ0 AI] transcribe error:', err);
                 appendMessage('model', toFriendlyAiError(err), '', false);
-                showAiStatus('جاهز لمساعدتك ✨');
+                showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
                 return;
             }
             if (!text) {
                 hideTyping();
-                appendMessage('model', 'لم أسمع كلاماً واضحاً في التسجيل 🎙️ حاول مرة أخرى وتكلم بالقرب من الميكروفون.', '', false);
-                showAiStatus('جاهز لمساعدتك ✨');
+                appendMessage('model', L('لم أسمع كلاماً واضحاً في التسجيل 🎙️ حاول مرة أخرى وتكلم بالقرب من الميكروفون.', 'I could not hear clear speech in the recording 🎙️ Please try again and speak close to the microphone.'), '', false);
+                showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
                 return;
             }
             hideTyping();
@@ -1184,6 +1236,17 @@
         } else if (typeof playStream === 'function') {
             playStream(id, 'vod', ext || 'mp4', name, cover);
         }
+    }
+
+    // صفحة منتج في الموقع (من رد المساعد). داخل المشغل: نفس طريق زر المتجر (site=1) ثم الصفحة نفسها
+    const PRODUCT_PAGE_RE = /^(server-details|app-details|vip-details|section-details)\.html\?id=[A-Za-z0-9_-]{1,64}$/;
+    function openProduct(page) {
+        if (!PRODUCT_PAGE_RE.test(String(page || ''))) return;
+        closeModal();
+        if (!/player\.html$/i.test(location.pathname) && !document.getElementById('auth1-screen')) { location.href = page; return; }
+        const target = 'index.html?site=1&go=' + encodeURIComponent(page);
+        if (window.MizoIntro && typeof window.MizoIntro.isDesktopApp === 'function' && window.MizoIntro.isDesktopApp()) window.MizoIntro.navigate('home', target);
+        else location.href = target;
     }
 
     function playSeries(id, name, cover) {
@@ -1275,7 +1338,8 @@
         handleSendAudioMessage,
         playMovie,
         playSeries,
-        playChannel
+        playChannel,
+        openProduct
     };
 
     // إغلاق النافذة بمفتاح ESC

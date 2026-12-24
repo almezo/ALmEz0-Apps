@@ -224,7 +224,7 @@ public final class UpdateDialog {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setLayoutDirection(Lang.isEnglish(a) ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         int p = Math.round((shortScreen ? 20 : 26) * dp);
         box.setPadding(p, Math.round((shortScreen ? 16 : 24) * dp), p, Math.round((shortScreen ? 16 : 24) * dp));
         box.setBackground(round(0xFF111723, 24 * dp, Math.round(1.5f * dp), 0x6622C55E));
@@ -357,7 +357,7 @@ public final class UpdateDialog {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setLayoutDirection(Lang.isEnglish(a) ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         int p = Math.round((shortScreen ? 20 : 26) * dp);
         box.setPadding(p, Math.round((shortScreen ? 16 : 24) * dp), p, Math.round((shortScreen ? 16 : 26) * dp));
         box.setBackground(round(0xFF111723, 24 * dp, Math.round(1.5f * dp), 0x33FFFFFF));

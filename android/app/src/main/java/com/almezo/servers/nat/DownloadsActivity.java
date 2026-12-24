@@ -90,15 +90,16 @@ public class DownloadsActivity extends BaseActivity implements Downloads.Listene
             if (Downloads.DONE.equals(i.state)) { done++; used += i.total; }
             else if (i.isActive()) active++;
         }
-        String summary = done + " ملف جاهز للمشاهدة بدون إنترنت (" + Downloads.ltr(Downloads.formatBytes(used)) + ")";
-        if (active > 0) summary += "   ·   " + active + " قيد التنزيل أو الانتظار";
-        if (dl.isPlaybackActive() && active > 0) summary += "   ·   متوقف أثناء المشاهدة";
+        String summary = Downloads.tr(done + " ملف جاهز للمشاهدة بدون إنترنت (", done + (done == 1 ? " file" : " files") + " ready to watch offline (")
+                + Downloads.ltr(Downloads.formatBytes(used)) + ")";
+        if (active > 0) summary += "   ·   " + active + Downloads.tr(" قيد التنزيل أو الانتظار", " downloading or queued");
+        if (dl.isPlaybackActive() && active > 0) summary += Downloads.tr("   ·   متوقف أثناء المشاهدة", "   ·   Paused while watching");
         ((TextView) findViewById(R.id.dl_summary)).setText(summary);
 
         int idx = dl.storageIndex();
         File dir = dl.storageDirs().get(idx);
         ((TextView) findViewById(R.id.dl_storage_text)).setText(
-                Downloads.storageLabel(idx) + " · متاح " + Downloads.ltr(Downloads.formatBytes(Downloads.freeBytes(dir))));
+                Downloads.storageLabel(idx) + Downloads.tr(" · متاح ", " · Free ") + Downloads.ltr(Downloads.formatBytes(Downloads.freeBytes(dir))));
     }
 
     private static int rank(Downloads.Item i) {

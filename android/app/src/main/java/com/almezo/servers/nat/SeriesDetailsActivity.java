@@ -223,16 +223,35 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
 
     /** مسلسلات رائجة من نفس تصنيف المسلسل ولغته (انظر Related). */
     private void loadRecommendations(String genre) {
-        Xtream.IO.execute(() -> {
-            final List<Models.Item> found = Related.similar(this, api, account.id, Models.SERIES, seriesId, genre, null, 15);
-            ui.post(() -> {
-                if (isFinishing()) return;
-                popularItems.clear();
-                popularItems.addAll(found);
-                if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
-                ((TextView) findViewById(R.id.det_popular_subtitle)).setText("المسلسلات الأكثر مشاهدة واختياراً");
-                findViewById(R.id.det_popular_section).setVisibility(found.isEmpty() ? View.GONE : View.VISIBLE);
-            });
+        // خيط خاص (Related.RECS): لا يشغل خيوط Xtream.IO اللي تحمّل الصفحة والحلقات
+        Related.RECS.execute(() -> {
+            final List<Models.Item> found = Related.similar(this, api, account.id, Models.SERIES, seriesId, genre, null, 15,
+                    early -> ui.post(() -> showRecommendations(early, true)));
+            ui.post(() -> showRecommendations(found, false));
+        });
+    }
+
+    /**
+     * يعرض شريط الرائجة. القائمة الأولية (early) تظهر فوراً؛ النهائية تحل محلها فقط إن لم يكن العميل يتصفح
+     * الشريط (لا تقفز البطاقات تحت يده)، وقائمة نهائية فارغة لا تمسح الأولية.
+     */
+    private void showRecommendations(List<Models.Item> found, boolean early) {
+        if (isFinishing()) return;
+        RecyclerView rv = findViewById(R.id.det_popular_list);
+        if (!early && !popularItems.isEmpty()) {
+            if (found.isEmpty()) return;
+            if (rv != null && (rv.hasFocus() || rv.computeHorizontalScrollOffset() > 0)) return;
+        }
+        String acc = account != null ? account.id : null;
+        MetaCache.fill(this, acc, Models.SERIES, found);
+        popularItems.clear();
+        popularItems.addAll(found);
+        if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
+        ((TextView) findViewById(R.id.det_popular_subtitle)).setText("المسلسلات الأكثر مشاهدة واختياراً");
+        findViewById(R.id.det_popular_section).setVisibility(popularItems.isEmpty() ? View.GONE : View.VISIBLE);
+        // التقييم والسنة الناقصة على بطاقات الشريط من TMDB (مرة لكل عمل في الجلسة)
+        if (!early) ContentMeta.enrichCards(this, acc, Models.SERIES, new java.util.ArrayList<>(popularItems), () -> {
+            if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
         });
     }
 
@@ -352,7 +371,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             TextView title = tabView.findViewById(R.id.season_tab_title);
             TextView count = tabView.findViewById(R.id.season_tab_count);
 
-            title.setText("موسم " + key);
+            title.setText(Downloads.tr("موسم ", "Season ") + key);
             JSONArray arr = (episodesBySeason != null) ? episodesBySeason.optJSONArray(key) : null;
             int epCount = (arr != null) ? arr.length() : 0;
             count.setText(String.valueOf(epCount));
@@ -379,7 +398,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         req.id = Downloads.scopedId("ep:" + eId, account != null ? account.id : null);
         req.kind = "episode";
         req.title = name + " - " + cleanEpisodeTitle(ep.optString("title", ""), epNum, position + 1);
-        req.subtitle = "الموسم " + activeSeason + " · الحلقة " + epNum;
+        req.subtitle = "الموسم " + activeSeason + " · الحلقة " + epNum; // يُحفظ بالعربي ويُترجم عند العرض (Lang.t)
         req.poster = (img != null && !img.isEmpty() && !"null".equals(img)) ? img : cover;
         req.ext = ep.optString("container_extension", "mp4");
         if (req.ext.isEmpty()) req.ext = "mp4";
@@ -445,7 +464,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             if (i != null && Downloads.DONE.equals(i.state)) done++;
         }
         String label;
-        if (done == 0) label = "تنزيل الموسم " + activeSeason;
+        if (done == 0) label = Downloads.tr("تنزيل الموسم ", "Download season ") + activeSeason;
         else if (done == episodes.size()) label = "الموسم منزّل بالكامل ✓";
         else label = "تنزيل الموسم (" + done + "/" + episodes.size() + ")";
         text.setText(label);
@@ -555,6 +574,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
     }
 
     public static String translateGenre(String raw) {
+        if (Lang.englishNow()) return Ui.enGenre(raw, "Series");
         if (raw == null || raw.trim().isEmpty() || "null".equals(raw)) return "مسلسل";
         String[] parts = raw.split("[,|/]");
         StringBuilder sb = new StringBuilder();
@@ -620,6 +640,10 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
      * تنسيق مدة الحلقة بصيغة عربية نظيفة (مثلاً: 45 دقيقة / 1 س 15 د)
      */
     public static String formatDuration(String raw) {
+        return Ui.enDuration(formatDurationAr(raw));
+    }
+
+    private static String formatDurationAr(String raw) {
         if (raw == null || raw.trim().isEmpty() || "null".equals(raw) || "0".equals(raw)) {
             return "حلقة كاملة";
         }
@@ -802,6 +826,11 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                     holder.rating.setVisibility(View.GONE);
                 }
             }
+            // سنة الإصدار أسفل الملصق (ملاحظة المجرّبين 2026-12-24)، كبطاقات القوائم
+            if (holder.year != null) {
+                holder.year.setText(it.year > 0 ? String.valueOf(it.year) : "");
+                holder.year.setVisibility(it.year > 0 ? View.VISIBLE : View.GONE);
+            }
 
             holder.itemView.setOnClickListener(v -> {
                 Intent i = new Intent(SeriesDetailsActivity.this, SeriesDetailsActivity.class);
@@ -823,12 +852,14 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         final ImageView img;
         final TextView title;
         final TextView rating;
+        final TextView year;
 
         PopularHolder(@NonNull View itemView) {
             super(itemView);
             img = itemView.findViewById(R.id.pop_poster_img);
             title = itemView.findViewById(R.id.pop_poster_title);
             rating = itemView.findViewById(R.id.pop_poster_rating);
+            year = itemView.findViewById(R.id.pop_poster_year);
         }
     }
 

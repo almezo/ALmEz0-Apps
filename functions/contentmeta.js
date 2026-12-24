@@ -24,6 +24,19 @@ const IP_DAILY_LIMIT = 300;
 const FOUND_TTL = 30 * 86400000;
 const MISS_TTL = 7 * 86400000;
 const MIN_VOTES = 5;
+/** إصدار شكل البيانات المحفوظة: 2 = فيه نوع العمل (g) وبلده (c) لشريط «الرائجة». الأقدم يُجلب من جديد. */
+const META_V = 2;
+/** أسماء أنواع TMDB بالإنجليزية (أرقامها ثابتة): المشغلات تفهم الإنجليزية والعربية (Related.genres). */
+const GENRES = {
+    28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy", 80: "Crime", 99: "Documentary", 18: "Drama",
+    10751: "Family", 14: "Fantasy", 36: "History", 27: "Horror", 10402: "Music", 9648: "Mystery", 10749: "Romance",
+    878: "Science Fiction", 10770: "TV Movie", 53: "Thriller", 10752: "War", 37: "Western",
+    10759: "Action, Adventure", 10762: "Kids", 10763: "News", 10764: "Reality", 10765: "Science Fiction, Fantasy",
+    10766: "Soap", 10767: "Talk", 10768: "War, Politics"
+};
+const regionName = (() => {
+    try { const d = new Intl.DisplayNames(["en"], { type: "region" }); return (c) => { try { return d.of(c) || ""; } catch (e) { return ""; } }; } catch (e) { return () => ""; }
+})();
 /** حد طلبات TMDB الجديدة لكل نسخة من الدالة في الدقيقة (TMDB يسمح بنحو 50 في الثانية؛ نبقى بعيدين جداً) */
 const TMDB_PER_MIN = 240;
 let tmdbWindow = { at: 0, n: 0 };
@@ -153,6 +166,11 @@ async function lookup(key, t, tid, name, year) {
         const en = await getJson(base + kind + "/" + id + "?api_key=" + key + "&language=en-US");
         if (en && en.overview) plot = await toArabic(en.overview);
     }
+    const g = [...new Set((Array.isArray(ar.genres) ? ar.genres : []).map((x) => GENRES[x && x.id]).filter(Boolean))].join(", ");
+    const cc = (Array.isArray(ar.production_countries) && ar.production_countries.length
+        ? ar.production_countries.map((x) => x && x.iso_3166_1) : (Array.isArray(ar.origin_country) ? ar.origin_country : []))
+        .filter((x) => /^[A-Z]{2}$/.test(String(x || ""))).slice(0, 2);
+    const c = cc.map(regionName).filter(Boolean).join(", ");
     const votes = Number(ar.vote_count) || 0;
     const rate = Number(ar.vote_average) || 0;
     return {
@@ -160,7 +178,9 @@ async function lookup(key, t, tid, name, year) {
         r: votes >= MIN_VOTES && rate > 0 ? Math.round(rate * 10) / 10 : 0,
         v: votes,
         y: validYear(ar.release_date || ar.first_air_date),
-        p: plot.slice(0, 1500)
+        p: plot.slice(0, 1500),
+        g: g.slice(0, 120),
+        c: c.slice(0, 80)
     };
 }
 
@@ -191,19 +211,19 @@ module.exports = function ({ logger, logClientIp, logEnforceQuota }) {
         const one = async (i) => {
             const x = reqs[i];
             const c = snaps[i].exists ? snaps[i].data() : null;
-            const fresh = c && (now - (Number(c.at) || 0)) < (c.miss ? MISS_TTL : FOUND_TTL);
+            const fresh = c && (c.miss || Number(c.v) >= META_V) && (now - (Number(c.at) || 0)) < (c.miss ? MISS_TTL : FOUND_TTL);
             let m = fresh ? c : null;
             if (!m && key && tmdbBudget()) {
                 try {
                     const found = await lookup(key, x.t, x.tid, x.name, x.year);
-                    m = found ? { ...found, at: now, miss: false } : { at: now, miss: true };
+                    m = found ? { ...found, at: now, miss: false, v: META_V } : { at: now, miss: true, v: META_V };
                     await refs[i].set({ ...m, t: x.t, n: cleanName(x.name).slice(0, 80) });
                 } catch (e) {
                     logger.warn("contentMeta lookup failed", { t: x.t, err: String(e && e.message || e).slice(0, 120) });
                     m = c; // TMDB متعطل: نرجع القديم إن وُجد
                 }
             }
-            if (m && !m.miss) res[i] = { id: x.id, r: Number(m.r) || 0, y: Number(m.y) || 0, p: String(m.p || ""), tid: Number(m.tid) || 0 };
+            if (m && !m.miss) res[i] = { id: x.id, r: Number(m.r) || 0, y: Number(m.y) || 0, p: String(m.p || ""), tid: Number(m.tid) || 0, g: String(m.g || ""), c: String(m.c || "") };
         };
         // 4 أعمال في وقت واحد: 20 عملاً جديداً تنتهي في ثوانٍ بدل أن تقترب من مهلة الدالة
         let next = 0;

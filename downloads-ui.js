@@ -13,6 +13,9 @@
     var api = window.electronAPI && window.electronAPI.downloads;
     var state = { items: [], dir: '', free: 0, playbackActive: false, currentId: null };
     var listeners = [];
+    // لغة المشغل: النصوص المركّبة (أرقام وأسماء) تُكتب هنا بالإنجليزية، والثابتة يترجمها player-lang.js
+    function isEn() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
+    function L(ar, en) { return isEn() ? en : ar; }
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
@@ -32,9 +35,10 @@
     function fmtEta(i) {
         if (!i.speed || !i.total) return '—';
         var s = Math.round((i.total - i.done) / i.speed);
-        if (s >= 3600) return Math.floor(s / 3600) + ' س ' + Math.floor((s % 3600) / 60) + ' د';
-        if (s >= 60) return Math.floor(s / 60) + ' د ' + (s % 60) + ' ث';
-        return s + ' ث';
+        var H = L(' س ', 'h '), M = L(' د', 'm'), S = L(' ث', 's');
+        if (s >= 3600) return Math.floor(s / 3600) + H + Math.floor((s % 3600) / 60) + M;
+        if (s >= 60) return Math.floor(s / 60) + M + ' ' + (s % 60) + S;
+        return s + S;
     }
     /** قيمة إنجليزية داخل نص عربي تبقى بترتيبها. */
     function ltr(s) { return '<bdi dir="ltr">' + esc(s) + '</bdi>'; }
@@ -98,13 +102,13 @@
         var colors = { done: '#22c55e', failed: '#f87171', paused: '#f59e0b', running: '#38bdf8' };
         var stats;
         if (done) {
-            stats = 'الحجم: ' + ltr(fmtBytes(i.total));
+            stats = L('الحجم: ', 'Size: ') + ltr(fmtBytes(i.total));
         } else {
-            stats = ltr(fmtBytes(i.done)) + ' من ' + (i.total > 0 ? ltr(fmtBytes(i.total)) : '…');
+            stats = ltr(fmtBytes(i.done)) + L(' من ', ' of ') + (i.total > 0 ? ltr(fmtBytes(i.total)) : '…');
             if (i.total > 0) stats += '  ' + ltr('(' + pct(i) + '%)');
             if (i.state === 'running') {
-                stats += '<span class="mdl-sep">·</span>السرعة: ' + ltr(fmtSpeed(i.speed)) +
-                    '<span class="mdl-sep">·</span>المتبقي: ' + esc(fmtEta(i));
+                stats += '<span class="mdl-sep">·</span>' + L('السرعة: ', 'Speed: ') + ltr(fmtSpeed(i.speed)) +
+                    '<span class="mdl-sep">·</span>' + L('المتبقي: ', 'Time left: ') + esc(fmtEta(i));
             }
         }
         var primary = done
@@ -148,10 +152,11 @@
 
     function confirmRemove(i) {
         var done = i.state === 'done';
-        var msg = done ? 'سيُحذف "' + i.title + '" من الجهاز.' : 'سيتوقف تنزيل "' + i.title + '" ويُحذف ما تم تنزيله منه.';
+        var msg = done ? L('سيُحذف "' + i.title + '" من الجهاز.', '"' + i.title + '" will be deleted from this device.')
+            : L('سيتوقف تنزيل "' + i.title + '" ويُحذف ما تم تنزيله منه.', 'The download of "' + i.title + '" will stop and the downloaded part will be deleted.');
         var go = function () { api.remove(i.id).then(apply); };
         if (typeof window.showConfirm === 'function') {
-            Promise.resolve(window.showConfirm(msg, { title: done ? 'حذف الملف' : 'إلغاء التنزيل', okText: done ? 'حذف' : 'إلغاء التنزيل', cancelText: 'تراجع' })).then(function (ok) { if (ok) go(); });
+            Promise.resolve(window.showConfirm(msg, { title: done ? L('حذف الملف', 'Delete file') : L('إلغاء التنزيل', 'Cancel download'), okText: done ? L('حذف', 'Delete') : L('إلغاء التنزيل', 'Cancel download'), cancelText: L('تراجع', 'Keep') })).then(function (ok) { if (ok) go(); });
         } else if (typeof window.mizoConfirm === 'function') {
             window.mizoConfirm(msg, go);
         } else {
@@ -218,12 +223,13 @@
         if (hadFocus) { var f = cardHost.querySelector('[data-act]'); if (f) f.focus(); }
         document.getElementById('mizoDlBoxTitle').textContent = i.state === 'done' ? 'تم التنزيل' : 'التنزيل';
         var fileName = String(i.file || '').split(/[\\/]/).pop();
-        document.getElementById('mizoDlBoxLoc').innerHTML = '<i class="fas fa-folder"></i> مكان الحفظ: ' +
-            ltr(fileName) + '<span class="mdl-sep">·</span>المساحة المتاحة: ' + ltr(fmtBytes(state.free));
+        document.getElementById('mizoDlBoxLoc').innerHTML = '<i class="fas fa-folder"></i> ' + L('مكان الحفظ: ', 'Saved as: ') +
+            ltr(fileName) + '<span class="mdl-sep">·</span>' + L('المساحة المتاحة: ', 'Free space: ') + ltr(fmtBytes(state.free));
         var waiting = state.items.filter(function (x) { return x.state === 'queued' && x.id !== i.id; }).length;
         document.getElementById('mizoDlBoxQueue').textContent = waiting > 0
-            ? 'في قائمة الانتظار بعده: ' + waiting + ' — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال'
-            : 'يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة';
+            ? L('في قائمة الانتظار بعده: ' + waiting + ' — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال',
+                'Waiting after it: ' + waiting + ' — one download at a time so the server does not block the connection')
+            : L('يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة', 'The download continues in the background even if you close this window');
     }
 
     // ------------------------------------------------------------------ صفحة التنزيلات
@@ -252,7 +258,7 @@
             document.getElementById('mizoDlChangeFolder').onclick = function () {
                 api.chooseFolder().then(function (snap) {
                     apply(snap);
-                    if (typeof showToast === 'function') showToast('التنزيلات الجديدة ستُحفظ في: ' + snap.dir, 'success');
+                    if (typeof showToast === 'function') showToast(L('التنزيلات الجديدة ستُحفظ في: ', 'New downloads will be saved in: ') + snap.dir, 'success');
                 });
             };
         }
@@ -299,8 +305,8 @@
         state.items.forEach(function (i) {
             if (i.state === 'done') { done++; used += i.total || 0; } else if (isActive(i)) active++;
         });
-        var sum = done + ' ملف جاهز للمشاهدة بدون إنترنت (' + ltr(fmtBytes(used)) + ')';
-        if (active) sum += '<span class="mdl-sep">·</span>' + active + ' قيد التنزيل أو الانتظار';
+        var sum = done + L(' ملف جاهز للمشاهدة بدون إنترنت (', (done === 1 ? ' file' : ' files') + ' ready to watch offline (') + ltr(fmtBytes(used)) + ')';
+        if (active) sum += '<span class="mdl-sep">·</span>' + active + L(' قيد التنزيل أو الانتظار', ' downloading or waiting');
         if (state.playbackActive && active) sum += '<span class="mdl-sep">·</span>متوقف أثناء المشاهدة';
         sum += '<br><i class="fas fa-folder"></i> ' + ltr(state.dir) + '<span class="mdl-sep">·</span>متاح ' + ltr(fmtBytes(state.free));
         document.getElementById('mizoDlSummary').innerHTML = sum;
@@ -414,14 +420,14 @@
         if (!season) return;
         var todo = season.reqs.filter(function (r) { return r.epId && !findFor(r.base); });
         if (!todo.length) {
-            if (typeof showToast === 'function') showToast('كل حلقات الموسم ' + season.num + ' منزّلة أو في قائمة التنزيل', 'info');
+            if (typeof showToast === 'function') showToast(L('كل حلقات الموسم ' + season.num + ' منزّلة أو في قائمة التنزيل', 'All episodes of season ' + season.num + ' are downloaded or in the queue'), 'info');
             return;
         }
         var chain = Promise.resolve();
         todo.forEach(function (r) { chain = chain.then(function () { return api.enqueue(r); }); });
         chain.then(function () { return api.list(); }).then(function (snap) {
             apply(snap);
-            if (typeof showToast === 'function') showToast('أُضيفت ' + todo.length + ' حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى', 'success');
+            if (typeof showToast === 'function') showToast(L('أُضيفت ' + todo.length + ' حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى', todo.length + (todo.length === 1 ? ' episode' : ' episodes') + ' added to downloads — they download one after another'), 'success');
             openBox(todo[0].id);
         });
     }
@@ -447,8 +453,8 @@
         var btn = document.getElementById('btnDownloadSeason');
         if (btn) {
             var total = season.reqs.length;
-            btn.innerHTML = '<i class="fas fa-download"></i> ' + (done === 0 ? 'تنزيل الموسم ' + esc(season.num)
-                : done === total ? 'الموسم منزّل بالكامل ✓' : 'تنزيل الموسم (' + done + '/' + total + ')');
+            btn.innerHTML = '<i class="fas fa-download"></i> ' + (done === 0 ? L('تنزيل الموسم ', 'Download season ') + esc(season.num)
+                : done === total ? L('الموسم منزّل بالكامل ✓', 'Season fully downloaded ✓') : L('تنزيل الموسم (', 'Download season (') + done + '/' + total + ')');
         }
     }
 

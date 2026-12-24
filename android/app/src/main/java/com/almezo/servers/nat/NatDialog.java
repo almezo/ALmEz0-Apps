@@ -27,12 +27,18 @@ public class NatDialog extends android.app.Dialog {
 
     /** صندوق الكتابة في أي نافذة يبقى فوق الكيبورد (KeyboardLift). */
     private KeyboardLift kbLift;
+    /** النوافذ المنبثقة لها نافذة مستقلة لا تمر بـBaseActivity: اللغة تُركَّب عليها هنا مرة واحدة. */
+    private boolean langInstalled;
 
     @Override
     protected void onStart() {
         super.onStart();
         Ui.setTopDialog(this, true);
         if (kbLift == null) kbLift = KeyboardLift.attach(this);
+        if (!langInstalled && getWindow() != null) {
+            langInstalled = true;
+            Lang.install(getWindow().getDecorView());
+        }
     }
 
     @Override

@@ -1,3 +1,8 @@
+// لغة المشغل: للنصوص المركّبة (أرقام وأسماء) أو التي لا تمر عبر الصفحة (إشعارات النظام).
+// النصوص الثابتة يترجمها player-lang.js وحده.
+function mzEn() { return !!(window.MizoLang && window.MizoLang.isEnglish && window.MizoLang.isEnglish()); }
+function mzL(ar, en) { return mzEn() ? en : ar; }
+
 function getProxyUrl(url) {
     return url; // إرجاع الرابط الأصلي مباشرة بدون توجيه عبر البروكسي
 }
@@ -3018,7 +3023,7 @@ function playStream(id, type, extension, name, icon) {
 
                         const alertHtml = `
                             <div class="custom-player-alert" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 99999; color: #fff; font-family: inherit; animation: fadeInAlert 0.25s ease;">
-                                <div style="background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; padding: 24px 28px; text-align: center; max-width: 410px; width: 92%; box-shadow: 0 15px 35px rgba(0,0,0,0.85); direction: rtl;">
+                                <div style="background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; padding: 24px 28px; text-align: center; max-width: 410px; width: 92%; box-shadow: 0 15px 35px rgba(0,0,0,0.85); direction: ${mzEn() ? 'ltr' : 'rtl'};">
                                     <div style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 14px;">
                                         <div style="font-size: 26px; color: #38bdf8;"><i class="fas fa-info-circle"></i></div>
                                         <h3 style="margin: 0; font-size: 19px; color: #fff; font-weight: 700;">معلومات الفيديو والبث</h3>
@@ -5265,6 +5270,7 @@ const countryDictionary = {
 };
 
 function translateGenreAndCountry(genreStr, countryStr) {
+    if (mzEn()) return { genre: String(genreStr || '').trim(), country: String(countryStr || '').trim() };
     let genres = [];
     if (genreStr) {
         genres = genreStr.split(/[,|\/]/).map(g => {
@@ -5352,7 +5358,7 @@ function mzShowArabicPlot(elId, rawPlot, emptyText) {
     if (src) src.remove();
     const plot = (rawPlot && String(rawPlot).trim() && String(rawPlot).trim().toLowerCase() !== 'null') ? String(rawPlot).trim() : '';
     if (!plot) { el.innerText = emptyText; return; }
-    if (!mzNeedsArabic(plot)) { el.innerText = plot; return; }
+    if (mzEn() || !mzNeedsArabic(plot)) { el.innerText = plot; return; }
     el.innerText = 'جاري تعريب القصة...';
     translateToArabic(plot).then(ar => {
         if (token !== mzPlotToken || mzPlotFromMeta === token) return;
@@ -5485,7 +5491,7 @@ async function showMovieDetails(movieId, name, cover, ext) {
             info.releasedate || info.release_date || info.releaseDate || info.year);
 
         // تحديث قسم الاقتراحات بدقة وفق تصنيف الفيلم ونوعه المستخرج من السيرفر
-        renderPopularShelf('vod', movieId, (data.movie_data && data.movie_data.category_id) || (currentVodItem ? currentVodItem.category_id : null), info.genre);
+        renderPopularShelf('vod', movieId, (data.movie_data && data.movie_data.category_id) || (currentVodItem ? currentVodItem.category_id : null), info.genre || '');
     } catch (e) {
         console.error(e);
     }
@@ -5545,7 +5551,7 @@ async function showSeriesDetails(seriesId, name, cover) {
         const info = data.info || {};
 
         // تحديث قسم الاقتراحات بدقة وفق تصنيف ونوع المسلسل المستخرج من السيرفر
-        renderPopularShelf('series', seriesId, info.category_id || (currentSeriesItem ? currentSeriesItem.category_id : null), info.genre);
+        renderPopularShelf('series', seriesId, info.category_id || (currentSeriesItem ? currentSeriesItem.category_id : null), info.genre || '');
 
         // 1. استخراج الباك دروب عالي الدقة للمسلسلات وترقية جودته
         let backdropUrl = null;
@@ -5801,16 +5807,23 @@ function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
     }
 
     section.style.display = 'flex';
+    mzDrawPopular(type, container, sortedCandidates.slice(0, 18));
+    // نوع العمل من TMDB (contentMeta): أعمال من نفس النوع أولاً، بعد ظهور القائمة الفورية (نفس Related.java)
+    if (genreText !== undefined) mzRankPopular(type, currentId, currentItem, genreText, catId, sortedCandidates, container);
+}
+
+/** يرسم بطاقات شريط الرائجة: التقييم أعلى الملصق وسنة الإصدار أسفله (ملاحظة المجرّبين 2026-12-24). */
+function mzDrawPopular(type, container, displayItems) {
+    const mType = type === 'vod' ? 'vod' : 'series';
     container.innerHTML = '';
-
-    // اختيار أول 18 عنصراً للعرض في الشريط
-    const displayItems = sortedCandidates.slice(0, 18);
-
+    container.scrollLeft = 0;
     displayItems.forEach(item => {
         const id = item.stream_id || item.series_id;
         const name = item.name || '';
         const cover = item.stream_icon || item.cover || 'photo/logo.ico';
-        const rating = item.rating || (item.rating_5based ? (Number(item.rating_5based) * 2).toFixed(1) : null);
+        const r = mzItemRating(item, mType);
+        const rating = r > 0 ? (r === Math.floor(r) ? String(r) : r.toFixed(1)) : null;
+        const year = mzItemYear(item, mType);
         const ext = item.container_extension || 'mp4';
 
         const card = document.createElement('div');
@@ -5819,6 +5832,7 @@ function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
             <div class="popular-card-poster-wrap">
                 <img src="${mzEsc(cover)}" class="popular-card-poster" loading="lazy" onerror="this.onerror=null;this.src='${OFFSCREEN_IMG_PLACEHOLDER}'" alt="${mzEsc(name)}">
                 ${rating ? `<div class="popular-card-badge"><i class="fas fa-star"></i> ${mzEsc(rating)}</div>` : ''}
+                ${year ? `<div class="popular-card-year">${year}</div>` : ''}
             </div>
             <div class="popular-card-title" title="${mzEsc(name)}">${mzEsc(name)}</div>
         `;
@@ -6470,7 +6484,8 @@ async function mzEnrichDetails(kind, id, name, info, plotElId, ratingElId) {
     const rawPlot = String(info.plot || info.description || '').trim();
     let r = Number(info.rating);
     if (!(r > 0)) { const r5 = Number(info.rating_5based); r = r5 > 0 ? (r5 <= 5 ? r5 * 2 : r5) : 0; }
-    const plotArabic = rawPlot && !mzNeedsArabic(rawPlot);
+    // بالإنجليزية القصة تبقى بلغتها (قصة TMDB المحفوظة عربية)، فنكمل التقييم فقط
+    const plotArabic = rawPlot && (mzEn() || !mzNeedsArabic(rawPlot));
     if (r > 0 && plotArabic) return;
     const token = mzPlotToken;
     const year = mzValidYear(info.releasedate || info.release_date || info.releaseDate || info.year) || mzNameYear(name);
@@ -6483,7 +6498,7 @@ async function mzEnrichDetails(kind, id, name, info, plotElId, ratingElId) {
         if (re) re.innerText = (m.r === Math.floor(m.r) ? String(m.r) : m.r.toFixed(1));
         used = true;
     }
-    if (!plotArabic && m.p) {
+    if (!plotArabic && m.p && !mzEn()) {
         const pe = document.getElementById(plotElId);
         if (pe) { pe.innerText = m.p; mzPlotFromMeta = token; used = true; }
     }
@@ -6498,6 +6513,110 @@ async function mzEnrichDetails(kind, id, name, info, plotElId, ratingElId) {
         }
     }
     mzMetaSave(type, id, m.r, m.y);
+}
+
+/*
+ * شريط «الرائجة»: أعمال من نفس نوع العمل المفتوح (أكشن، دراما…) ونفس بلده، بنفس قواعد nat/Related.java.
+ * القائمة الفورية (نفس القسم) تظهر أولاً، ثم يُجلب نوع العمل وبلده من TMDB (contentMeta) لأول 40 مرشحاً بطلبين
+ * لسيرفرنا، وتحل القائمة المطابقة محل الفورية إن لم يكن العميل يتصفح الشريط. الأنواع محفوظة لكل حساب.
+ */
+const MZ_GENRE_KEYS = {
+    action: ['action', 'اكشن', 'أكشن', 'حركة', 'حركه'], adventure: ['adventure', 'مغامر'],
+    animation: ['animation', 'animated', 'anime', 'cartoon', 'رسوم متحركة', 'رسوم متحركه', 'انمي', 'أنمي', 'كرتون', 'انيميشن'],
+    comedy: ['comedy', 'كوميد'], crime: ['crime', 'جريمة', 'جريمه', 'جرائم'], documentary: ['documentary', 'وثائقي'],
+    drama: ['drama', 'دراما'], family: ['family', 'عائلي', 'أسري', 'اسري'], fantasy: ['fantasy', 'فانتازيا'],
+    history: ['history', 'historical', 'تاريخ'], horror: ['horror', 'رعب'], music: ['music', 'musical', 'موسيق'],
+    mystery: ['mystery', 'غموض'], romance: ['romance', 'romantic', 'رومانس'],
+    scifi: ['sci fi', 'sci-fi', 'science fiction', 'scifi', 'خيال علمي'], thriller: ['thriller', 'suspense', 'إثارة', 'اثارة', 'اثاره', 'تشويق'],
+    war: ['war', 'حرب'], western: ['western', 'غرب أمريكي', 'غرب امريكي'], biography: ['biography', 'سيرة ذاتية', 'سيره ذاتيه'],
+    sport: ['sport', 'sports', 'رياض'], kids: ['kids', 'children', 'أطفال', 'اطفال']
+};
+function mzGenreSet(raw) {
+    const out = new Set();
+    const n = ' ' + String(raw || '').toLowerCase().replace(/[,|/&،;()]/g, ' ').replace(/\s+/g, ' ') + ' ';
+    if (!n.trim() || n.trim() === 'null') return out;
+    for (const [key, kws] of Object.entries(MZ_GENRE_KEYS)) {
+        // الكلمات الإنجليزية ككلمة كاملة (war لا تطابق award)
+        if (kws.some(kw => /^[a-z]/.test(kw) ? n.includes(' ' + kw + ' ') : n.includes(kw))) out.add(key);
+    }
+    return out;
+}
+function mzCountryKey(raw) {
+    const n = String(raw || '').split(/[,|/،]/)[0].trim().toLowerCase();
+    if (!n || n === 'null') return '';
+    if (n === 'us' || n === 'usa' || n.startsWith('united states') || n.includes('america') || n.includes('أمريك') || n.includes('امريك')) return 'us';
+    if (n === 'uk' || n === 'gb' || n.includes('united kingdom') || n.includes('britain') || n.includes('england') || n.includes('بريطاني')) return 'uk';
+    return n;
+}
+function mzGenreKey(type) { return mizoAccKey('sp_genre_' + (type === 'series' ? 'series' : 'vod')); }
+function mzGenreMap(type) {
+    const key = mzGenreKey(type);
+    if (!mzMetaMem[key]) {
+        try { mzMetaMem[key] = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { mzMetaMem[key] = {}; }
+    }
+    return mzMetaMem[key];
+}
+function mzGenreSaveAll(type) {
+    const key = mzGenreKey(type), map = mzGenreMap(type);
+    const ids = Object.keys(map);
+    if (ids.length > MZ_META_MAX) ids.slice(0, ids.length - MZ_META_MAX).forEach(k => delete map[k]);
+    try { localStorage.setItem(key, JSON.stringify(map)); } catch (e) { }
+}
+let mzRankToken = 0;
+async function mzRankPopular(type, currentId, currentItem, genreText, catId, candidates, container) {
+    const token = ++mzRankToken;
+    const mType = type === 'vod' ? 'vod' : 'series';
+    const gmap = mzGenreMap(mType);
+    const cid = String(currentId);
+    let want = mzGenreSet(genreText);
+    let wantCountry = '';
+    const curKnown = gmap[cid];
+    if (!want.size && curKnown) want = mzGenreSet(curKnown.split('|')[0]);
+    if (curKnown) wantCountry = mzCountryKey(curKnown.split('|')[1]);
+    // TMDB: العمل المفتوح (إن لزم) وأول 40 مرشحاً لا نعرف نوعهم
+    const ask = [];
+    const tvT = type === 'vod' ? 'movie' : 'tv';
+    if ((!want.size || !wantCountry) && !curKnown && currentItem) ask.push({ id: cid, t: tvT, n: currentItem.name || '', y: mzItemYear(currentItem, mType) });
+    for (const it of candidates) {
+        if (ask.length >= 41) break;
+        const id = String(it.stream_id || it.series_id || '');
+        if (id && !gmap[id]) ask.push({ id, t: tvT, tid: it.tmdb || it.tmdb_id || '', n: it.name || '', y: mzItemYear(it, mType) });
+    }
+    for (let i = 0; i < ask.length; i += 20) {
+        const meta = await mzContentMeta(ask.slice(i, i + 20));
+        if (!meta) break;
+        Object.keys(meta).forEach(id => {
+            const m = meta[id];
+            if (m.r > 0 || m.y > 0) mzMetaSave(mType, id, m.r, m.y);
+            if (m.g) gmap[id] = m.g + '|' + (m.c || '');
+        });
+    }
+    if (ask.length) mzGenreSaveAll(mType);
+    if (token !== mzRankToken) return; // العميل فتح عملاً آخر
+    const cur = gmap[cid];
+    if (!want.size && cur) want = mzGenreSet(cur.split('|')[0]);
+    if (!wantCountry && cur) wantCountry = mzCountryKey(cur.split('|')[1]);
+    if (!want.size) return; // نوع العمل غير معروف: تبقى قائمة نفس القسم
+    const scored = [];
+    for (const it of candidates) {
+        const id = String(it.stream_id || it.series_id || '');
+        const g = gmap[id];
+        if (!g) continue;
+        const parts = g.split('|');
+        let overlap = 0;
+        mzGenreSet(parts[0]).forEach(x => { if (want.has(x)) overlap++; });
+        if (!overlap) continue;
+        const cc = mzCountryKey(parts[1]);
+        if (wantCountry && cc && cc !== wantCountry) continue;
+        const r = mzItemRating(it, mType);
+        scored.push({ it, s: overlap * 10 + (overlap === want.size ? 6 : 0) + (wantCountry && cc === wantCountry ? 4 : 0)
+            + (catId && String(it.category_id) === String(catId) ? 3 : 0) + Math.min(10, r) * 0.3 });
+    }
+    if (!scored.length) return;
+    scored.sort((a, b) => b.s - a.s);
+    // لا نبدّل البطاقات تحت يد العميل: لو يتصفح الشريط تبقى القائمة الحالية
+    if (container.scrollLeft !== 0 || container.matches(':hover') || container.contains(document.activeElement)) return;
+    mzDrawPopular(type, container, scored.slice(0, 18).map(x => x.it));
 }
 
 /** البطاقات: أول 20 عملاً بلا تقييم أو بلا سنة في القسم المعروض (مرة لكل عمل في الجلسة). */
@@ -7785,10 +7904,14 @@ window.MizoSubs = (function () {
     var DAY = 24 * 60 * 60 * 1000;
     var SEEN_KEY = 'almezo_sub_alerts';
     var STAGES = [
-        { key: 'd7', days: 7, title: 'اشتراكك ينتهي بعد أسبوع ⏳', body: function (s) { return 'اشتراك ' + s + ' ينتهي بعد 7 أيام. جدّد الآن حتى لا تنقطع المشاهدة.'; } },
-        { key: 'd3', days: 3, title: 'اشتراكك ينتهي بعد 3 أيام ⏳', body: function (s) { return 'اشتراك ' + s + ' ينتهي بعد 3 أيام. تواصل معنا للتجديد.'; } },
-        { key: 'd1', days: 1, title: 'اشتراكك ينتهي غداً ⚠️', body: function (s) { return 'اشتراك ' + s + ' ينتهي غداً. جدّده اليوم لتستمر المشاهدة بلا انقطاع.'; } },
-        { key: 'd0', days: 0, title: 'انتهى اشتراكك ❌', body: function (s) { return 'انتهى اشتراك ' + s + '. تواصل معنا للتجديد واستعادة القنوات والأفلام.'; } }
+        { key: 'd7', days: 7, title: 'اشتراكك ينتهي بعد أسبوع ⏳', body: function (s) { return 'اشتراك ' + s + ' ينتهي بعد 7 أيام. جدّد الآن حتى لا تنقطع المشاهدة.'; },
+            enTitle: 'Your subscription ends in a week ⏳', enBody: function (s) { return 'Your ' + s + ' subscription ends in 7 days. Renew now so your viewing is not interrupted.'; } },
+        { key: 'd3', days: 3, title: 'اشتراكك ينتهي بعد 3 أيام ⏳', body: function (s) { return 'اشتراك ' + s + ' ينتهي بعد 3 أيام. تواصل معنا للتجديد.'; },
+            enTitle: 'Your subscription ends in 3 days ⏳', enBody: function (s) { return 'Your ' + s + ' subscription ends in 3 days. Contact us to renew.'; } },
+        { key: 'd1', days: 1, title: 'اشتراكك ينتهي غداً ⚠️', body: function (s) { return 'اشتراك ' + s + ' ينتهي غداً. جدّده اليوم لتستمر المشاهدة بلا انقطاع.'; },
+            enTitle: 'Your subscription ends tomorrow ⚠️', enBody: function (s) { return 'Your ' + s + ' subscription ends tomorrow. Renew it today to keep watching without interruption.'; } },
+        { key: 'd0', days: 0, title: 'انتهى اشتراكك ❌', body: function (s) { return 'انتهى اشتراك ' + s + '. تواصل معنا للتجديد واستعادة القنوات والأفلام.'; },
+            enTitle: 'Your subscription has ended ❌', enBody: function (s) { return 'Your ' + s + ' subscription has ended. Contact us to renew and get your channels and movies back.'; } }
     ];
 
     function db() {
@@ -7904,7 +8027,7 @@ window.MizoSubs = (function () {
                 markStage(key);
                 var name = acc.serverName || 'الميزو';
                 // تنبيه واحد في المرة حتى لا تتراكم على الشاشة
-                if (shown === 0) notify(stage.title, stage.body(name));
+                if (shown === 0) notify(mzEn() ? stage.enTitle : stage.title, mzEn() ? stage.enBody(name) : stage.body(name));
                 shown++;
             });
         } catch (e) { }
@@ -7936,6 +8059,10 @@ window.MizoSubs = (function () {
 /** مدة طويلة بالعربي: «دقيقة»، «دقيقتين»، «5 دقائق»، «25 دقيقة»، «ساعة و10 دقيقة». */
 function mzArMinutes(sec) {
     const m = Math.max(1, Math.round(sec / 60));
+    if (mzEn()) {
+        if (m >= 60) { const h = Math.floor(m / 60), mm = m % 60; return h + ' h' + (mm < 5 ? '' : ' ' + mm + ' min'); }
+        return m + ' min';
+    }
     if (m === 1) return 'دقيقة';
     if (m === 2) return 'دقيقتين';
     if (m <= 10) return m + ' دقائق';
@@ -7949,6 +8076,12 @@ function mzArMinutes(sec) {
 /** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق». */
 function mzArDuration(sec) {
     sec = Math.max(1, Math.floor(sec));
+    if (mzEn()) {
+        if (sec < 60) return (sec < 10 ? sec : Math.floor((sec + 4) / 5) * 5) + ' s';
+        let em = Math.floor(sec / 60), es = Math.floor((sec % 60 + 5) / 10) * 10;
+        if (es >= 60) { em++; es = 0; }
+        return em + ' min' + (es ? ' ' + es + ' s' : '');
+    }
     if (sec < 60) return (sec < 10 ? sec : Math.floor((sec + 4) / 5) * 5) + ' ثانية';
     let m = Math.floor(sec / 60), s = Math.floor((sec % 60 + 5) / 10) * 10;
     if (s >= 60) { m++; s = 0; }
@@ -8312,6 +8445,19 @@ window.MizoConnHealth = (function () {
         const what = st.live ? 'القناة' : (info && info.type === 'series' ? 'الحلقة' : 'الفيلم');
         const got = shownMbps(), need = neededNow();
         let t = 'ℹ️  ';
+        if (mzEn()) {
+            const w = st.live ? 'the channel' : (info && info.type === 'series' ? 'the episode' : 'the movie');
+            t += got > 0 ? num(got) + ' Mbps = ' + (st.live ? 'the speed the channel arrives at now' : 'the speed ' + w + ' arrives from the server now')
+                : 'The number appears a few seconds after playback starts';
+            if (need > 0) t += ', and ' + w + ' needs about ' + num(need) + ' Mbps';
+            t += '.\n• Excellent: your internet is comfortably faster than ' + w + ' needs.'
+                + '\n• Fair: enough, but with a small margin.'
+                + '\n• Unstable: the speed goes up and down, so it may pause for moments.'
+                + '\n• Weak: your internet is slower than ' + w + ' needs — turn on weak internet mode from the 📶 button.';
+            t += st.live
+                ? '\nOn live TV the server sends only what the channel needs, so the number does not reach the speed test result on the home screen (that measures your maximum speed).'
+                : '\nThe speed test on the home screen measures your maximum speed to a nearby server, so its number is usually higher.';
+        } else {
         if (got > 0) t += num(got) + ' ميجا = ' + (st.live ? 'السرعة التي تصل بها القناة الآن' : 'سرعة وصول ' + what + ' من السيرفر الآن');
         else t += 'يظهر الرقم بعد ثوانٍ من بدء التشغيل';
         if (need > 0) t += '، و' + what + (st.live ? ' تحتاج' : ' يحتاج') + ' حوالي ' + num(need) + ' ميجا';
@@ -8322,8 +8468,9 @@ window.MizoConnHealth = (function () {
         t += st.live
             ? '\nفي البث المباشر يرسل السيرفر ما تحتاجه القناة فقط، لذا لا يبلغ الرقم نتيجة قياس السرعة في الرئيسية (فذلك يقيس أقصى سرعة لاتصالك).'
             : '\nقياس السرعة في الرئيسية يقيس أقصى سرعة لاتصالك مع سيرفر قريب، لذا يكون رقمه عادةً أعلى.';
+        }
         d.textContent = t;
-        d.style.cssText = 'white-space:pre-line;position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:31;direction:rtl;'
+        d.style.cssText = 'white-space:pre-line;position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:31;direction:' + (mzEn() ? 'ltr' : 'rtl') + ';'
             + 'max-width:min(92%,760px);background:rgba(15,23,42,.94);color:#f1f5f9;border:1.5px solid rgba(255,255,255,.35);'
             + 'border-radius:18px;padding:10px 18px;font:inherit;font-size:15px;font-weight:700;line-height:1.7;'
             + 'box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer;text-align:start;';
@@ -8363,7 +8510,7 @@ window.MizoConnHealth = (function () {
         const mb = shownMbps();
         const col = opening ? '#94a3b8' : COLORS[k];
         const lab = opening ? 'جاري قياس السرعة…' : LABELS[k];
-        const sp = !opening && measured && k !== 4 && mb > 0 ? `<bdi>${num(mb)}</bdi> ميجا · ` : '';
+        const sp = !opening && measured && k !== 4 && mb > 0 ? `<bdi>${num(mb)}</bdi> ${mzL('ميجا', 'Mbps')} · ` : '';
         const html = `<i style="color:${col}; font-size: 13px; text-shadow: 0 0 6px ${col};">●</i> ${sp}${lab}`;
         if (html !== st.html) { el.innerHTML = html; st.html = html; }
         if (!el.onclick) {
@@ -8593,6 +8740,17 @@ window.MizoWatchMode = (function () {
      * (5 دقائق للأفلام، 3 للمباشر)، والعرض يبطأ شوية (0.92) يطوّل الاحتياطي. النت يتحسب أقل بـ 7% (هامش).
      */
     const PLAN = { playVod: 30 * 60, playLive: 20 * 60, waitVod: 300, waitLive: 180, safety: 0.93 };
+    /*
+     * انتظار متدرج (ملاحظة المجرّبين 2026-12-24: «يعطّل هلبا من البداية»): الوقفة الأولى قصيرة، الثانية أطول،
+     * ومن الثالثة الحساب الكامل أعلاه. يرجع للأولى لما النت يكفي دقيقتين متواصلتين أو يتبدل المحتوى.
+     * نفس PLAN_STEPS في PlayerActivity.java حرفياً.
+     */
+    const PLAN_STEPS = [
+        { playVod: 3 * 60, playLive: 2 * 60, waitVod: 60, waitLive: 45 },
+        { playVod: 8 * 60, playLive: 6 * 60, waitVod: 150, waitLive: 90 },
+        PLAN
+    ];
+    const PLAN_STEP_RESET_MS = 120000;
     // حد مخزن كروميوم للفيديو (MSE) في البث المتواصل: منه سقف الاحتياطي بالثواني
     const TS_MEM_QUOTA = 150 * 1024 * 1024;
     let suggestCount = 0, suggestAt = 0, slowHintAt = 0, lowNetDownloadHintAt = 0;
@@ -8720,7 +8878,7 @@ window.MizoWatchMode = (function () {
         else if (reopening && live) toast(on ? '📶 جاري تحويل القناة لوضع الإنترنت الضعيف...' : 'جاري الرجوع للوضع العادي...');
     }
 
-    function newPlan() { return { ratio: -1, target: 0, wait: 0, play: 0, ahead: 0, remain: -1, frozen: false }; }
+    function newPlan() { return { ratio: -1, target: 0, wait: 0, play: 0, ahead: 0, remain: -1, frozen: false, step: 0, okSince: 0 }; }
 
     /*
      * الفيلم/الحلقة لازم يتحول للتنزيل المسبق أو يرجع منه: نسكّروا الاتصال الحالي ونستنوا شوية (اللوحة
@@ -8871,8 +9029,14 @@ window.MizoWatchMode = (function () {
             const rp = mzPct5(pl.ratio);
             const h = health();
             const stalls = h ? h.stallsWithin(Math.max(1, Date.now() - weakSince)) : 0;
-            const l1 = '⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو ' + mzArDuration(Math.ceil(pl.wait)) + ' · \u2066' + pct + '%\u2069';
-            const l2 = (stalls >= 2
+            const l1 = mzL('⏳ نجمع مخزونًا احتياطيًا · يتبقى نحو ', '⏳ Building a buffer · about ') + mzArDuration(Math.ceil(pl.wait)) + mzL('', ' left') + ' · \u2066' + pct + '%\u2069';
+            const enW = st.live ? 'the channel' : (what === 'الحلقة' ? 'the episode' : 'the movie');
+            const l2 = mzEn() ? ((stalls >= 2
+                ? 'The previous buffer ran out because your internet is slower than ' + enW + ' needs (it gets \u2066' + rp + '%\u2069 of it)'
+                : 'Your internet gives about \u2066' + rp + '%\u2069 of what ' + enW + ' needs')
+                + (pl.remain >= 0 && pl.play * SLOW_SPEED >= pl.remain - 5
+                    ? ' — after that it plays to the end of ' + enW + ' without stopping'
+                    : ' — after that you can watch about ' + mzArMinutes(pl.play) + ' without stopping')) : (stalls >= 2
                 ? 'نفد المخزون الاحتياطي السابق لأن الإنترنت أبطأ مما يحتاجه ' + what + ' (يصل \u2066' + rp + '%\u2069 مما ' + (st.live ? 'تحتاجه' : 'يحتاجه') + ')'
                 : 'يوفّر الإنترنت نحو \u2066' + rp + '%\u2069 مما ' + (st.live ? 'تحتاجه ' : 'يحتاجه ') + what)
                 + (pl.remain >= 0 && pl.play * SLOW_SPEED >= pl.remain - 5
@@ -8890,13 +9054,35 @@ window.MizoWatchMode = (function () {
         if (!n) {
             n = document.createElement('div');
             n.className = 'mz-hold-note';
-            n.style.cssText = 'position:absolute;top:calc(50% + 56px);left:50%;transform:translateX(-50%);z-index:30;direction:rtl;'
+            n.style.cssText = 'position:absolute;top:calc(50% + 56px);left:50%;transform:translateX(-50%);z-index:30;direction:' + (mzEn() ? 'ltr' : 'rtl') + ';'
                 + 'background:rgba(0,0,0,.72);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:18px;'
                 + 'padding:8px 20px;font:inherit;font-size:15px;font-weight:800;line-height:1.7;text-align:center;'
                 + 'white-space:pre-line;max-width:min(92%,760px);width:max-content;pointer-events:none;';
+            const t = document.createElement('div');
+            t.className = 'mz-hold-text';
+            // «شغّل الآن»: العميل اللي ما يبيش يستنى يكمل باللي تجمّع (الوقفة الجاية تنحسب من جديد)
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'mz-hold-now';
+            b.textContent = '▶ شغّل الآن';
+            b.style.cssText = 'pointer-events:auto;margin-top:6px;padding:5px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.45);'
+                + 'background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:14px;font-weight:800;cursor:pointer;';
+            b.addEventListener('click', (e) => { e.stopPropagation(); playNow(); });
+            n.append(t, b);
             host.appendChild(n);
         }
-        if (n.textContent !== text) n.textContent = text;
+        const t = n.querySelector('.mz-hold-text');
+        if (t && t.textContent !== text) t.textContent = text;
+        const b = n.querySelector('.mz-hold-now');
+        // الزر في الانتظار المحسوب بس (الاحتياطي الصغير العادي ينتهي في ثوانٍ)
+        const showBtn = !!(st && st.holding && st.holding.resume && st.plan && st.plan.target > 0);
+        if (b) b.style.display = showBtn ? '' : 'none';
+    }
+
+    function playNow() {
+        if (!st || !st.holding) return;
+        console.log('[WatchMode] play now (customer skipped the wait)');
+        release();
     }
 
     function hideNote() {
@@ -8946,6 +9132,11 @@ window.MizoWatchMode = (function () {
         if (rawR >= 0) pl.ratio = pl.ratio < 0 ? rawR : pl.ratio * 0.9 + rawR * 0.1;
         pl.ahead = aheadS;
         const r = pl.ratio;
+        if (r >= 1.02) {
+            // النت يكفي دقيقتين متواصلتين: الوقفة الجاية (لو صارت) ترجع قصيرة
+            if (!pl.okSince) pl.okSince = Date.now();
+            else if (Date.now() - pl.okSince > PLAN_STEP_RESET_MS) pl.step = 0;
+        } else if (r >= 0) pl.okSince = 0;
         if (r < 0 || r >= 1.02) { pl.target = 0; pl.frozen = false; return; }
         const sp = SLOW_SPEED;
         const d = Math.max(0.02, sp - r * PLAN.safety);
@@ -8959,15 +9150,17 @@ window.MizoWatchMode = (function () {
         }
         const freezeNow = stalled && !pl.frozen;
         pl.frozen = stalled;
-        const playS = st.live ? PLAN.playLive : PLAN.playVod;
-        const waitS = st.live ? PLAN.waitLive : PLAN.waitVod;
+        const stepP = PLAN_STEPS[Math.min(pl.step || 0, PLAN_STEPS.length - 1)];
+        const playS = st.live ? stepP.playLive : stepP.playVod;
+        const waitS = st.live ? stepP.waitLive : stepP.waitVod;
         let target = Math.min(playS * d, Math.min(aheadS + waitS * Math.max(0.05, r), capS));
         if (remainS >= 0) target = Math.min(target, remainS * d / sp + 3);
         target = Math.max(10, Math.min(target, capS));
         pl.target = target;
         pl.play = target / d;
         pl.wait = Math.max(0, (target - aheadS) / Math.max(0.05, r));
-        if (freezeNow) console.log('[WatchMode] plan r=' + r.toFixed(2) + ' ahead=' + Math.round(aheadS) + 's target=' + Math.round(target) + 's wait=' + Math.round(pl.wait) + 's play=' + Math.round(pl.play) + 's');
+        if (freezeNow) pl.step = Math.min((pl.step || 0) + 1, PLAN_STEPS.length - 1);
+        if (freezeNow) console.log('[WatchMode] plan step=' + pl.step + ' r=' + r.toFixed(2) + ' ahead=' + Math.round(aheadS) + 's target=' + Math.round(target) + 's wait=' + Math.round(pl.wait) + 's play=' + Math.round(pl.play) + 's');
     }
 
     function manage() {
@@ -9091,7 +9284,8 @@ window.MizoWatchMode = (function () {
                 lighterSwitchAt = now;
                 console.log('[WatchMode] lighter copy ' + fromTitle + ' -> ' + it.name + ' r=' + r.toFixed(2));
                 pendingChip = {
-                    text: '📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (' + it.name + ') لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية',
+                    text: mzL('📉  اتصالك لا يكفي لجودة هذه القناة، فحوّلناك إلى نسخة أخف منها (' + it.name + ') لتعمل دون تقطيع. اضغط هنا إن أردت العودة إلى الأصلية',
+                        '📉  Your connection is not enough for this channel\'s quality, so we switched you to a lighter copy (' + it.name + ') so it plays without cuts. Press here to go back to the original'),
                     onClick: () => {
                         lighterRefused.add(mzChannelBase(fromTitle));
                         const qq = window.mizoQueue;
@@ -9108,7 +9302,8 @@ window.MizoWatchMode = (function () {
             }
             if (slowHintAt && now - slowHintAt < 10 * 60000) return;
             slowHintAt = now;
-            chip('📶  سرعة اتصالك نحو \u2066' + mzPct5(r) + '%\u2069 فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة',
+            chip(mzL('📶  سرعة اتصالك نحو \u2066' + mzPct5(r) + '%\u2069 فقط مما تحتاجه هذه القناة. يجمع المشغل مخزونًا ويبطئ قليلًا ليقلل التوقفات، وأفضل حل أن تختار نسخة أقل جودة منها (SD) إن وُجدت في القائمة',
+                '📶  Your connection is only about \u2066' + mzPct5(r) + '%\u2069 of what this channel needs. The player builds a buffer and slows down a little to reduce stops; the best fix is to choose a lower-quality copy (SD) if the list has one'),
                 'linear-gradient(135deg,rgba(245,158,11,.95),rgba(180,83,9,.95))', 20000, null);
         } else if (raActive() && st.plan && st.plan.ratio >= 0 && st.plan.ratio < 0.5
             && (!lowNetDownloadHintAt || now - lowNetDownloadHintAt > 30 * 60000)) {
@@ -9116,7 +9311,8 @@ window.MizoWatchMode = (function () {
             lowNetDownloadHintAt = now;
             const info = typeof currentStreamInfo !== 'undefined' ? currentStreamInfo : null;
             const what = info && info.type === 'series' ? 'الحلقة' : 'الفيلم';
-            chip('📶  سرعة اتصالك نحو \u2066' + mzPct5(st.plan.ratio) + '%\u2069 فقط مما يحتاجه ' + what + '، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله',
+            chip(mzL('📶  سرعة اتصالك نحو \u2066' + mzPct5(st.plan.ratio) + '%\u2069 فقط مما يحتاجه ' + what + '، لذا سيتوقف كل فترة ليجمع مخزونًا. الأفضل أن تنزّله من زر التنزيل وتشاهده بعد اكتمال تنزيله',
+                '📶  Your connection is only about \u2066' + mzPct5(st.plan.ratio) + '%\u2069 of what ' + (what === 'الحلقة' ? 'the episode' : 'the movie') + ' needs, so it will stop now and then to build a buffer. Better: download it with the download button and watch it when the download finishes'),
                 'linear-gradient(135deg,rgba(245,158,11,.95),rgba(180,83,9,.95))', 20000, null);
         }
     }
@@ -10029,7 +10225,10 @@ function mzOnEpisodeEnded() {
 // =========================================================
 const MZ_SLEEP_STEPS = [0, 30, 60, 90, 120];
 let mzSleepAt = 0, mzSleepMin = 0, mzSleepTick = null;
-function mzSleepLabel(m) { return m === 0 ? 'إيقاف' : (m === 60 ? 'ساعة' : m === 120 ? 'ساعتان' : m === 90 ? 'ساعة ونصف' : m + ' دقيقة'); }
+function mzSleepLabel(m) {
+    if (mzEn()) return m === 0 ? 'Off' : (m === 60 ? '1 hour' : m === 120 ? '2 hours' : m === 90 ? '1.5 hours' : m + ' minutes');
+    return m === 0 ? 'إيقاف' : (m === 60 ? 'ساعة' : m === 120 ? 'ساعتان' : m === 90 ? 'ساعة ونصف' : m + ' دقيقة');
+}
 function mzInstallSleepButton() {
     const bar = document.querySelector('.video-js .vjs-control-bar');
     if (!bar || bar.querySelector('.mz-sleep-btn')) { mzPaintSleepButton(); return; }

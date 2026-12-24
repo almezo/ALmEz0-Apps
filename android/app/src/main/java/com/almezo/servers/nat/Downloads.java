@@ -191,8 +191,11 @@ public final class Downloads {
         notifyChanged(true);
     }
 
+    /** نص بلغة المشغل الحالية (للنصوص التي تتحدّث كل ثانية، فلا تومض بالعربي قبل الترجمة). */
+    static String tr(String ar, String en) { return Lang.englishNow() ? en : ar; }
+
     public static String storageLabel(int index) {
-        return index == 0 ? "ذاكرة الجهاز" : "بطاقة الذاكرة الخارجية (SD)";
+        return index == 0 ? tr("ذاكرة الجهاز", "Device storage") : tr("بطاقة الذاكرة الخارجية (SD)", "External memory card (SD)");
     }
 
     public static long freeBytes(File dir) {
@@ -750,6 +753,11 @@ public final class Downloads {
     public static String formatEta(Item i) {
         if (i.speed <= 0 || i.total <= 0) return "—";
         long sec = (i.total - i.done) / i.speed;
+        if (Lang.englishNow()) {
+            if (sec >= 3600) return String.format(Locale.US, "%dh %dm", sec / 3600, (sec % 3600) / 60);
+            if (sec >= 60) return String.format(Locale.US, "%dm %ds", sec / 60, sec % 60);
+            return sec + "s";
+        }
         if (sec >= 3600) return String.format(Locale.US, "%d س %d د", sec / 3600, (sec % 3600) / 60);
         if (sec >= 60) return String.format(Locale.US, "%d د %d ث", sec / 60, sec % 60);
         return sec + " ث";

@@ -230,6 +230,15 @@ window.mzBonusMonths = function (plan) {
     return end && Date.now() >= end ? 0 : n;
 };
 
+/** عدد أشهر المدة («12 شهر» → 12، «شهر واحد» → 1، «شهران» → 2)، أو 0 إن لم تكن بالأشهر (مثل «مدى الحياة»). */
+window.mzDurMonths = function (duration) {
+    var t = typeof window.mzDur === 'function' ? window.mzDur(duration) : String(duration || '').trim();
+    var m = t.match(/^(\d{1,2})(?!\d)/);
+    if (m) return Number(m[1]);
+    if (/^شهر(?: واحد)?$/.test(t)) return 1;
+    return /^شهر[اي]ن$/.test(t) ? 2 : 0;
+};
+
 /** مفتاح المدة: '1m' / '3m' / '6m' / '12m' / 'life' أو ''. */
 function _durationKey(duration) {
     const d = String(duration || '').trim();

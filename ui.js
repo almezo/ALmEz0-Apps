@@ -5875,12 +5875,18 @@ function renderDetails(categoryKey) {
         // المدة بالأشهر دائماً (mzDur)، وعرض «أشهر إضافية» شغال: سطر الهدية تحت المدة
         var shownDur = typeof window.mzDur === 'function' ? window.mzDur(plan.duration) : plan.duration;
         var bonus = typeof window.mzBonusMonths === 'function' ? window.mzBonusMonths(rawPlan) : 0;
-        var bonusHtml = bonus ? `<p class="plan-bonus">🎁 + ${escEdit(window.mzMonthsText(bonus))} مجانًا</p>` : '';
+        // ملاحظة المجرّبين 2026-12-24: «12 شهر + شهران مجانًا» في سطر واحد، وتحته المجموع (14 شهرًا)
+        var bonusHtml = '';
+        if (bonus) {
+            var baseMonths = typeof window.mzDurMonths === 'function' ? window.mzDurMonths(plan.duration) : 0;
+            shownDur += ' + ' + window.mzMonthsText(bonus) + ' مجانًا';
+            if (baseMonths) bonusHtml = `<p class="plan-total">المجموع: ${escEdit(window.mzMonthsText(baseMonths + bonus))}</p>`;
+        }
 
         plansHtml += `
         <div class="product-card plan-card" style="position: relative;">
             ${badgeHtml}
-            <h3 class="plan-duration">${escEdit(shownDur)}</h3>${bonusHtml}
+            <h3 class="plan-duration${bonus ? ' plan-duration-bonus' : ''}">${escEdit(shownDur)}</h3>${bonusHtml}
             <p class="plan-price">${escEdit(plan.price)}</p>
             <input type="hidden" value="${escEdit(plan.duration + ' - ' + plan.price)}">
             <button class="buy-btn" data-product="${escEdit(item.name)}" data-pid="${escEdit(item.id)}" data-dur="${escEdit(plan.duration)}" onclick="openModal(this.dataset.product, this, '${categoryKey}')">

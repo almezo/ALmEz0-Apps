@@ -24,6 +24,8 @@ public class MainActivity extends BridgeActivity {
      * الرجوع من الصفحة الرئيسية للموقع يعيد العميل للمشغل (app-bridge.js)، لا يغلق البرنامج.
      */
     public static final String EXTRA_OPEN_SITE = "almezo_open_site";
+    /** صفحة منتج بعد دخول الموقع (مساعد الميزو). مسموح بصفحات المنتجات فقط (index.html يتحقق مرة ثانية) */
+    public static final String EXTRA_SITE_PAGE = "almezo_site_page";
 
     /** BridgeActivity تناديها أيضاً أثناء الإنشاء بنية التشغيل نفسها، فتغطي الحالتين. */
     @Override
@@ -35,6 +37,9 @@ public class MainActivity extends BridgeActivity {
     private void openSiteIfAsked(Intent in) {
         if (in == null || !in.getBooleanExtra(EXTRA_OPEN_SITE, false)) return;
         in.removeExtra(EXTRA_OPEN_SITE);
+        String page = in.getStringExtra(EXTRA_SITE_PAGE);
+        in.removeExtra(EXTRA_SITE_PAGE);
+        String go = page != null && com.almezo.servers.nat.AiBrain.PRODUCT_PAGE.matcher(page).matches() ? "&go=" + android.net.Uri.encode(page) : "";
         try {
             Intent intro = new Intent(this, com.almezo.servers.nat.HomeIntroActivity.class);
             intro.putExtra(com.almezo.servers.nat.IntroActivity.EXTRA_MODE, com.almezo.servers.nat.IntroActivity.MODE_HOME);
@@ -43,7 +48,7 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) { }
         try {
             if (bridge != null && bridge.getWebView() != null) {
-                bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/index.html?site=1");
+                bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/index.html?site=1" + go);
             }
         } catch (Throwable t) {
             android.util.Log.w("MainActivity", "open site failed", t);

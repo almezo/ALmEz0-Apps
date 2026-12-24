@@ -159,16 +159,35 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
 
     /** أفلام رائجة من نفس تصنيف الفيلم وبلده/لغته (انظر Related). */
     private void loadRecommendations(String genre, String country) {
-        Xtream.IO.execute(() -> {
-            final List<Models.Item> found = Related.similar(this, api, account.id, Models.VOD, id, genre, country, 15);
-            ui.post(() -> {
-                if (isFinishing()) return;
-                popularItems.clear();
-                popularItems.addAll(found);
-                if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
-                ((TextView) findViewById(R.id.det_popular_subtitle)).setText("الأفلام الأكثر مشاهدة واختياراً");
-                findViewById(R.id.det_popular_section).setVisibility(found.isEmpty() ? View.GONE : View.VISIBLE);
-            });
+        // خيط خاص (Related.RECS): لا يشغل خيوط Xtream.IO اللي تحمّل الصفحة والحلقات
+        Related.RECS.execute(() -> {
+            final List<Models.Item> found = Related.similar(this, api, account.id, Models.VOD, id, genre, country, 15,
+                    early -> ui.post(() -> showRecommendations(early, true)));
+            ui.post(() -> showRecommendations(found, false));
+        });
+    }
+
+    /**
+     * يعرض شريط الرائجة. القائمة الأولية (early) تظهر فوراً؛ النهائية تحل محلها فقط إن لم يكن العميل يتصفح
+     * الشريط (لا تقفز البطاقات تحت يده)، وقائمة نهائية فارغة لا تمسح الأولية.
+     */
+    private void showRecommendations(List<Models.Item> found, boolean early) {
+        if (isFinishing()) return;
+        RecyclerView rv = findViewById(R.id.det_popular_list);
+        if (!early && !popularItems.isEmpty()) {
+            if (found.isEmpty()) return;
+            if (rv != null && (rv.hasFocus() || rv.computeHorizontalScrollOffset() > 0)) return;
+        }
+        String acc = account != null ? account.id : null;
+        MetaCache.fill(this, acc, Models.VOD, found);
+        popularItems.clear();
+        popularItems.addAll(found);
+        if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
+        ((TextView) findViewById(R.id.det_popular_subtitle)).setText("الأفلام الأكثر مشاهدة واختياراً");
+        findViewById(R.id.det_popular_section).setVisibility(popularItems.isEmpty() ? View.GONE : View.VISIBLE);
+        // التقييم والسنة الناقصة على بطاقات الشريط من TMDB (مرة لكل عمل في الجلسة)
+        if (!early) ContentMeta.enrichCards(this, acc, Models.VOD, new java.util.ArrayList<>(popularItems), () -> {
+            if (popularAdapter != null) popularAdapter.notifyDataSetChanged();
         });
     }
 
@@ -322,6 +341,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
     }
 
     public static String translateMovieGenre(String raw) {
+        if (Lang.englishNow()) return Ui.enGenre(raw, "Movie");
         if (raw == null || raw.trim().isEmpty() || "null".equalsIgnoreCase(raw)) return "فيلم";
         String[] parts = raw.split("[,|/]");
         StringBuilder sb = new StringBuilder();
@@ -335,6 +355,10 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
     }
 
     public static String formatMovieDuration(String raw) {
+        return Ui.enDuration(formatMovieDurationAr(raw));
+    }
+
+    private static String formatMovieDurationAr(String raw) {
         if (raw == null || raw.trim().isEmpty() || "null".equalsIgnoreCase(raw) || "0".equals(raw)) {
             return "";
         }
@@ -530,22 +554,22 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         Downloads dl = Downloads.get(this);
         Downloads.Item i = downloadItem(dl);
         if (i == null) {
-            text.setText("تنزيل");
+            text.setText(Downloads.tr("تنزيل", "Download"));
             icon.setImageResource(R.drawable.fa_download);
         } else if (Downloads.DONE.equals(i.state)) {
-            text.setText("تم التنزيل ✓ — بدون إنترنت");
+            text.setText(Downloads.tr("تم التنزيل ✓ — بدون إنترنت", "Downloaded ✓ — offline"));
             icon.setImageResource(R.drawable.fa_circle_check);
         } else if (Downloads.RUNNING.equals(i.state)) {
-            text.setText("جاري التنزيل " + i.percent() + "%");
+            text.setText(Downloads.tr("جاري التنزيل ", "Downloading ") + i.percent() + "%");
             icon.setImageResource(R.drawable.fa_download);
         } else if (Downloads.PAUSED.equals(i.state)) {
-            text.setText("التنزيل متوقف " + i.percent() + "%");
+            text.setText(Downloads.tr("التنزيل متوقف ", "Download paused ") + i.percent() + "%");
             icon.setImageResource(R.drawable.fa_pause);
         } else if (Downloads.FAILED.equals(i.state)) {
-            text.setText("فشل التنزيل — اضغط للتفاصيل");
+            text.setText(Downloads.tr("فشل التنزيل — اضغط للتفاصيل", "Download failed — tap for details"));
             icon.setImageResource(R.drawable.fa_triangle_exclamation);
         } else {
-            text.setText("في قائمة التنزيل");
+            text.setText(Downloads.tr("في قائمة التنزيل", "In the download list"));
             icon.setImageResource(R.drawable.fa_clock);
         }
     }
@@ -673,6 +697,11 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
                     holder.rating.setVisibility(View.GONE);
                 }
             }
+            // سنة الإصدار أسفل الملصق (ملاحظة المجرّبين 2026-12-24)، كبطاقات القوائم
+            if (holder.year != null) {
+                holder.year.setText(it.year > 0 ? String.valueOf(it.year) : "");
+                holder.year.setVisibility(it.year > 0 ? View.VISIBLE : View.GONE);
+            }
 
             holder.itemView.setOnClickListener(v -> {
                 Intent i = new Intent(MovieDetailsActivity.this, MovieDetailsActivity.class);
@@ -695,12 +724,14 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         final ImageView img;
         final TextView title;
         final TextView rating;
+        final TextView year;
 
         PopularHolder(@NonNull View itemView) {
             super(itemView);
             img = itemView.findViewById(R.id.pop_poster_img);
             title = itemView.findViewById(R.id.pop_poster_title);
             rating = itemView.findViewById(R.id.pop_poster_rating);
+            year = itemView.findViewById(R.id.pop_poster_year);
         }
     }
 }

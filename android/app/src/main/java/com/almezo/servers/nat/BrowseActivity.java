@@ -674,13 +674,16 @@ public class BrowseActivity extends BaseActivity {
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.nat_item_category, parent, false);
-            return new VH(v);
+            VH h = new VH(v);
+            // بالإنجليزية: اسم قسم عربي من السيرفر يبدأ من اليسار مثل باقي الأسطر، لا يقفز لليمين
+            if (Lang.isEnglish(BrowseActivity.this)) h.name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            return h;
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH h, int position) {
             final Models.Category c = categories.get(position);
-            h.name.setText("\u200F" + c.name);
+            h.name.setText(Lang.isEnglish(BrowseActivity.this) ? c.name : "\u200F" + c.name);
             h.count.setText(c.count > 0 || c.special ? String.valueOf(c.count) : "");
             h.itemView.setActivated(c.id.equals(activeCatId));
             h.itemView.setOnClickListener(v -> {

@@ -160,7 +160,7 @@ public final class InAppBanner {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setLayoutDirection(Lang.isEnglish(a) ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         int p = Math.round(14 * dp);
         card.setPadding(p, Math.round(12 * dp), p, Math.round(12 * dp));
         GradientDrawable bg = new GradientDrawable();

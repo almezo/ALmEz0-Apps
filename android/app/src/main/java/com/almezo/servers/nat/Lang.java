@@ -8,8 +8,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * لغة مشغل الميزو الأصلي: عربي (الافتراضي) أو إنجليزي.
@@ -39,6 +44,9 @@ public final class Lang {
         return cachedEn;
     }
 
+    /** للمساعدات الثابتة بلا Context (المدد في Ui): آخر لغة قُرئت. */
+    public static boolean englishNow() { return Boolean.TRUE.equals(cachedEn); }
+
     public static void setEnglish(Context c, boolean en) {
         cachedEn = en;
         try {
@@ -60,11 +68,47 @@ public final class Lang {
         return translate(text);
     }
 
+    /** ذاكرة صغيرة للنتائج: نفس النص (اسم قناة عربي مثلاً) لا يُعاد فحصه مع كل رسم. */
+    private static final int CACHE_MAX = 1500;
+    private static final Map<String, String> CACHE = new LinkedHashMap<String, String>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > CACHE_MAX; }
+    };
+
     private static String translate(String raw) {
-        String s = raw.trim();
+        synchronized (CACHE) {
+            String c = CACHE.get(raw);
+            if (c != null) return c;
+        }
+        String out = translateNow(raw, 0);
+        synchronized (CACHE) { CACHE.put(raw, out); }
+        return out;
+    }
+
+    private static String translateNow(String raw, int depth) {
+        String s = raw.trim().replaceAll("\\s+", " ");
         if (s.isEmpty()) return raw;
         String hit = MAP.get(s);
         if (hit != null) return hit;
+        // قوالب فيها متغيرات: {n} رقم و{s} نص (اسم قناة أو سيرفر)، والنص المتغير يُترجم هو نفسه
+        if (depth < 2) {
+            for (Template tp : TEMPLATES) {
+                Matcher m = tp.re.matcher(s);
+                if (!m.matches()) continue;
+                StringBuilder b = new StringBuilder();
+                Matcher o = SLOT.matcher(tp.out);
+                int last = 0, g = 1;
+                while (o.find()) {
+                    b.append(tp.out, last, o.start());
+                    String v = g <= m.groupCount() ? m.group(g) : "";
+                    g++;
+                    b.append(v == null ? "" : translateNow(v, depth + 1));
+                    last = o.end();
+                }
+                b.append(tp.out.substring(last));
+                return b.toString();
+            }
+        }
 
         // نص يبدأ بعبارة معروفة ثم قيمة متغيّرة: "تم الاستئناف من 00:12"
         for (Map.Entry<String, String> e : MAP.entrySet()) {
@@ -114,6 +158,11 @@ public final class Lang {
         v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         if (v instanceof TextView) {
             TextView tv = (TextView) v;
+            // اتجاه نص عربي مفروض في التصميم (textDirection="rtl" أو علامة RLM في أول السطر) كان
+            // يصفّ السطر الإنجليزي على اليمين: في الإنجليزية يتبع النص أول حرف فيه
+            if (tv.getTextDirection() == View.TEXT_DIRECTION_RTL) tv.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+            CharSequence txt0 = tv.getText();
+            if (txt0 instanceof String && txt0.length() > 1 && txt0.charAt(0) == '\u200F') tv.setText(txt0.toString().substring(1));
             CharSequence txt = tv.getText();
             if (txt != null && txt.length() > 0 && hasArabic(txt)) {
                 String out = translate(txt.toString());
@@ -147,7 +196,67 @@ public final class Lang {
     // ------------------------------------------------------------------ القاموس
     private static final Map<String, String> MAP = new HashMap<>();
 
-    private static void put(String ar, String en) { MAP.put(ar, en); }
+    private static final class Template {
+        final Pattern re; final String out;
+        Template(Pattern re, String out) { this.re = re; this.out = out; }
+    }
+    private static final Pattern SLOT = Pattern.compile("\\{(n|s)\\}");
+    private static final List<Template> TEMPLATES = new ArrayList<>();
+
+    private static void put(String ar, String en) {
+        ar = ar.trim().replaceAll("\\s+", " "); // النص المترجَم يُطبَّع بنفس الطريقة (مسافتان بعد الرمز مثلاً)
+        if (!ar.contains("{n}") && !ar.contains("{s}")) { MAP.put(ar, en); return; }
+        StringBuilder re = new StringBuilder("^");
+        Matcher m = SLOT.matcher(ar);
+        int last = 0;
+        while (m.find()) {
+            if (m.start() > last) re.append(Pattern.quote(ar.substring(last, m.start())));
+            re.append("n".equals(m.group(1)) ? "([0-9٠-٩][0-9٠-٩.,:/]*)" : "(.+?)");
+            last = m.end();
+        }
+        if (last < ar.length()) re.append(Pattern.quote(ar.substring(last)));
+        re.append("$");
+        TEMPLATES.add(new Template(Pattern.compile(re.toString()), en));
+        // القوالب الأطول أولاً حتى لا يلتقط قالب عام جملة لها قالب أدق
+        java.util.Collections.sort(TEMPLATES, (a, b) -> b.re.pattern().length() - a.re.pattern().length());
+    }
+
+    /**
+     * ترجمة دائمة لشجرة عناصر (شاشة أو نافذة منبثقة): الآن، ثم مع كل تغيّر في التخطيط بفاصل
+     * بسيط، لأن الصفوف والرسائل تُبنى بعد الفتح. بالعربية لا يُركَّب شيء إطلاقاً.
+     */
+    public static void install(final View root) {
+        if (root == null) return;
+        apply(root);
+        if (!isEnglish(root.getContext())) return;
+        root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            private long last = 0;
+            private boolean trailing = false;
+            @Override
+            public void onGlobalLayout() {
+                long now = System.currentTimeMillis();
+                if (now - last < 120) {
+                    // تغيّر داخل الفاصل كان يضيع حتى التخطيط التالي: مرور أخير بعده
+                    if (!trailing) { trailing = true; root.postDelayed(() -> { trailing = false; last = System.currentTimeMillis(); apply(root); }, 130); }
+                    return;
+                }
+                last = now;
+                apply(root);
+            }
+        });
+        root.postDelayed(() -> apply(root), 400);
+        root.postDelayed(() -> apply(root), 1200);
+        root.postDelayed(() -> apply(root), 2500);
+        // نص يتغيّر بنفس الحجم (آخر تحديث، العدّاد، حالة التنزيل) لا يسبب تخطيطاً جديداً فكان يبقى
+        // عربياً: مرور خفيف كل ثانية ما دامت الشاشة ظاهرة (النتائج محفوظة في CACHE فالكلفة صغيرة)
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (!root.isAttachedToWindow()) return;
+            if (root.getWindowVisibility() == View.VISIBLE) apply(root);
+            root.postDelayed(tick[0], 1000);
+        };
+        root.postDelayed(tick[0], 1000);
+    }
 
     /** عبارات تُستبدل أينما وردت داخل النص، لا في أوله فقط (الأطول أولاً). */
     private static final String[] INLINE = {
@@ -209,7 +318,7 @@ public final class Lang {
         put("إغلاق", "Close");
         put("إلغاء", "Cancel");
         put("حفظ وتطبيق", "Save and apply");
-        put("تراجع", "Undo");
+        put("تراجع", "Go back"); // زر الرجوع في نوافذ التأكيد (لا يعني التراجع عن عملية تمت)
         put("خيارات", "Options");
         put("الإعدادات", "Settings");
         put("تحديث", "Refresh");
@@ -268,8 +377,8 @@ public final class Lang {
 
         // المحتوى والتفاصيل
         put("القصة", "Storyline");
-        put("المخرج:", "Director:");
-        put("الممثلين:", "Cast:");
+        put("المخرج:", "Director: ");
+        put("الممثلين:", "Cast: ");
         put("★ التقييم:", "★ Rating:");
         put("★ التقييم: N/A", "★ Rating: N/A");
         put("الحلقات والمواسم", "Episodes and seasons");
@@ -385,6 +494,13 @@ public final class Lang {
         put("قيد التنزيل أو الانتظار", "Downloading or queued");
         put("منزّلة أو في قائمة التنزيل", "Downloaded or queued");
         put("الموسم منزّل بالكامل ✓", "Season fully downloaded ✓");
+        put("الحلقة {n}", "Episode {n}");
+        put("موسم {n}", "Season {n}");
+        put("أُضيفت {n} حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى", "{n} episodes added to downloads — they download one after another");
+        put("الموسم {n}", "Season {n}");
+        put("الموسم {n} · الحلقة {n}", "Season {n} · Episode {n}");
+        put("تنزيل الموسم {n}", "Download season {n}");
+        put("كل حلقات الموسم {n} منزّلة أو في قائمة التنزيل", "All episodes of season {n} are downloaded or in the download list");
         put("إيقاف مؤقت", "Pause");
         put("استئناف", "Resume");
         put("إلغاء التنزيل", "Cancel download");
@@ -495,6 +611,14 @@ public final class Lang {
         put("قبل يوم", "a day ago");
         put("قبل يومين", "two days ago");
         put("قبل", "ago");
+        put("قبل {n} دقائق", "{n} minutes ago");
+        put("تعذر تحميل الإشعارات، تحقق من الاتصال", "Could not load notifications. Check your connection");
+        put("فتح الرابط ←", "Open link →");
+        put("قبل {n} دقيقة", "{n} minutes ago");
+        put("قبل {n} ساعات", "{n} hours ago");
+        put("قبل {n} ساعة", "{n} hours ago");
+        put("قبل {n} أيام", "{n} days ago");
+        put("قبل {n} يوماً", "{n} days ago");
         put("دقيقة", "minute");
         put("دقائق", "minutes");
         put("ساعة", "hour");
@@ -508,6 +632,204 @@ public final class Lang {
         put("واتساب", "WhatsApp");
         put("فيسبوك", "Facebook");
         put("اتصال", "Call");
+
+        // ---- إضافات 2.3.4: كل النصوص الظاهرة في المشغل والنوافذ (القوالب: {n} رقم، {s} نص)
+        put("تشغيل الآن ({n})", "Play now ({n})");
+        put("تشغيل الآن", "Play now");
+        put("تعذر تشغيل الفيديو: {s}", "Could not play the video: {s}");
+        put("خطأ في تشغيل الوسائط: {s}", "Playback error: {s}");
+        put("السرعة ({s})", "Speed ({s})");
+        put("مؤقت النوم", "Sleep timer");
+        put("مؤقت النوم (يتبقى {n} دقيقة)", "Sleep timer ({n} min left)");
+        put("تم إيقاف مؤقت النوم", "Sleep timer turned off");
+        put("تم إيقاف المشغل (مؤقت النوم) 🌙", "The player was stopped (sleep timer) 🌙");
+        put("سيتوقف المشغل خلال دقيقة (مؤقت النوم)", "The player will stop within a minute (sleep timer)");
+        put("الجودة {s}", "Quality {s}");
+        put("الصوت {n}", "Audio {n}");
+        put("{s} (ستيريو)", "{s} (stereo)");
+        put("غير محددة", "Unknown");
+        put("تلقائي (حسب سرعة الإنترنت)", "Auto (based on internet speed)");
+        put("بدون صورة", "No picture");
+        put("جودة واحدة ثابتة من السيرفر", "One fixed quality from the server");
+        put("كتم الصوت", "Mute");
+        put("ترجمة {n}", "Subtitle {n}");
+        put("بدون ترجمة", "No subtitles");
+        put("✅  استقر الإنترنت — أعدناك إلى الوضع العادي. اضغط هنا إن أردت العودة إلى وضع الإنترنت الضعيف", "✅  Your internet is stable again — you are back in normal mode. Tap here to return to weak internet mode");
+        put("عادي — مناسب للمشاهدة اليومية", "Normal — for everyday viewing");
+        put("إنترنت ضعيف — مخزون احتياطي كبير لتعمل القناة دون تقطيع (متأخرة عن البث المباشر)", "Weak internet — a large buffer so the channel plays without cuts (behind live)");
+        put("إنترنت ضعيف — يجمع مخزونًا احتياطيًا على الجهاز ويستمر دون توقف قدر الإمكان", "Weak internet — builds a buffer on the device and keeps playing without stops as much as possible");
+        put("📶  هل يتقطع البث؟ اضغط هنا لتفعيل وضع الإنترنت الضعيف", "📶  Is the stream cutting out? Tap here to turn on weak internet mode");
+        put("تم تفعيل وضع الإنترنت الضعيف لهذه المشاهدة — يعود إلى الوضع العادي تلقائيًا عند الخروج من المشغل", "Weak internet mode is on for this viewing — it goes back to normal when you leave the player");
+        put("انقطع الاتصال، جاري إعادة الاتصال تلقائياً...", "Connection lost, reconnecting automatically...");
+        put("انقطع الإنترنت ولم يعد — اضغط تشغيل بعد عودته لتكمل من الموضع نفسه", "The internet is still down — press play when it is back to continue from the same spot");
+        put("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة", "⚠️  Could not play? Tell us about the problem");
+        put("انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل", "Your subscription on this server has ended — renew it, then play again");
+        put("في السيرفر عطل مؤقت ({n})، جرّب بعد قليل", "The server has a temporary fault ({n}), try again shortly");
+        put("السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات", "The server is still busy with the previous channel, press play in a moment");
+        put("السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات", "The server is still busy with the previous episode, press play in a moment");
+        put("آخر قناة: {s}", "Last channel: {s}");
+        put("آخر قناة", "Last channel");
+        put("لا توجد قناة سابقة بعد", "No previous channel yet");
+        put("الآن: {s}", "Now: {s}");
+        put("التالي: {s}", "Next: {s}");
+        put("⭐ أعدناك إلى لحظتك {s}", "⭐ Back to your moment {s}");
+        put("تم الاستئناف من {s}", "Resumed from {s}");
+        put("شغّل الفيديو أولًا لتحفظ اللحظة", "Play the video first to save the moment");
+        put("⭐ حُفظت في لحظاتي — الدقيقة {s}", "⭐ Saved to My moments — {s}");
+        put("النافذة الصغيرة معطّلة في إعدادات جهازك لهذا التطبيق", "Picture-in-picture is turned off for this app in your device settings");
+        put("جهازك لا يدعم النافذة الصغيرة", "Your device does not support picture-in-picture");
+        put("تشغيل", "Play");
+        put("مركز المباراة", "Match center");
+        put("احفظ اللحظة", "Save this moment");
+        put("تصغير المشغل", "Shrink the player");
+        put("📶 وضع المشاهدة", "📶 Viewing mode");
+        put("ممتاز", "Excellent");
+        put("متوسط", "Fair");
+        put("متذبذب", "Unstable");
+        put("ضعيف", "Weak");
+        put("يقطّع الآن", "Buffering now");
+        put("جاري قياس السرعة…", "Measuring speed…");
+        put("جاري تحديث باقة {s}، يرجى الانتظار...", "Updating the {s} list, please wait...");
+        put("آخر تحديث: {s}", "Last update: {s}");
+        put("تم تحديث باقة {s} بنجاح ({n} عنصر)", "{s} list updated ({n} items)");
+        put("تعذر تحديث باقة {s}", "Could not update the {s} list");
+        put("تجديد الاشتراك", "Renew subscription");
+        put("جدول المباريات", "Match schedule");
+        put("قياس السرعة", "Speed test");
+        put("رأيك يهمنا", "Your feedback");
+        put("تغيير اللغة", "Change language");
+        put("الثيمات", "Themes");
+        put("بحث بالصوت", "Voice search");
+        put("قل اسم القناة...", "Say the channel name...");
+        put("قل اسم الفيلم أو المسلسل...", "Say the movie or series name...");
+        put("سيرفر ({s})", "Server ({s})");
+        put("سيرفر اكس", "X Server");
+        put("سيرفر نوفا", "Nova Server");
+        put("سيرفر مافين", "Maven Server");
+        put("سيرفر ميجا", "Mega Server");
+        put("سيرفر نينجا", "Ninja Server");
+        put("سيرفر MH", "MH Server");
+        put("✓ تلقائي حسب الجهاز", "✓ Automatic for this device");
+        put("التعرّف التلقائي على الجهاز", "Automatic device detection");
+        put("بتوقيت ليبيا", "Libya time");
+        put("إدارة سيرفرات IPTV المحفوظة والتبديل بينها بنقرة واحدة دون إعادة كتابة البيانات", "Manage your saved IPTV servers and switch between them with one tap, without typing your details again");
+        put("ساعدنا على تطوير مشغل الميزو — كل رسالة تصل إلى الإدارة مباشرة", "Help us improve the ALmEz0 player — every message reaches the team directly");
+        put("اسم القناة أو الفيلم أو المسلسل", "Channel, movie or series name");
+        put("مثال: Interstellar أو مسلسل الحشاشين", "Example: Interstellar or a series name");
+        put("لا توجد لديك طلبات حتى الآن. أي رسالة ترسلها من «رأيك يهمنا» تظهر هنا مع رد الإدارة.", "You have no requests yet. Any message you send from «Your feedback» appears here with the team's reply.");
+        put("صورتي", "My photo");
+        put("ثيم من صورتك، محفوظ في جهازك فقط", "A theme from your own photo, saved only on your device");
+        put("الكلاسيكي", "Classic");
+        put("ألوان الميزو الأولى: بطاقات ملوّنة وخلفية البوسترات", "The original ALmEz0 colours: coloured cards and a poster background");
+        put("فشل التنزيل — اضغط للتفاصيل", "Download failed — tap for details");
+        put("في قائمة التنزيل", "In the download queue");
+        put("تم منع هذا الجهاز من استخدام سيرفرات الميزو بقرار من الإدارة.", "This device has been blocked from using ALmEz0 servers by the management.");
+        put("للتواصل مع الإدارة أرسل لهم معرّف الجهاز:", "To contact the management, send them the device ID:");
+        put("ذكّرني", "Remind me");
+        put("⚽ المباراة تبدأ بعد {s}", "⚽ The match starts in {s}");
+        put("منذ {n} دقيقة", "{n} min ago");
+        put("منذ ساعة", "An hour ago");
+        put("منذ ساعتين", "2 hours ago");
+        put("منذ {n} ساعات", "{n} hours ago");
+        put("منذ {n} ساعة", "{n} hours ago");
+        put("منذ يوم", "A day ago");
+        put("منذ يومين", "2 days ago");
+        put("منذ {n} أيام", "{n} days ago");
+        put("منذ {n} يوماً", "{n} days ago");
+        put("السيرفر مشغول، إعادة المحاولة…", "The server is busy, retrying…");
+        put("امتلأت الذاكرة — احذف ملفات ثم اضغط استئناف، وما تم تنزيله محفوظ", "Storage is full — delete some files, then press resume; what was downloaded is kept");
+        put("لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل", "Cannot write to the save location — change the download location");
+        put("تعذّرت الكتابة في مكان الحفظ (هل أُخرجت بطاقة الذاكرة؟) — ما تم تنزيله محفوظ", "Could not write to the save location (was the memory card removed?) — what was downloaded is kept");
+        put("السيرفر رفض التنزيل ({n}) — قد يكون مشغولاً باتصال آخر أو انتهى الاشتراك", "The server refused the download ({n}) — it may be busy with another connection, or the subscription ended");
+        put("خطأ من السيرفر ({n})", "Server error ({n})");
+        put("فشل: {s}", "Failed: {s}");
+        put("سيُحذف \"{s}\" من الجهاز.", "\"{s}\" will be deleted from this device.");
+        put("سيتوقف تنزيل \"{s}\" ويُحذف ما تم تنزيله منه.", "The download of \"{s}\" will stop and the downloaded part will be deleted.");
+        put("الملفات تُحفظ في ذاكرة الجهاز داخل البرنامج (متاح {s}). لا توجد بطاقة ذاكرة خارجية.", "Files are saved in the device storage inside the app ({s} free). There is no external memory card.");
+        put("أهلاً بك في مساعد الميزو ✨", "Welcome to the ALmEz0 assistant ✨");
+        put("أعرف كل ما في سيرفرك الحالي من أفلام ومسلسلات وقنوات، وأبحث لك في الإنترنت عن مواعيد المباريات والقنوات الناقلة. جرّب مثلاً:", "I know every movie, series and channel on your current server, and I search the internet for match times and the channels showing them. For example, try:");
+        put("• اقترح لي فيلم أكشن للسهرة", "• Suggest an action movie for tonight");
+        put("• هل فيلم Inception متوفر؟", "• Is Inception available?");
+        put("انتظر حتى يكتمل الرد السابق", "Please wait for the previous reply to finish");
+        put("جديدة", "New");
+        put("لتفعيل مساعد الميزو افتح المشغل من داخل موقع الميزو بعد تسجيل الدخول في الموقع، ثم أعد السؤال.", "To use the ALmEz0 assistant, open the player from inside the ALmEz0 website after signing in there, then ask again.");
+        put("منتج في موقع الميزو", "Product on the ALmEz0 website");
+        put("صفحة المنتج", "Product page");
+        put("قياس سرعة الإنترنت", "Internet speed test");
+        put("فحص سرعة الاتصال وتحديد جودة البث الموصى بها", "Check your connection speed and the recommended stream quality");
+        put("جاهز لبدء الفحص", "Ready to start");
+        put("● الاستجابة", "● Ping");
+        put("● التحميل", "● Download");
+        put("● الثبات", "● Stability");
+        put("التحميل", "Download");
+        put("الاستجابة", "Ping");
+        put("التقلب", "Jitter");
+        put("📺 في انتظار الفحص...", "📺 Waiting for the test...");
+        put("اضغط على زر الفحص لمعرفة جودة البث الأنسب لسرعتك الحالية.", "Press the test button to find the best stream quality for your current speed.");
+        put("بدء الفحص", "Start test");
+        put("🎉 تم تحديث الميزو بنجاح", "🎉 ALmEz0 was updated");
+        put("أنت تستخدم الآن النسخة v{s}", "You are now using version v{s}");
+        put("✨ ما الجديد", "✨ What's new");
+        put("متابعة", "Continue");
+        put("🛡 تحديث إلزامي v{s}", "🛡 Required update v{s}");
+        put("✨ تحديث جديد متاح v{s}", "✨ New update available v{s}");
+        put("يتوفر إصدار جديد ومطلوب للبرنامج", "A new required version of the app is available");
+        put("يتوفر إصدار جديد للبرنامج", "A new version of the app is available");
+        put("يجب تثبيت الإصدار الجديد v{s} للمتابعة، لضمان استقرار المشغل وتحديث السيرفرات وجودة البث.", "You need to install the new version v{s} to continue, for a stable player, updated servers and better streaming.");
+        put("يتوفر الإصدار الجديد v{s} متضمناً تحسينات وميزات جديدة. يمكنك التحديث الآن أو الاستمرار في الاستخدام والتحديث لاحقاً.", "Version v{s} is available with improvements and new features. You can update now, or keep using the app and update later.");
+        put("☑ ما الجديد في هذا الإصدار", "☑ What's new in this version");
+        put("⬇ تنزيل وتثبيت التحديث الآن", "⬇ Download and install the update now");
+        put("🕒 المتابعة والتحديث لاحقاً", "🕒 Continue and update later");
+        put("جاري تنزيل التحديث داخلياً...", "Downloading the update...");
+        put("جاري الاتصال بالسيرفر...", "Connecting to the server...");
+        put("⏸ إيقاف مؤقت", "⏸ Pause");
+        put("✕ إلغاء", "✕ Cancel");
+        put("📦 تثبيت الآن", "📦 Install now");
+        put("🛠 ثبّت يدوياً", "🛠 Install manually");
+        put("جاري تثبيت التحديث…", "Installing the update…");
+        put("بانتظار نتيجة التثبيت…", "Waiting for the installation result…");
+        put("⚠ تعذر إكمال التنزيل التلقائي، يرجى التأكد من اتصال الإنترنت.", "⚠ The automatic download could not finish. Please check your internet connection.");
+        put("↻ إعادة المحاولة", "↻ Retry");
+        put("🌐 تنزيل عبر المتصفح", "🌐 Download in the browser");
+        put("✅ اكتمل التنزيل", "✅ Download complete");
+        put("✅ اكتمل التنزيل — جاري تثبيت التحديث…", "✅ Download complete — installing the update…");
+        put("⚠ لا توجد مساحة كافية في الجهاز لتنزيل التحديث (يحتاج نحو 50 ميجابايت). أفرغ بعض المساحة واضغط «إعادة المحاولة».", "⚠ Not enough space to download the update (it needs about 50 MB). Free some space and press «Retry».");
+        put("🔄 اجعل البرنامج يُفتح تلقائيًا بعد التحديث", "🔄 Let the app reopen by itself after updating");
+        put("يمنع أندرويد أي برنامج من الفتح تلقائيًا بعد تحديثه، إلا إذا فعّلت له «الظهور فوق التطبيقات الأخرى».", "Android does not let an app reopen by itself after an update unless you allow it to «Display over other apps».");
+        put("اضغط «تفعيل»، واختر «مشغل الميزو» (ALmEz0 Player) وفعّل الزر، ثم عُد بزر الرجوع — سيبدأ التحديث تلقائيًا. (مرة واحدة فقط)", "Press «Enable», choose «ALmEz0 Player» and turn the switch on, then come back with the back button — the update starts by itself. (Only once)");
+        put("✅ تفعيل", "✅ Enable");
+        put("تخطٍّ وأكمل التحديث", "Skip and continue the update");
+        put("✅ تم! سيُفتح البرنامج تلقائيًا بعد التحديث", "✅ Done! The app will reopen by itself after the update");
+        put("⚠ لم نجد متصفحًا في جهازك يفتح رابط التحديث. اضغط «إعادة المحاولة»، أو ثبّت متصفحًا ونزّل التحديث من موقع almezo.store وثبّته فوق البرنامج (دون حذفه).", "⚠ No browser was found to open the update link. Press «Retry», or install a browser, download the update from almezo.store and install it over the app (without removing it).");
+        put("▶ استئناف", "▶ Resume");
+        put("⏸ التنزيل متوقف مؤقتاً", "⏸ Download paused");
+        put("ملف التحديث تالف فحُذف. اضغط «إعادة المحاولة» ليُنزَّل من جديد.", "The update file was damaged and was deleted. Press «Retry» to download it again.");
+        put("وصل ملف التحديث ناقصًا أو تالفًا (غالبًا بسبب انقطاع الإنترنت). جارٍ تنزيله من جديد…", "The update file arrived incomplete or damaged (usually because the internet dropped). Downloading it again…");
+        put("وصل ملف التحديث تالفًا مرة أخرى. اضغط «إعادة المحاولة»، أو نزّله عبر المتصفح.", "The update file arrived damaged again. Press «Retry», or download it in the browser.");
+        put("إن ضغطت «تحديث» فانتظر قليلًا. وإن لم تضغط، فسيظهر لك زر «تثبيت الآن» بعد ثوانٍ.", "If you pressed «Update», please wait a little. If not, an «Install now» button will appear in a few seconds.");
+        put("الملف الذي نُزّل هو نسختك نفسها أو أقدم منها (التحديث الجديد لم يصل إلى سيرفر التنزيل بعد). جرّب بعد دقائق.", "The downloaded file is your current version or older (the new update has not reached the download server yet). Try again in a few minutes.");
+        put("الملف الذي نُزّل ليس ملف مشغل الميزو. جرّب مرة أخرى، أو نزّل التحديث من موقع almezo.store.", "The downloaded file is not the ALmEz0 player. Try again, or download the update from almezo.store.");
+        put("جارٍ تجهيز التثبيت… ستظهر لك شاشة أندرويد، فاضغط فيها «تحديث».", "Preparing the installation… An Android screen will appear; press «Update» there.");
+        put("استغرق التثبيت وقتًا أطول. إن لم تظهر لك شاشة التثبيت، فاضغط «تثبيت الآن» أو «ثبّت يدوياً».", "The installation is taking longer. If the install screen did not appear, press «Install now» or «Install manually».");
+        put("ظهرت لك شاشة التثبيت العادية، فاضغط فيها «تثبيت».", "The normal install screen appeared; press «Install» there.");
+        put("لم يفتح جهازك شاشة تثبيت التطبيقات. نزّل التحديث عبر المتصفح أو من موقع almezo.store وثبّته فوق البرنامج (دون حذفه).", "Your device did not open the app installer. Download the update in the browser or from almezo.store and install it over the app (without removing it).");
+        put("إن ضغطت «تحديث» فانتظر قليلًا، سيُغلق البرنامج ويتحدّث تلقائيًا.", "If you pressed «Update», please wait; the app will close and update by itself.");
+        put("ألغيت تثبيت التحديث. ستظهر لك نافذة التحديث مرة أخرى في الشاشة الرئيسية للمشغل.", "You cancelled the update. The update window will appear again on the player home screen.");
+        put("لم يُثبَّت التحديث. ستظهر لك نافذة التحديث مرة أخرى في الشاشة الرئيسية للمشغل لتعيد المحاولة.", "The update was not installed. The update window will appear again on the player home screen so you can retry.");
+        put("انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ ثم يُفتح بالنسخة الجديدة.", "Please wait and do not close the app. It will close in a few seconds and reopen with the new version.");
+        put("انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ، ثم اضغط على إشعار «تم التحديث» الذي يظهر في الأعلى لفتحه.", "Please wait and do not close the app. It will close in a few seconds; then tap the «Updated» notification at the top to open it.");
+        put("انتظر قليلًا ولا تغلق البرنامج. سيُغلق تلقائيًا بعد ثوانٍ، ثم افتحه من أيقونته.", "Please wait and do not close the app. It will close in a few seconds; then open it from its icon.");
+        put("لم يكتمل التثبيت. اضغط «تثبيت الآن» ثم اضغط «تحديث» في شاشة أندرويد، أو اضغط «ثبّت يدوياً».", "The installation did not finish. Press «Install now», then «Update» on the Android screen, or press «Install manually».");
+        put("تعذّر فتح شاشة التثبيت. اضغط «تثبيت الآن»، وإن تكرر ذلك فاضغط «ثبّت يدوياً».", "Could not open the install screen. Press «Install now»; if it happens again, press «Install manually».");
+        put("اضغط «تحديث» في شاشة أندرويد التي ظهرت لك.", "Press «Update» on the Android screen that appeared.");
+        put("لم تظهر شاشة التثبيت. اضغط «تثبيت الآن»، وإن لم تظهر فاضغط «ثبّت يدوياً».", "The install screen did not appear. Press «Install now»; if it still does not appear, press «Install manually».");
+        put("التحديث جاهز. ستظهر لك شاشة أندرويد، فاضغط فيها «تحديث».", "The update is ready. An Android screen will appear; press «Update» there.");
+        put("ألغيت التثبيت. اضغط «تثبيت الآن» لتكمل التحديث.", "You cancelled the installation. Press «Install now» to finish the update.");
+        put("تعذّر تثبيت التحديث: لا توجد مساحة كافية في الجهاز. أفرغ بعض المساحة وجرّب مرة أخرى.", "Could not install the update: not enough space. Free some space and try again.");
+        put("تعذّر تثبيت التحديث على هذا الجهاز. اضغط «ثبّت يدوياً»، أو نزّله من موقع almezo.store.", "Could not install the update on this device. Press «Install manually», or download it from almezo.store.");
+        put("الجهاز منع تثبيت التحديث. اسمح بتثبيت التطبيقات من مشغل الميزو، ثم اضغط «ثبّت يدوياً».", "The device blocked the update. Allow installing apps from the ALmEz0 player, then press «Install manually».");
+        put("تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو جرّب مرة أخرى.", "Could not install the update. Press «Install manually» or try again.");
+        put("تعذّر تثبيت التحديث. اضغط «ثبّت يدوياً» أو نزّله عبر المتصفح.", "Could not install the update. Press «Install manually» or download it in the browser.");
 
         // التصنيفات
         put("أكشن", "Action");

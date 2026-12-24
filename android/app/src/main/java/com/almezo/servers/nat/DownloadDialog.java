@@ -67,17 +67,19 @@ public final class DownloadDialog implements Downloads.Listener {
         View card = dialog.findViewById(R.id.dld_card);
         DownloadViews.bind(a, card, i, dialog::dismiss);
         ((TextView) dialog.findViewById(R.id.dld_heading)).setText(
-                Downloads.DONE.equals(i.state) ? "تم التنزيل" : "التنزيل");
+                Downloads.DONE.equals(i.state) ? Downloads.tr("تم التنزيل", "Downloaded") : Downloads.tr("التنزيل", "Download"));
 
         File f = new File(i.file);
-        ((TextView) dialog.findViewById(R.id.dld_location)).setText("مكان الحفظ: "
+        ((TextView) dialog.findViewById(R.id.dld_location)).setText(Downloads.tr("مكان الحفظ: ", "Saved to: ")
                 + Downloads.storageLabel(i.dirIndex) + " — ⁨" + f.getName() + "⁩"
-                + "   ·   المساحة المتاحة: " + Downloads.ltr(Downloads.formatBytes(Downloads.freeBytes(f.getParentFile() != null ? f.getParentFile() : f))));
+                + Downloads.tr("   ·   المساحة المتاحة: ", "   ·   Free space: ") + Downloads.ltr(Downloads.formatBytes(Downloads.freeBytes(f.getParentFile() != null ? f.getParentFile() : f))));
 
         int waiting = 0;
         for (Downloads.Item x : dl.all()) if (Downloads.QUEUED.equals(x.state) && !x.id.equals(i.id)) waiting++;
         ((TextView) dialog.findViewById(R.id.dld_queue)).setText(waiting > 0
-                ? "في قائمة الانتظار بعده: " + waiting + " — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال"
-                : "يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج");
+                ? Downloads.tr("في قائمة الانتظار بعده: " + waiting + " — تنزيل واحد في كل مرة حتى لا يحظر السيرفر الاتصال",
+                        "Waiting after it: " + waiting + " — one download at a time so the server doesn't block the connection")
+                : Downloads.tr("يستمر التنزيل في الخلفية حتى لو أغلقت هذه النافذة أو البرنامج",
+                        "The download continues in the background even if you close this window or the app"));
     }
 }

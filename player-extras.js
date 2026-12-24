@@ -498,7 +498,7 @@ let prefs=get('clock',{}),weather=get('forecast',null),loading=false,retry=0,wea
 // 24 ساعة / فهرنهايت / توقيت المدينة / إخفاء الطقس انشالوا (طلب المالك 21/12/2026): الساعة 12 والحرارة مئوية دائماً
 for(const k of ['h24','f','cityTime','hide'])delete prefs[k];
 // النسخة التجريبية السابقة ما كانتش تحفظ رمز كل يوم: نعاودو التنزيل بدل رسمة ناقصة
-if(weather&&!weather.days?.[0]?.icon)weather=null;
+if(weather&&(!weather.days?.[0]?.icon||!weather.v))weather=null; // v2 (2026-12-24): الساعات والتفاصيل الجديدة
 const key=c=>c&&[c.lat,c.lon,c.zone].join('|');
 const temp=n=>Math.round(prefs.f?n*1.8+32:n)+'°';
 const town=c=>en()?c.en:c.ar||c.en;
@@ -539,8 +539,6 @@ function tick() {
     if(pw?.isConnected){
         const fresh=document.createElement('div');prayerBox(fresh,c);
         pw.querySelector('.mxPrayerLive')?.replaceWith(fresh.querySelector('.mxPrayerLive'));
-        const src=pw.querySelector('.mxPrayerSrc'),nsrc=fresh.querySelector('.mxPrayerSrc');
-        if(src&&nsrc&&src.textContent!==nsrc.textContent)src.replaceWith(nsrc); // المصدر بس لو تبدل (جدول ليبيا كمّل تحميله)
     }
     timer=setTimeout(tick,60100-Date.now()%60000);
     const home=!document.hidden&&!$('dashboard-nav').classList.contains('hidden')&&!document.body.matches('.in-live-fullscreen');
@@ -586,6 +584,32 @@ function setCity(city) {
     prefs.city=city;prefs.hide=false;retry=0;
     save('clock',prefs);tick();
 }
+// ===== لوحة الطقس (ملاحظات المجرّبين 2026-12-24): الأزرار فوق، بطاقة «الآن»، الساعات القادمة، جدول أيام واضح
+// (العظمى ↑ والصغرى ↓ بدل الأشرطة)، بطاقات التفاصيل، الشمس والقمر. نفس WeatherPanel.java في أندرويد.
+const WX_DIRS_AR=['شمالية','شمالية شرقية','شرقية','جنوبية شرقية','جنوبية','جنوبية غربية','غربية','شمالية غربية'];
+const WX_DIRS_EN=['North','Northeast','East','Southeast','South','Southwest','West','Northwest'];
+// اتجاه الرياح: من وين تهب (المصدر يعطي «من»)
+const wxDir=d=>Number.isFinite(d)?(en()?WX_DIRS_EN:WX_DIRS_AR)[Math.round(((d%360)+360)%360/45)%8]:'';
+function wxUv(u){
+    if(!Number.isFinite(u))return null;
+    const x=Math.round(u);
+    return x<=2?[tr('منخفض','Low'),'#4ade80']:x<=5?[tr('متوسط','Moderate'),'#facc15']:x<=7?[tr('مرتفع','High'),'#fb923c']:x<=10?[tr('مرتفع جدًا','Very high'),'#f87171']:[tr('شديد','Extreme'),'#c084fc'];
+}
+// طور القمر: عمره من محاق معروف (6 يناير 2000 18:14 UTC) والشهر القمري 29.53 يوم، والجزء المضيء منه
+function wxMoon(ms=Date.now()){
+    const P=29.530588853,age=(((ms-Date.UTC(2000,0,6,18,14))/864e5)%P+P)%P,lit=(1-Math.cos(2*Math.PI*age/P))/2;
+    const i=age<1.85||age>P-1.85?0:age<5.54?1:age<9.23?2:age<12.92?3:age<16.61?4:age<20.30?5:age<23.99?6:7;
+    const names=en()?['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent']
+        :['محاق','هلال متزايد','تربيع أول','أحدب متزايد','بدر','أحدب متناقص','تربيع أخير','هلال متناقص'];
+    return {name:names[i],emoji:['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'][i],lit:Math.round(lit*100)};
+}
+// الشروق والغروب الفلكيان للمدينة اليوم (نفس معادلات المواقيت بلا أي تعديل)
+function wxSun(c,ymd=cityDay(c)){const t=calcTimes(c,ymd,{f:18,i:17});return [t[1],t[4]]}
+// «5 م» / «5 PM» بساعة المدينة
+function wxHour(ms,zone){
+    const h=+format({hour:'2-digit',hourCycle:'h23'},new Date(ms),'en-GB',zone)%24;
+    return en()?(h%12||12)+(h<12?' AM':' PM'):(h%12||12)+(h<12?' ص':' م');
+}
 function settings(){
     const focused=document.activeElement?.dataset?.k;
     start('mxWx',tr('الطقس','Weather'));
@@ -595,22 +619,15 @@ function settings(){
         let today;
         try{today=new Intl.DateTimeFormat('sv-SE',{timeZone:c.zone||undefined}).format()}catch{today=new Intl.DateTimeFormat('sv-SE').format()}
         w.days=w.days.filter((d,i,l)=>d.day>=today||i===l.length-1);
+        w.hours=(w.hours||[]).filter(h=>h[0]>Date.now()-3600000);
     }
     panel.classList.toggle('mxNight',!!w&&/night/.test(w.icon));
-    const body=el('div',null,'mxSky',panel),info=el('div',null,'',body);
-    el('h3',c?cityText(c):tr('أين تسكن؟','Where are you?'),'',info);
-    el('p',w?tr(...sky(w.icon).slice(1)):!c?tr('اختر مدينتك ليظهر لك الطقس','Choose your city to see the weather'):
-        loading?tr('جارٍ تحديث الطقس…','Updating…'):tr('الطقس غير متاح الآن، سنعيد المحاولة بعد قليل','Weather unavailable, retrying soon'),'',info);
-    if(w){
-        const big=el('div',null,'mxBig',info);
-        picture(big,w.icon);el('b',temp(w.temp),'',big);
-        const facts=el('div',null,'mxFacts',info);
-        const fact=(v,k)=>{const d=el('div',null,'',facts);el('b',v,'',d);el('span',k,'',d)};
-        fact(Math.round(w.humidity)+'%',tr('الرطوبة','Humidity'));
-        fact(Math.round(w.wind*3.6)+tr(' كم/س',' km/h'),tr('الرياح','Wind'));
-        fact(temp(w.days[0].max)+' / '+temp(w.days[0].min),tr('اليوم','Today'));
-    }
-    const actions=el('div',null,'mxRow',info);
+    // المدينة والأزرار في أعلى الصفحة
+    const top=el('div',null,'mxWxTop',panel),who=el('div',null,'',top);
+    el('h3',c?cityText(c):tr('أين تسكن؟','Where are you?'),'',who);
+    el('p',w?tr(...sky(w.icon).slice(1))+(Date.now()>w.until?tr(' · بيانات محفوظة',' · Saved data'):'')+(c?.approx?tr(' · موقع تقريبي',' · Approximate location'):''):!c?tr('اختر مدينتك ليظهر لك الطقس','Choose your city to see the weather'):
+        loading?tr('جارٍ تحديث الطقس…','Updating…'):tr('الطقس غير متاح الآن، سنعيد المحاولة بعد قليل','Weather unavailable, retrying soon'),'',who);
+    const actions=el('div',null,'mxRow',top);
     const change=button(actions,c?tr('غيّر المدينة','Change city'):tr('اختر المدينة','Choose city'),cityPicker,true);change.dataset.k='city';
     // تنبيه الأذان داخل البرنامج: تكبير ونص (الافتراضي) ← نص بس ← مطفي
     const mode=prefs.adhan||'takbir';
@@ -618,21 +635,92 @@ function settings(){
         prefs.adhan=mode==='takbir'?'text':mode==='text'?'off':'takbir';save('clock',prefs);settings();
     }).dataset.k='adhan';
     if(w){
-        const days=el('div',null,'mxDays',body),lo=Math.min(...w.days.map(d=>d.min)),hi=Math.max(...w.days.map(d=>d.max)),span=Math.max(1,hi-lo);
+        const grid=el('div',null,'mxWxGrid',panel),d0=w.days[0];
+        // الآن
+        const now=el('div',null,'mxCard mxNow',grid);
+        const big=el('div',null,'mxBig',now);picture(big,w.icon);el('b',temp(w.temp),'',big);
+        const sub=el('p',null,'mxNowSub',now);
+        el('span','↑ '+temp(d0.max),'',sub);el('span','↓ '+temp(d0.min),'',sub);
+        if(Number.isFinite(w.feels))el('span',tr('الإحساس بها ','Feels like ')+temp(w.feels),'',sub);
+        el('p',format({weekday:'long',day:'numeric',month:'long'})+' · '+hourMinute().join(' '),'mxNowDate',now);
+        // الساعات القادمة، ومعها الشروق والغروب في وقتهم
+        if(w.hours.length){
+            const hc=el('div',null,'mxCard mxHours',grid);
+            el('h4',tr('الساعات القادمة','Next hours'),'',hc);
+            const strip=el('div',null,'mxStrip',hc);
+            strip.onwheel=e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&strip.scrollWidth>strip.clientWidth){e.preventDefault();strip.scrollLeft+=(en()?1:-1)*e.deltaY}}; // عجلة الفأرة تمشّي الساعات
+            const from=w.hours[0][0],to=w.hours[w.hours.length-1][0]+3600000,events=[];
+            for(const off of [0,1]){
+                const [rise,set]=wxSun(c,addDay(cityDay(c),off));
+                if(rise>from&&rise<to)events.push([rise,'rise']);
+                if(set>from&&set<to)events.push([set,'set']);
+            }
+            const items=[...w.hours.map(h=>[h[0],'h',h]),...events].sort((a,b)=>a[0]-b[0]);
+            for(const [t,kind,h] of items){
+                const cell=el('div',null,kind==='h'?'':'mxSunEv',strip);
+                if(kind==='h'){
+                    el('span',wxHour(t,c.zone),'',cell);picture(cell,h[2]);el('b',temp(h[1]),'',cell);
+                    el('small',h[3]>0?'💧 '+h[3]+tr(' مم',' mm'):'','',cell);
+                }else{
+                    el('span',hourMinute(new Date(t),c.zone).join(' '),'',cell);
+                    el('i',kind==='rise'?'🌅':'🌇','',cell);
+                    el('b',kind==='rise'?tr('الشروق','Sunrise'):tr('الغروب','Sunset'),'',cell);el('small','','',cell);
+                }
+            }
+        }
+        // الأيام القادمة: كل يوم في سطر، المطر ورمزا النهار والليل، والعظمى والصغرى بأسهم واضحة
+        const dc=el('div',null,'mxCard mxWeek',grid);
+        el('h4',tr('الأيام القادمة','Next days'),'',dc);
         w.days.forEach((d,i)=>{
-            const r=el('div',null,'',days);
-            el('span',i?new Intl.DateTimeFormat(en()?'en-GB':'ar-LY',{weekday:'long',timeZone:'UTC'}).format(new Date(d.day+'T12:00Z')):tr('اليوم','Today'),'',r);
-            picture(r,d.icon||'cloudy');
-            el('span',temp(d.min),'mxLow',r);
-            const bar=el('i',null,'',el('s',null,'',r));
-            bar.style.insetInlineStart=Math.min(94,(d.min-lo)/span*100)+'%';bar.style.width=Math.max(6,(d.max-d.min)/span*100)+'%';
-            el('span',temp(d.max),'',r);
+            const r=el('div',null,'',dc);
+            const name=el('div',null,'mxDay',r); // اسم اليوم وتحته المطر (لو فيه)
+            el('span',i?new Intl.DateTimeFormat(en()?'en-GB':'ar-LY',{weekday:'long',timeZone:'UTC'}).format(new Date(d.day+'T12:00Z')):tr('اليوم','Today'),'',name);
+            if(d.rain>=0.1)el('small','💧 '+d.rain+tr(' مم',' mm'),'mxRain',name);
+            picture(r,d.icon||'cloudy');picture(r,(d.nicon||d.icon||'cloudy').replace('_day','_night'));
+            el('b','↑ '+temp(d.max),'mxHi',r);el('b','↓ '+temp(d.min),'mxLo',r);
         });
+        // التفاصيل
+        const det=el('div',null,'mxDetails',grid);
+        const tile=(title,value,note,cls='')=>{const t=el('div',null,'mxTileW '+cls,det);el('span',title,'',t);el('b',value,'',t);if(note)el('small',note,'',t);return t};
+        tile(tr('💧 الرطوبة','💧 Humidity'),Math.round(w.humidity)+'%',Number.isFinite(w.dew)?tr('نقطة الندى ','Dew point ')+temp(w.dew):'');
+        const wind=tile(tr('🌬️ الرياح','🌬️ Wind'),Math.round(w.wind*3.6)+tr(' كم/س',' km/h'),Number.isFinite(w.dir)?tr('رياح ','From ')+wxDir(w.dir):'');
+        if(Number.isFinite(w.dir)){ // السهم باتجاه هبوب الرياح
+            const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 40 40');s.setAttribute('aria-hidden','true');s.classList.add('mxArrow');
+            s.innerHTML='<circle cx="20" cy="20" r="18" fill="none" stroke="#ffffff40" stroke-width="2"/><path d="M20 5l7 12h-5v16h-4v-16h-5z" fill="#fff" transform="rotate('+((w.dir+180)%360)+' 20 20)"/>';
+            wind.append(s);
+        }
+        if(Number.isFinite(w.pressure))tile(tr('🧭 الضغط الجوي','🧭 Pressure'),Math.round(w.pressure)+tr(' هـ.ب',' hPa'),w.ptrend>0?tr('يرتفع','Rising'):w.ptrend<0?tr('ينخفض','Falling'):tr('مستقر','Steady'));
+        const uvv=Number.isFinite(d0.uv)&&d0.uv>0?d0.uv:w.uv,uv=wxUv(uvv);
+        if(uv){
+            const t=tile(tr('☀️ الأشعة فوق البنفسجية','☀️ UV index'),String(Math.round(uvv)),tr('أعلى اليوم: ','Today max: ')+uv[0]);
+            const bar=el('i',null,'mxUvBar',t),dot=el('em',null,'',bar);dot.style.insetInlineStart=Math.min(100,uvv/11*100)+'%';
+        }
+        // الشمس: قوس من الشروق للغروب ونقطة مكانها الآن
+        const [rise,set]=wxSun(c);
+        if(Number.isFinite(rise)&&Number.isFinite(set)){
+            const t=el('div',null,'mxTileW mxSun',det);el('span',tr('🌅 الشمس','🌅 Sun'),'',t);
+            const f=Math.min(1,Math.max(0,(Date.now()-rise)/(set-rise))),up=Date.now()>rise&&Date.now()<set;
+            const x=10+180*(en()?f:1-f),y=62-52*Math.sin(Math.PI*f);
+            const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 200 70');s.setAttribute('aria-hidden','true');
+            s.innerHTML='<path d="M10 62 A90 52 0 0 1 190 62" fill="none" stroke="#ffffff3d" stroke-width="3" stroke-dasharray="6 6"/>'+
+                '<line x1="0" y1="62" x2="200" y2="62" stroke="#ffffff30" stroke-width="2"/>'+(up?'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="9" fill="#ffd36b" stroke="#fff6" stroke-width="3"/>':'');
+            t.append(s);
+            const row=el('div',null,'mxSunTimes',t);
+            const a=el('div',null,'',row);el('small',tr('الشروق','Sunrise'),'',a);el('b',hourMinute(new Date(rise),c.zone).join(' '),'',a);
+            const b=el('div',null,'',row);el('small',tr('الغروب','Sunset'),'',b);el('b',hourMinute(new Date(set),c.zone).join(' '),'',b);
+        }
+        const moon=wxMoon(),mt=el('div',null,'mxTileW mxMoon',det);
+        el('span',tr('🌙 القمر','🌙 Moon'),'',mt);
+        const mr=el('div',null,'',mt);el('i',moon.emoji,'',mr);
+        const mx=el('div',null,'',mr);el('b',moon.name,'',mx);el('small',tr('الجزء المضيء ','Illuminated ')+moon.lit+'%','',mx);
     }
-    if(c)prayerBox(el('div',null,'mxPrayerWrap',panel),c);
-    const foot=el('p',(w?(Date.now()>w.until?tr('بيانات محفوظة، آخر تحديث ','Saved data, updated '):tr('آخر تحديث ','Updated '))+hourMinute(new Date(w.time)).join(' ')+' · ':'')+
-        (c?.approx?tr('المدينة تقريبية حسب اتصال الإنترنت، فعّل خدمة الموقع في ويندوز أو اخترها يدويًا · ','City is approximate, based on your connection · '):''),'mxFoot',panel);
-    link(foot,'MET Norway','https://api.met.no/');link(foot,'GeoNames','https://www.geonames.org/');link(foot,'CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
+    if(c){
+        const wrap=el('div',null,'mxPrayerWrap',panel);
+        prayerBox(wrap,c);
+        adhkarTicker(wrap);
+    }
+    // المصادر والرخص في صفحة صغيرة وحدها (طلب المالك 2026-12-24: بلا سطور زايدة تحت)، والرخصة تطلب ذكرها
+    button(el('div',null,'mxWxMore',panel),tr('ⓘ المصادر','ⓘ Sources'),()=>wxCredits(w)).dataset.k='src';
     (panel.querySelector('[data-k="'+focused+'"]')||change).focus();
 }
 function cityPicker() {
@@ -845,27 +933,96 @@ function fitPrayer() {
     for(const z of [.95,.9,.85,.8]){clock.style.zoom=z;if(!bad())return}
     clock.style.zoom='';nav.classList.add('mzTight');
 }
+// التاريخ الهجري (أم القرى) ليوم المدينة
+function hijriText(ymd) {
+    try{return new Intl.DateTimeFormat(en()?'en-u-ca-islamic-umalqura':'ar-u-ca-islamic-umalqura-nu-latn',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(ymd[0],ymd[1]-1,ymd[2],12)))}catch{return ''}
+}
 function prayerBox(parent,c) {
-    const now=Date.now(),t=prayerTimes(c),names=en()?PRAYER_EN:PRAYER_AR,up=nextPrayer(c,now);
+    const now=Date.now(),ymd=cityDay(c),t=prayerTimes(c,ymd),names=en()?PRAYER_EN:PRAYER_AR,up=nextPrayer(c,now);
     const next=up&&up[1]===t[up[0]]?up[0]:-1;
-    let head=tr('مواقيت الصلاة في '+town(c),'Prayer times in '+town(c));
+    parent=el('div',null,'mxPrayerLive',parent); // هذا بس يتجدد كل دقيقة (tick)، المصدر والأذكار تحت ما يتمسحوش
+    const head=el('div',null,'mxPrayHead',parent);
+    el('h4','🕌  '+tr('مواقيت الصلاة في '+town(c),'Prayer times in '+town(c)),'',head);
+    const hj=hijriText(ymd);
+    el('span',format({weekday:'long',day:'numeric',month:'long'},new Date(Date.UTC(ymd[0],ymd[1]-1,ymd[2],12)),undefined,'UTC')+(hj?'  ·  '+hj:''),'',head);
     if(up){
-        head+='  ·  '+tr('القادمة: '+names[up[0]]+' · ','Next: '+names[up[0]]+' · ')+prayerLeft(up[1]-now); // نفس عدّاد الشريط
+        // شريط التقدم: من آخر أذان فات للأذان الجاي (الشروق مش أذان)
+        let prev=null;
+        for(const off of [-1,0]){const x=prayerTimes(c,addDay(ymd,off));for(const i of ADHAN)if(Number.isFinite(x[i])&&x[i]<=now&&(!prev||x[i]>prev))prev=x[i]}
+        const card=el('div',null,'mxPrayNext',parent),a=el('div',null,'',card);
+        el('small',tr('الصلاة القادمة','Next prayer'),'',a);el('b',names[up[0]],'',a);
+        el('span',hourMinute(new Date(up[1]),c.zone).join(' '),'',a);
+        el('b',prayerLeft(up[1]-now),'mxPrayLeft',card); // نفس عدّاد الشريط
+        if(prev&&up[1]>prev){const bar=el('i',null,'mxPrayBar',card);el('em',null,'',bar).style.width=Math.min(100,Math.max(2,(now-prev)/(up[1]-prev)*100)).toFixed(1)+'%'}
     }
-    parent=el('div',null,'mxPrayerLive',parent); // هذا بس يتجدد كل دقيقة (tick)، المصدر وروابطه تحت ما يتمسحوش
-    el('p','🕌  '+head,'mxNext',parent);
     const row=el('div',null,'mxPrayers',parent);
     t.forEach((x,i)=>{
         const box=el('div',null,i===next?'mxOn':'',row);
         el('span',names[i],'',box);el('b',Number.isFinite(x)?hourMinute(new Date(x),c.zone).join(' '):'--','',box);
     });
-    // المرجع (وصاحب الجدول الليبي حسب رخصته CC BY 4.0)
-    const src=el('p',prayerSource(c),'mxFoot mxPrayerSrc',parent.parentNode);
-    if(code(c.country)==='LY'&&window.MZ_PRAYER_LY){
-        src.append(' · ');link(src,'dhikr.ly','https://dhikr.ly/prayer-times');
-        src.append(tr('، برخصة ',', ')); link(src,'CC BY 4.0','https://creativecommons.org/licenses/by/4.0/');
-        src.append(tr('. أُعيد تنسيق البيانات بدون تغيير المواقيت.','. Reformatted, times unchanged.'));
+}
+// صفحة «المصادر» من لوحة الطقس: كل مرجع ورخصته (MET Norway وGeoNames وجدول الأوقاف الليبي كلها CC BY 4.0)
+function wxCredits(w) {
+    const c=prefs.city,cc='https://creativecommons.org/licenses/by/4.0/';
+    start('mxCredits',tr('مصادر الطقس والمواقيت','Weather and prayer sources'),settings);
+    let p=el('p',tr('الطقس: ','Weather: '),'',panel);link(p,'MET Norway','https://api.met.no/');link(p,'CC BY 4.0',cc);
+    if(w)p.append(tr('آخر تحديث ','Updated ')+hourMinute(new Date(w.time)).join(' '));
+    p=el('p',tr('أسماء المدن: ','City names: '),'',panel);link(p,'GeoNames','https://www.geonames.org/');link(p,'CC BY 4.0',cc);
+    if(c){
+        p=el('p',tr('مواقيت الصلاة: ','Prayer times: ')+prayerSource(c)+' ','',panel);
+        if(code(c.country)==='LY'&&window.MZ_PRAYER_LY){
+            link(p,'dhikr.ly','https://dhikr.ly/prayer-times');link(p,'CC BY 4.0',cc);
+            p.append(tr('أُعيد تنسيق البيانات بدون تغيير المواقيت.','Reformatted, times unchanged.'));
+        }
+        if(c.approx)el('p',tr('المدينة تقريبية حسب اتصال الإنترنت: فعّل خدمة الموقع في ويندوز أو اختر مدينتك يدويًا.','City is approximate, based on your connection: turn on Windows location or choose it yourself.'),'',panel);
     }
+    el('p',tr('الأذكار والأدعية: من القرآن الكريم، ومن أحاديث صحيح البخاري وصحيح مسلم.','Adhkar and supplications: from the Quran and from Sahih al-Bukhari and Sahih Muslim.'),'',panel);
+}
+// شريط الأذكار تحت المواقيت: أذكار وأدعية صحيحة (آيات أو أحاديث في الصحيحين / البخاري / مسلم) ومعها المصدر.
+// نفس القائمة بالضبط في Adhkar.java (أندرويد). أي تعديل هنا يتعدل هناك
+const ADHKAR=[
+    ["قال رسول الله ﷺ: «كلمتان خفيفتان على اللسان، ثقيلتان في الميزان، حبيبتان إلى الرحمن: سبحان الله وبحمده، سبحان الله العظيم»", "متفق عليه"],
+    ["قال رسول الله ﷺ: «من قال: سبحان الله وبحمده، في يوم مائة مرة، حُطّت خطاياه وإن كانت مثل زبد البحر»", "متفق عليه"],
+    ["قال رسول الله ﷺ: «أحبّ الكلام إلى الله أربع: سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر»", "رواه مسلم"],
+    ["«لا حول ولا قوة إلا بالله» كنز من كنوز الجنة", "متفق عليه"],
+    ["«سبحان الله وبحمده، عدد خلقه، ورضا نفسه، وزنة عرشه، ومداد كلماته»", "رواه مسلم"],
+    ["«اللهم ربنا آتنا في الدنيا حسنة، وفي الآخرة حسنة، وقنا عذاب النار» كان أكثر دعاء النبي ﷺ", "متفق عليه"],
+    ["«اللهم إني أسألك الهدى، والتقى، والعفاف، والغنى»", "رواه مسلم"],
+    ["«اللهم اغفر لي، وارحمني، واهدني، وعافني، وارزقني»", "رواه مسلم"],
+    ["سيد الاستغفار: «اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك، وأنا على عهدك ووعدك ما استطعت، أعوذ بك من شر ما صنعت، أبوء لك بنعمتك عليّ، وأبوء لك بذنبي فاغفر لي، فإنه لا يغفر الذنوب إلا أنت»", "رواه البخاري"],
+    ["«اللهم إني أعوذ بك من الهم والحزن، والعجز والكسل، والجبن والبخل، وضلع الدين، وغلبة الرجال»", "رواه البخاري"],
+    ["«اللهم إني ظلمت نفسي ظلمًا كثيرًا، ولا يغفر الذنوب إلا أنت، فاغفر لي مغفرة من عندك، وارحمني، إنك أنت الغفور الرحيم»", "متفق عليه"],
+    ["قال رسول الله ﷺ: «من صلى عليّ واحدة صلى الله عليه عشرًا»", "رواه مسلم"],
+    ["«اللهم صلّ على محمد وعلى آل محمد، كما صليت على إبراهيم وعلى آل إبراهيم، إنك حميد مجيد، اللهم بارك على محمد وعلى آل محمد، كما باركت على إبراهيم وعلى آل إبراهيم، إنك حميد مجيد»", "رواه البخاري"],
+    ["قال رسول الله ﷺ: «والله إني لأستغفر الله وأتوب إليه في اليوم أكثر من سبعين مرة»", "رواه البخاري"],
+    ["بعد الأذان: «اللهم رب هذه الدعوة التامة، والصلاة القائمة، آت محمدًا الوسيلة والفضيلة، وابعثه مقامًا محمودًا الذي وعدته»", "رواه البخاري"],
+    ["عند سماع الأذان: «أشهد أن لا إله إلا الله وحده لا شريك له، وأن محمدًا عبده ورسوله، رضيت بالله ربًا، وبمحمد رسولًا، وبالإسلام دينًا»", "رواه مسلم"],
+    ["«لا إله إلا الله وحده لا شريك له، له الملك وله الحمد، وهو على كل شيء قدير» مائة مرة في اليوم", "متفق عليه"],
+    ["﴿ربنا لا تزغ قلوبنا بعد إذ هديتنا وهب لنا من لدنك رحمة إنك أنت الوهاب﴾", "سورة آل عمران: 8"],
+    ["﴿رب اشرح لي صدري ۝ ويسر لي أمري﴾", "سورة طه: 25–26"],
+    ["﴿رب زدني علمًا﴾", "سورة طه: 114"],
+    ["﴿لا إله إلا أنت سبحانك إني كنت من الظالمين﴾", "سورة الأنبياء: 87"],
+    ["﴿حسبنا الله ونعم الوكيل﴾", "سورة آل عمران: 173"],
+    ["﴿ربنا اغفر لي ولوالدي وللمؤمنين يوم يقوم الحساب﴾", "سورة إبراهيم: 41"]
+];
+let adhkarAt=Math.floor(Math.random()*ADHKAR.length);
+function adhkarTicker(parent) {
+    const box=el('div',null,'mxAdhkar',parent);box.dir='rtl';box.lang='ar';
+    el('span','📿','mxAdhkarIcon',box);
+    const lane=el('div',null,'mxAdhkarLane',box),line=el('p',null,'',lane);
+    let anim=null;
+    const show=()=>{
+        if(!lane.isConnected)return;
+        const [text,source]=ADHKAR[adhkarAt];adhkarAt=(adhkarAt+1)%ADHKAR.length;
+        line.replaceChildren(document.createTextNode(text+'  '),el('small','— '+source));
+        if(matchMedia('(prefers-reduced-motion: reduce)').matches){line.classList.add('mxStill');setTimeout(show,12000);return}
+        // يدخل من اليسار ويمشي لليمين (اتجاه الشريط العربي): أول الكلام هو اللي يطلع أول
+        const W=lane.clientWidth,w=line.scrollWidth;
+        anim=line.animate([{transform:'translateX('+(-w)+'px)'},{transform:'translateX('+W+'px)'}],{duration:Math.max(8000,(W+w)/55*1000),easing:'linear'});
+        anim.onfinish=show;
+    };
+    box.onmouseenter=()=>anim?.pause();box.onmouseleave=()=>anim?.play();
+    requestAnimationFrame(show);
 }
 let adhanAudio=null,unduck=null;
 function prayerNotice(text,takbir) {

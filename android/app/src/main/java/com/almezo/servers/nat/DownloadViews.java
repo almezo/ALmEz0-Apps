@@ -40,10 +40,11 @@ public final class DownloadViews {
             }
         }
         title.setText(i.title);
-        sub.setText(i.subtitle == null || i.subtitle.isEmpty()
-                ? ("episode".equals(i.kind) ? "حلقة" : "فيلم") : i.subtitle);
+        sub.setText(Lang.t(a, i.subtitle == null || i.subtitle.isEmpty()
+                ? ("episode".equals(i.kind) ? Downloads.tr("حلقة", "Episode") : Downloads.tr("فيلم", "Movie")) : i.subtitle));
 
-        status.setText(dl.statusText(i));
+        // يتحدّث كل ثانية أثناء التنزيل: يُترجم هنا مباشرة بدل أن يومض بالعربي حتى مرور المترجم
+        status.setText(Lang.t(a, dl.statusText(i)));
         int color;
         switch (i.state) {
             case Downloads.DONE: color = 0xFF22C55E; break;
@@ -60,15 +61,15 @@ public final class DownloadViews {
         bar.setProgress(i.total > 0 ? (int) (i.done * 1000 / i.total) : 0);
 
         if (done) {
-            stats.setText("الحجم: " + Downloads.ltr(Downloads.formatBytes(i.total)));
+            stats.setText(Downloads.tr("الحجم: ", "Size: ") + Downloads.ltr(Downloads.formatBytes(i.total)));
         } else {
             StringBuilder s = new StringBuilder();
-            s.append(Downloads.ltr(Downloads.formatBytes(i.done))).append(" من ")
+            s.append(Downloads.ltr(Downloads.formatBytes(i.done))).append(Downloads.tr(" من ", " of "))
                     .append(i.total > 0 ? Downloads.ltr(Downloads.formatBytes(i.total)) : "…");
             if (i.total > 0) s.append("  ").append(Downloads.ltr("(" + i.percent() + "%)"));
             if (Downloads.RUNNING.equals(i.state)) {
-                s.append("   ·   السرعة: ").append(Downloads.ltr(Downloads.formatSpeed(i.speed)))
-                        .append("   ·   المتبقي: ").append(Downloads.ltr(Downloads.formatEta(i)));
+                s.append(Downloads.tr("   ·   السرعة: ", "   ·   Speed: ")).append(Downloads.ltr(Downloads.formatSpeed(i.speed)))
+                        .append(Downloads.tr("   ·   المتبقي: ", "   ·   Time left: ")).append(Downloads.ltr(Downloads.formatEta(i)));
             }
             stats.setText(s);
         }
@@ -76,15 +77,15 @@ public final class DownloadViews {
         // الزر الأول: تشغيل / إيقاف مؤقت / استئناف
         if (done) {
             primary.setImageResource(R.drawable.fa_play);
-            primary.setContentDescription("مشاهدة");
+            primary.setContentDescription(Downloads.tr("مشاهدة", "Watch"));
             primary.setOnClickListener(v -> playLocal(a, i));
         } else if (i.isActive()) {
             primary.setImageResource(R.drawable.fa_pause);
-            primary.setContentDescription("إيقاف مؤقت");
+            primary.setContentDescription(Downloads.tr("إيقاف مؤقت", "Pause"));
             primary.setOnClickListener(v -> dl.pause(i.id));
         } else {
             primary.setImageResource(Downloads.FAILED.equals(i.state) ? R.drawable.fa_arrows_rotate : R.drawable.fa_download);
-            primary.setContentDescription(Downloads.FAILED.equals(i.state) ? "إعادة المحاولة" : "استئناف");
+            primary.setContentDescription(Downloads.FAILED.equals(i.state) ? Downloads.tr("إعادة المحاولة", "Retry") : Downloads.tr("استئناف", "Resume"));
             primary.setOnClickListener(v -> dl.resume(i.id));
         }
 
