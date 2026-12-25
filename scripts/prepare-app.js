@@ -3,6 +3,7 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..');
 require('./studio-templates.js');
+require('./studio-texts.cjs'); // قائمة كل نصوص الموقع لتبويب «النصوص» في الاستوديو
 const outDir = path.resolve(rootDir, 'www');
 
 // Clean or create www

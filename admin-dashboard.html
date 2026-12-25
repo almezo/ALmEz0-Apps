@@ -19,7 +19,7 @@
     <title>AlMeZ0 Servers - تقارير المبيعات</title>
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <!-- CSS -->
-    <link rel="stylesheet" href="style.css?v=4124.0">
+    <link rel="stylesheet" href="style.css?v=4125.0">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -1416,9 +1416,9 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <!-- Config & Screen Intelligence -->
-    <script src="firebase-config.js?v=4115.0"></script>
+    <script src="firebase-config.js?v=4125.0"></script>
     <script src="screen-adapter.js?v=4070.0"></script>
-    <script src="app-bridge.js?v=4123.0"></script>
+    <script src="app-bridge.js?v=4125.0"></script>
 </head>
 
 <body>
@@ -1437,125 +1437,153 @@
         </div>
     </header>
 
-    <main class="container admin-main-content" id="adminMainContent">
-        <div class="admin-header-actions">
-            <h2 class="page-title title-no-margin"><i class="fas fa-chart-bar"></i> لوحة تحكم وتقارير المدير</h2>
-            <div class="admin-top-action-buttons">
-                <button type="button" id="btnStaffRules" onclick="openStaffRulesModal()" class="custom-staff-btn btn-staff-rules" title="مركز التحكم في قوانين وعمولات ونسب المناديب">
-                    <i class="fas fa-sliders-h"></i> قوانين ونسب المناديب
-                </button>
-                <button onclick="openStaffManagementModal()" class="custom-staff-btn" title="إدارة الموظفين والمناديب">
-                    <i class="fas fa-users-cog"></i> إدارة الموظفين
-                </button>
-                <button type="button" id="btnCloseLedger" onclick="closeLedgerNow()" class="custom-staff-btn btn-close-ledger" title="إقفال الحساب مع كل المناديب: الأرصدة تبقى كما هي والصفحات تصبح أخف">
-                    <i class="fas fa-lock"></i> إقفال الحساب
-                </button>
-            </div>
-        </div>
-        <div class="ledger-status-line" id="ledgerStatusLine"></div>
+    <main class="container admin-main-content mzs-page" id="adminMainContent">
+        <h2 class="page-title"><i class="fas fa-chart-bar"></i> لوحة تحكم وتقارير المدير</h2>
 
-        <!-- أرصدة المناديب -->
-        <div class="forms-grid" id="staffBalancesGrid">
-            <!-- سيتم إضافة بطاقات المناديب هنا بواسطة JS -->
-        </div>
+        <!-- أقسام الصفحة (panel-sections.js، طلب المالك 2026-12-25): كل قسم وحده، والمفتوح يبقى بعد تحديث الصفحة -->
+        <div class="mzs-anchor"></div>
+        <nav class="mzs-nav mzs-nav-admin" aria-label="أقسام لوحة المدير">
+            <button type="button" class="mzs-tab" data-sec="staff"><i class="fas fa-users" aria-hidden="true"></i><span class="mzs-l">المناديب والأرصدة وسجل المبيعات</span><span class="mzs-s">المناديب والمبيعات</span></button>
+            <button type="button" class="mzs-tab" data-sec="companies"><i class="fas fa-building" aria-hidden="true"></i><span class="mzs-l">شركات التوزيع وأكواد الشركات</span><span class="mzs-s">الشركات والأكواد</span></button>
+            <button type="button" class="mzs-tab" data-sec="orders"><i class="fas fa-receipt" aria-hidden="true"></i><span class="mzs-l">طلبات الموقع</span><span class="mzs-s">طلبات الموقع</span></button>
+            <button type="button" class="mzs-tab" data-sec="duty"><i class="fas fa-user-clock" aria-hidden="true"></i><span class="mzs-l">المناوبات والدفع</span><span class="mzs-s">المناوبات والدفع</span></button>
+        </nav>
 
-        <!-- أرصدة شركات التوزيع (المظلة / انيس / بوينت / Bn+) -->
-        <h3 class="page-title table-section-title mt-30"><i class="fas fa-building"></i> صناديق شركات التوزيع</h3>
-        <div class="forms-grid" id="companyBalancesGrid">
-            <!-- سيتم إضافة بطاقات الشركات هنا بواسطة JS -->
-        </div>
-
-        <!-- تصفح وفواتير مبيعات شركات التوزيع -->
-        <div class="history-search-container company-sales-section">
-            <h3 class="history-search-title"><i class="fas fa-file-invoice-dollar"></i> مبيعات وفواتير شركات التوزيع</h3>
-            <div class="history-search-flex">
-                <div class="history-search-group">
-                    <label for="companyFilterSelect" class="history-search-label">الشركة:</label>
-                    <select id="companyFilterSelect" class="history-search-input" onchange="searchCompanySales()" autocomplete="off">
-                        <option value="all">جميع الشركات</option>
-                        <option value="almadhala">المظلة</option>
-                        <option value="anees">انيس</option>
-                        <option value="point">بوينت</option>
-                        <option value="bn">Bn+</option>
-                    </select>
-                </div>
-
-                <div class="history-search-group">
-                    <label for="companyStartDate" class="history-search-label">من تاريخ:</label>
-                    <input type="text" id="companyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                        class="history-search-input" autocomplete="off">
-                </div>
-
-                <div class="history-search-group">
-                    <label for="companyEndDate" class="history-search-label">إلى تاريخ:</label>
-                    <input type="text" id="companyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                        class="history-search-input" autocomplete="off">
-                </div>
-
-                <div class="company-summary-btn-stack">
-                    <button type="button" id="btnCompanyProductSummary" class="btn-product-summary period-summary-btn company-summary-btn" onclick="openCompanyProductSalesSummary()" title="عرض مبيعات كل منتج لكل شركة على حدة في الفترة المحددة">
-                        <i class="fas fa-chart-pie"></i> إجمالي مبيعات الشركات للفترة
-                        <span class="summary-btn-badge" id="companySalesBadge">0</span>
+        <!-- 1. المناديب: أرصدتهم وإدارتهم وقوانين عمولاتهم وإقفال الحساب، وتحتها سجل المبيعات (طلب المالك 2026-12-25) -->
+        <section class="mzs-sec" data-sec="staff" data-alias="sales" aria-label="المناديب والأرصدة وسجل المبيعات">
+            <div class="mzs-head">
+                <h3 class="mzs-title"><i class="fas fa-users"></i> أرصدة المناديب</h3>
+                <div class="admin-top-action-buttons mzs-actions">
+                    <button type="button" onclick="openStaffManagementModal()" class="custom-staff-btn" title="إدارة الموظفين والمناديب">
+                        <i class="fas fa-users-cog"></i> إدارة الموظفين
                     </button>
+                    <button type="button" id="btnStaffRules" onclick="openStaffRulesModal()" class="custom-staff-btn btn-staff-rules" title="مركز التحكم في قوانين وعمولات ونسب المناديب">
+                        <i class="fas fa-sliders-h"></i> قوانين ونسب المناديب
+                    </button>
+                    <button type="button" id="btnCloseLedger" onclick="closeLedgerNow()" class="custom-staff-btn btn-close-ledger" title="إقفال الحساب مع كل المناديب: الأرصدة تبقى كما هي والصفحات تصبح أخف">
+                        <i class="fas fa-lock"></i> إقفال الحساب
+                    </button>
+                </div>
+            </div>
+            <div class="ledger-status-line" id="ledgerStatusLine"></div>
+            <div class="forms-grid" id="staffBalancesGrid">
+                <!-- سيتم إضافة بطاقات المناديب هنا بواسطة JS -->
+            </div>
+
+            <!-- إجمالي الأرباح، ثم التصفية، ثم عنوان «سجل المبيعات» فوق الأيام مباشرة (طلب المالك 2026-12-25) -->
+            <div class="history-search-container profits-tracking-container">
+                <h3 class="profits-tracking-title"><i class="fas fa-hand-holding-usd profits-tracking-icon"></i> إجمالي
+                    أرباح المناديب للفترة المعروضة:</h3>
+                <span id="totalProfitsValue" class="profits-tracking-value">0.00 د.ل</span>
+            </div>
+
+            <div class="history-search-container">
+                <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
+                <div class="history-search-flex">
+
+                    <div class="history-search-group">
+                        <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
+                        <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
+                            class="history-search-input" autocomplete="off">
+                    </div>
+
+                    <div class="history-search-group">
+                        <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
+                        <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
+                            class="history-search-input" autocomplete="off">
+                    </div>
+
                     <div class="history-search-btn-group">
-                        <button type="button" class="btn-primary history-search-btn" onclick="searchCompanySales()"><i
-                                class="fas fa-search"></i> عرض المبيعات</button>
-                        <button type="button" class="history-reset-btn" onclick="resetCompanySalesToCurrentMonth()" title="عرض شهر كامل"><i
-                                class="fas fa-calendar-check"></i> الشهر الحالي</button>
+                        <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
+                                class="fas fa-search"></i> بحث</button>
+                        <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
+                            onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
+                            الأسبوع الحالي</button>
+                        <button type="button" id="btnPeriodProductSummary" class="btn-product-summary period-summary-btn" onclick="openPeriodProductSalesSummary()" title="عرض تفاصيل إجمالي مبيعات المنتجات في الفترة المحددة">
+                            <i class="fas fa-chart-pie"></i> إجمالي مبيعات المنتجات للفترة
+                            <span class="summary-btn-badge" id="periodSalesBadge">0</span>
+                        </button>
                     </div>
                 </div>
+                <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
             </div>
-            <p class="history-search-note">* العرض الافتراضي لمدة شهر كامل، ويمكنك تخصيص الفترة (من - إلى) لأي شركة وتنزيل فاتورة مبيعاتها كصورة رسمية عالية الدقة.</p>
-            <div id="companyMonthlyHistoryContainer"></div>
-        </div>
 
-        <!-- أكواد الشركات: إنتاج واستيراد ودفعات (company-codes.js) -->
-        <div class="history-search-container cc-wrap" id="ccAdmin"></div>
-
-        <!-- السجل العام -->
-
-        <!-- السجل العام -->
-        <div class="history-search-container">
-            <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
-            <div class="history-search-flex">
-
-                <div class="history-search-group">
-                    <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
-                    <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                        class="history-search-input" autocomplete="off">
-                </div>
-
-                <div class="history-search-group">
-                    <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
-                    <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                        class="history-search-input" autocomplete="off">
-                </div>
-
-                <div class="history-search-btn-group">
-                    <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
-                            class="fas fa-search"></i> بحث</button>
-                    <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
-                        onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
-                        أسبوع الحالي</button>
-                    <button type="button" id="btnPeriodProductSummary" class="btn-product-summary period-summary-btn" onclick="openPeriodProductSalesSummary()" title="عرض تفاصيل إجمالي مبيعات المنتجات في الفترة المحددة">
-                        <i class="fas fa-chart-pie"></i> إجمالي مبيعات المنتجات للفترة
-                        <span class="summary-btn-badge" id="periodSalesBadge">0</span>
-                    </button>
-                </div>
+            <div class="mzs-head mzs-head-2">
+                <h3 class="mzs-title"><i class="fas fa-history"></i> سجل المبيعات</h3>
             </div>
-            <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
-        </div>
+            <div id="masterHistoryContainer">
+                <div class="table-empty-message mt-20">جاري جلب البيانات...</div>
+            </div>
+        </section>
 
-        <!-- إجمالي أرباح المناديب -->
-        <div class="history-search-container profits-tracking-container">
-            <h3 class="profits-tracking-title"><i class="fas fa-hand-holding-usd profits-tracking-icon"></i> إجمالي
-                أرباح المناديب للفترة المعروضة:</h3>
-            <span id="totalProfitsValue" class="profits-tracking-value">0.00 د.ل</span>
-        </div>
+        <!-- 2. شركات التوزيع (المظلة / انيس / بوينت / Bn+): صناديقها ثم مبيعاتها وفواتيرها ثم أكوادها (طلب المالك 2026-12-25).
+             زر «موزّعونا» يضيفه admin-distributors.js -->
+        <section class="mzs-sec" data-sec="companies" data-alias="codes" aria-label="شركات التوزيع وأكواد الشركات">
+            <div class="mzs-head">
+                <h3 class="mzs-title"><i class="fas fa-building"></i> صناديق شركات التوزيع</h3>
+                <div class="mzs-actions" id="companiesActions"></div>
+            </div>
+            <div class="forms-grid" id="companyBalancesGrid">
+                <!-- سيتم إضافة بطاقات الشركات هنا بواسطة JS -->
+            </div>
 
-        <div id="masterHistoryContainer">
-            <div class="table-empty-message mt-20">جاري جلب البيانات...</div>
-        </div>
+            <!-- تصفح وفواتير مبيعات شركات التوزيع -->
+            <div class="history-search-container company-sales-section">
+                <h3 class="history-search-title"><i class="fas fa-file-invoice-dollar"></i> مبيعات وفواتير شركات التوزيع</h3>
+                <div class="history-search-flex">
+                    <div class="history-search-group">
+                        <label for="companyFilterSelect" class="history-search-label">الشركة:</label>
+                        <select id="companyFilterSelect" class="history-search-input" onchange="searchCompanySales()" autocomplete="off">
+                            <option value="all">جميع الشركات</option>
+                            <option value="almadhala">المظلة</option>
+                            <option value="anees">انيس</option>
+                            <option value="point">بوينت</option>
+                            <option value="bn">Bn+</option>
+                        </select>
+                    </div>
+
+                    <div class="history-search-group">
+                        <label for="companyStartDate" class="history-search-label">من تاريخ:</label>
+                        <input type="text" id="companyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
+                            class="history-search-input" autocomplete="off">
+                    </div>
+
+                    <div class="history-search-group">
+                        <label for="companyEndDate" class="history-search-label">إلى تاريخ:</label>
+                        <input type="text" id="companyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
+                            class="history-search-input" autocomplete="off">
+                    </div>
+
+                    <div class="company-summary-btn-stack">
+                        <button type="button" id="btnCompanyProductSummary" class="btn-product-summary period-summary-btn company-summary-btn" onclick="openCompanyProductSalesSummary()" title="عرض مبيعات كل منتج لكل شركة على حدة في الفترة المحددة">
+                            <i class="fas fa-chart-pie"></i> إجمالي مبيعات الشركات للفترة
+                            <span class="summary-btn-badge" id="companySalesBadge">0</span>
+                        </button>
+                        <div class="history-search-btn-group">
+                            <button type="button" class="btn-primary history-search-btn" onclick="searchCompanySales()"><i
+                                    class="fas fa-search"></i> عرض المبيعات</button>
+                            <button type="button" class="history-reset-btn" onclick="resetCompanySalesToCurrentMonth()" title="عرض شهر كامل"><i
+                                    class="fas fa-calendar-check"></i> الشهر الحالي</button>
+                        </div>
+                    </div>
+                </div>
+                <p class="history-search-note">* العرض الافتراضي لمدة شهر كامل، ويمكنك تخصيص الفترة (من - إلى) لأي شركة وتنزيل فاتورة مبيعاتها كصورة رسمية عالية الدقة.</p>
+                <div id="companyMonthlyHistoryContainer"></div>
+            </div>
+
+            <!-- أكواد الشركات: إنتاج واستيراد ودفعات (company-codes.js) -->
+            <div class="history-search-container cc-wrap" id="ccAdmin"></div>
+        </section>
+
+        <!-- 3. طلبات الموقع (admin-orders.js) -->
+        <section class="mzs-sec" data-sec="orders" aria-label="طلبات الموقع">
+            <div id="mzoDock"></div>
+        </section>
+
+        <!-- 4. المناوبات والدفع (admin-pay.js) -->
+        <section class="mzs-sec" data-sec="duty" aria-label="المناوبات والدفع">
+            <div id="mzpDock"></div>
+        </section>
     </main>
     <!-- Edit Balances Modal -->
     <div id="editBalancesModal" class="modal">
@@ -2082,28 +2110,28 @@
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip1_1m" class="rules-field-label">شهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_1m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_1m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip1_3m" class="rules-field-label">3 أشهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_3m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_3m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip1_6m" class="rules-field-label">6 أشهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_6m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_6m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip1_12m" class="rules-field-label">سنة:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_12m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_12m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
@@ -2116,28 +2144,28 @@
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip2_1m" class="rules-field-label">شهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_1m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_1m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip2_3m" class="rules-field-label">3 أشهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_3m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_3m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip2_6m" class="rules-field-label">6 أشهر:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_6m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_6m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
                             <div class="rules-field-group">
                                 <label for="rule_pts_vip2_12m" class="rules-field-label">سنة:</label>
                                 <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_12m" class="rules-field-input" placeholder="ما تنباعش">
+                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_12m" class="rules-field-input" placeholder="لا تُباع">
                                     <span class="rules-field-unit">نقطة</span>
                                 </div>
                             </div>
@@ -2146,7 +2174,7 @@
 
                     <div class="rules-note-box">
                         <i class="fas fa-info-circle"></i>
-                        <span>النقاط هذي تنكتب وحدها للمندوب لما يختار المنتج والمدة والخانة مقفلة. لو فيه تخفيض يضغط «تعديل» ويغيرها للمبيعة هذيكا بس، وتبان لك في سجل النشاط. في VIP خلي الخانة فاضية للمدة اللي ما تنباعش، وما تظهرش للمندوب. المبيعات القديمة ما تتغيرش.</span>
+                        <span>تُكتب هذه النقاط تلقائياً للمندوب عندما يختار المنتج والمدة، وتكون الخانة مقفلة. إن كان هناك تخفيض فإنه يضغط «تعديل» ويغيّرها لتلك المبيعة فقط، ويظهر لك ذلك في سجل النشاط. في VIP اترك الخانة فارغة للمدة التي لا تُباع، فلا تظهر للمندوب. المبيعات القديمة لا تتغيّر.</span>
                     </div>
                 </div>
 
@@ -2265,13 +2293,14 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="ui.js?v=4124.0"></script>
-    <script src="admin-dashboard.js?v=4080.0"></script>
-    <script src="company-codes.js?v=1.3"></script>
-    <script src="admin-orders.js?v=4124.0"></script>
-    <script src="admin-pay.js?v=4124.0"></script>
+    <script src="panel-sections.js?v=4125.0"></script>
+    <script src="ui.js?v=4125.0"></script>
+    <script src="admin-dashboard.js?v=4125.0"></script>
+    <script src="company-codes.js?v=1.4"></script>
+    <script src="admin-orders.js?v=4125.0"></script>
+    <script src="admin-pay.js?v=4125.0"></script>
     <script src="distributors.js?v=1.1"></script>
-    <script src="admin-distributors.js?v=1.0"></script>
+    <script src="admin-distributors.js?v=1.1"></script>
 </body>
 
 </html>

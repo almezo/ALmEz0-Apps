@@ -8,6 +8,7 @@ const {isDeepStrictEqual:equal}=require('node:util')
 const gemini=defineSecret('GEMINI_API_KEY')
 const logger=require('firebase-functions/logger')
 const offers=require('./offers')
+const studioSaver=require('./studiosave')
 const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)
 function requireOwner(req){
@@ -53,7 +54,7 @@ function validateProduct(p,sections={}){
  if(p.sortOrder!==undefined)check(Number.isSafeInteger(p.sortOrder)&&p.sortOrder>=0,'ترتيب غير صالح')
  if(p.removed!==undefined)check(p.removed===true)
  if(p.restore!==undefined)check(p.restore===true&&!p.removed)
- if(p.created||p.category!==undefined)check(p.created===true&&(['iptv','smartApps','vip'].includes(p.category)||isSec(p.category)&&record(sections[p.category]))&&p.name&&p.plans,'القسم اللي تحذف فيه منتجات. احذفها الأول أو خفّي القسم بس')
+ if(p.created||p.category!==undefined)check(p.created===true&&(['iptv','smartApps','vip'].includes(p.category)||isSec(p.category)&&record(sections[p.category]))&&p.name&&p.plans,'في هذا القسم منتجات. احذفها أولًا أو أخفِ القسم فقط')
  if(p.name!==undefined)check(typeof p.name==='string'&&p.name.trim()&&p.name.length<160)
  if(p.description!==undefined)check(typeof p.description==='string'&&p.description.length<16000)
  if(p.logo!==undefined)check(typeof p.logo==='string'&&/^(?:https:\/\/[^\s"'<>\\]+|photo\/[\w .-]+|data:image\/(?:jpeg|png|webp);base64,[\w+/=]+)$/i.test(p.logo))
@@ -93,7 +94,7 @@ function reconcilePlans(draft,live){
 }
 function validate(content){
  check(record(content)&&Buffer.byteLength(JSON.stringify(content))<780000)
- check(Object.keys(content).every(k=>['elements','blocks','theme','pages','order','products','sections'].includes(k)))
+ check(Object.keys(content).every(k=>['elements','blocks','theme','pages','order','products','sections','texts','images'].includes(k)))
  for(const k of ['elements','blocks','theme','pages','order','products'])check(record(content[k]))
  // المحتوى القديم ما فيهش sections (اختياري)
  if(content.sections!==undefined)validateSections(content.sections)
@@ -120,7 +121,7 @@ async function renameLinks(tx,db,renames){
  const ops=[]
  if(!renames.length)return ops
  const froms=new Set(renames.map(r=>r.from))
- check(renames.every(r=>!froms.has(r.to)),'تبديل اسمين بين منتجين في نفس النشر ما يمشيش. غيّر واحد وانشر، وبعدين الثاني')
+ check(renames.every(r=>!froms.has(r.to)),'لا يمكن تبديل اسمين بين منتجين في الحفظ نفسه. غيّر الأول واحفظ، ثم غيّر الثاني')
  const orderRef=db.doc('siteConfig/inventoryOrder'),codesRef=db.doc('company_code_settings/main')
  const [orderSnap,codesSnap]=await Promise.all([tx.get(orderRef),tx.get(codesRef)])
  const order=orderSnap.exists&&Array.isArray(orderSnap.data().order)?orderSnap.data().order.slice():null
@@ -131,7 +132,7 @@ async function renameLinks(tx,db,renames){
    const inv=db.collection('inventory')
    const [a,b]=await Promise.all([tx.get(inv.doc(from)),tx.get(inv.doc(to))])
    if(a.exists&&!a.data().movedTo){
-    check(!b.exists||b.data().movedTo,'فيه صنف في المخزن اسمه «'+to+'» من قبل. غيّر اسمه أو احذفه من المخزن الأول')
+    check(!b.exists||b.data().movedTo,'يوجد في المخزن صنف باسم «'+to+'» من قبل. غيّر اسمه أو احذفه من المخزن أولًا')
     const {movedTo,hidden,movedAt,...data}=a.data()
     ops.push(()=>{
      tx.set(b.ref,{...data,renamedFrom:from,lastUpdated:FieldValue.serverTimestamp()})
@@ -156,7 +157,7 @@ async function renameLinks(tx,db,renames){
  }
  if(orderChanged)ops.push(()=>tx.update(orderRef,{order}))
  if(codesChanged)ops.push(()=>tx.update(codesRef,{servers}))
- check(ops.length<=350,'تعديلات كثيرة مرة وحدة. قسّمها')
+ check(ops.length<=350,'التعديلات كثيرة في مرة واحدة. قسّمها')
  return ops
 }
 async function commit(tx,db,draft,job){
@@ -164,6 +165,8 @@ async function commit(tx,db,draft,job){
  const old=(await tx.get(pub)).data()||{version:0,content:{elements:{},blocks:{},pages:{},order:{},theme:{},products:{}}}
  check(old.version===draft.base,'تغير الإصدار المنشور')
  const content={...draft.content};delete content.trash
+ // نصوص وصور الاستوديو الجديد (studiosave.js) لا تعرفها نسخ الاستوديو القديمة: تبقى دائماً كما هي منشورة
+ for(const k of ['texts','images']){delete content[k];if(Array.isArray(old.content[k]))content[k]=old.content[k]}
  validate(content)
  const previous=structuredClone(old.content)
  const changes=[],renames=[]
@@ -171,7 +174,7 @@ async function commit(tx,db,draft,job){
  for(const sid of Object.keys(old.content.sections||{})){
   if((content.sections||{})[sid])continue
   const left=await tx.get(db.collection('products').where('category','==',sid).limit(50))
-  check(left.docs.every(x=>content.products[x.id]?.removed),'القسم اللي تحذف فيه منتجات. احذفها الأول أو خفّي القسم بس')
+  check(left.docs.every(x=>content.products[x.id]?.removed),'في هذا القسم منتجات. احذفها أولًا أو أخفِ القسم فقط')
  }
  for(const [id,patch] of Object.entries(content.products)){
   const ref=db.collection('products').doc(id)
@@ -188,8 +191,8 @@ async function commit(tx,db,draft,job){
    const [snap,trashSnap]=await Promise.all([tx.get(ref),tx.get(db.doc('studioTrash/'+id))])
    delete content.products[id].restore
    if(!Object.keys(content.products[id]).length)delete content.products[id]
-   check(!snap.exists,'فيه منتج بنفس المعرّف، ما نقدروش نرجّعوه فوقه')
-   check(trashSnap.exists,'المنتج المحذوف مش موجود في السلة')
+   check(!snap.exists,'يوجد منتج بالمعرّف نفسه، ولا يمكن الإرجاع فوقه')
+   check(trashSnap.exists,'المنتج المحذوف غير موجود في السلة')
    const {restore,removed,realName,created,category,name,...rest}=patch
    changes.push({ref,delta:{...trashSnap.data().data,...rest,...(realName?{name:realName}:{})},create:true,trashRef:trashSnap.ref,untrash:true})
    continue
@@ -311,6 +314,12 @@ exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/T
  }
 })
 exports.studioOffer=onCall(req=>offers.handle(req))
+// الاستوديو الجديد (2026-12-25): كل حفظ يظهر في الموقع فوراً، ومعه سجل وتراجع. studioPublish أعلاه للنسخ المثبتة القديمة
+const saveStudio=studioSaver({owner,check,record,isSec,safeName,safeImage,validateApps,renameLinks,basePlans,reconcilePlans,normDur:offers.normDur,FieldValue})
+exports.studioSave=onCall(async req=>{
+ requireOwner(req)
+ return saveStudio(getFirestore(),req.data)
+})
 /**
  * صنف مخزن «محوّل» (اسم منتج قديم): أي نقاط ترجعله (إلغاء أو تعديل مبيعة قديمة، حتى من نسخة تطبيق قديمة)
  * تنتقل للاسم الجديد، والمحوّل يرجع صفر. يتبع سلسلة التحويل لين 5 مرات (اسم تغير أكثر من مرة).

@@ -491,6 +491,12 @@ document.addEventListener('DOMContentLoaded', () => {
             centerOrphanRow(document.getElementById('companyBalancesGrid'));
         }, 200);
     });
+    // القسم المخفي لا تُقاس بطاقاته: نعيد القياس حين يظهر (panel-sections.js)
+    document.addEventListener('mz:section', (e) => {
+        const name = e.detail && e.detail.name;
+        if (name === 'staff') centerOrphanRow(document.getElementById('staffBalancesGrid'));
+        else if (name === 'companies') centerOrphanRow(document.getElementById('companyBalancesGrid'));
+    });
 
     // =============================================
     // حساب وعرض صناديق شركات التوزيع
@@ -2141,21 +2147,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (isIbrTrans && isDirectWithoutProduct) {
                     const m = (data.method || '').trim();
                     if (m === 'USD') {
-                        badgeText = 'اضافة USD';
+                        badgeText = 'إضافة USD';
                     } else if (m === 'المدخرات') {
-                        badgeText = 'اضافة للمدخرات';
+                        badgeText = 'إضافة للمدخرات';
                     } else if (m === 'حساب الشمال') {
-                        badgeText = 'اضافة رصيد الشمال';
+                        badgeText = 'إضافة رصيد الشمال';
                     } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
-                        badgeText = 'اضافة رصيد مصرفي';
+                        badgeText = 'إضافة رصيد مصرفي';
                     } else if (m === 'سداد' || m.includes('سداد')) {
-                        badgeText = 'اضافة سداد';
+                        badgeText = 'إضافة سداد';
                     } else if (m.toUpperCase() === 'USDT' || m.toUpperCase().includes('USDT')) {
-                        badgeText = 'اضافة USDT';
+                        badgeText = 'إضافة USDT';
                     } else if (m === 'كاش') {
-                        badgeText = 'اضافة كاش';
+                        badgeText = 'إضافة كاش';
                     } else if (m === 'ليبيانا' || m === 'المدار' || m.includes('مشترك')) {
-                        badgeText = 'اضافة رصيد';
+                        badgeText = 'إضافة رصيد';
                     }
                 }
                 rowsHtml += `
@@ -2165,7 +2171,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td><span class="badge badge-sale">${badgeText}</span></td>
                         <td>${data.product || ''} ${data.duration ? ' - ' + data.duration : ''}${salePointsNoteHtml(item.data)}</td>
                         <td>${methodDisplay}</td>
-                        <td><strong style="color:var(--success-color);">${data.price}</strong></td>
+                        <td><strong style="color:var(--success-color);">${data.price}${/^USDT?$/i.test(String(data.method || '').trim()) ? ' $' : ''}</strong></td>
                         <td>
                             <button class="btn-edit-trans" onclick="openEditSaleModal('${item.id}')" title="تعديل العملية"><i class="fas fa-pen"></i></button>
                             <button class="btn-delete-trans" onclick="deleteTransaction('${item.id}')" title="إلغاء العملية"><i class="fas fa-trash"></i></button>
@@ -2243,6 +2249,43 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         return rowsHtml;
+    };
+
+    // =============================================
+    // أيام السجل: آخر يوم مفتوح والباقي مطوي (طلب المالك 2026-12-25: الصفحة مرتبة لا طويلة)
+    // ما يفتحه المدير أو يطويه يبقى كذلك مع كل تحديث مباشر، و«فتح كل الأيام» يُحفظ على هذا الجهاز
+    // =============================================
+    let masterDaysOpen = {};          // اليوم ← مفتوح أو مطوي باختيار المدير
+    let masterAllDays = false;
+    try { masterAllDays = localStorage.getItem('mz_master_all_days') === '1'; } catch (e) { }
+
+    function isMasterDayOpen(groupKey, isLatest) {
+        return Object.prototype.hasOwnProperty.call(masterDaysOpen, groupKey) ? masterDaysOpen[groupKey] : (masterAllDays || isLatest);
+    }
+    function paintMasterDays() {
+        document.querySelectorAll('#masterHistoryContainer .mz-day').forEach((day, i) => {
+            const open = isMasterDayOpen(decodeURIComponent(day.dataset.day), i === 0);
+            day.classList.toggle('open', open);
+            const btn = day.querySelector('.mz-day-toggle');
+            if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        const all = document.getElementById('btnAllMasterDays');
+        if (all) all.innerHTML = masterDaysAllLabel();
+    }
+    function masterDaysAllLabel() {
+        return masterAllDays ? '<i class="fas fa-compress-alt"></i> طي الأيام السابقة' : '<i class="fas fa-expand-alt"></i> فتح كل الأيام';
+    }
+    window.toggleMasterDay = function (encodedGroupKey, btn) {
+        const day = btn && btn.closest('.mz-day');
+        if (!day) return;
+        masterDaysOpen[decodeURIComponent(encodedGroupKey)] = !day.classList.contains('open');
+        paintMasterDays();
+    };
+    window.toggleAllMasterDays = function () {
+        masterAllDays = !masterAllDays;
+        masterDaysOpen = {};
+        try { localStorage.setItem('mz_master_all_days', masterAllDays ? '1' : '0'); } catch (e) { }
+        paintMasterDays();
     };
 
     // =============================================
@@ -2359,7 +2402,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (!snapshot.empty) {
-                let html = '';
+                const dayCount = Object.keys(groups).length;
+                let html = dayCount > 1 ? `
+                      <div class="mz-days-bar">
+                          <span>عدد الأيام المعروضة: ${dayCount}</span>
+                          <button type="button" id="btnAllMasterDays" class="mz-days-all" onclick="toggleAllMasterDays()">${masterDaysAllLabel()}</button>
+                      </div>` : '';
                 let groupIndex = 0;
 
                 for (const groupKey in groups) {
@@ -2382,11 +2430,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     const sortedItems = getGroupSortedItems(groupItems, activeSort.key, activeSort.dir);
                     const rowsHtml = renderGroupTableRows(sortedItems);
 
+                    const dayOpen = isMasterDayOpen(groupKey, groupIndex === 1);
+
                     html += `
+                      <div class="mz-day${dayOpen ? ' open' : ''}" data-day="${encodeURIComponent(groupKey)}">
                       <div class="sales-log-header-bar" data-group-key="${encodeURIComponent(groupKey)}">
                           <div class="sales-log-header-right">
-                              <h4 class="page-title table-section-title" style="margin:0; font-size:1.15rem; color:var(--blue-accent); display:flex; align-items:center; gap:8px;">
-                                  <i class="fas fa-calendar-alt"></i> سجل مبيعات ${groupKey}
+                              <h4 class="mz-day-title">
+                                  <button type="button" class="mz-day-toggle" aria-expanded="${dayOpen}" onclick="toggleMasterDay('${encodeURIComponent(groupKey)}', this)">
+                                      <i class="fas fa-chevron-down mz-day-chev" aria-hidden="true"></i>
+                                      <span>سجل مبيعات ${groupKey}</span>
+                                  </button>
                               </h4>
                               <span class="sales-count-pill" title="عدد العمليات الكلي">${groupItems.length} عملية</span>
                           </div>
@@ -2413,7 +2467,7 @@ document.addEventListener('DOMContentLoaded', () => {
                               </div>
                           </div>
                       </div>
-                      <div class="table-responsive table-scrollable" style="margin-bottom: 25px;">
+                      <div class="table-responsive table-scrollable">
                           <table class="data-table" id="${tableId}" data-group-key="${encodeURIComponent(groupKey)}">
                               <thead>
                                   <tr>
@@ -2448,6 +2502,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                   ${rowsHtml}
                               </tbody>
                           </table>
+                      </div>
                       </div>
                     `;
                 }
@@ -2549,6 +2604,7 @@ window.openProductSalesSummary = function (encodedGroupKey) {
     const summaryMap = {};
     let totalSalesCount = 0;
     let totalSalesAmount = 0;
+    let totalUsdAmount = 0;   // مبيعات USDT بالدولار: لا تدخل في مجموع الدينار (طلب المالك 2026-12-25)
 
     items.forEach(item => {
         if (!item.data || item.data.type !== 'sale') return;
@@ -2568,21 +2624,24 @@ window.openProductSalesSummary = function (encodedGroupKey) {
                 displayName: key,
                 count: 0,
                 totalAmount: 0,
+                usdAmount: 0,
                 points: 0,
                 pricedAmount: 0
             };
         }
         summaryMap[key].count += 1;
-        summaryMap[key].totalAmount += price;
+        const isUsd = String(item.data.method || '').toUpperCase() === 'USDT';
+        if (isUsd) { summaryMap[key].usdAmount += price; totalUsdAmount += price; }
+        else summaryMap[key].totalAmount += price;
         // نقاط المخزن التي أدخلها المندوب. سعر النقطة يُحسب من المبيعات التي فيها نقاط فقط،
-        // فالمبيعات القديمة أو التي بلا نقاط لا تُنزّل المتوسط
+        // فالمبيعات القديمة أو التي بلا نقاط لا تُنزّل المتوسط (ومبيعات الدولار لا تدخل سعر النقطة بالدينار)
         const salePoints = parseFloat(item.data.inventoryPointsDeducted) || 0;
-        if (salePoints > 0) {
+        if (salePoints > 0 && !isUsd) {
             summaryMap[key].points += salePoints;
             summaryMap[key].pricedAmount += price;
         }
         totalSalesCount += 1;
-        totalSalesAmount += price;
+        if (!isUsd) totalSalesAmount += price;
     });
 
     const summaryList = Object.values(summaryMap);
@@ -2601,7 +2660,8 @@ window.openProductSalesSummary = function (encodedGroupKey) {
         groupKey: groupKey,
         list: summaryList,
         totalSalesCount: totalSalesCount,
-        totalSalesAmount: totalSalesAmount
+        totalSalesAmount: totalSalesAmount,
+        totalUsdAmount: totalUsdAmount
     };
 
     const modal = document.getElementById('productSalesSummaryModal');
@@ -2610,7 +2670,7 @@ window.openProductSalesSummary = function (encodedGroupKey) {
     document.getElementById('productSummaryTitle').textContent = 'إجمالي مبيعات المنتجات';
     document.getElementById('productSummarySubtitle').textContent = `📅 ${groupKey}`;
     document.getElementById('summaryTotalSalesCount').textContent = totalSalesCount;
-    document.getElementById('summaryTotalSalesAmount').textContent = totalSalesAmount.toFixed(2) + ' د.ل';
+    document.getElementById('summaryTotalSalesAmount').textContent = totalSalesAmount.toFixed(2) + ' د.ل' + (totalUsdAmount > 0 ? ' + ' + totalUsdAmount.toFixed(2) + ' $' : '');
     document.getElementById('summaryDistinctProductsCount').textContent = summaryList.length;
     const thirdStatLabel = document.getElementById('summaryThirdStatLabel');
     if (thirdStatLabel) thirdStatLabel.textContent = 'تنوع المنتجات';
@@ -2662,7 +2722,7 @@ window.productSummaryRowsHtml = function (list, totalCount) {
                     <span class="product-summary-point-price" dir="ltr">${item.points > 0 ? (item.pricedAmount / item.points).toFixed(2) + ' د.ل' : '—'}</span>
                 </td>
                 <td style="text-align: center;">
-                    <strong class="product-summary-amount" dir="ltr">${item.totalAmount.toFixed(2)} د.ل</strong>
+                    <strong class="product-summary-amount" dir="ltr">${item.totalAmount.toFixed(2)} د.ل</strong>${item.usdAmount > 0 ? `<div class="product-summary-usd" dir="ltr">+ ${item.usdAmount.toFixed(2)} $</div>` : ''}
                 </td>
             </tr>
         `;
@@ -2793,7 +2853,7 @@ window.copyProductSummaryToClipboard = async function () {
         const pointsText = item.points > 0
             ? ` | نقاط: ${formatSummaryNumber(item.points)} | سعر النقطة: ${(item.pricedAmount / item.points).toFixed(2)} د.ل`
             : '';
-        return `${idx + 1}. ${item.displayName}: عدد ${item.count}${pointsText} (إجمالي: ${item.totalAmount.toFixed(2)} د.ل)\n`;
+        return `${idx + 1}. ${item.displayName}: عدد ${item.count}${pointsText} (إجمالي: ${item.totalAmount.toFixed(2)} د.ل${item.usdAmount > 0 ? ' + ' + item.usdAmount.toFixed(2) + ' $' : ''})\n`;
     };
     let text = `📊 ${isCompany ? 'إجمالي مبيعات الشركات' : 'إجمالي مبيعات المنتجات'} (${titleSuffix})\n`;
     text += `═══════════════════════════════════\n`;
@@ -2808,6 +2868,7 @@ window.copyProductSummaryToClipboard = async function () {
     text += `───────────────────────────────────\n`;
     text += `🔹 إجمالي عدد المبيعات: ${totalSalesCount}\n`;
     text += `💰 إجمالي مبالغ المبيعات: ${totalSalesAmount.toFixed(2)} د.ل\n`;
+    if (window.currentActiveProductSummary.totalUsdAmount > 0) text += `💵 مبيعات USDT بالدولار: ${window.currentActiveProductSummary.totalUsdAmount.toFixed(2)} $\n`;
     text += `📦 عدد الباقات المختلفة: ${list.length}\n`;
     text += `سيرفرات الميزو - ALmEz0\n`;
 
@@ -2865,6 +2926,7 @@ window.openPeriodProductSalesSummary = function () {
     const summaryMap = {};
     let totalSalesCount = 0;
     let totalSalesAmount = 0;
+    let totalUsdAmount = 0;   // مبيعات USDT بالدولار: لا تدخل في مجموع الدينار (طلب المالك 2026-12-25)
 
     allItems.forEach(item => {
         const tData = item.data;
@@ -2890,21 +2952,24 @@ window.openPeriodProductSalesSummary = function () {
                 displayName: key,
                 count: 0,
                 totalAmount: 0,
+                usdAmount: 0,
                 points: 0,
                 pricedAmount: 0
             };
         }
         summaryMap[key].count += 1;
-        summaryMap[key].totalAmount += price;
+        const isUsd = String(tData.method || '').toUpperCase() === 'USDT';
+        if (isUsd) { summaryMap[key].usdAmount += price; totalUsdAmount += price; }
+        else summaryMap[key].totalAmount += price;
         // نقاط المخزن التي أدخلها المندوب. سعر النقطة يُحسب من المبيعات التي فيها نقاط فقط،
-        // فالمبيعات القديمة أو التي بلا نقاط لا تُنزّل المتوسط
+        // فالمبيعات القديمة أو التي بلا نقاط لا تُنزّل المتوسط (ومبيعات الدولار لا تدخل سعر النقطة بالدينار)
         const salePoints = parseFloat(tData.inventoryPointsDeducted) || 0;
-        if (salePoints > 0) {
+        if (salePoints > 0 && !isUsd) {
             summaryMap[key].points += salePoints;
             summaryMap[key].pricedAmount += price;
         }
         totalSalesCount += 1;
-        totalSalesAmount += price;
+        if (!isUsd) totalSalesAmount += price;
     });
 
     const summaryList = Object.values(summaryMap);
@@ -2925,7 +2990,8 @@ window.openPeriodProductSalesSummary = function () {
         isPeriod: true,
         list: summaryList,
         totalSalesCount: totalSalesCount,
-        totalSalesAmount: totalSalesAmount
+        totalSalesAmount: totalSalesAmount,
+        totalUsdAmount: totalUsdAmount
     };
 
     const modal = document.getElementById('productSalesSummaryModal');
@@ -2934,7 +3000,7 @@ window.openPeriodProductSalesSummary = function () {
     document.getElementById('productSummaryTitle').textContent = 'إجمالي مبيعات المنتجات للفترة المحددة';
     document.getElementById('productSummarySubtitle').textContent = `📅 ${subtitleText}`;
     document.getElementById('summaryTotalSalesCount').textContent = totalSalesCount;
-    document.getElementById('summaryTotalSalesAmount').textContent = totalSalesAmount.toFixed(2) + ' د.ل';
+    document.getElementById('summaryTotalSalesAmount').textContent = totalSalesAmount.toFixed(2) + ' د.ل' + (totalUsdAmount > 0 ? ' + ' + totalUsdAmount.toFixed(2) + ' $' : '');
     document.getElementById('summaryDistinctProductsCount').textContent = summaryList.length;
     const thirdStatLabel = document.getElementById('summaryThirdStatLabel');
     if (thirdStatLabel) thirdStatLabel.textContent = 'تنوع المنتجات';
@@ -3170,10 +3236,10 @@ window.openEditSaleModal = function (transactionId) {
     if (invNote) {
         const item = saleInventoryItemOf(data);
         invNote.textContent = item
-            ? '* النقاط مخصومة من صنف «' + item + '». لو غيّرت المنتج أو النقاط، المخزن يتعدّل وحده (يرجع للصنف القديم وينخصم من الجديد).'
-            : (data.inventoryMissing ? '* وقت البيع ما كانش الصنف موجود في المخزن، فما انخصمش شي.' : '');
+            ? '* خُصمت النقاط من صنف «' + item + '». إن غيّرت المنتج أو النقاط فسيُعدَّل المخزن تلقائياً (تعود النقاط إلى الصنف القديم وتُخصم من الجديد).'
+            : (data.inventoryMissing ? '* لم يكن الصنف موجوداً في المخزن وقت البيع، فلم يُخصم منه شيء.' : '');
         const normal = standardSalePoints(data);
-        if (normal !== null) invNote.textContent = '* النقاط العادية للباقة هذي: ' + normal + '. ' + invNote.textContent.replace(/^\* /, '');
+        if (normal !== null) invNote.textContent = '* النقاط العادية لهذه الباقة: ' + normal + '. ' + invNote.textContent.replace(/^\* /, '');
     }
 
     const methodSelect = document.getElementById('editSaleMethod');
@@ -3733,7 +3799,7 @@ async function adminEditSaleAtomically(transactionId, fields, newPts) {
         } else if (newItem) {
             update.inventoryItem = '';
             update.inventoryMissing = true;
-            note = 'الصنف «' + newItem + '» مش موجود في المخزن، فالنقاط ما انخصمتش من حتى صنف.';
+            note = 'الصنف «' + newItem + '» غير موجود في المخزن، فلم تُخصم النقاط من أي صنف.';
         } else {
             update.inventoryItem = '';
         }
@@ -3776,8 +3842,8 @@ window.deleteTransaction = async function (transactionId) {
     if (isConfirmed) {
         // قبل الإقفال: السيرفر يطرحها من الرصيد المحفوظ (functions/ledger.js)، إلا إن كان المدير صحّحه بيده
         const adjust = !beforeClose || await showConfirm(
-            'هل ننقصوا مبلغها من الرصيد حتى هو؟\n\nاختر «لا» فقط لو صلّحت الرصيد بيدك من قبل.',
-            { title: 'رصيد المندوب', okText: 'نعم، نقّصها من الرصيد', cancelText: 'لا، الرصيد صحيح', danger: false });
+            'هل تريد خصم مبلغها من الرصيد أيضاً؟\n\nاختر «لا» فقط إن كنت قد صحّحت الرصيد يدوياً من قبل.',
+            { title: 'رصيد المندوب', okText: 'نعم، اخصمها من الرصيد', cancelText: 'لا، الرصيد صحيح', danger: false });
         try {
             if (beforeClose) await db.collection('transactions').doc(transactionId).update({ keepBalance: !adjust });
             // الحذف وإرجاع النقاط للمخزن في معاملة وحدة (كانا خطوتين: لو فشلت الثانية تنحذف المبيعة
@@ -3980,7 +4046,7 @@ window.saveStaffRulesFromModal = async function () {
             if (!(n > 0) && k.indexOf('vip') !== 0) {
                 window.switchStaffRulesTab('tabPoints');
                 if (input) input.focus();
-                throw new Error('نقاط السيرفرات والمشغلات لازم تكون أكبر من صفر');
+                throw new Error('يجب أن تكون نقاط السيرفرات والمشغلات أكبر من صفر');
             }
             points[k] = n > 0 ? n : null;
         });

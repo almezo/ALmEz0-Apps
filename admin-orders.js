@@ -1,9 +1,10 @@
 /**
- * لوحة المدير ← «طلبات الموقع» (المرحلة 1 من خطة صفحات البيع).
+ * لوحة المدير ← قسم «طلبات الموقع» (#mzoDock، panel-sections.js). صفحة بلا القسم: زر ونافذة كما كانت.
  *
  * - مفتاح تشغيل/إيقاف نظام الطلبات (systemSettings/orders.enabled). مطفي = الموقع يرجع للطريقة القديمة.
  * - قائمة الطلبات (30 في الصفحة + «المزيد»)، بحث برقم الطلب، تغيير الحالة (جديد / مدفوع / تم / ملغي) مع
  *   ملاحظة. الطلب المربوط بمبيعة يبقى «تم» (يرجع وحده لو تنحذف المبيعة)، وتفاصيل المبيعة تنقرا وقت العرض.
+ * - مهلة الدفع 5 دقائق (payBy، طلب المالك 2026-12-25): طلب لم يُدفع يختفي من القائمة حين تنتهي، ويحذفه السيرفر.
  * - ربط يدوي لمبيعة مسجلة بدون رقم (من نسخة قديمة مثلاً) عن طريق السيرفر (adminLinkOrderSale).
  * - سعر كل طريقة دفع لكل منتج ومدة: المدير يكتب السعر النهائي، ويتحفظ كفرق عن السعر الأساسي
  *   (product_pricing/{رقم المنتج}.deltas)، فلو تغيّر السعر الأساسي أو بدا عرض، كل الطرق تتحرك معاه.
@@ -16,14 +17,14 @@
         { key: 'cards', label: 'تحويل رصيد / كروت' },
         { key: 'sadad', label: 'سداد' },
         { key: 'onepay', label: 'وان باي' },
-        { key: 'lypay', label: 'لي باي' },
-        { key: 'usdt', label: 'USDT' }
+        { key: 'lypay', label: 'لي باي' }
+        // USDT له جدول خاص بالدولار (تبويب «أسعار USDT بالدولار») — لا فرق بالدينار
     ];
     var STATUS = {
         new: { label: 'جديد', cls: 'st-new' },
         paid: { label: 'مدفوع', cls: 'st-paid' },
         done: { label: 'تم', cls: 'st-done' },
-        cancelled: { label: 'ملغي', cls: 'st-cancel' }
+        cancelled: { label: 'ملغى', cls: 'st-cancel' }
     };
     var PAGE = 30;
     var state = { orders: [], last: null, more: false, loading: false, filter: '' };
@@ -52,18 +53,17 @@
 
     // ------------------------------------------------------------------ الواجهة
 
+    var SEC = 'orders';
+    function dock() { return document.getElementById('mzoDock'); }
+
     function ensureModal() {
         if (document.getElementById('mzOrdersModal')) return;
-        var html =
-            '<div id="mzOrdersModal" class="modal">' +
-            '  <div class="modal-content staff-rules-modal-content mzo-modal">' +
-            '    <div class="modal-header staff-rules-modal-header">' +
-            '      <h2 class="staff-rules-modal-title"><i class="fas fa-receipt icon-sky"></i> طلبات الموقع</h2>' +
-            '      <span class="close-modal edit-balances-modal-close" id="mzoClose">&times;</span>' +
-            '    </div>' +
+        var host = dock();
+        var inner =
             '    <div class="staff-rules-tabs-nav">' +
             '      <button type="button" class="staff-rules-tab-btn active" data-mzo-tab="list"><i class="fas fa-list"></i> الطلبات</button>' +
             '      <button type="button" class="staff-rules-tab-btn" data-mzo-tab="prices"><i class="fas fa-tags"></i> سعر كل طريقة دفع</button>' +
+            '      <button type="button" class="staff-rules-tab-btn" data-mzo-tab="usd"><i class="fas fa-dollar-sign"></i> أسعار USDT بالدولار</button>' +
             '    </div>' +
             '    <div class="mzo-body">' +
             '      <div class="mzo-pane" data-mzo-pane="list">' +
@@ -74,7 +74,7 @@
             '          <button type="button" class="mzo-btn" id="mzoSearchBtn"><i class="fas fa-search"></i> بحث</button>' +
             '          <select id="mzoFilter" class="staff-input" title="الحالة">' +
             '            <option value="">كل الحالات</option><option value="new">جديد</option><option value="paid">مدفوع</option>' +
-            '            <option value="done">تم</option><option value="cancelled">ملغي</option>' +
+            '            <option value="done">تم</option><option value="cancelled">ملغى</option>' +
             '          </select>' +
             '          <button type="button" class="mzo-btn ghost" id="mzoReload"><i class="fas fa-sync"></i> تحديث</button>' +
             '        </div>' +
@@ -82,20 +82,35 @@
             '        <button type="button" class="mzo-btn ghost mzo-more" id="mzoMore" hidden>المزيد</button>' +
             '      </div>' +
             '      <div class="mzo-pane" data-mzo-pane="prices" hidden>' +
-            '        <p class="mzo-help">اختار المنتج، واكتب سعر كل طريقة دفع. الخانة الفاضية = نفس السعر الأساسي. السعر يتحفظ كفرق عن الأساسي، فلو بدّلت السعر الأساسي أو درت عرض من الاستوديو، أسعار الطرق تتحرك معاه بنفس الفرق.</p>' +
+            '        <p class="mzo-help">اختر المنتج، واكتب سعر كل طريقة دفع. الخانة الفارغة = السعر الأساسي نفسه. يُحفظ السعر فرقاً عن الأساسي، فإن غيّرت السعر الأساسي أو أضفت عرضاً من الاستوديو تغيّرت أسعار الطرق معه بالفرق نفسه.</p>' +
             '        <select id="mzoProduct" class="staff-input" title="المنتج"></select>' +
             '        <div id="mzoPriceTable"></div>' +
             '        <button type="button" class="mzo-btn" id="mzoPriceSave" hidden><i class="fas fa-save"></i> حفظ أسعار الطرق</button>' +
             '      </div>' +
-            '    </div>' +
+            '      <div class="mzo-pane" data-mzo-pane="usd" hidden>' +
+            '        <p class="mzo-help">سعر الدفع بـ USDT بالدولار، مستقل عن سعر الدينار. التخفيضات بالنسبة من الاستوديو لا تغيّره، وعروض «الأشهر الإضافية» تبقى كما هي. الخانة الفارغة = USDT غير متاح لهذه المدة.</p>' +
+            '        <div id="mzoUsdBox"></div>' +
+            '        <button type="button" class="mzo-btn" id="mzoUsdSave" hidden><i class="fas fa-save"></i> حفظ أسعار الدولار</button>' +
+            '      </div>' +
+            '    </div>';
+        var html = host
+            ? '<div id="mzOrdersModal" class="mzo-docked"><h3 class="mzs-title"><i class="fas fa-receipt"></i> طلبات الموقع</h3>' + inner + '</div>'
+            : '<div id="mzOrdersModal" class="modal">' +
+            '  <div class="modal-content staff-rules-modal-content mzo-modal">' +
+            '    <div class="modal-header staff-rules-modal-header">' +
+            '      <h2 class="staff-rules-modal-title"><i class="fas fa-receipt icon-sky"></i> طلبات الموقع</h2>' +
+            '      <span class="close-modal edit-balances-modal-close" id="mzoClose">&times;</span>' +
+            '    </div>' + inner +
             '  </div>' +
             '</div>';
         var wrap = document.createElement('div');
         wrap.innerHTML = html;
-        document.body.appendChild(wrap.firstChild);
+        (host || document.body).appendChild(wrap.firstChild);
         var modal = document.getElementById('mzOrdersModal');
-        document.getElementById('mzoClose').addEventListener('click', close);
-        modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+        if (!host) {
+            document.getElementById('mzoClose').addEventListener('click', close);
+            modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+        }
         modal.querySelectorAll('[data-mzo-tab]').forEach(function (b) {
             b.addEventListener('click', function () { switchTab(b.getAttribute('data-mzo-tab')); });
         });
@@ -106,23 +121,49 @@
         document.getElementById('mzoFilter').addEventListener('change', function () { state.filter = this.value; renderList(); });
         document.getElementById('mzoProduct').addEventListener('change', renderPriceTable);
         document.getElementById('mzoPriceSave').addEventListener('click', savePrices);
+        document.getElementById('mzoUsdSave').addEventListener('click', saveUsd);
         document.getElementById('mzoList').addEventListener('click', onListClick);
+        // أسعار كُتبت ولم تُحفظ بعد: التنقل بين التبويبات لا يعيد رسم جدولها
+        document.getElementById('mzoPriceTable').addEventListener('input', function () { dirty.prices = true; });
+        document.getElementById('mzoUsdBox').addEventListener('input', function () { dirty.usd = true; });
     }
+    var dirty = { prices: false, usd: false };
 
     // سعر كل طريقة دفع للمالك بس (طلبه 2026-12-22، نفس قواعد Firestore)؛ بقية المدراء يشوفوا الطلبات بس
     function isOwner() { return !!(window.ADMIN_UID && uid() === window.ADMIN_UID); }
 
     function switchTab(tab) {
         var modal = document.getElementById('mzOrdersModal');
-        if (tab === 'prices' && !isOwner()) tab = 'list';
+        if ((tab === 'prices' || tab === 'usd') && !isOwner()) tab = 'list';
         var priceTab = modal.querySelector('[data-mzo-tab="prices"]');
         if (priceTab) priceTab.hidden = !isOwner();
+        var usdTab = modal.querySelector('[data-mzo-tab="usd"]');
+        if (usdTab) usdTab.hidden = !isOwner();
+        if (tab === 'usd' && !dirty.usd) renderUsd();
         modal.querySelectorAll('[data-mzo-tab]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mzo-tab') === tab); });
         modal.querySelectorAll('[data-mzo-pane]').forEach(function (p) { p.hidden = p.getAttribute('data-mzo-pane') !== tab; });
-        if (tab === 'prices') fillProducts();
+        if (tab === 'prices' && !dirty.prices) fillProducts();
+    }
+
+    /**
+     * ظهر قسم «طلبات الموقع»: أول مرة نحمّل كل شيء، وبعدها تتجدد القائمة إن مضت دقيقة على تحميلها
+     * (إلا إن كان المدير قد بحث عن طلب بعينه). تبويبا الأسعار لا يُلمسان: قد يكون فيهما ما لم يُحفظ.
+     */
+    var shownAt = 0;
+    function show() {
+        ensureModal();
+        var first = !shownAt;
+        if (first) switchTab('list');
+        if (first || (Date.now() - shownAt > 60000 && !document.getElementById('mzoSearch').value.trim())) {
+            shownAt = Date.now();
+            loadFlag();
+            loadAlerts();
+            loadOrders(true);
+        } else startTick();         // العدّاد يتوقف حين يختفي القسم
     }
 
     function open() {
+        if (dock()) { if (window.mzSections) window.mzSections.open(SEC); show(); return; }
         ensureModal();
         document.getElementById('mzOrdersModal').style.display = 'flex';
         switchTab('list');
@@ -132,7 +173,7 @@
     }
     function close() {
         var m = document.getElementById('mzOrdersModal');
-        if (m) m.style.display = 'none';
+        if (m && !dock()) m.style.display = 'none';
     }
     window.openSiteOrdersModal = open;
 
@@ -144,16 +185,16 @@
         db.collection('systemSettings').doc('orders').get().then(function (s) {
             var on = !!(s.exists && s.data() && s.data().enabled === true);
             box.innerHTML =
-                '<div class="mzo-flag-text"><b>نظام رقم الطلب: ' + (on ? '<span class="mzo-on">شغّال</span>' : '<span class="mzo-off">مطفي</span>') + '</b>' +
-                '<span class="mzo-muted">' + (on ? 'كل طلب من الموقع ياخذ رقم وسعر من السيرفر.' : 'الموقع يمشي بالطريقة القديمة (بدون رقم طلب).') + '</span></div>' +
-                '<button type="button" class="mzo-btn ' + (on ? 'danger' : '') + '" id="mzoFlagBtn">' + (on ? 'إطفاء' : 'تشغيل') + '</button>';
+                '<div class="mzo-flag-text"><b>نظام رقم الطلب: ' + (on ? '<span class="mzo-on">يعمل</span>' : '<span class="mzo-off">متوقف</span>') + '</b>' +
+                '<span class="mzo-muted">' + (on ? 'يأخذ كل طلب من الموقع رقماً وسعراً من السيرفر.' : 'يعمل الموقع بالطريقة القديمة (من دون رقم طلب).') + '</span></div>' +
+                '<button type="button" class="mzo-btn ' + (on ? 'danger' : '') + '" id="mzoFlagBtn">' + (on ? 'إيقاف' : 'تشغيل') + '</button>';
             document.getElementById('mzoFlagBtn').addEventListener('click', function () {
                 var btn = this;
                 btn.disabled = true;
                 db.collection('systemSettings').doc('orders').set({ enabled: !on, updatedAt: FV().serverTimestamp(), updatedBy: uid() }, { merge: true })
                     .then(function () {
-                        toast(on ? 'تم إطفاء نظام رقم الطلب — الموقع رجع للطريقة القديمة' : 'تم تشغيل نظام رقم الطلب', 'success');
-                        if (typeof logActivity === 'function') logActivity({ action: 'orders_flag', category: 'admin', severity: 'warning', title: on ? 'إطفاء نظام طلبات الموقع' : 'تشغيل نظام طلبات الموقع', details: {} });
+                        toast(on ? 'تم إيقاف نظام رقم الطلب، وعاد الموقع إلى الطريقة القديمة' : 'تم تشغيل نظام رقم الطلب', 'success');
+                        if (typeof logActivity === 'function') logActivity({ action: 'orders_flag', category: 'admin', severity: 'warning', title: on ? 'إيقاف نظام طلبات الموقع' : 'تشغيل نظام طلبات الموقع', details: {} });
                         loadFlag();
                     })
                     .catch(function (e) { btn.disabled = false; toast('تعذّر الحفظ: ' + (e.message || ''), 'error'); });
@@ -168,8 +209,8 @@
             if (s.empty) { box.hidden = true; return; }
             var refs = s.docs.map(function (d) { return d.id; });
             box.hidden = false;
-            box.innerHTML = '<i class="fas fa-exclamation-triangle"></i> تنبيهات واتساب ما وصلتش لـ ' + refs.length + ' طلب: ' +
-                refs.map(function (r) { return '<b dir="ltr">' + esc(r) + '</b>'; }).join('، ') + ' — راجعهم في القائمة.';
+            box.innerHTML = '<i class="fas fa-exclamation-triangle"></i> لم تصل تنبيهات واتساب لهذه الطلبات (' + refs.length + '): ' +
+                refs.map(function (r) { return '<b dir="ltr">' + esc(r) + '</b>'; }).join('، ') + ' — راجعها في القائمة.';
         }).catch(function () { box.hidden = true; });
     }
 
@@ -201,9 +242,9 @@
 
     function search() {
         var ref = normRef(document.getElementById('mzoSearch').value);
-        if (!ref) { toast('رقم الطلب شكله: MZ-7K4P9X', 'error'); return; }
+        if (!ref) { toast('اكتب رقم الطلب بهذا الشكل: MZ-7K4P9X', 'error'); return; }
         db.collection('orders').doc(ref).get().then(function (s) {
-            if (!s.exists) { toast('ما فيش طلب بالرقم ' + ref, 'error'); return; }
+            if (!s.exists) { toast('لا يوجد طلب بالرقم ' + ref + '. الطلب الذي لا يُدفع خلال 5 دقائق يُحذف تلقائياً.', 'error'); return; }
             var o = s.data();
             state.orders = state.orders.filter(function (x) { return x.ref !== o.ref; });
             state.orders.unshift(o);
@@ -214,57 +255,135 @@
     }
 
     function priceText(o) {
-        return o.priceNum !== null && o.priceNum !== undefined ? o.priceNum + ' د.ل' : esc(o.priceText) + ' <span class="mzo-off">(يحتاج تأكيد)</span>';
+        return o.priceNum !== null && o.priceNum !== undefined ? o.priceNum + (o.currency === 'USD' ? ' $' : ' د.ل') : esc(o.priceText) + ' <span class="mzo-off">(يحتاج إلى تأكيد)</span>';
+    }
+
+    // ------------------------------------------------------------------ مهلة الدفع
+
+    /** نهاية مهلة طلب لم يُدفع، أو 0. ملاحظة المدير على الطلب تُبقيه (السيرفر لا يحذفه) */
+    function unpaidEnd(o) {
+        var st = (o.pay && o.pay.state) || 'none';
+        return o.status === 'new' && o.payBy && !o.adminNote && (st === 'none' || st === 'expired') ? o.payBy : 0;
+    }
+    function lapsed(o) { var end = unpaidEnd(o); return !!end && end <= Date.now(); }
+    function leftText(ms) {
+        var s = Math.max(0, Math.ceil(ms / 1000));
+        return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    }
+    function timerLine(o) {
+        var end = unpaidEnd(o);
+        if (!end) return '';
+        if (o.waAt) return '<div class="mzo-pay">💬 اختار العميل الدفع عبر الواتساب (يُحذف بعد 24 ساعة إن لم يُسجَّل بيعه)</div>';
+        // أطول من 5 دقائق: طلب ينتظر مندوباً، وسطره في payLine
+        if (end - Date.now() > 5 * 60000 + 5000) return '';
+        return '<div class="mzo-timer" data-ref="' + esc(o.ref) + '" data-end="' + end + '">⏱️ لم يُدفع بعد، ويُحذف تلقائياً بعد <b dir="ltr">' + leftText(end - Date.now()) + '</b></div>';
+    }
+    var ticking = null;
+    function startTick() {
+        if (ticking || !document.querySelector('#mzoList .mzo-timer')) return;
+        ticking = setInterval(function () {
+            var list = document.getElementById('mzoList');
+            var timers = list ? list.querySelectorAll('.mzo-timer') : [];
+            if (!list || !list.offsetParent || !timers.length) { clearInterval(ticking); ticking = null; return; }
+            Array.prototype.forEach.call(timers, function (t) {
+                var left = Number(t.getAttribute('data-end')) - Date.now();
+                if (left > 0) { t.querySelector('b').textContent = leftText(left); return; }
+                t.className = 'mzo-pay';
+                t.textContent = '⏱️ انتهت مهلة الدفع';
+                recheck(t.getAttribute('data-ref'));
+            });
+        }, 1000);
+    }
+    /** انتهت المهلة على الشاشة: نقرأ الطلب من جديد (قد يكون دُفع)، ونبدّل بطاقته وحدها حتى لا يضيع ما فتحه المدير في غيرها */
+    function recheck(ref) {
+        db.collection('orders').doc(ref).get().then(function (s) {
+            var fresh = s.exists ? s.data() : null;
+            replaceOrder(ref, fresh && !lapsed(fresh) ? fresh : null);
+        }).catch(function () { });
+    }
+    /** يبدّل طلباً في القائمة (أو يزيله إن كان fresh فارغاً) */
+    function replaceOrder(ref, fresh) {
+        state.orders = state.orders.map(function (x) { return x.ref === ref ? fresh : x; }).filter(function (x) { return !!x; });
+        var row = document.querySelector('#mzoList .mzo-row[data-ref="' + ref + '"]');
+        if (!row) return;
+        if (fresh && (!state.filter || fresh.status === state.filter)) {
+            row.outerHTML = rowHtml(fresh);
+            startTick();
+        } else {
+            row.parentNode.removeChild(row);
+            if (!document.querySelector('#mzoList .mzo-row')) renderList();
+        }
+    }
+    /** حُذف الطلب على السيرفر قبل ضغطة المدير */
+    function goneToast(ref) {
+        replaceOrder(ref, null);
+        toast('حُذف الطلب ' + ref + ' تلقائياً لأنه لم يُدفع خلال مهلته.', 'info');
     }
 
     function renderList(highlight) {
         var list = document.getElementById('mzoList');
+        state.orders = state.orders.filter(function (o) { return o.ref === highlight || !lapsed(o); });
         var rows = state.orders.filter(function (o) { return !state.filter || o.status === state.filter; });
         document.getElementById('mzoMore').hidden = !state.more;
-        if (!rows.length) { list.innerHTML = '<p class="mzo-muted">ما فيش طلبات' + (state.filter ? ' بالحالة هذي' : '') + '.</p>'; return; }
-        list.innerHTML = rows.map(function (o) {
-            var st = STATUS[o.status] || { label: o.status, cls: '' };
-            var c = o.customer || {};
-            var actions = '';
-            if (o.saleId) {
-                actions = '<span class="mzo-muted"><i class="fas fa-link"></i> مربوط بمبيعة</span> <button type="button" class="mzo-btn ghost sm" data-act="sale" data-ref="' + esc(o.ref) + '">تفاصيل المبيعة</button>';
-            } else {
-                ['new', 'paid', 'done', 'cancelled'].forEach(function (k) {
-                    if (k !== o.status) actions += '<button type="button" class="mzo-btn ghost sm" data-act="status" data-st="' + k + '" data-ref="' + esc(o.ref) + '">' + STATUS[k].label + '</button>';
-                });
-                if (o.status === 'new' || o.status === 'paid') actions += '<button type="button" class="mzo-btn ghost sm" data-act="link" data-ref="' + esc(o.ref) + '"><i class="fas fa-link"></i> ربط مبيعة</button>';
-            }
-            actions += '<button type="button" class="mzo-btn ghost sm" data-act="note" data-ref="' + esc(o.ref) + '"><i class="fas fa-sticky-note"></i> ملاحظة</button>';
-            return '<div class="mzo-row' + (highlight === o.ref ? ' hl' : '') + '" data-ref="' + esc(o.ref) + '">' +
-                '<div class="mzo-row-head"><b dir="ltr" class="mzo-ref">' + esc(o.ref) + '</b>' +
-                '<span class="mzo-status ' + st.cls + '">' + esc(st.label) + '</span>' +
-                '<span class="mzo-muted">' + libyaTime(o.createdAt) + '</span></div>' +
-                '<div>👤 ' + esc(c.name) + ' — <a href="' + esc(waLink(c.phone)) + '" target="_blank" rel="noopener" dir="ltr">' + esc(c.phone) + '</a>' + (c.city ? ' — ' + esc(c.city) : '') + '</div>' +
-                '<div>📦 ' + esc(o.productName) + ' <span class="mzo-muted">(' + esc(o.productId) + ')</span> — ' + esc(o.duration) + '</div>' +
-                '<div>💵 ' + priceText(o) + ' — ' + esc(o.methodLabel) + '</div>' +
-                payLine(o) +
-                (o.adminNote ? '<div class="mzo-note">📝 ' + esc(o.adminNote) + '</div>' : '') +
-                '<div class="mzo-sale" data-sale-for="' + esc(o.ref) + '"></div>' +
-                '<div class="mzo-actions">' + actions + '</div>' +
-                '</div>';
-        }).join('');
+        if (!rows.length) { list.innerHTML = '<p class="mzo-muted">لا توجد طلبات' + (state.filter ? ' بهذه الحالة' : '') + '.</p>'; return; }
+        list.innerHTML = rows.map(function (o) { return rowHtml(o, highlight); }).join('');
+        startTick();
+    }
+
+    function rowHtml(o, highlight) {
+        var st = STATUS[o.status] || { label: o.status, cls: '' };
+        var c = o.customer || {};
+        var actions = '';
+        if (o.saleId) {
+            actions = '<span class="mzo-muted"><i class="fas fa-link"></i> مربوط بمبيعة</span> <button type="button" class="mzo-btn ghost sm" data-act="sale" data-ref="' + esc(o.ref) + '">تفاصيل المبيعة</button>';
+        } else {
+            ['new', 'paid', 'done', 'cancelled'].forEach(function (k) {
+                if (k !== o.status) actions += '<button type="button" class="mzo-btn ghost sm" data-act="status" data-st="' + k + '" data-ref="' + esc(o.ref) + '">' + STATUS[k].label + '</button>';
+            });
+            if (o.status === 'new' || o.status === 'paid') actions += '<button type="button" class="mzo-btn ghost sm" data-act="link" data-ref="' + esc(o.ref) + '"><i class="fas fa-link"></i> ربط مبيعة</button>';
+        }
+        actions += '<button type="button" class="mzo-btn ghost sm" data-act="note" data-ref="' + esc(o.ref) + '"><i class="fas fa-sticky-note"></i> ملاحظة</button>';
+        if (!o.saleId) actions += '<button type="button" class="mzo-btn ghost sm danger" data-act="delete" data-ref="' + esc(o.ref) + '"><i class="fas fa-trash-alt"></i> حذف نهائي</button>';
+        return '<div class="mzo-row' + (highlight === o.ref ? ' hl' : '') + '" data-ref="' + esc(o.ref) + '">' +
+            '<div class="mzo-row-head"><b dir="ltr" class="mzo-ref">' + esc(o.ref) + '</b>' +
+            '<span class="mzo-status ' + st.cls + '">' + esc(st.label) + '</span>' +
+            '<span class="mzo-muted">' + libyaTime(o.createdAt) + '</span></div>' +
+            '<div>👤 ' + esc(c.name) + ' — <a href="' + esc(waLink(c.phone)) + '" target="_blank" rel="noopener" dir="ltr">' + esc(c.phone) + '</a>' + (c.city ? ' — ' + esc(c.city) : '') + '</div>' +
+            '<div>📦 ' + esc(o.productName) + ' <span class="mzo-muted">(' + esc(o.productId) + ')</span> — ' + esc(o.duration) + '</div>' +
+            '<div>💵 ' + priceText(o) + ' — ' + esc(o.methodLabel) + '</div>' +
+            payLine(o) + timerLine(o) +
+            (o.adminNote ? '<div class="mzo-note">📝 ' + esc(o.adminNote) + '</div>' : '') +
+            '<div class="mzo-sale" data-sale-for="' + esc(o.ref) + '"></div>' +
+            '<div class="mzo-actions">' + actions + '</div>' +
+            '</div>';
     }
 
     // صندوق الدفع (payments.js): على رقم مين، «دفعت»، مين أكد أو رفض
     var PAY_STATE = { none: 'لم يضغط «دفعت»', verifying: '⏳ ينتظر تحقق المندوب', confirmed: '✅ تأكد الدفع', rejected: '❌ رُفض', expired: '⌛ انتهى بلا دفع' };
-    var PAY_HOW = { mine: 'شاف الرصيد', manager: 'اتصل بك', owner: 'اتصل بصاحب الرقم' };
+    var PAY_HOW = { mine: 'رأى الرصيد', manager: 'اتصل بك', owner: 'اتصل بصاحب الرقم' };
+    var CANCEL_BY = { customer: 'حذفه العميل', staff: 'ألغاه المندوب', admin: 'ألغاه المدير' };
     function payLine(o) {
         var p = o.pay, t = o.payTo;
+        var cx = o.status === 'cancelled' && o.cancelledBy ? '<div class="mzo-pay">🚫 ' + esc(CANCEL_BY[o.cancelledBy] || '') + (o.cancelledByName ? ' (' + esc(o.cancelledByName) + ')' : '') + ' — ' + libyaTime(o.cancelledAt) +
+            // حذف المندوب لطلب فيه دفع: السبب إجباري ويظهر هنا (2026-12-25)
+            (o.cancelReason ? '<br><b>السبب:</b> ' + esc(o.cancelReason) + (o.cancelPayState === 'confirmed' ? ' <span class="mzo-off">(كان الدفع مؤكداً)</span>' : o.cancelPayState === 'verifying' ? ' <span class="mzo-off">(كان العميل قد ضغط «دفعت»)</span>' : '') : '') + '</div>' : '';
+        return cx + payLine2(o, p, t);
+    }
+    function payLine2(o, p, t) {
         if (!p && !(o.waiting && o.waiting.open)) return '';
         var h = '<div class="mzo-pay">💳 ';
         if (!p) return h + '<span class="mzo-off">ينتظر مندوباً (' + (o.waiting.reason === 'closed' ? 'خارج الساعات' : 'لا مناوب') + ')</span></div>';
         h += esc(PAY_STATE[p.state] || p.state || '');
-        if (t) h += ' — ' + (t.kind === 'manager' ? 'رقمك' : 'على رقم ' + esc(t.name || '')) + (p.net && t[p.net] ? ' <span dir="ltr">' + esc(t[p.net]) + '</span>' : '');
+        if (p.kind === 'cards') h += ' — كروت ' + (p.net === 'madar' ? 'المدار' : 'ليبيانا') + ' (الصور على واتساب الصفحة)';
+        // قبل «دفعت»: ظهرت له أرقام كل من في الخدمة. بعدها: رقم المندوب الذي حوّل إليه
+        else if (t && t.kind === 'staff' && t.list && (p.state === 'none' || p.state === 'expired')) {
+            h += ' — ظهرت له أرقام: ' + esc(t.list.map(function (x) { return x.name; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).join('، '));
+        } else if (t) h += ' — ' + (t.kind === 'manager' ? 'رقمك' : 'على رقم ' + esc(t.name || '')) + (p.net && t[p.net] ? ' <span dir="ltr">' + esc(t[p.net]) + '</span>' : '');
         if (p.sender) h += ' — من <span dir="ltr">' + esc(p.sender) + '</span>';
         if (p.txn) h += ' — عملية <span dir="ltr">' + esc(p.txn) + '</span>';
         if (p.confirmName) h += ' — أكده ' + esc(p.confirmName) + ' (' + esc(PAY_HOW[p.confirmHow] || '') + (p.confirmViaName ? ': ' + esc(p.confirmViaName) : '') + ')';
         if (p.state === 'rejected' && p.rejectName) h += ' — رفضه ' + esc(p.rejectName);
-        if (p.warn) h += ' <span class="mzo-off">⚠️ رفع إثباتاً مزوّراً قبل (' + esc(p.warn) + ')</span>';
+        if (p.warn) h += ' <span class="mzo-off">⚠️ سبق أن رفع إثباتاً مزوّراً (' + esc(p.warn) + ')</span>';
         return h + '</div>';
     }
 
@@ -283,6 +402,29 @@
         else if (act === 'note') editNote(o);
         else if (act === 'sale') showSale(o);
         else if (act === 'link') pickSale(o);
+        else if (act === 'delete') deleteOrder(o, b);
+    }
+
+    // حذف نهائي من السيرفر (orderRemove hard): الطلب المربوط بمبيعة يترفض؛ نسخة المناديب تنمسح وحدها
+    function deleteOrder(o, btn) {
+        var q = 'حذف الطلب ' + o.ref + ' نهائياً؟ لا يمكن التراجع.' + (o.pay && (o.pay.state === 'verifying' || o.pay.state === 'confirmed') ? '\n⚠️ العميل ضغط «دفعت» في هذا الطلب!' : '');
+        var ask = typeof Swal !== 'undefined' ? Swal.fire({ title: 'حذف نهائي', text: q, icon: 'warning', showCancelButton: true, confirmButtonText: 'احذف', cancelButtonText: 'تراجع', confirmButtonColor: '#d32f2f' })
+            .then(function (r) { return !!r.isConfirmed; }) : Promise.resolve(window.confirm(q));
+        ask.then(function (yes) {
+            if (!yes) return;
+            btn.disabled = true;
+            functions.httpsCallable('orderRemove', { timeout: 20000 })({ ref: o.ref, hard: true }).then(function () {
+                state.orders = state.orders.filter(function (x) { return x.ref !== o.ref; });
+                renderList();
+                toast('تم حذف الطلب ' + o.ref, 'success');
+                if (typeof logActivity === 'function') logActivity({ action: 'order_deleted', category: 'admin', severity: 'warning', title: 'حذف طلب الموقع ' + o.ref, details: { ref: o.ref, product: o.productName || '', status: o.status } });
+            }).catch(function (e) {
+                btn.disabled = false;
+                var m = String((e && e.message) || '');
+                if (m === 'no-order') { goneToast(o.ref); return; }
+                toast(m === 'linked' ? 'الطلب مربوط بمبيعة — احذف المبيعة أولاً' : 'تعذّر الحذف: ' + m, 'error');
+            });
+        });
     }
 
     // الحقول المعدّلة بس: حفظ ملاحظة من نافذة قديمة كان يرجّع الحالة لقيمتها القديمة
@@ -294,6 +436,10 @@
             var fresh = s.data();
             for (var i = 0; i < state.orders.length; i++) if (state.orders[i].ref === o.ref) state.orders[i] = fresh;
             renderList(o.ref);
+        }).catch(function (e) {
+            // حُذف الطلب وبطاقته ما زالت على الشاشة
+            if (String((e && e.code) || '').indexOf('not-found') !== -1) { goneToast(o.ref); return Promise.reject({ gone: true }); }
+            throw e;
         });
     }
 
@@ -302,6 +448,7 @@
         updateOrder(o, { status: st }).then(function () {
             toast('الطلب ' + o.ref + ': ' + STATUS[st].label, 'success');
         }).catch(function (e) {
+            if (e && e.gone) return;
             btn.disabled = false;
             toast('تعذّر تغيير الحالة: ' + (e.message || ''), 'error');
         });
@@ -316,7 +463,7 @@
         ask.then(function (val) {
             if (val === null || val === undefined) return;
             updateOrder(o, { adminNote: String(val).slice(0, 300) }).then(function () { toast('تم حفظ الملاحظة', 'success'); })
-                .catch(function (e) { toast('تعذّر الحفظ: ' + (e.message || ''), 'error'); });
+                .catch(function (e) { if (!(e && e.gone)) toast('تعذّر الحفظ: ' + (e.message || ''), 'error'); });
         });
     }
 
@@ -326,7 +473,7 @@
         if (!box) return;
         box.innerHTML = '<span class="mzo-muted">جاري التحميل...</span>';
         db.collection('transactions').doc(o.saleId).get().then(function (s) {
-            if (!s.exists) { box.innerHTML = '<span class="mzo-off">المبيعة مش موجودة (انحذفت؟)</span>'; return; }
+            if (!s.exists) { box.innerHTML = '<span class="mzo-off">المبيعة غير موجودة (ربما حُذفت)</span>'; return; }
             var t = s.data();
             var diff = [];
             if (t.product !== o.productName) diff.push('المنتج');
@@ -351,8 +498,8 @@
                     var sa = a.data().product === o.productName ? 0 : 1, sb = b.data().product === o.productName ? 0 : 1;
                     return sa - sb || Math.abs(ms(a) - at) - Math.abs(ms(b) - at);
                 }).slice(0, 25);
-            if (!rows.length) { box.innerHTML = '<span class="mzo-muted">ما فيش مبيعات بدون رقم طلب قريبة من وقت الطلب.</span>'; return; }
-            box.innerHTML = '<div class="mzo-muted">اختار المبيعة اللي تخص الطلب هذا:</div>' + rows.map(function (d) {
+            if (!rows.length) { box.innerHTML = '<span class="mzo-muted">لا توجد مبيعات بلا رقم طلب قريبة من وقت الطلب.</span>'; return; }
+            box.innerHTML = '<div class="mzo-muted">اختر المبيعة التي تخص هذا الطلب:</div>' + rows.map(function (d) {
                 var t = d.data();
                 var when = t.timestamp && t.timestamp.toMillis ? libyaTime(t.timestamp.toMillis()) : '';
                 var same = t.product === o.productName ? ' mzo-same' : '';
@@ -380,14 +527,14 @@
                 // منتج أو مدة مختلفة عن الطلب: تأكيد صريح من المدير (ممكن الزبون بدّل رأيه مع المندوب)
                 var d = e.details || {};
                 var q = 'المبيعة مختلفة عن الطلب:\nالطلب: ' + (d.orderProduct || o.productName) + ' — ' + (d.orderDuration || o.duration) +
-                    '\nالمبيعة: ' + (d.saleProduct || '') + ' — ' + (d.saleDuration || '') + '\n\nتربطهم برغم الفرق؟';
+                    '\nالمبيعة: ' + (d.saleProduct || '') + ' — ' + (d.saleDuration || '') + '\n\nهل تريد ربطهما رغم الاختلاف؟';
                 var ask = (typeof Swal !== 'undefined') ? Swal.fire({ icon: 'warning', title: 'منتج أو مدة مختلفة', text: q, showCancelButton: true, confirmButtonText: 'اربط', cancelButtonText: 'إلغاء' })
                     .then(function (r) { return r.isConfirmed; }) : Promise.resolve(window.confirm(q));
                 ask.then(function (yes) { if (yes) linkSale(o, saleId, btn, true); });
                 return;
             }
-            toast(m === 'order-used' ? 'الطلب مربوط بمبيعة من قبل' : m === 'sale-used' ? 'المبيعة هذي مربوطة بطلب ثاني'
-                : m === 'code-sale' ? 'مبيعة بكود شركة ما تتربطش بطلب موقع' : m === 'bad-status' ? 'الطلب لازم يكون جديد أو مدفوع'
+            toast(m === 'order-used' ? 'الطلب مربوط بمبيعة من قبل' : m === 'sale-used' ? 'هذه المبيعة مربوطة بطلب آخر'
+                : m === 'code-sale' ? 'مبيعة كود الشركة لا تُربط بطلب من الموقع' : m === 'bad-status' ? 'يجب أن تكون حالة الطلب «جديد» أو «مدفوع»'
                 : 'تعذّر الربط: ' + m, 'error');
         });
     }
@@ -413,7 +560,7 @@
         var cur = sel.value;
         var items = allProducts();
         var names = { iptv: 'IPTV', smartApps: 'سمارت', vip: 'VIP' };
-        sel.innerHTML = '<option value="">اختار المنتج...</option>' + items.map(function (x) {
+        sel.innerHTML = '<option value="">اختر المنتج...</option>' + items.map(function (x) {
             return '<option value="' + esc(x.p.id) + '">' + esc((names[x.cat] || (/^sec_/.test(x.cat) ? 'قسم' : x.cat)) + ' — ' + x.p.name) + '</option>';
         }).join('');
         if (cur) sel.value = cur;
@@ -431,6 +578,7 @@
     var priceReq = 0;   // اختيار منتج ثاني قبل ما يرجع الأول: الرد القديم يتجاهل
 
     function renderPriceTable() {
+        dirty.prices = false;
         var id = document.getElementById('mzoProduct').value;
         var box = document.getElementById('mzoPriceTable');
         var save = document.getElementById('mzoPriceSave');
@@ -439,7 +587,7 @@
         priceCtx = null;
         if (!id) { box.innerHTML = ''; return; }
         var found = allProducts().filter(function (x) { return x.p.id === id; })[0];
-        if (!found) { box.innerHTML = '<p class="mzo-off">المنتج مش موجود</p>'; return; }
+        if (!found) { box.innerHTML = '<p class="mzo-off">المنتج غير موجود</p>'; return; }
         box.innerHTML = '<p class="mzo-muted">جاري التحميل...</p>';
         // الخطط من وثيقة المنتج نفسها (نفس اللي يتأكد منه الحفظ ونفس اللي يحسب منه السيرفر)
         Promise.all([db.collection('product_pricing').doc(id).get(), db.collection('products').doc(id).get()]).then(function (res) {
@@ -458,9 +606,9 @@
             plans.forEach(function (pl, i) {
                 var key = _planDurationKey(pl.duration);
                 var base = _planPriceNumber(pl.price);
-                var why = !key ? 'المدة مش واضحة (اكتبها مثلاً «3 أشهر» أو «12 شهر»)' :
-                    keyCount[key] > 1 ? 'في مدتين بنفس المعنى في المنتج — خلّي وحدة بس' :
-                    base === null ? 'السعر الأساسي مش رقم واضح (اكتبه مثلاً «50 د.ل»)' : '';
+                var why = !key ? 'المدة غير واضحة (اكتبها مثلاً «3 أشهر» أو «12 شهر»)' :
+                    keyCount[key] > 1 ? 'في المنتج مدتان بالمعنى نفسه — أبقِ واحدة فقط' :
+                    base === null ? 'السعر الأساسي ليس رقماً واضحاً (اكتبه مثلاً «50 د.ل»)' : '';
                 priceCtx.rows.push({ key: key, base: base, ok: !why, duration: pl.duration, priceText: pl.price });
                 html += '<tr><td>' + esc(pl.duration) + '</td><td>' + esc(pl.price) + '</td>';
                 if (why) {
@@ -481,7 +629,7 @@
     }
 
     function savePrices() {
-        if (!isOwner()) { toast('أسعار طرق الدفع يبدّلها المالك بس', 'error'); return; }
+        if (!isOwner()) { toast('أسعار طرق الدفع يعدّلها المالك فقط', 'error'); return; }
         if (!priceCtx) return;
         var deltas = {};
         var bad = '';
@@ -491,7 +639,7 @@
             var raw = String(inp.value || '').trim();
             if (!raw) return;
             var v = Number(raw);
-            if (!isFinite(v) || v <= 0 || v > 100000) { bad = 'سعر غلط: ' + raw; return; }
+            if (!isFinite(v) || v <= 0 || v > 100000) { bad = 'سعر غير صحيح: ' + raw; return; }
             var cents = Math.round(v * 100) - Math.round(row.base * 100);
             if (!cents) return;
             (deltas[row.key] = deltas[row.key] || {})[inp.getAttribute('data-m')] = cents / 100;
@@ -505,7 +653,7 @@
             var pricingRef = db.collection('product_pricing').doc(ctx.id);
             return Promise.all([tx.get(db.collection('products').doc(ctx.id)), tx.get(pricingRef)]).then(function (got) {
                 var ps = got[0], pr = got[1];
-                if (!ps.exists) throw new Error('المنتج مش موجود');
+                if (!ps.exists) throw new Error('المنتج غير موجود');
                 // مدير ثاني حفظ أسعار الطرق من وقت ما انفتح الجدول: ما نمسحوش شغله
                 var nowDeltas = (pr.exists && pr.data() && pr.data().deltas) || {};
                 if (JSON.stringify(mzoSorted(nowDeltas)) !== JSON.stringify(mzoSorted(ctx.keep || {}))) throw new Error('stale-base');
@@ -521,13 +669,109 @@
             if (priceCtx === ctx) renderPriceTable();
         }).catch(function (e) {
             if (String(e && e.message) === 'stale-base') {
-                toast('المنتج أو أسعار الطرق تبدلت من وقت ما فتحت الجدول (من هنا أو من مدير ثاني) — راجع الجدول الجديد واحفظ من جديد', 'error');
+                toast('تغيّر المنتج أو أسعار الطرق بعد أن فتحت الجدول — راجع الجدول الجديد ثم احفظ مرة أخرى', 'error');
                 if (priceCtx === ctx) renderPriceTable();
             } else toast('تعذّر الحفظ: ' + ((e && e.message) || ''), 'error');
         }).then(function () { btn.disabled = false; });
     }
 
-    // زر في أعلى لوحة المدير
+    // ------------------------------------------------------------------ أسعار USDT بالدولار (طلب المالك 2026-12-25)
+    // usd_pricing/current = { groups: {iptv_3m: 5, ...}, products: {رقم المنتج: {'3m': 15}} } — نفس functions/usd.js
+    var USD_GROUPS = [
+        { key: 'iptv', label: 'سيرفرات IPTV' },
+        { key: 'smart', label: 'برامج الشاشات الذكية' },
+        { key: 'vip1', label: 'VIP 1' },
+        { key: 'vip2', label: 'VIP 2' }
+    ];
+    var USD_KEYS = [['1m', 'شهر'], ['3m', '3 أشهر'], ['6m', '6 أشهر'], ['12m', '12 شهر'], ['life', 'مدى الحياة']];
+    var usdCtx = null;
+    function usdVal(v) { return v === null || v === undefined || v === '' ? '' : v; }
+
+    function renderUsd() {
+        dirty.usd = false;
+        var box = document.getElementById('mzoUsdBox');
+        var save = document.getElementById('mzoUsdSave');
+        save.hidden = true;
+        box.innerHTML = '<p class="mzo-muted">جاري التحميل...</p>';
+        db.collection('usd_pricing').doc('current').get().then(function (s) {
+            var d = s.exists ? (s.data() || {}) : null;
+            var groups = d && d.groups ? d.groups : (window.MZ_USD_DEFAULT || {});
+            var prods = (d && d.products) || {};
+            usdCtx = { saved: !!d };
+            var h = '<h4 class="mzp-h">حسب القسم والمدة</h4>' + (d ? '' : '<p class="mzo-help"><b>هذه أسعارك الافتراضية وهي تعمل الآن. اضغط «حفظ» إن عدّلت شيئاً.</b></p>') +
+                '<table class="mzo-table"><thead><tr><th>القسم</th>' + USD_KEYS.map(function (k) { return '<th>' + k[1] + '</th>'; }).join('') + '</tr></thead><tbody>';
+            USD_GROUPS.forEach(function (g) {
+                h += '<tr><td>' + esc(g.label) + '</td>' + USD_KEYS.map(function (k) {
+                    return '<td><input type="number" class="staff-input mzo-price-in mzo-usd-g" min="0" step="0.5" dir="ltr" data-k="' + g.key + '_' + k[0] + '" value="' + esc(usdVal(groups[g.key + '_' + k[0]])) + '" placeholder="—"></td>';
+                }).join('') + '</tr>';
+            });
+            h += '</tbody></table>';
+            // استثناء لمنتج: سعر خاص، أو 0 = غير متاح لهذا المنتج
+            h += '<h4 class="mzp-h">استثناء لمنتج</h4><p class="mzo-help">اكتب سعراً خاصاً لمنتج بعينه. الخانة الفارغة = سعر القسم (الظاهر خفيفاً). اكتب 0 لإيقاف USDT لهذا المنتج في هذه المدة. الأقسام الجديدة من الاستوديو تحتاج سعراً هنا.</p>' +
+                '<table class="mzo-table"><thead><tr><th>المنتج</th><th>المدة وسعرها بالدولار</th></tr></thead><tbody>';
+            allProducts().forEach(function (x) {
+                var plans = (x.p.plans || []).filter(Boolean);
+                var cnt = {};
+                plans.forEach(function (pl) { var k = _planDurationKey(pl.duration); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+                var cells = '';
+                plans.forEach(function (pl) {
+                    var k = _planDurationKey(pl.duration);
+                    if (!k || cnt[k] !== 1) return;
+                    var gk = window.mzUsdGroup ? window.mzUsdGroup(x.cat, x.p.name) : '';
+                    var gv = gk ? usdVal(groups[gk + '_' + k]) : '';
+                    var ov = prods[x.p.id] ? usdVal(prods[x.p.id][k]) : '';
+                    cells += '<label class="mzo-usd-cell">' + esc(window.mzDur ? window.mzDur(pl.duration) : pl.duration) +
+                        '<input type="number" class="staff-input mzo-price-in mzo-usd-p" min="0" step="0.5" dir="ltr" data-id="' + esc(x.p.id) + '" data-k="' + k + '" value="' + esc(ov) + '" placeholder="' + esc(gv === '' ? 'غير متاح' : gv) + '"></label>';
+                });
+                if (!cells) return;
+                h += '<tr><td>' + esc(x.p.name) + '</td><td><div class="mzo-usd-cells">' + cells + '</div></td></tr>';
+            });
+            h += '</tbody></table>';
+            box.innerHTML = h;
+            save.hidden = false;
+        }).catch(function (e) { box.innerHTML = '<p class="mzo-off">' + esc((e && e.message) || '') + '</p>'; });
+    }
+
+    function saveUsd() {
+        if (!isOwner()) { toast('أسعار الدولار يعدّلها المالك فقط', 'error'); return; }
+        var groups = {}, products = {}, bad = '';
+        var num = function (inp) {
+            var raw = String(inp.value || '').trim();
+            if (!raw) return null;
+            var v = Number(raw);
+            if (!isFinite(v) || v < 0 || v > 10000) { bad = bad || ('سعر غير صحيح: ' + raw); return null; }
+            return Math.round(v * 100) / 100;
+        };
+        document.querySelectorAll('#mzoUsdBox .mzo-usd-g').forEach(function (i) {
+            var v = num(i);
+            if (v !== null && v > 0) groups[i.getAttribute('data-k')] = v;
+        });
+        document.querySelectorAll('#mzoUsdBox .mzo-usd-p').forEach(function (i) {
+            var v = num(i);
+            if (v === null) return;
+            var id = i.getAttribute('data-id');
+            (products[id] = products[id] || {})[i.getAttribute('data-k')] = v;
+        });
+        if (bad) { toast(bad, 'error'); return; }
+        var btn = document.getElementById('mzoUsdSave');
+        btn.disabled = true;
+        db.collection('usd_pricing').doc('current').set({ groups: groups, products: products, updatedAt: FV().serverTimestamp(), updatedBy: uid() }).then(function () {
+            toast('تم حفظ أسعار USDT بالدولار', 'success');
+            if (typeof logActivity === 'function') logActivity({ action: 'usd_prices_saved', category: 'admin', severity: 'info', title: 'تعديل أسعار USDT بالدولار', details: { groups: groups, products: products } });
+            renderUsd();
+        }).catch(function (e) { toast('تعذّر الحفظ: ' + ((e && e.message) || ''), 'error'); }).then(function () { btn.disabled = false; });
+    }
+
+    function start() {
+        if (!dock()) { addButton(); return; }
+        document.addEventListener('mz:section', function (e) { if (e.detail && e.detail.name === SEC) show(); });
+        // فُتحت الصفحة على هذا القسم مباشرة (#orders)، أو لم يُحمَّل شريط الأقسام: نحمّل بعد معرفة الجلسة
+        firebase.auth().onAuthStateChanged(function (u) {
+            if (u && (!window.mzSections || window.mzSections.current() === SEC)) show();
+        });
+    }
+
+    // بلا قسم في الصفحة: زر في أعلى لوحة المدير يفتح النافذة
     function addButton() {
         var bar = document.querySelector('.admin-top-action-buttons');
         if (!bar || document.getElementById('btnSiteOrders')) return;
@@ -540,6 +784,6 @@
         b.addEventListener('click', open);
         bar.insertBefore(b, bar.firstChild);
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addButton);
-    else addButton();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 })();

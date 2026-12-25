@@ -187,12 +187,13 @@ async function aiSiteCatalog() {
         let catName = "", page = "";
         if (AI_SITE_CATS[cat]) [catName, page] = AI_SITE_CATS[cat];
         else if (/^sec_[a-f0-9]{8,16}$/.test(cat) && sections[cat] && !sections[cat].hide) { catName = String(sections[cat].name || "").slice(0, 60); page = "section-details.html"; }
-        if (!page || !/^[A-Za-z0-9_-]{1,64}$/.test(doc.id)) return;
+        if (!page || !/^[A-Za-z0-9_-]{1,64}$/.test(doc.id) || p.state === "hide") return;
         const name = String(p.name || "").replace(/[\[\]\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
         if (!name) return;
         const plans = (Array.isArray(p.plans) ? p.plans : []).slice(0, 12).map((pl) => aiPlanText(pl, now)).filter(Boolean);
         products.push({ id: doc.id, name: name, page: page + "?id=" + doc.id });
-        lines.push("- " + name + " [[product:" + doc.id + "]] | القسم: " + catName + (plans.length ? " | الأسعار: " + plans.join("؛ ") : ""));
+        lines.push("- " + name + " [[product:" + doc.id + "]] | القسم: " + catName + (plans.length ? " | الأسعار: " + plans.join("؛ ") : "") +
+            (p.state === "out" ? " | الحالة: انتهت الكمية، لا يمكن شراؤه الآن" : p.state === "off" ? " | الحالة: غير متوفر، لا يمكن شراؤه الآن" : ""));
     });
     aiSiteCache = { at: now, products: products,
         text: lines.length ? "[منتجات موقع الميزو وأسعارها الحالية (الأسعار بالدينار الليبي ما لم يُذكر غير ذلك)]\n" + lines.join("\n") : "" };
@@ -541,7 +542,7 @@ exports.logTransactionDeleted = onDocumentDeletedWithAuthContext("transactions/{
         purgeAt: logPurgeAt({ action: "transaction_deleted", category: "security" }),
         category: "security",
         severity: "warning",
-        title: "حذف عملية: " + String(what).slice(0, 120) + (amount ? " (" + amount + " د.ل)" : ""),
+        title: "حذف عملية: " + String(what).slice(0, 120) + (amount ? " (" + amount + (/^USDT?$/i.test(String(data.method || "").trim()) ? " $" : " د.ل") + ")" : ""),
         details: {
             transactionId: event.params.transactionId,
             deletedBy: byName,
@@ -2070,7 +2071,7 @@ Object.assign(exports, siteOrders.functions);
 // =============================================
 // الدفع اليدوي والمناوبات: أرقام الدفع، زر الخدمة بالرقم السري، «دفعت»، تأكيد المندوب — payments.js
 // =============================================
-const sitePayments = require("./payments")({ AI_ADMIN_UID, logger });
+const sitePayments = require("./payments")({ AI_ADMIN_UID, logger, logPurgeAt });
 Object.assign(exports, sitePayments.functions);
 
 // =============================================

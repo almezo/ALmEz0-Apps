@@ -44,6 +44,14 @@ window.renderCurrentPage = function () {
     if (window.MZContent && window.MZContent.refresh) window.MZContent.refresh();
 };
 
+/**
+ * آخر سطر في كل صفحة منتجات. إذا وصلت المنتجات قبله (اتصال سريع أو تأخرت ملفات الصفحة) فالصفحة مرسومة كاملة،
+ * وإعادة رسمها كانت تمسح شارة العرض وحالة «انتهت الكمية» وتُظهر المنتج المخفي (خلل اكتُشف 2026-12-25).
+ */
+window.mzFirstRender = function () {
+    if (!isDataLoadedFromFirestore) window.renderCurrentPage();
+};
+
 // أقسام رئيسية جديدة من الاستوديو (2026-12-23): القسم = صنف sec_xxxx، اسمه وصورته في studioPublished (studio-render.js)
 function mzIsSection(k) { return typeof k === 'string' && /^sec_[a-f0-9]{8,16}$/.test(k); }
 function mzCategoryOfProduct(id) {
@@ -4365,6 +4373,7 @@ function renderHomeCards() {
     var orderedKeys = orderedHomeKeys();
     orderedKeys.forEach(function (key, orderIndex) {
         var card = Object.assign({}, DEFAULT_HOME_CARDS[key], data[key] || {});
+        if (card.hidden === true) return; // أخفاه المدير من الاستوديو
         var link = HOME_CARD_LINKS[key];
         var isPlayer = (key === 'player');
         var isEnabled = (card.enabled !== false);
@@ -4427,7 +4436,7 @@ if (document.readyState === 'loading') {
 
 
 // تعديل البطاقات والمنتجات (الأسماء، الصور، الأسعار، الحذف، الترتيب، روابط التطبيقات) صار كله من
-// استوديو الميزو (studio.js + دالة studioPublish). المحرر القديم اتشال 2026-12-23 بطلب المالك.
+// استوديو الميزو (studio.js + دالة studioSave). المحرر القديم اتشال 2026-12-23 بطلب المالك.
 
 let currentProduct = '';    // اسم المنتج الحالي في نافذة الشراء
 let currentDuration = '';   // المدة/السعر المختار
@@ -4461,7 +4470,7 @@ function injectModals() {
         '    <div id="checkoutOrderDone" class="order-summary mz-order-done" style="display:none;">',
         '      <p class="mz-order-done-title">✅ تم تسجيل طلبك</p>',
         '      <p>🧾 رقم الطلب: <strong id="checkoutOrderRef" dir="ltr"></strong></p>',
-        '      <p class="mz-order-done-hint">أرسل الرسالة عبر واتساب، وإن لم يُفتح فاضغط الزر أدناه. ويمكنك متابعة حالته من «طلباتي» في حسابك.</p>',
+        '      <p class="mz-order-done-hint">أرسل الرسالة عبر الواتساب، وإن لم يُفتح فاضغط الزر أدناه. ويمكنك متابعة حالته من زر السلة 🛒 أسفل الشاشة.</p>',
         '      <div class="mz-order-done-actions">',
         '        <button type="button" class="confirm-btn" id="checkoutReopenWa"><i class="fab fa-whatsapp"></i> افتح واتساب</button>',
         '        <button type="button" class="confirm-btn mz-copy-btn" id="checkoutCopyMsg"><i class="fas fa-copy"></i> نسخ الرسالة</button>',
@@ -4471,7 +4480,7 @@ function injectModals() {
         '      <p class="mz-order-done-title">⚠️ تعذّر تأكيد رقم الطلب</p>',
         '      <p class="mz-order-done-hint">الإنترنت ضعيف أو تأخر السيرفر. اضغط «تأكيد» مرة أخرى بعد قليل (لن يتكرر طلبك)، أو أكمل عبر واتساب مباشرة.</p>',
         '      <div class="mz-order-done-actions">',
-        '        <button type="button" class="confirm-btn" id="checkoutUnconfirmedWa"><i class="fab fa-whatsapp"></i> أكمل عبر واتساب</button>',
+        '        <button type="button" class="confirm-btn" id="checkoutUnconfirmedWa"><i class="fab fa-whatsapp"></i> أكمل عبر الواتساب</button>',
         '      </div>',
         '    </div>',
         '    <div id="loggedInUserInfo" class="order-summary" style="display:none;">',
@@ -4484,7 +4493,7 @@ function injectModals() {
         '      <input type="hidden" id="paymentMethod" value="تحويل رصيد / كروت">',
         '    </div>',
         '    <button class="confirm-btn" id="confirmOrderBtn">',
-        '      <i class="fab fa-whatsapp"></i> تأكيد وانتقال للواتساب',
+        '      <i class="fab fa-whatsapp"></i> تأكيد والانتقال إلى واتساب',
         '    </button>',
         '  </div>',
         '</div>'
@@ -4639,16 +4648,7 @@ function injectModals() {
         '          </div>',
         '          <i class="fas fa-chevron-left arrow-icon"></i>',
         '        </button>',
-        '        <button type="button" class="account-btn my-orders-btn" id="openMyOrdersBtn">',
-        '          <div class="account-btn-content">',
-        '            <div class="btn-icon"><i class="fas fa-receipt"></i></div>',
-        '            <div class="account-btn-text">',
-        '              <span class="btn-title">طلباتي</span>',
-        '              <span class="btn-desc">رقم كل طلب وحالته</span>',
-        '            </div>',
-        '          </div>',
-        '          <i class="fas fa-chevron-left arrow-icon"></i>',
-        '        </button>',
+        // «سلتي» أُزيل من نافذة الحساب (طلب المالك 2026-12-25): السلة تُفتح من زرها العائم أسفل الشاشة فقط
         '        <button type="button" class="account-btn logout-btn" id="logoutConfirmBtn">',
         '          <div class="account-btn-content">',
         '            <div class="btn-icon"><i class="fas fa-sign-out-alt"></i></div>',
@@ -4663,16 +4663,14 @@ function injectModals() {
         '    </div>',
         '    <!-- طلباتي: طلبات الزبون من الموقع (myOrders من السيرفر) -->',
         '    <div id="accountOrdersView" class="account-view" style="display:none;">',
-        '      <button type="button" class="account-back-btn" id="backFromOrdersBtn" title="رجوع للخيارات" aria-label="رجوع">',
-        '        <i class="fas fa-arrow-right"></i>',
-        '      </button>',
         '      <span class="close-btn" id="closeOrdersBtn" tabindex="0" role="button" aria-label="إغلاق">&times;</span>',
         '      <div class="account-orders-icon-box">',
-        '        <i class="fas fa-receipt"></i>',
+        '        <i class="fas fa-shopping-cart"></i>',
         '      </div>',
-        '      <h2>طلباتي</h2>',
+        '      <h2>سلتي</h2>',
         '      <p class="modal-subtitle">طلباتك من الموقع برقمها وحالتها</p>',
         '      <div id="myOrdersList" class="my-orders-list" aria-live="polite"></div>',
+        '      <p id="myOrdersFoot" class="my-orders-foot" style="display:none">الطلب الذي لا يُدفع خلال 5 دقائق يُحذف تلقائياً. دفعت ولم تجد طلبك هنا؟ <a id="myOrdersFootWa" href="#">تواصل معنا عبر الواتساب</a></p>',
         '    </div>',
         '    <!-- 2. واجهة نموذج تغيير كلمة المرور -->',
         '    <div id="accountChangePassView" class="account-view" style="display:none;">',
@@ -4765,16 +4763,6 @@ function injectModals() {
     if (document.getElementById('backToAccountMainBtn')) {
         document.getElementById('backToAccountMainBtn').addEventListener('click', function () {
             switchAccountView('main');
-        });
-    }
-    if (document.getElementById('openMyOrdersBtn')) {
-        document.getElementById('openMyOrdersBtn').addEventListener('click', function () {
-            switchAccountView('orders');
-        });
-    }
-    if (document.getElementById('backFromOrdersBtn')) {
-        document.getElementById('backFromOrdersBtn').addEventListener('click', function () {
-            switchAccountView('main', 'openMyOrdersBtn');
         });
     }
     if (document.getElementById('closeOrdersBtn')) {
@@ -4874,7 +4862,8 @@ function switchAccountView(view, focusId) {
         changePassView.style.display = 'none';
         ordersView.style.display = 'block';
         mzLoadMyOrders();
-        var backBtn = document.getElementById('backFromOrdersBtn');
+        // السلة تُفتح من زرها العائم مباشرة: التركيز على زر الإغلاق (لا قائمة حساب خلفها)
+        var backBtn = document.getElementById('closeOrdersBtn');
         if (backBtn) {
             setTimeout(function () {
                 var oldTv = document.querySelectorAll('.tv-focused');
@@ -4915,14 +4904,15 @@ function switchAccountView(view, focusId) {
 // =============================================
 var mzMyOrdersSeq = 0;
 var MZ_MY_ORDER_STATUS = {
-    'new': { label: 'قيد المراجعة', icon: 'fa-hourglass-half', hint: 'وصلنا طلبك. إن لم تُكمل الدفع، فأكمله عبر واتساب.' },
+    'new': { label: 'قيد المراجعة', icon: 'fa-hourglass-half', hint: 'وصلنا طلبك. إن لم تُكمل الدفع، فأكمله عبر الواتساب.' },
     'paid': { label: 'تم استلام الدفع', icon: 'fa-money-bill-wave', hint: 'استلمنا الدفع وجاري تجهيز طلبك.' },
     'done': { label: 'تم التسليم', icon: 'fa-check-circle', hint: 'اكتمل طلبك.' },
     'cancelled': { label: 'ملغي', icon: 'fa-times-circle', hint: 'هذا الطلب ملغى. إن كان هناك خطأ فتواصل معنا.' }
 };
 // الدفع اليدوي (paybox.js): حالة الدفع داخل الطلب «الجديد»
 var MZ_MY_PAY_STATUS = {
-    'await': { label: 'بانتظار الدفع', icon: 'fa-wallet', hint: 'ادفع المبلغ إلى الرقم الظاهر في «ادفع الآن»، ثم اضغط «دفعت».' },
+    'await': { label: 'بانتظار الدفع', icon: 'fa-wallet', hint: '' },   // حسب الطريقة: mzMyOrderAwaitHint
+    'wa': { label: 'الدفع عبر الواتساب', icon: 'fa-comment-dots', hint: 'اخترت إكمال الدفع في الواتساب، ورقم طلبك في رسالتك. ويمكنك الدفع من هنا أيضاً.' },
     'waiting': { label: 'بانتظار مندوب', icon: 'fa-user-clock', hint: 'لا يوجد مندوب متاح حالياً. سيصلك إشعار أول ما يتوفر مندوب لتكمل الدفع.' },
     'verifying': { label: 'قيد التحقق من الدفع', icon: 'fa-hourglass-half', hint: 'استلمنا إشعار دفعك، والمندوب يتحقق منه الآن.' },
     'rejected': { label: 'تعذّر تأكيد الدفع', icon: 'fa-exclamation-triangle', hint: 'افتح «ادفع الآن» لترى السبب وتعيد المحاولة.' },
@@ -4931,9 +4921,16 @@ var MZ_MY_PAY_STATUS = {
 function mzMyOrderPayKey(o) {
     if (o.status !== 'new') return '';
     if (o.payState === 'verifying' || o.payState === 'rejected' || o.payState === 'expired') return o.payState;
-    if (o.hasPayTo) return 'await';
-    if (o.waiting) return 'waiting';
+    if (o.wa) return 'wa';
+    if (o.waiting && !o.hasPayTo) return 'waiting';
+    // payBy بلا أرقام بعد: طلب من صندوق الدفع أُغلق قبل أن تظهر أرقامه
+    if (o.hasPayTo || o.payBy) return 'await';
     return '';
+}
+function mzMyOrderAwaitHint(o) {
+    if (o.method === 'cards') return 'اضغط «ادفع الآن» لترى أرقام تحويل الرصيد، أو لترسل صورة الكروت.';
+    var what = o.method === 'onepay' || o.method === 'lypay' ? 'رقم الحساب' : o.method === 'usdt' ? 'عنوان المحفظة' : 'رقم الدفع';
+    return 'اضغط «ادفع الآن» لترى ' + what + ' وتُكمل الدفع.';
 }
 
 function mzMyOrdersEl(tag, cls, text) {
@@ -4957,7 +4954,7 @@ function mzMyOrderDate(ms) {
 }
 
 function mzMyOrderPrice(o) {
-    if (o.priceNum !== null && o.priceNum !== undefined) return o.priceNum + ' د.ل';
+    if (o.priceNum !== null && o.priceNum !== undefined) return o.priceNum + (o.currency === 'USD' ? ' $' : ' د.ل');
     return o.priceText ? o.priceText + ' (يُؤكَّد السعر معك)' : '';
 }
 
@@ -4976,22 +4973,51 @@ function mzMyOrdersMessage(listEl, text, icon, retry) {
     listEl.appendChild(box);
 }
 
-function mzCopyText(text, okMsg) {
-    var ok = function () { if (typeof showToast === 'function') showToast(okMsg, 'success'); };
-    var fallback = function () {
-        if (typeof mzCopyFallback === 'function' && mzCopyFallback(text)) ok();
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(ok, fallback);
-    } else fallback();
+function mzMyOrdersNone(listEl) {
+    mzMyOrdersMessage(listEl, 'لا توجد لديك طلبات بعد. عندما تطلب من الموقع، يظهر طلبك هنا برقمه وحالته.', 'fa-box-open', false);
 }
 
-function mzRenderMyOrders(listEl, orders) {
+// مهلة الدفع 5 دقائق (طلب المالك 2026-12-25): عدّاد على بطاقة الطلب، وعند الصفر تختفي (السيرفر يحذفه خلال دقيقة).
+// مهلة أطول من 5 دقائق (ينتظر مندوباً، أو اختار الواتساب) بلا عدّاد.
+var MZ_PAY_MS = 5 * 60 * 1000;
+var mzMyOrdersTick = null;
+function mzPayLeft(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+}
+/** rows: [{ card, out, end }] — end بساعة الجهاز */
+function mzMyOrdersTimers(listEl, rows) {
+    if (mzMyOrdersTick) { clearInterval(mzMyOrdersTick); mzMyOrdersTick = null; }
+    if (!rows.length) return;
+    var step = function () {
+        // أُغلقت السلة: يتوقف العدّاد، ويُبنى من جديد عند فتحها
+        if (!listEl.offsetParent) { clearInterval(mzMyOrdersTick); mzMyOrdersTick = null; return; }
+        var gone = false;
+        rows = rows.filter(function (r) {
+            var left = r.end - Date.now();
+            if (left > 0) { r.out.textContent = mzPayLeft(left); return true; }
+            if (r.card.parentNode) r.card.parentNode.removeChild(r.card);
+            gone = true;
+            return false;
+        });
+        if (gone) {
+            if (!listEl.querySelector('.my-order-card')) mzMyOrdersNone(listEl);
+            mzCartPaint();
+        }
+        if (!rows.length) { clearInterval(mzMyOrdersTick); mzMyOrdersTick = null; }
+    };
+    mzMyOrdersTick = setInterval(step, 1000);
+    step();
+}
+
+function mzRenderMyOrders(listEl, orders, skew) {
     listEl.textContent = '';
     if (!orders.length) {
-        mzMyOrdersMessage(listEl, 'لا توجد لديك طلبات بعد. عندما تطلب من الموقع، يظهر طلبك هنا برقمه وحالته.', 'fa-box-open', false);
+        mzMyOrdersTimers(listEl, []);
+        mzMyOrdersNone(listEl);
         return;
     }
+    var timed = [];
     var canWa = typeof mzCustomerWaLink === 'function';
     orders.forEach(function (o) {
         var payKey = mzMyOrderPayKey(o);
@@ -5015,7 +5041,19 @@ function mzRenderMyOrders(listEl, orders) {
         if (meta) card.appendChild(mzMyOrdersEl('div', 'my-order-meta', meta));
         var date = mzMyOrderDate(o.createdAt);
         if (date) card.appendChild(mzMyOrdersEl('div', 'my-order-date', 'تاريخ الطلب: ' + date));
-        card.appendChild(mzMyOrdersEl('div', 'my-order-hint', st.hint));
+        card.appendChild(mzMyOrdersEl('div', 'my-order-hint', payKey === 'await' ? mzMyOrderAwaitHint(o) : st.hint));
+        var end = o.payBy ? o.payBy - (skew || 0) : 0;
+        if (payKey === 'await' && end && end - Date.now() <= MZ_PAY_MS + 5000) {
+            var tm = mzMyOrdersEl('div', 'my-order-timer');
+            tm.appendChild(mzMyOrdersEl('i', 'fas fa-stopwatch'));
+            tm.appendChild(document.createTextNode(' يُحذف تلقائياً بعد '));
+            var tv = mzMyOrdersEl('strong', '', mzPayLeft(end - Date.now()));
+            tv.setAttribute('dir', 'ltr');
+            tm.appendChild(tv);
+            tm.appendChild(document.createTextNode(' إن لم يُدفع'));
+            card.appendChild(tm);
+            timed.push({ card: card, out: tv, end: end });
+        }
 
         var actions = mzMyOrdersEl('div', 'my-order-actions');
         // الدفع اليدوي: «ادفع الآن» / «حالة الدفع» يفتح صندوق الدفع لنفس الطلب
@@ -5032,30 +5070,202 @@ function mzRenderMyOrders(listEl, orders) {
         }
         if (canWa && o.status !== 'done') {
             var waText;
-            if (o.status === 'new' && !payKey && typeof mzOrderMessage === 'function' && o.customer) {
+            // لم يدفع بعد: «الدفع عبر الواتساب» كما في صندوق الدفع
+            var waPay = payBoxReady && (payKey === 'await' || payKey === 'wa');
+            if (waPay) {
+                waText = 'السلام عليكم ورحمة الله وبركاته،\n' +
+                    'أريد إتمام دفع طلبي عبر الواتساب:\n' +
+                    '● رقم الطلب: ' + o.ref + '\n' +
+                    '● المنتج: ' + (o.productName || '') + (oDur ? ' — ' + oDur : '') + '\n' +
+                    '● المبلغ: ' + mzMyOrderPrice(o);
+            } else if (o.status === 'new' && !payKey && typeof mzOrderMessage === 'function' && o.customer) {
                 waText = mzOrderMessage(o);
             } else if (o.status === 'cancelled') {
-                waText = 'السلام عليكم، لدي سؤال عن طلبي رقم ' + o.ref + ' (' + (o.productName || '') + ') الذي أُلغي.';
+                waText = 'السلام عليكم ورحمة الله وبركاته،\n' +
+                    'لدي سؤال عن طلبي الذي أُلغي:\n' +
+                    '● رقم الطلب: ' + o.ref + '\n' +
+                    '● المنتج: ' + (o.productName || '');
             } else {
-                waText = 'السلام عليكم، أريد متابعة طلبي رقم ' + o.ref + ' (' + (o.productName || '') + (oDur ? ' - ' + oDur : '') + ').';
+                waText = 'السلام عليكم ورحمة الله وبركاته،\n' +
+                    'أريد متابعة طلبي:\n' +
+                    '● رقم الطلب: ' + o.ref + '\n' +
+                    '● المنتج: ' + (o.productName || '') + (oDur ? ' — ' + oDur : '');
             }
             var wa = mzMyOrdersEl('button', 'my-order-btn wa');
             wa.type = 'button';
             wa.appendChild(mzMyOrdersEl('i', 'fab fa-whatsapp'));
-            wa.appendChild(document.createTextNode(o.status === 'new' && !payKey ? ' أكمل عبر واتساب' : ' تواصل عبر واتساب'));
-            wa.addEventListener('click', function () { window.location.href = mzCustomerWaLink(waText); });
+            wa.appendChild(document.createTextNode(waPay ? ' الدفع عبر الواتساب' : o.status === 'new' && !payKey ? ' أكمل عبر الواتساب' : ' تواصل عبر الواتساب'));
+            wa.addEventListener('click', function () {
+                var go = function () { window.location.href = mzCustomerWaLink(waText); };
+                if (!waPay || !o.payBy || typeof window.mzPayBox.holdForWa !== 'function') return go();
+                // يبقى الطلب يوماً بدل 5 دقائق ليجده المندوب برقمه، ثم تتحدث البطاقة بحالتها الجديدة
+                wa.disabled = true;
+                window.mzPayBox.holdForWa(o.ref, function () { go(); mzLoadMyOrders(); });
+            });
             actions.appendChild(wa);
         }
-        var cp = mzMyOrdersEl('button', 'my-order-btn');
-        cp.type = 'button';
-        cp.appendChild(mzMyOrdersEl('i', 'fas fa-copy'));
-        cp.appendChild(document.createTextNode(' نسخ الرقم'));
-        cp.addEventListener('click', function () { mzCopyText(o.ref, 'تم نسخ رقم الطلب'); });
-        actions.appendChild(cp);
+        // حذف: طلب لم يُدفع يُلغى ويختفي؛ طلب تم أو ملغى يختفي فقط؛ «قيد التحقق» يُحذف بعد أن يقرّ العميل بأنه
+        // لم يدفع (طلب المالك 2026-12-25: من يجرّب الموقع بلا نية شراء). ما تأكد دفعه: لا (السيرفر يرفض أيضاً)
+        var canRemove = o.status === 'done' || o.status === 'cancelled' || (o.status === 'new' && o.payState !== 'confirmed');
+        if (canRemove) actions.appendChild(mzMyOrderRemoveBtn(o, card));
         card.appendChild(actions);
 
         listEl.appendChild(card);
     });
+    mzMyOrdersTimers(listEl, timed);
+}
+
+// زر «حذف الطلب» بتأكيد داخل البطاقة نفسها (يعمل على الشاشات والمتصفحات القديمة بلا نوافذ منبثقة)
+function mzMyOrderRemoveBtn(o, card) {
+    var paidOrDone = o.status === 'done' || o.status === 'cancelled';
+    var checking = o.status === 'new' && o.payState === 'verifying';
+    var b = mzMyOrdersEl('button', 'my-order-btn remove');
+    b.type = 'button';
+    b.appendChild(mzMyOrdersEl('i', 'fas fa-trash-alt'));
+    b.appendChild(document.createTextNode(paidOrDone ? ' إزالة من السلة' : ' حذف الطلب'));
+    b.addEventListener('click', function () {
+        if (card.querySelector('.my-order-confirm')) return;
+        var box = mzMyOrdersEl('div', 'my-order-confirm');
+        box.appendChild(mzMyOrdersEl('span', '', paidOrDone ? 'إزالة هذا الطلب من سلتك؟'
+            : checking ? 'هل دفعت قيمة هذا الطلب؟ إن كنت قد دفعت فعلاً فلا تحذفه، فالمندوب يتحقق من دفعك الآن. وإن كنت تجرّب الموقع فقط ولم تدفع شيئاً، فاحذفه.'
+            : 'حذف هذا الطلب وإلغاؤه؟ إن كنت قد دفعت فلا تحذفه، بل اضغط «ادفع الآن» وأكمل خطوات الدفع.'));
+        var yes = mzMyOrdersEl('button', 'my-order-btn remove', paidOrDone ? 'نعم، أزله' : checking ? 'لم أدفع، احذف الطلب' : 'نعم، احذفه');
+        yes.type = 'button';
+        var no = mzMyOrdersEl('button', 'my-order-btn', 'تراجع');
+        no.type = 'button';
+        no.addEventListener('click', function () { box.parentNode.removeChild(box); b.focus(); });
+        yes.addEventListener('click', function () {
+            if (typeof functions === 'undefined' || !functions) return;
+            yes.disabled = no.disabled = true;
+            var req = { ref: o.ref };
+            if (checking) req.notPaid = true;
+            functions.httpsCallable('orderRemove', { timeout: 15000 })(req).then(function () {
+                if (typeof showToast === 'function') showToast(paidOrDone ? 'أُزيل الطلب من سلتك' : 'حُذف الطلب ' + o.ref, 'success');
+                mzLoadMyOrders();
+            }).catch(function (err) {
+                yes.disabled = no.disabled = false;
+                var m = String((err && err.message) || '');
+                var c = String((err && err.code) || '').replace('functions/', '');
+                // حُذف قبل ضغطته بلحظة (انتهت مهلته): النتيجة نفسها
+                if (m === 'no-order') { mzLoadMyOrders(); return; }
+                var t = m === 'verifying' ? 'دفعك لهذا الطلب قيد التحقق، فلا يمكن حذفه الآن. تواصل معنا عبر الواتساب.'
+                    : m === 'paid' ? 'هذا الطلب مدفوع، فلا يمكن حذفه. تواصل معنا عبر الواتساب.'
+                    : c === 'not-found' ? 'الحذف غير متاح بعد. أعد المحاولة لاحقاً.'
+                    : 'تعذّر الحذف. تأكد من اتصال الإنترنت وأعد المحاولة.';
+                if (typeof showToast === 'function') showToast(t, 'error', 6000);
+                // تغيّرت حالة الطلب وهو مفتوح أمامه (أكّد المندوب الدفع مثلاً): نعرض الحالة الجديدة
+                if (m === 'verifying' || m === 'paid') mzLoadMyOrders();
+            });
+        });
+        var row = mzMyOrdersEl('div', 'my-order-confirm-actions');
+        row.appendChild(yes);
+        row.appendChild(no);
+        box.appendChild(row);
+        card.appendChild(box);
+        no.focus();
+    });
+    return b;
+}
+
+// =============================================
+// زر السلة 🛒 العائم أسفل الشاشة: يفتح «سلتي»، وعليه عدد الطلبات التي تنتظر الدفع
+// =============================================
+// العدد يُحفظ محلياً ويتحدث من myOrders كل ما انفتحت السلة، أو كل 10 دقائق على الأكثر.
+var MZ_CART_TTL = 10 * 60 * 1000;
+function mzCartKey() {
+    var u = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+    return u && u.uid ? 'mz_cart_' + u.uid : '';
+}
+function mzCartNeedsPay(o) {
+    if (o.status !== 'new') return false;
+    return o.payState !== 'verifying' && o.payState !== 'confirmed' && o.payState !== 'expired';
+}
+/** يحفظ العدد: n بلا مهلة، وends نهاية مهلة كل طلب آخر (بساعة الجهاز) فينقص العدد وحده حين تنتهي */
+function mzCartSave(orders, skew) {
+    var k = mzCartKey();
+    var wait = orders.filter(mzCartNeedsPay);
+    var ends = wait.filter(function (o) { return !!o.payBy; }).map(function (o) { return o.payBy - (skew || 0); });
+    if (k) try { localStorage.setItem(k, JSON.stringify({ n: wait.length - ends.length, ends: ends, at: Date.now() })); } catch (e) { }
+    mzCartPaint();
+}
+var mzCartPaintTimer = null;
+function mzCartPaint() {
+    var b = document.getElementById('mzCartBtn');
+    if (!b) return;
+    var n = 0, next = 0;
+    try {
+        var c = JSON.parse(localStorage.getItem(mzCartKey()) || 'null');
+        var live = ((c && c.ends) || []).filter(function (t) { return t > Date.now(); });
+        n = ((c && c.n) || 0) + live.length;
+        if (live.length) next = Math.min.apply(null, live) - Date.now();
+    } catch (e) { }
+    if (mzCartPaintTimer) { clearTimeout(mzCartPaintTimer); mzCartPaintTimer = null; }
+    if (next > 0 && next < 3600000) mzCartPaintTimer = setTimeout(mzCartPaint, next + 500);
+    var badge = b.querySelector('.mz-cart-badge');
+    badge.textContent = n > 9 ? '9+' : String(n);
+    badge.style.display = n > 0 ? '' : 'none';
+    b.classList.toggle('has-items', n > 0);
+    b.title = n > 0 ? 'سلتي — ' + n + ' بانتظار الدفع' : 'سلتي';
+    b.setAttribute('aria-label', b.title);
+}
+/** فرق ساعة السيرفر عن ساعة الجهاز (مهلة الدفع بساعة السيرفر). سيرفر أقدم لا يرسلها: 0 */
+function mzOrdersSkew(res) { return res && res.data && res.data.now ? res.data.now - Date.now() : 0; }
+function mzCartRefresh(force) {
+    var k = mzCartKey();
+    if (!k || typeof functions === 'undefined' || !functions || typeof auth === 'undefined' || !auth || !auth.currentUser) return;
+    if (!force) {
+        try { var c = JSON.parse(localStorage.getItem(k) || 'null'); if (c && Date.now() - c.at < MZ_CART_TTL) return; } catch (e) { }
+    }
+    functions.httpsCallable('myOrders', { timeout: 15000 })({}).then(function (res) {
+        if (mzCartKey() !== k) return;
+        var orders = (res && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
+        mzCartSave(orders, mzOrdersSkew(res));
+    }).catch(function () { });
+}
+function mzOpenCart() {
+    if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) {
+        if (typeof showToast === 'function') showToast('سجّل الدخول لترى سلتك وطلباتك.', 'info');
+        if (typeof openLoginModal === 'function') openLoginModal();
+        return;
+    }
+    openLogoutModal();
+    switchAccountView('orders');
+}
+window.mzOpenCart = mzOpenCart;
+window.mzCartRefresh = mzCartRefresh;
+/** زر السلة العائم: أسفل اليسار مقابل جرس الإشعارات (أسفل اليمين) في الصف نفسه.
+ *  للعملاء المسجّلين فقط؛ المدير والمناديب لا يحتاجونه (طلب المالك 2026-12-25). */
+function mzCartSync() {
+    var b = document.getElementById('mzCartBtn');
+    var u = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+    var loggedIn = typeof isUserLoggedIn === 'function' ? isUserLoggedIn() : !!u;
+    var team = !!u && (u.uid === ADMIN_UID || u.role === 'admin' || u.role === 'staff');
+    if (!loggedIn || !u || team) { if (b) b.style.display = 'none'; return; }
+    if (!b) {
+        b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'mzCartBtn';
+        b.className = 'mz-cart-fab';
+        b.innerHTML = '<i class="fas fa-shopping-cart"></i><span class="mz-cart-badge" style="display:none"></span>';
+        b.addEventListener('click', mzOpenCart);
+        document.body.appendChild(b);
+    }
+    b.style.display = '';
+    mzCartPaint();
+    mzCartRefresh(false);
+}
+
+/** سطر المهلة أسفل السلة: يظهر حين يكون صندوق الدفع مفعّلاً والسيرفر يطبّق المهلة */
+function mzMyOrdersFoot(serverHasLimit) {
+    var foot = document.getElementById('myOrdersFoot');
+    if (!foot) return;
+    if (!serverHasLimit || typeof mzOrdersState !== 'function') { foot.style.display = 'none'; return; }
+    mzOrdersState().then(function () { foot.style.display = mzOrdersFlagCache.payBox ? '' : 'none'; });
+    var a = document.getElementById('myOrdersFootWa');
+    if (a && typeof mzCustomerWaLink === 'function') {
+        a.href = mzCustomerWaLink('السلام عليكم ورحمة الله وبركاته،\nدفعتُ قيمة طلب من الموقع ولم أجده في سلتي.');
+        a.onclick = function (e) { e.preventDefault(); window.location.href = a.href; };
+    }
 }
 
 function mzLoadMyOrders() {
@@ -5085,7 +5295,9 @@ function mzLoadMyOrders() {
         // الحساب تبدّل أثناء الانتظار: ما نعرضوش طلبات الحساب القديم
         if (!auth.currentUser || auth.currentUser.uid !== uidAtStart) { mzLoadMyOrders(); return; }
         var orders = (res && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
-        mzRenderMyOrders(listEl, orders);
+        mzRenderMyOrders(listEl, orders, mzOrdersSkew(res));
+        mzCartSave(orders, mzOrdersSkew(res));
+        mzMyOrdersFoot(!!(res && res.data && res.data.now));
     }).catch(function (err) {
         if (!still()) return;
         var code = String((err && err.code) || '').replace('functions/', '');
@@ -5688,6 +5900,7 @@ function updateHeaderLoginState() {
         btn.appendChild(document.createTextNode(displayName));
         btn.classList.add('logged-in');
         btn.onclick = function () { openLogoutModal(); };
+        mzCartSync();
 
         if (profileReady) try {
             var cacheData = JSON.stringify({ name: displayName, uid: user.uid, role: user.role, firstName: user.firstName, lastName: user.lastName || '', phone: user.phone || '' });
@@ -5728,6 +5941,7 @@ function updateHeaderLoginState() {
                     btn.appendChild(document.createTextNode(displayName));
                     btn.classList.add('logged-in');
                     btn.onclick = function () { openLogoutModal(); };
+                    mzCartSync();
                     checkFABMode();
                     return;
                 }
@@ -5737,6 +5951,7 @@ function updateHeaderLoginState() {
         btn.innerHTML = 'تسجيل الدخول';
         btn.classList.remove('logged-in');
         btn.onclick = function () { openLoginModal(); };
+        mzCartSync();
 
         try {
             localStorage.removeItem('almezo_cached_user');
@@ -5850,6 +6065,12 @@ function renderLogoList(categoryKey, containerId, detailPageName) {
  * إصلاح: تضمين السعر في قيمة الحقل المخفي
  * إصلاح: عرض وصف باقات VIP
  */
+function mzGoneParts(gone) {
+    var plans = document.getElementById('plans-container'), head = plans ? plans.previousElementSibling : null;
+    if (head && /^H\d$/.test(head.tagName)) head.style.display = gone ? 'none' : '';
+    var desc = document.getElementById('server-description-box');
+    if (desc && gone) desc.style.display = 'none';
+}
 function renderDetails(categoryKey) {
     var urlParams = new URLSearchParams(window.location.search);
     var itemId = urlParams.get('id');
@@ -5863,6 +6084,7 @@ function renderDetails(categoryKey) {
             if (goneTitle) goneTitle.innerText = 'هذا المنتج غير متوفر حالياً';
             var gonePlans = document.getElementById('plans-container');
             if (gonePlans) gonePlans.innerHTML = '';
+            mzGoneParts(true);
             var goneApps = document.getElementById('apps-grid-container');
             var goneSection = goneApps && goneApps.closest('.apps-section');
             if (goneSection) goneSection.style.display = 'none';
@@ -5883,6 +6105,14 @@ function renderDetails(categoryKey) {
             }
         }
         return;
+    }
+    mzGoneParts(false);
+
+    // صار «انتهت الكمية» أو «غير متوفر» ونافذة الشراء مفتوحة عليه: تُغلق (الشارة والأزرار من studio-render.js)
+    var openBuy = document.getElementById('checkoutModal');
+    if (item.state && openBuy && openBuy.style.display === 'flex' && window.mzCheckout && window.mzCheckout.productId === item.id && !window.mzCheckout.done) {
+        closeModal();
+        mzUnavailableToast(item);
     }
 
     // تحديد العنوان حسب نوع التصنيف
@@ -5960,7 +6190,7 @@ function renderDetails(categoryKey) {
                     <div class="app-card mz-own-app">
                         <h4><i class="fab fa-android" style="color: #3DDC84; margin-left: 8px;"></i> تطبيقات Android</h4>
                         <a href="${MZ_APP_DOWNLOADS.android}" download="ALmEz0.apk" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل مشغل الميزو (APK)</a>
-                        <p class="mz-own-app-note">للهواتف والشاشات وأجهزة TV Box والريسيفرات (أندرويد)</p>
+                        <p class="mz-own-app-note">للهواتف والتابلت والشاشات وأجهزة TV Box والريسيفرات (الأندرويد)</p>
                     </div>`;
 
             const iosApps = getAppList('ios');
@@ -5982,12 +6212,12 @@ function renderDetails(categoryKey) {
                 }
             }
 
-            // ويندوز: ديما برنامج الميزو للكمبيوتر، حتى لو العميل فاتح من النقال.
+            // ويندوز: ديما مشغل الميزو للكمبيوتر، حتى لو العميل فاتح من النقال.
             // مع بطاقة الآيفون (3 بطاقات) تنزل وحدها في سطر تحت وفي النص (طلب المالك 2026-12-22)
             appsHtml += `
                     <div class="app-card mz-own-app${iosShown ? ' mz-app-center' : ''}">
                         <h4><i class="fab fa-windows" style="color: #00a8e8; margin-left: 8px;"></i> تطبيقات Windows</h4>
-                        <a href="${MZ_APP_DOWNLOADS.windows}" download="ALmEz0.exe" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل برنامج الميزو للكمبيوتر (EXE)</a>
+                        <a href="${MZ_APP_DOWNLOADS.windows}" download="ALmEz0.exe" rel="noopener" class="app-link-btn" style="margin-bottom: 8px;">تحميل مشغل الميزو (EXE)</a>
                     </div>`;
 
             // بطاقة «تطبيقات شاشات السمارت» (Downloader + أكواد) اتشالت من صفحة الزبون (قرار المالك 2026-12-22):
@@ -6022,6 +6252,10 @@ function renderDetails(categoryKey) {
             serverDescText.innerHTML = safeHtml;
             serverDescBox.style.display = 'block';
         }
+    } else {
+        // المدير حذف الوصف والصفحة مفتوحة عند الزبون
+        var noDesc = document.getElementById('server-description-box');
+        if (noDesc) noDesc.style.display = 'none';
     }
 
     // زر طلب التجربة
@@ -6102,6 +6336,11 @@ window.toggleCustomSelect = function (e) {
 
 window.selectPaymentMethod = function (val, text, icon) {
     if (window.mzCheckout && window.mzCheckout.busy) return;   // الطلب يتسجل توا: الطريقة مقفولة
+    // USDT بلا سعر بالدولار لهذه الباقة: غير متاح
+    if (mzMethodKey(val) === 'usdt' && mzUsdtBlocked(window.mzCheckout)) {
+        showToast('الدفع بـ USDT غير متاح لهذه الباقة. اختر طريقة دفع أخرى.', 'info');
+        return;
+    }
     var hiddenInput = document.getElementById('paymentMethod');
     if (hiddenInput) hiddenInput.value = val;
     var trigger = document.querySelector('.custom-select-trigger');
@@ -6176,7 +6415,7 @@ function mzFindProductPlan(productId, planDuration) {
             var p = list[j];
             if (!p || p.id !== productId) continue;
             var same = (p.plans || []).filter(function (x) { return x && String(x.duration || '').trim() === String(planDuration || '').trim(); });
-            return same.length === 1 ? { product: p, plan: same[0] } : null;
+            return same.length === 1 ? { product: p, plan: same[0], cat: cats[i] } : null;
         }
     }
     return null;
@@ -6190,6 +6429,8 @@ function mzFindProductPlan(productId, planDuration) {
 function mzMethodPrice(ck, methodKey) {
     if (!ck) return null;
     if (ck.override && Object.prototype.hasOwnProperty.call(ck.override, methodKey)) return ck.override[methodKey];
+    // USDT بالدولار من جدول المالك (firebase-config.js mzUsdPrice)، لا من سعر الدينار
+    if (methodKey === 'usdt') return ck.usd === undefined ? null : ck.usd;
     if (ck.base === null || ck.base === undefined) return null;
     var deltaCents = 0;
     if (ck.planKey && ck.sameKeyCount === 1) {
@@ -6201,7 +6442,19 @@ function mzMethodPrice(ck, methodKey) {
     if (cents <= 0 || cents > 10000000) return null;
     return cents / 100;
 }
-function mzPriceText(v) { return v !== null && v !== undefined ? v + ' د.ل' : 'السعر يحتاج إلى تأكيد'; }
+function mzPriceText(v, methodKey) {
+    if (methodKey === 'usdt') return v !== null && v !== undefined ? v + ' $' : 'غير متاح لهذه الباقة';
+    return v !== null && v !== undefined ? v + ' د.ل' : 'السعر يحتاج إلى تأكيد';
+}
+/** سعر الدولار للباقة المفتوحة (من المستند المحمّل أو الأسعار الافتراضية). */
+function mzCalcUsd(ck) {
+    if (!ck || !ck.productId || typeof window.mzUsdPrice !== 'function') return null;
+    return window.mzUsdPrice({ category: ck.cat, name: ck.productName }, ck.productId, ck.planKey, ck.sameKeyCount, ck.usdDoc);
+}
+/** USDT غير متاح: الباقة معروفة وليس لها سعر بالدولار (ولا سعر جديد من السيرفر). */
+function mzUsdtBlocked(ck) {
+    return !!(ck && ck.productId && mzMethodPrice(ck, 'usdt') === null);
+}
 
 function mzRefreshMethodPrices() {
     var ck = window.mzCheckout;
@@ -6209,36 +6462,68 @@ function mzRefreshMethodPrices() {
     document.querySelectorAll('#customSelectOptions .custom-select-option').forEach(function (el) {
         var span = el.querySelector('.mz-opt-price');
         if (!span) return;
-        var v = mzMethodPrice(ck, el.getAttribute('data-method'));
+        var mk = el.getAttribute('data-method');
+        var v = mzMethodPrice(ck, mk);
+        if (mk === 'usdt') {
+            // USDT بعملته دائماً: سعره بالدولار ظاهر جنبه، أو «غير متاح لهذه الباقة»
+            var off = mzUsdtBlocked(ck);
+            el.classList.toggle('mz-opt-off', off);
+            el.setAttribute('aria-disabled', off ? 'true' : 'false');
+            // بلا شرطة (طلب المالك 2026-12-25): السعر شارة صغيرة «5 $»
+            span.textContent = ck && ck.productId ? mzPriceText(v, mk) : '';
+            span.classList.toggle('mz-usd-pill', !!(ck && ck.productId));
+            span.setAttribute('data-always', '1');
+            return;
+        }
         if (ck && v !== ck.base) hasDelta = true;
-        span.textContent = ' — ' + mzPriceText(v);
+        span.textContent = ' — ';
+        span.appendChild(document.createTextNode(mzPriceText(v, mk)));
     });
-    // الأسعار جنب الطرق تبان بس لو في طريقة سعرها مختلف (غير هكي نفس الشكل القديم)
-    document.querySelectorAll('#customSelectOptions .mz-opt-price').forEach(function (s) { s.style.display = hasDelta ? '' : 'none'; });
+    // الأسعار جنب الطرق تبان بس لو في طريقة سعرها مختلف (غير هكي نفس الشكل القديم)، وسعر USDT دائماً
+    document.querySelectorAll('#customSelectOptions .mz-opt-price').forEach(function (s) { s.style.display = (hasDelta || s.getAttribute('data-always')) ? '' : 'none'; });
     // القائمة مفتوحة والأسعار وصلت توا: طولها تبدّل، نعاودو نحسبو وين تفتح
     var openOpts = document.getElementById('customSelectOptions');
     if (openOpts && openOpts.style.display === 'block') mzPlaceSelectOptions(openOpts);
     var row = document.getElementById('modalMethodPriceRow');
     var out = document.getElementById('modalMethodPrice');
     var label = (document.getElementById('paymentMethod') || {}).value || '';
-    var v = mzMethodPrice(ck, mzMethodKey(label));
+    var lk = mzMethodKey(label);
+    // USDT صار غير متاح بعد وصول الأسعار: نلغي اختياره
+    if (lk === 'usdt' && mzUsdtBlocked(ck) && !(ck && ck.busy)) {
+        var hi = document.getElementById('paymentMethod');
+        if (hi) hi.value = '';
+        var tr = document.querySelector('#paymentMethodWrapper .custom-select-trigger');
+        if (tr) tr.innerHTML = '<div style="display:flex; align-items:center; flex:1;"><span>اختر طريقة الدفع من القائمة...</span></div><i class="fas fa-chevron-down" style="font-size: 0.8rem; opacity: 0.7;"></i>';
+        label = ''; lk = '';
+    }
+    var v = mzMethodPrice(ck, lk);
     if (row && out) {
         // السعر اللي يبان هنا (أو في سطر المدة لو كل الطرق نفس السعر) هو اللي ينبعت للسيرفر
-        if (label && ck && ck.productId && (hasDelta || v === null || ck.forceRow)) { out.textContent = mzPriceText(v); row.style.display = ''; }
+        if (label && ck && ck.productId && (hasDelta || v === null || ck.forceRow || lk === 'usdt')) { out.textContent = mzPriceText(v, lk); row.style.display = ''; }
         else row.style.display = 'none';
     }
 }
 
 // 'on' / 'off' / 'unknown'. قراءة فاشلة = 'unknown' (مش «مطفي»): نجربوا السيرفر نفسه، وهو يقول لو
 // الخدمة مطفية — ومحاولة سابقة ما تأكدتش ترجع بنفس المفتاح، فما يتبعتش تنبيه ثاني للمدير.
-var mzOrdersFlagCache = { at: 0, state: 'unknown' };
+var mzOrdersFlagCache = { at: 0, state: 'unknown', payBox: false };
 function mzOrdersState() {
-    if (mzOrdersFlagCache.state !== 'unknown' && Date.now() - mzOrdersFlagCache.at < 60000) return Promise.resolve(mzOrdersFlagCache.state);
+    if (mzOrdersFlagCache.state !== 'unknown' && Date.now() - mzOrdersFlagCache.at < 60000) { mzPaintConfirmLabel(); return Promise.resolve(mzOrdersFlagCache.state); }
     if (typeof db === 'undefined' || !db) return Promise.resolve('unknown');
     return db.collection('systemSettings').doc('orders').get().then(function (s) {
-        mzOrdersFlagCache = { at: Date.now(), state: (s.exists && s.data() && s.data().enabled === true) ? 'on' : 'off' };
+        var x = (s.exists && s.data()) || {};
+        mzOrdersFlagCache = { at: Date.now(), state: x.enabled === true ? 'on' : 'off', payBox: x.enabled === true && x.payBox === true };
+        mzPaintConfirmLabel();
         return mzOrdersFlagCache.state;
     }).catch(function () { return 'unknown'; });
+}
+/** نص زر الشراء (طلب المالك 2026-12-25): صندوق الدفع مفعّل = «الدفع والانتقال إلى واتساب»، وإلا «تأكيد والانتقال إلى واتساب» */
+function mzPaintConfirmLabel() {
+    var b = document.getElementById('confirmOrderBtn');
+    if (!b || b.disabled) return;   // أثناء الإرسال الزر يعرض «جاري...»، ويرجع نصه بعدها
+    b.innerHTML = mzOrdersFlagCache.payBox
+        ? '<i class="fas fa-wallet"></i> الدفع والانتقال إلى واتساب'
+        : '<i class="fab fa-whatsapp"></i> تأكيد والانتقال إلى واتساب';
 }
 function mzOrdersEnabled() { return mzOrdersState().then(function (st) { return st === 'on'; }); }
 
@@ -6249,11 +6534,33 @@ function mzLoadCheckoutPricing(ck) {
         ck.pricing = s.exists ? (s.data() || null) : null;
         mzRefreshMethodPrices();
     }).catch(function () { /* بدون فروقات: السعر الأساسي لكل الطرق */ });
+    if (typeof window.mzLoadUsd === 'function') window.mzLoadUsd().then(function (doc) {
+        if (window.mzCheckout !== ck) return;
+        ck.usdDoc = doc;
+        ck.usd = mzCalcUsd(ck);
+        mzRefreshMethodPrices();
+    });
     mzOrdersState();
+}
+
+/** المدير علّم المنتج «انتهت الكمية» أو «غير متوفر» من الاستوديو: لا شراء (والخادم يرفضه أيضاً في createOrder). */
+function mzUnavailableToast(item) {
+    if (typeof showToast !== 'function') return;
+    if (item.state === 'out') showToast('انتهت كمية هذا المنتج حاليًا', 'info');
+    else showToast('هذا المنتج غير متوفر للشراء حاليًا', 'info');
+}
+function mzUnavailable(productId) {
+    var lists = productId && typeof siteData !== 'undefined' && siteData ? Object.keys(siteData) : [];
+    for (var i = 0; i < lists.length; i++) {
+        var hit = (siteData[lists[i]] || []).filter(function (x) { return x && x.id === productId && x.state; })[0];
+        if (hit) { mzUnavailableToast(hit); return true; }
+    }
+    return false;
 }
 
 /** يفتح نافذة الشراء لمنتج ومدة (من زر الشراء، أو بعد الدخول/التسجيل لطلب معلّق). */
 function mzShowCheckout(p) {
+    if (mzUnavailable(p.productId)) return;
     currentProduct = p.product;
     currentDuration = p.duration;
     var found = mzFindProductPlan(p.productId, p.planDuration);
@@ -6272,9 +6579,13 @@ function mzShowCheckout(p) {
         isVip: !!p.isVip,
         product: p.product,
         duration: p.duration,
+        cat: found ? found.cat : '',
+        productName: found ? found.product.name : '',
+        usdDoc: typeof window.mzUsdDocNow === 'function' ? window.mzUsdDocNow() : null,
         pricing: null,
         done: null
     };
+    ck.usd = mzCalcUsd(ck);
     window.mzCheckout = ck;
     updatePaymentMethodsOptions(p.isVip);
 
@@ -6292,6 +6603,7 @@ function mzShowCheckout(p) {
     if (confirmBtn) confirmBtn.style.display = '';
     var methodGroup = document.getElementById('paymentMethodWrapper');
     if (methodGroup && methodGroup.parentElement) methodGroup.parentElement.style.display = '';
+    mzPaintConfirmLabel();
     document.getElementById('checkoutModal').style.display = 'flex';
     mzLoadCheckoutPricing(ck);
 }
@@ -6321,6 +6633,7 @@ function openModal(productName, btnElement, categoryKey) {
         product: currentProduct, duration: currentDuration, isVip: isVip,
         productId: ds.pid || '', planDuration: ds.dur || ''
     };
+    if (mzUnavailable(purchase.productId)) return;
 
     // تحديث خيارات طرق الدفع (استثناء الرصيد والكروت لـ VIP)
     updatePaymentMethodsOptions(isVip);
@@ -7911,8 +8224,6 @@ document.addEventListener('click', function (e) {
     const dlDone = mzAppDlRead();
     if ((currentPlatform === 'android' && dlDone.apk) || (currentPlatform === 'windows' && dlDone.exe)) return;
     installContainer.classList.add('mz-show');
-    const titleEl = installContainer.querySelector('.pwa-install-title');
-    const descEl = installContainer.querySelector('.pwa-install-desc');
 
     // روابط التحميل المباشرة للتطبيقات من مستودع التنزيلات العام الآمن
     const DOWNLOAD_URLS = {
@@ -7920,26 +8231,20 @@ document.addEventListener('click', function (e) {
         windows: 'https://github.com/almezo/ALmEz0-Downloads/releases/latest/download/ALmEz0.exe'
     };
 
-    // 4. تخصيص محتوى وأزرار الصندوق فورياً حسب جهاز الزائر
-    // الزر صار في الشريط العلوي (2026-12-22): نص قصير، والوصف الكامل يبان لما الماوس يوقف عليه
+    // 4. نص الزر حسب جهاز الزائر، والوصف الكامل يظهر عند وقوف الماوس عليه (جملة واحدة: يعدّلها المدير من «النصوص»)
     if (currentPlatform === 'android') {
-        if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو للأندرويد';
-        if (descEl) descEl.innerText = 'قم بتنزيل ملف (ALmEz0.apk) للوصول المباشر ومشاهدة القنوات';
+        installBtn.title = 'تطبيق سيرفرات الميزو للأندرويد — قم بتنزيل ملف (ALmEz0.apk) للوصول المباشر ومشاهدة القنوات';
         installBtn.innerHTML = '<i class="fab fa-android"></i><span>تنزيل التطبيق</span>';
     } else if (currentPlatform === 'windows') {
-        if (titleEl) titleEl.innerText = 'برنامج سيرفرات الميزو للكمبيوتر';
-        if (descEl) descEl.innerText = 'قم بتنزيل مثبت الويندوز (ALmEz0.exe) لتشغيل سلس ومباشر';
+        installBtn.title = 'برنامج سيرفرات الميزو للكمبيوتر — قم بتنزيل مثبت الويندوز (ALmEz0.exe) لتشغيل سلس ومباشر';
         installBtn.innerHTML = '<i class="fab fa-windows"></i><span>تنزيل البرنامج</span>';
     } else if (currentPlatform === 'ios') {
-        if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو للايفون';
-        if (descEl) descEl.innerText = 'أضف التطبيق للشاشة الرئيسية على أجهزة آبل بنقرة واحدة';
+        installBtn.title = 'تطبيق سيرفرات الميزو للآيفون — أضف التطبيق إلى الشاشة الرئيسية على أجهزة آبل بنقرة واحدة';
         installBtn.innerHTML = '<i class="fab fa-apple"></i><span>تطبيق الآيفون</span>';
     } else {
-        if (titleEl) titleEl.innerText = 'تطبيق سيرفرات الميزو - ALmEz0';
-        if (descEl) descEl.innerText = 'قم بتنزيل التطبيق للوصول السريع والمباشر';
+        installBtn.title = 'تطبيق سيرفرات الميزو — قم بتنزيل التطبيق للوصول السريع والمباشر';
         installBtn.innerHTML = '<i class="fas fa-download"></i><span>تنزيل التطبيق</span>';
     }
-    if (titleEl && descEl) installBtn.title = titleEl.innerText + ' — ' + descEl.innerText;
 
     // دالة بدء تنزيل الملف مع إشعار للمستخدم
     function triggerDownload(url, filename, message) {
@@ -8227,11 +8532,14 @@ function mzForgotPin() {
     var phoneEl = document.getElementById('loginPhone');
     var phone = phoneEl ? toLatinDigits(phoneEl.value).trim().replace(/\s+/g, '') : '';
     var valid = typeof validateLibyanNumber === 'function' && validateLibyanNumber(phone).valid;
-    var msg = 'السلام عليكم، نسيت الرقم السري لحسابي في سيرفرات الميزو' + (valid ? ' برقم ' + phone : '') +
-        '.\n(أرسل هذه الرسالة من نفس رقم الهاتف المسجل في حسابك حتى نتأكد أنه حسابك)';
+    var msg = 'السلام عليكم ورحمة الله وبركاته،\n' +
+        'نسيت الرقم السري لحسابي في سيرفرات الميزو.\n' +
+        (valid ? '● رقم الحساب: ' + phone + '\n' : '') +
+        '● (أرسل هذه الرسالة من رقم الهاتف المسجّل في حسابك نفسه حتى نتأكد أنه حسابك)';
+    if (typeof window.mzTextLines === 'function') msg = window.mzTextLines(msg); // نصوص المدير من الاستوديو
     var url = 'https://wa.me/218945772649?text=' + encodeURIComponent(msg);
     if (typeof showToast === 'function') {
-        showToast('أرسل الرسالة من نفس رقم حسابك، وستصلك من الإدارة رقماً سرياً مؤقتاً 💬', 'info', 6000);
+        showToast('أرسل الرسالة من رقم حسابك نفسه، وسيصلك من الإدارة رقم سري مؤقت 💬', 'info', 6000);
     }
     try { window.open(url, '_blank'); } catch (e) { window.location.href = url; }
 }

@@ -41,7 +41,7 @@
 
     function errText(e) {
         const m = (e && (e.message || e.details)) || '';
-        if (/internal/i.test(m) || !m) return 'تعذّر الاتصال بالسيرفر، حاول مرة ثانية.';
+        if (/internal/i.test(m) || !m) return 'تعذّر الاتصال بالسيرفر، حاول مرة أخرى.';
         return m;
     }
 
@@ -583,7 +583,7 @@
             const fileName = 'اكواد سيرفر ' + serverShortName(server) + ' - ' + companyLabel(partner) + ' - ' + ymd() + '.xlsx';
             saveBlob(companyFileBlob(r.rows || []), fileName);
             p.querySelector('#ccGenResult').innerHTML = `<div class="cc-result ok"><h4>✅ تم إنتاج ${esc((r.rows || []).length)} كود وحفظها في المنظومة</h4>
-                <div class="cc-sub">نزل الملف: ${esc(fileName)} — لو ما نزلش، افتح "الدفعات" ونزّله من هناك.</div></div>`;
+                <div class="cc-sub">تم تنزيل الملف: ${esc(fileName)}. إن لم تجده فافتح «الدفعات» ونزّله من هناك.</div></div>`;
             DURATION_ORDER.forEach(k => { const el = p.querySelector('#ccGen' + k); if (el) el.value = ''; });
             if (typeof window.logActivity === 'function') {
                 window.logActivity({
@@ -607,9 +607,9 @@
     function renderImp() {
         const p = panel('imp');
         p.innerHTML = `
-            <div class="cc-field"><label>اختر ملفات الإكسل (تقدر تختار أكثر من ملف مع بعض)</label>
+            <div class="cc-field"><label>اختر ملفات الإكسل (يمكنك اختيار أكثر من ملف معاً)</label>
                 <input class="cc-input" type="file" id="ccImpFiles" accept=".xlsx" multiple></div>
-            <p class="cc-note">* الملفات لازم تكون بأعمدة: Company, Partner, Server, Number, Duration, FullCode. الكود الكامل يُحفظ كما هو في الملف، والكود الموجود من قبل يُتجاهل (ما يتكرر).</p>
+            <p class="cc-note">* يجب أن تكون أعمدة الملفات: Company, Partner, Server, Number, Duration, FullCode. يُحفظ الكود الكامل كما هو في الملف، والكود الموجود من قبل يُتجاهل (لا يتكرر).</p>
             <div id="ccImpPreview"></div>`;
         p.querySelector('#ccImpFiles').addEventListener('change', e => parseImportFiles(e.target.files));
     }
@@ -649,7 +649,7 @@
             try {
                 const r = rowsFromSheet(await xlsxRows(await f.arrayBuffer()));
                 item.rows = r.rows; item.bad = r.bad;
-                if (!item.rows.length) item.error = 'ما لقيتش أكواد بالأعمدة المطلوبة';
+                if (!item.rows.length) item.error = 'لا توجد أكواد بالأعمدة المطلوبة';
             } catch (e) {
                 item.error = e.message || 'تعذّرت قراءة الملف';
             }
@@ -696,7 +696,7 @@
                 <button type="button" class="cc-btn green" id="ccImpBtn"${total ? '' : ' disabled'}><i class="fas fa-cloud-upload-alt"></i> حفظ ${esc(total)} كود في المنظومة</button>
                 <span class="cc-sub" id="ccImpStatus"></span>
             </div>
-            <p class="cc-note">⚠️ بجانب الاسم = رمز غير موجود في الإعدادات (الكود يُحفظ عادي، لكن المندوب ما يقدرش يستعمله لين تضيف الرمز في الإعدادات).</p>`;
+            <p class="cc-note">⚠️ بجانب الاسم = رمز غير موجود في الإعدادات (يُحفظ الكود، لكن المندوب لا يستطيع استعماله حتى تضيف الرمز في الإعدادات).</p>`;
         const btn = box.querySelector('#ccImpBtn');
         if (btn) btn.addEventListener('click', doImport);
     }
@@ -798,7 +798,7 @@
                 <td>${esc((b.servers || []).map(k => settings.servers[k] ? settings.servers[k].label : k).join('، '))}</td>
                 <td>${esc(durs)}</td>
                 <td><div style="display:flex;align-items:center;gap:8px"><div class="cc-progress"><i style="width:${pct}%"></i></div><span>${esc(b.used || 0)} / ${esc(b.total || 0)}</span></div></td>
-                <td>${b.disabled ? '<span class="cc-badge off">موقوفة</span>' : '<span class="cc-badge ok">شغالة</span>'}</td>
+                <td>${b.disabled ? '<span class="cc-badge off">موقوفة</span>' : '<span class="cc-badge ok">تعمل</span>'}</td>
                 <td style="display:flex;gap:6px">
                     <button type="button" class="cc-btn small" data-dl="${esc(b.id)}" title="نفس ملف الشركة"><i class="fas fa-file-excel"></i> إكسل</button>
                     <button type="button" class="cc-btn gray small" data-rep="${esc(b.id)}" title="كل كود وحالته ومن استعمله"><i class="fas fa-list"></i> تقرير</button>
@@ -845,7 +845,7 @@
         const b = admin.batches.find(x => x.id === id);
         if (!b) return;
         const disable = !b.disabled;
-        if (!confirm(disable ? 'إيقاف كل الأكواد غير المستعملة في هذه الدفعة؟ المندوب حيشوفها "موقوفة".' : 'تشغيل هذه الدفعة من جديد؟')) return;
+        if (!confirm(disable ? 'إيقاف كل الأكواد غير المستعملة في هذه الدفعة؟ ستظهر للمندوب «موقوفة».' : 'تشغيل هذه الدفعة من جديد؟')) return;
         btn.disabled = true;
         try {
             await call('adminCompanyCodes', { action: 'setStatus', batchId: id, disabled: disable });
@@ -872,7 +872,7 @@
         p.dataset.ready = '1';
         p.innerHTML = `
             <div class="cc-row" style="max-width:620px">
-                <input class="cc-input cc-code-input" id="ccFindInput" placeholder="الكود كامل، مثال: ASUMX0892713229123m" autocomplete="off">
+                <input class="cc-input cc-code-input" id="ccFindInput" placeholder="الكود كاملاً، مثال: ASUMX0892713229123m" autocomplete="off">
                 <button type="button" class="cc-btn" id="ccFindBtn"><i class="fas fa-search"></i> بحث</button>
             </div>
             <div id="ccFindResult"></div>`;
@@ -885,7 +885,7 @@
         const p = panel('find');
         const code = p.querySelector('#ccFindInput').value;
         const out = p.querySelector('#ccFindResult');
-        if (!normalizeCode(code)) { out.innerHTML = '<div class="cc-result bad">❌ اكتب الكود كامل</div>'; return; }
+        if (!normalizeCode(code)) { out.innerHTML = '<div class="cc-result bad">❌ اكتب الكود كاملاً</div>'; return; }
         out.innerHTML = '<div class="cc-note"><i class="fas fa-spinner fa-spin"></i></div>';
         try {
             const r = await call('adminCompanyCodes', { action: 'lookup', code });
@@ -893,7 +893,7 @@
             const i = r.info;
             let extra = '';
             if (i.releases && i.releases.length) {
-                extra = '<div class="cc-sub" style="margin-top:8px">رجع صالحاً بعد حذف مبيعة: ' +
+                extra = '<div class="cc-sub" style="margin-top:8px">عاد صالحاً بعد حذف مبيعة: ' +
                     i.releases.map(x => esc(dateTime(x.at)) + ' (' + esc(x.byName) + (x.customer ? ' — ' + esc(x.customer) : '') + ')').join('، ') + '</div>';
             }
             const btn = i.status === 'used' ? '' : (i.status === 'disabled'
@@ -915,7 +915,7 @@
 
     function resultCard(i, forAdmin) {
         const head = {
-            new: ['ok', '✅ الكود صحيح وما تستعملش'],
+            new: ['ok', '✅ الكود صحيح ولم يُستعمل'],
             used: ['used', '⚠️ الكود مستعمل من قبل'],
             disabled: ['off', '⛔ الكود موقوف من المدير']
         }[i.status] || ['bad', '❌'];
@@ -968,7 +968,7 @@
                 <div class="cc-field"><label>علامة شركتك في أول كل كود</label><input class="cc-input cc-code-input" id="ccSetBrand" value="${esc(settings.brand)}" maxlength="4"></div>
                 <div class="cc-field"><label>نسبة الشركة في اشتراكات VIP (%)</label><input class="cc-input" type="number" min="0" max="100" step="0.5" id="ccSetVip" value="${esc(settings.vipCompanyPct)}"></div>
             </div>
-            <p class="cc-note">* نسبة VIP تنحسب على مبيعات VIP بطرق دفع الشركات من تاريخ: <b>${esc(vipFrom ? dateTime(vipFrom) : '—')}</b> وما بعده فقط. نسب IPTV لكل شركة تتعدل من زر "تعديل" في صندوق الشركة فوق.</p>
+            <p class="cc-note">* تُحسب نسبة VIP على مبيعات VIP بطرق دفع الشركات من تاريخ: <b>${esc(vipFrom ? dateTime(vipFrom) : '—')}</b> وما بعده فقط. وتُعدَّل نسب IPTV لكل شركة من زر «تعديل» في صندوق الشركة أعلاه.</p>
             <h4 style="margin:18px 0 6px;color:var(--text-primary)">الشركات</h4>
             <div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>الرمز</th><th>الاسم</th><th>طريقة الدفع (صندوق الشركة)</th><th></th></tr></thead>
                 <tbody id="ccSetComps">${compRows}</tbody></table></div>
@@ -977,7 +977,7 @@
             <div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>الرمز</th><th>الاسم</th><th>النوع</th><th>المنتج في المنظومة</th><th>شهر</th><th>3 أشهر</th><th>6 أشهر</th><th>سنة</th><th></th></tr></thead>
                 <tbody id="ccSetSrvs">${srvRows}</tbody></table></div>
             <button type="button" class="cc-btn gray small" id="ccAddSrv" style="margin-top:8px"><i class="fas fa-plus"></i> إضافة سيرفر</button>
-            <p class="cc-note">* "المنتج في المنظومة" هو اللي يتسجل في المبيعة لما المندوب يستعمل الكود (لحساب العمولة والتقارير). السعر يتعبّى للمندوب تلقائياً ويقدر يعدّله.</p>
+            <p class="cc-note">* «المنتج في المنظومة» هو المنتج الذي يُسجَّل في المبيعة عندما يستعمل المندوب الكود (لحساب العمولة والتقارير). ويُكتب السعر للمندوب تلقائياً، ويستطيع تعديله.</p>
             <div style="margin-top:14px"><button type="button" class="cc-btn green" id="ccSetSave"><i class="fas fa-save"></i> حفظ الإعدادات</button></div>`;
         const bindDel = () => p.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => b.closest('tr').remove(); });
         bindDel();
@@ -1039,7 +1039,7 @@
             };
         });
         if (err) { toast(err, 'error'); return; }
-        if (!Object.keys(companies).length || !Object.keys(servers).length) { toast('لازم شركة وسيرفر واحد على الأقل', 'error'); return; }
+        if (!Object.keys(companies).length || !Object.keys(servers).length) { toast('يجب وجود شركة واحدة وسيرفر واحد على الأقل', 'error'); return; }
         const btn = p.querySelector('#ccSetSave');
         btn.disabled = true;
         try {
@@ -1100,10 +1100,10 @@
     function renderStaff() {
         staff.root.innerHTML = `
             <div class="cc-staff-box">
-                <div class="cc-staff-head" id="ccStaffHead"><span><i class="fas fa-key"></i> بيع بكود شركة (المظلة، انيس، بوينت...)</span><i class="fas fa-chevron-down" id="ccStaffChev"></i></div>
+                <div class="cc-staff-head" id="ccStaffHead"><span><i class="fas fa-key"></i> بيع بكود الشركة</span><i class="fas fa-chevron-down" id="ccStaffChev"></i></div>
                 <div class="cc-staff-body" id="ccStaffBody" style="display:none">
                     <div class="cc-row">
-                        <input class="cc-input cc-code-input" id="ccStaffCode" placeholder="الصق الكود اللي بعته الزبون" autocomplete="off" spellcheck="false">
+                        <input class="cc-input cc-code-input" id="ccStaffCode" placeholder="الصق الكود الذي أرسله الزبون" autocomplete="off" spellcheck="false">
                         <button type="button" class="cc-btn" id="ccStaffCheck"><i class="fas fa-check-circle"></i> تحقق</button>
                     </div>
                     <div id="ccStaffResult"></div>
@@ -1127,14 +1127,14 @@
         const code = el('ccStaffCode').value;
         const out = el('ccStaffResult');
         staff.checked = null;
-        if (!normalizeCode(code)) { out.innerHTML = '<div class="cc-result bad"><h4>❌ اكتب الكود كامل زي ما وصلك</h4></div>'; return; }
+        if (!normalizeCode(code)) { out.innerHTML = '<div class="cc-result bad"><h4>❌ اكتب الكود كاملاً كما وصلك</h4></div>'; return; }
         const btn = el('ccStaffCheck');
         btn.disabled = true;
         out.innerHTML = '<div class="cc-note"><i class="fas fa-spinner fa-spin"></i> جاري التحقق...</div>';
         try {
             const r = await call('checkCompanyCode', { code });
             if (!r.found) {
-                out.innerHTML = '<div class="cc-result bad"><h4>❌ الكود غير موجود في المنظومة</h4><div class="cc-sub">تأكد إنه مكتوب كامل وصحيح. لو متأكد منه، كلّم المدير — ممكن يكون مزوّر.</div></div>';
+                out.innerHTML = '<div class="cc-result bad"><h4>❌ الكود غير موجود في المنظومة</h4><div class="cc-sub">تأكد من أنه مكتوب كاملاً وبشكل صحيح. إن كنت متأكداً منه فتواصل مع المدير، فقد يكون مزوّراً.</div></div>';
                 return;
             }
             const i = r.info;
@@ -1142,7 +1142,7 @@
             if (i.status === 'new' && i.method) {
                 staff.checked = i;
                 html += `<div style="margin-top:10px">
-                    <label class="cc-sub" for="ccStaffCustomer">اسم الزبون أو رقمه (يتسجل مع الكود)</label>
+                    <label class="cc-sub" for="ccStaffCustomer">اسم الزبون أو رقمه (يُسجَّل مع الكود)</label>
                     <div class="cc-row" style="margin-top:6px">
                         <input class="cc-input" id="ccStaffCustomer" maxlength="60" autocomplete="off" placeholder="مثال: محمد — 091xxxxxxx">
                         <button type="button" class="cc-btn green" id="ccStaffUse"><i class="fas fa-arrow-down"></i> استعمال الكود</button>
@@ -1178,8 +1178,8 @@
     function staffUse() {
         const i = staff.checked;
         if (!i) return;
-        if (staff.busy) { toast('استنى لين تكمل المبيعة اللي قاعدة تتسجل', 'error'); return; }
-        if (window.MizoOrder && (window.MizoOrder.pending || window.MizoOrder.busy)) { toast('في رقم طلب موقع مربوط بالنموذج — ألغِ الربط قبل ما تستعمل كود شركة', 'error'); return; }
+        if (staff.busy) { toast('انتظر حتى يكتمل تسجيل المبيعة الحالية', 'error'); return; }
+        if (window.MizoOrder && (window.MizoOrder.pending || window.MizoOrder.busy)) { toast('النموذج مربوط برقم طلب من الموقع. ألغِ الربط قبل استعمال كود شركة', 'error'); return; }
         const customer = String(el('ccStaffCustomer').value || '').trim();
         if (customer.length < 2) { toast('اكتب اسم الزبون أو رقمه', 'error'); el('ccStaffCustomer').focus(); return; }
         // كود قبله معلّق: يتلغى أولاً، حتى ما ينتقلش سعره أو قفله للكود الجديد
@@ -1201,18 +1201,17 @@
         setSelect(method, i.method);
         method.dispatchEvent(new Event('change'));
         const price = el('salePrice');
-        if (price) { price.value = codePrice; price.dataset.typed = ''; }
+        if (price) { price.value = codePrice; price.dataset.typed = ''; price.dataset.codePrice = String(codePrice); }
 
         LOCK_IDS.forEach(id => { const s = el(id); if (s) { s.disabled = true; s.classList.add('cc-locked'); } });
         staff.pending = { info: i, customer, reqId: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
         el('ccStaffLock').innerHTML = `<div class="cc-lock"><span>🔑 مبيعة بكود: <b class="cc-code">${esc(i.code)}</b><br>
             ${esc(i.companyLabel)} — ${esc(i.serverLabel)} — ${esc(i.durationLabel)} — الزبون: ${esc(customer)}<br>
-            <span class="cc-sub">تأكد من السعر (النقاط تنكتب وحدها، وزر «تعديل» يغيرها)، ومن بعدها اضغط "تسجيل المبيعة" — الكود يتحرق مع تسجيلها.</span></span>
+            <span class="cc-sub">تأكد من السعر (تُكتب النقاط تلقائياً، ويغيّرها زر «تعديل»)، ثم اضغط «تسجيل المبيعة»، وعندها يصبح الكود مستعملاً.</span></span>
             <button type="button" class="cc-btn gray small" id="ccStaffCancel">إلغاء</button></div>`;
         el('ccStaffCancel').addEventListener('click', () => { if (clearPending()) toast('تم إلغاء البيع بالكود', 'info'); });
-        // السعر من الكود: خانة السعر تنفتح (ما تتقفلش على سعر الموقع)
+        // السعر من الكود: الخانة مقفلة على سعر الكود، وزر «تعديل» يفتحها (staff.js updateSalePrice)
         if (typeof window.updateSalePrice === 'function') window.updateSalePrice();
-        if (price) price.value = codePrice;
         el('ccStaffBody').style.display = 'none';
         el('ccStaffChev').className = 'fas fa-chevron-down';
         el('ccStaffResult').innerHTML = '';
@@ -1226,11 +1225,11 @@
 
     function clearPending(force) {
         if (!staff.pending) return false;
-        if (staff.busy && !force) { toast('استنى لين تكمل المبيعة اللي قاعدة تتسجل', 'error'); return false; }
+        if (staff.busy && !force) { toast('انتظر حتى يكتمل تسجيل المبيعة الحالية', 'error'); return false; }
         staff.pending = null;
         // سعر الكود ما يبقاش: يرجع سعر الموقع، أو الخانة تتفضى لو ما فيش سعر واضح
         const priceEl = el('salePrice');
-        if (priceEl) priceEl.dataset.typed = '';
+        if (priceEl) { priceEl.dataset.typed = ''; priceEl.dataset.codePrice = ''; }
         LOCK_IDS.forEach(id => { const s = el(id); if (s) { s.disabled = false; s.classList.remove('cc-locked'); } });
         const lock = el('ccStaffLock');
         if (lock) lock.innerHTML = '';
@@ -1256,7 +1255,7 @@
             if (/مستعمل|موقوف|غير موجود/.test(msg)) { clearPending(true); throw new Error(msg); }
             // انقطاع اتصال: ربما سُجّلت المبيعة فعلاً — إعادة الضغط آمنة (نفس رقم الطلب يرجع نفس المبيعة)
             if (/تعذّر الاتصال|deadline|unavailable|network/i.test(msg + ' ' + (e && e.code || ''))) {
-                throw new Error('انقطع الاتصال. اضغط "تسجيل المبيعة" مرة ثانية — الكود ما يتحسبش مرتين.');
+                throw new Error('انقطع الاتصال. اضغط «تسجيل المبيعة» مرة أخرى، ولن يُحسب الكود مرتين.');
             }
             throw new Error(msg);
         }

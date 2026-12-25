@@ -143,6 +143,19 @@ module.exports = function (deps) {
         return who;
     }
 
+    /** منع البيع خارج الخدمة (pay_config/current.saleNeedsDuty، طلب المالك 2026-12-25): مثل firestore.rules للمبيعات
+     *  العادية. المدير والمشرف مستثنيان؛ النظام غير مفعّل أو المفتاح مطفأ = لا منع. */
+    async function requireOnDutyForSale(who) {
+        if (who.isAdmin) return;
+        const [c, d] = await Promise.all([db().collection("pay_config").doc("current").get(), db().collection("duty").doc("current").get()]);
+        const cfg = c.exists ? c.data() || {} : null;
+        if (!cfg || cfg.saleNeedsDuty !== true || cfg.supervisorUid === who.uid) return;
+        // أكثر من مندوب في الخدمة معاً (duty/current.on)؛ uid للمستند بالشكل القديم
+        const duty = d.exists ? d.data() || {} : {};
+        if (duty.uid === who.uid || (duty.on && duty.on[who.uid])) return;
+        throw new HttpsError("failed-precondition", "لا يمكنك تسجيل مبيعة وأنت خارج الخدمة. اضغط «تسجيل دخول الخدمة» أولاً.");
+    }
+
     /** ما يراه المندوب/المدير عن الكود. */
     function describe(id, c, batch, settings) {
         const company = settings.companies[c.partner] || null;
@@ -456,6 +469,7 @@ module.exports = function (deps) {
         const invItem = d.deductInventory === true ? line(d.inventoryItem, 80) : "";
         if (invItem && /[\/]|^\.\.?$|^__.*__$/.test(invItem)) throw new HttpsError("invalid-argument", "اسم صنف المخزن غير صحيح.");
         await rateGate(who);
+        await requireOnDutyForSale(who);
 
         const settings = await loadSettings();
         const codeRef = db().collection(CODES).doc(id);

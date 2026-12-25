@@ -44,7 +44,7 @@ const step = (n) => passed.push(n);
 (async () => {
     const auth = getAuth();
     const users = {};
-    for (const [k, email] of [['admin', 'admin@t.com'], ['s1', 's1@t.com'], ['s2', 's2@t.com'], ['s3', 's3@t.com'], ['cust', '0912345678@almezo-servers.com'], ['bad', '0923333333@almezo-servers.com'], ['gone', '0915555555@almezo-servers.com']]) {
+    for (const [k, email] of [['admin', 'admin@t.com'], ['s1', 's1@t.com'], ['s2', 's2@t.com'], ['s3', 's3@t.com'], ['cust', '0912345678@almezo-servers.com'], ['bad', '0923333333@almezo-servers.com'], ['gone', '0915555555@almezo-servers.com'], ['uc', '0917777777@almezo-servers.com']]) {
         users[k] = (await auth.createUser({ email, password: 'secret123' })).uid;
     }
     await adb.doc('admins/' + users.admin).set({ at: 1 });
@@ -52,6 +52,7 @@ const step = (n) => passed.push(n);
     await adb.doc('customers/' + users.s2).set({ role: 'staff', firstName: 'علي', phone: '0922222222' });
     await adb.doc('customers/' + users.s3).set({ role: 'staff', firstName: 'موقوف', phone: '0933333333' });
     await adb.doc('customers/' + users.cust).set({ firstName: 'محمد', lastName: 'الليبي', phone: '0912345678', city: 'طرابلس' });
+    await adb.doc('customers/' + users.uc).set({ firstName: 'دولار', lastName: 'تجربة', phone: '0917777777', city: 'مصراتة' });
     await adb.doc('customers/' + users.bad).set({ firstName: 'محظور', lastName: 'س', phone: '0923333333', city: 'بنغازي' });
     await adb.doc('banned_accounts/' + users.bad).set({ at: 1 });
     await adb.doc('products/x').set({ category: 'iptv', name: 'سيرفر اكس (X)', plans: [{ duration: '3 أشهر', price: '50 د.ل' }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }], sortOrder: 1 });
@@ -71,6 +72,16 @@ const step = (n) => passed.push(n);
     assert.equal(r.code, 'permission-denied');
     step('بدون دخول / محظور = مرفوض');
 
+    // حالة المنتج التي يختارها المدير من الاستوديو: لا طلب جديد لمنتج متوقف، ويعود البيع عند إرجاعه «متوفر»
+    for (const [state, msg] of [['out', 'product-out'], ['off', 'product-off'], ['hide', 'product-off']]) {
+        await adb.doc('products/x').update({ state });
+        r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(90), shownPrice: 50 });
+        assert.equal(r.code, 'failed-precondition'); assert.equal(r.msg, msg);
+    }
+    await adb.doc('products/x').update({ state: FieldValue.delete() });
+    assert.equal((await adb.collection('orders').get()).size, 0);
+    step('منتج «انتهت الكمية» أو «غير متوفر» أو مخفي = لا طلب جديد');
+
     r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(1), shownPrice: 50 });
     assert.ok(r.ok, JSON.stringify(r)); const o1 = r.data.order;
     assert.match(o1.ref, /^MZ-[A-HJ-NP-Z2-9]{6}$/); assert.equal(o1.priceNum, 50); assert.equal(o1.customer.city, 'طرابلس');
@@ -85,17 +96,49 @@ const step = (n) => passed.push(n);
     assert.equal((await adb.collection('orders').get()).size, 1);
     step('نفس المفتاح (ضغطتين / انقطاع) = نفس الطلب');
 
-    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(1), shownPrice: 50 });
+    // صفحة جديدة (box) وصندوق الدفع مطفي: كما كان (تنبيه فوري، بلا مهلة)
+    const gap = () => adb.doc('order_usage/' + users.uc).set({ uid: users.uc, lastAt: 0 });
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(50), shownPrice: 50, box: 1 });
+    assert.ok(r.ok && r.data.order.payBy === 0, JSON.stringify(r));
+    assert.ok((await adb.doc('wa_outbox/' + r.data.order.ref).get()).exists);
+    // صندوق الدفع مفعّل: صفحة قديمة بلا مهلة وتنبيهها فوري، والجديدة 5 دقائق بلا تنبيه حتى يبدأ الدفع
+    await adb.doc('systemSettings/orders').set({ enabled: true, payBox: true });
+    await gap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(51), shownPrice: 50 });
+    assert.ok(r.ok && r.data.order.payBy === 0); assert.ok((await adb.doc('wa_outbox/' + r.data.order.ref).get()).exists);
+    await gap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(52), shownPrice: 50, box: 1 });
+    assert.ok(r.ok, JSON.stringify(r));
+    const oT = r.data.order;
+    assert.ok(oT.payBy > Date.now() + 4.8 * 60000 && oT.payBy <= Date.now() + 5 * 60000);
+    assert.ok(!(await adb.doc('wa_outbox/' + oT.ref).get()).exists, 'لا تنبيه لطلب لم يُدفع بعد');
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(52), shownPrice: 50, box: 1 });
+    assert.ok(r.data.repeated && r.data.order.ref === oT.ref && r.data.order.payBy === oT.payBy, 'نفس المفتاح داخل المهلة = نفس الطلب');
+    r = await call(F.myOrders, users.uc, {});
+    assert.equal(r.data.orders.find((x) => x.ref === oT.ref).payBy, oT.payBy); assert.ok(Math.abs(r.data.now - Date.now()) < 5000);
+    // انتهت مهلته: يختفي من سلته فوراً (قبل أن يمسحه المراقب)، ونفس المفتاح يسجّل طلباً جديداً
+    await adb.doc('orders/' + oT.ref).update({ payBy: Date.now() - 1 });
+    r = await call(F.myOrders, users.uc, {});
+    assert.ok(!r.data.orders.some((x) => x.ref === oT.ref));
+    await gap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'sadad', key: key(52), shownPrice: 50, box: 1 });
+    assert.ok(r.ok && !r.data.repeated && r.data.order.ref !== oT.ref, JSON.stringify(r));
+    for (const d of (await adb.collection('orders').where('uid', '==', users.uc).get()).docs) { await d.ref.delete(); await adb.doc('wa_outbox/' + d.id).delete(); }
+    await adb.doc('systemSettings/orders').set({ enabled: true });
+    await gap();
+    step('مهلة الدفع: للصفحة الجديدة وصندوق الدفع مفعّل فقط، بلا تنبيه وقت الطلب، وتختفي عند انتهائها');
+
+    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'lypay', key: key(1), shownPrice: 50 });
     assert.equal(r.msg, 'key-reuse');
-    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(2), shownPrice: 50 });
+    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'lypay', key: key(2), shownPrice: 50 });
     assert.equal(r.code, 'resource-exhausted'); assert.equal(r.msg, 'too-fast');
     step('مفتاح لعملية ثانية مرفوض / طلب جديد قبل 15 ثانية مرفوض');
 
     await adb.doc('order_usage/' + users.cust).set({ uid: users.cust, lastAt: 0 });
-    await adb.doc('product_pricing/x').set({ deltas: { '3m': { sadad: 5, usdt: -2.5 } } });
-    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(3), shownPrice: 50 });
+    await adb.doc('product_pricing/x').set({ deltas: { '3m': { sadad: 5, lypay: -2.5, usdt: -40 } } });
+    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'lypay', key: key(3), shownPrice: 50 });
     assert.ok(r.ok && r.data.priceChanged && r.data.priceNum === 47.5, JSON.stringify(r));
-    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(3), shownPrice: 47.5 });
+    r = await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'lypay', key: key(3), shownPrice: 47.5 });
     assert.ok(r.ok && r.data.order.priceNum === 47.5, JSON.stringify(r));
     const o2 = r.data.order;
     step('فرق طريقة الدفع (−2.5) + السعر تغيّر = تأكيد ثاني');
@@ -109,6 +152,47 @@ const step = (n) => passed.push(n);
     r = await call(F.createOrder, users.cust, { productId: 'x', duration: '9 أشهر', method: 'cards', key: key(6), shownPrice: 1 });
     assert.equal(r.msg, 'no-plan');
     step('VIP بدون كروت / سعر ملتبس = «يحتاج تأكيد» / مدة مش موجودة');
+
+    // ---------------------------------------------------------------- USDT بالدولار (طلب المالك 2026-12-25)
+    const usdGap = () => adb.doc('order_usage/' + users.uc).set({ uid: users.uc, lastAt: 0 });
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(31), shownPrice: 50 });
+    assert.ok(r.ok && r.data.priceChanged && r.data.priceNum === 5 && r.data.currency === 'USD', JSON.stringify(r));   // فرق الدينار (−40) لا يمس USDT
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(31), shownPrice: 5 });
+    assert.ok(r.ok && r.data.order.priceNum === 5 && r.data.order.currency === 'USD' && r.data.order.priceText === '5 $', JSON.stringify(r));
+    const oUsd = r.data.order;
+    const usdAlert = (await adb.doc('wa_outbox/' + oUsd.ref).get()).data().text;
+    assert.ok(usdAlert.includes('💵 السعر: 5 $') && !usdAlert.includes('د.ل'), usdAlert);
+    assert.equal((await adb.doc('orders/' + oUsd.ref).get()).data().currency, 'USD');
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '12 شهر (سنة)', method: 'usdt', key: key(32), shownPrice: 15 });
+    assert.ok(r.ok && r.data.order.priceNum === 15, JSON.stringify(r));
+    const oUsd12 = r.data.order;
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: 'تجربة خاصة', method: 'usdt', key: key(33), shownPrice: null });
+    assert.equal(r.msg, 'no-usd');
+    r = await call(F.createOrder, users.uc, { productId: 'vip1', duration: 'شهر واحد', method: 'usdt', key: key(34), shownPrice: null });
+    assert.equal(r.msg, 'no-usd');                                       // VIP1 شهر: ليس في جدول المالك
+    // جدول المالك المحفوظ: سعر القسم + استثناء منتج (0 = غير متاح)
+    await adb.doc('usd_pricing/current').set({ groups: { iptv_3m: 7, vip1_1m: 9 }, products: { x: { '12m': 0 } } });
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'vip1', duration: 'شهر واحد', method: 'usdt', key: key(35), shownPrice: 9 });
+    assert.ok(r.ok && r.data.order.priceNum === 9, JSON.stringify(r));
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '12 شهر (سنة)', method: 'usdt', key: key(36), shownPrice: 15 });
+    assert.equal(r.msg, 'no-usd');
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(37), shownPrice: 5 });
+    assert.ok(r.ok && r.data.priceChanged && r.data.priceNum === 7, JSON.stringify(r));
+    await adb.doc('usd_pricing/current').delete();
+    // تخفيض بالنسبة من الاستوديو (سعر الدينار تغيّر): سعر الدولار ثابت
+    await adb.doc('products/x').update({ plans: [{ duration: '3 أشهر', price: '40 د.ل', originalPrice: '50 د.ل', offerId: 'of1', offerEnd: Date.now() + 86400000 }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }] });
+    await usdGap();
+    r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(38), shownPrice: 5 });
+    assert.ok(r.ok && r.data.order.priceNum === 5, JSON.stringify(r));
+    await adb.doc('products/x').update({ plans: [{ duration: '3 أشهر', price: '50 د.ل' }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }] });
+    // صناديق التنبيه لطلبات الدولار: ما تدخلش في عدّ الإرسال تحت
+    for (const d of (await adb.collection('orders').where('uid', '==', users.uc).get()).docs) await adb.doc('wa_outbox/' + d.id).delete();
+    step('USDT بالدولار: جدول المالك (افتراضي/محفوظ/استثناء 0)، غير متاح = no-usd، التخفيض بالنسبة لا يغيّره، والتنبيه بـ $');
 
     // ---------------------------------------------------------------- صندوق التنبيه
     assert.equal(await T.deliver(adb.doc('wa_outbox/' + o1.ref)), true);
@@ -176,6 +260,15 @@ const step = (n) => passed.push(n);
     await rejects(s1.collection('orders').doc(o1.ref).update({ status: 'done', statusBeforeDone: 'new', saleId: 'sGhost01', staffId: users.s1, linkedAt: FV.serverTimestamp() }), 'قفل طلب بدون مبيعة');
     step('مبيعة بلا قفل / قفل بلا مبيعة = مرفوض');
 
+    const lk = await call(F.lookupOrderByRef, users.s1, { ref: oUsd.ref });
+    assert.ok(lk.ok && lk.data.currency === 'USD' && lk.data.priceNum === 5, JSON.stringify(lk));
+    await rejects(linkTx(s1, users.s1, oUsd.ref, 'sUsdLyd1', 'new', { price: 5, method: 'سداد' }), 'طلب دولار بمبيعة دينار');
+    await linkTx(s1, users.s1, oUsd.ref, 'sUsdOk01', 'new', { price: 5, method: 'USDT' });
+    assert.equal((await adb.doc('orders/' + oUsd.ref).get()).data().saleId, 'sUsdOk01');
+    await linkTx(s1, users.s1, oUsd12.ref, 'sUsdOk02', 'new', { price: 15, method: 'USDT', duration: '12 شهر', orderPlanKey: '12m' });
+    await adb.doc('inventory/X').update({ count: FieldValue.increment(2) });   // المخزن يرجع كما كان للخطوات التالية
+    step('طلب USDT: البحث يرجّع الدولار، ومبيعته بطريقة USDT فقط');
+
     await rejects(linkTx(s1, users.s2, o1.ref, 'sOther01', 'new'), 'مبيعة باسم مندوب ثاني');
     await rejects(linkTx(s1, users.s1, o1.ref, 'sWrong01', 'paid'), 'حالة سابقة غلط');
     step('باسم مندوب ثاني / حالة غلط = مرفوض');
@@ -216,6 +309,39 @@ const step = (n) => passed.push(n);
     const plain = saleData(users.s1, ''); delete plain.orderRef;
     await s1.collection('transactions').doc('sPlain01').set(plain);
     step('مبيعة عادية بدون رقم طلب = تمشي زي قبل');
+
+    // منع البيع خارج الخدمة (pay_config/current.saleNeedsDuty): المناوب يبيع، غيره يُرفض، المشرف والمدير مستثنيان
+    await adb.doc('pay_config/current').set({ saleNeedsDuty: true, supervisorUid: '' });
+    await adb.doc('duty/current').set({ uid: '', name: '' });
+    await rejects(s1.collection('transactions').doc('sDuty001').set(plain), 'مبيعة ولا أحد في الخدمة');
+    await adb.doc('duty/current').set({ uid: users.s2, name: 'ب' });
+    await rejects(s1.collection('transactions').doc('sDuty002').set(plain), 'مبيعة ومندوب آخر في الخدمة');
+    await adb.doc('duty/current').set({ uid: users.s1, name: 'أ' });
+    await s1.collection('transactions').doc('sDuty003').set(plain);
+    // أكثر من مندوب في الخدمة معاً (duty/current.on): كلهم يبيعون، ومن ليس بينهم يُرفض
+    const onDoc = (...ids) => ({ uid: ids[0] || '', name: '', on: Object.fromEntries(ids.map((x, i) => [x, { name: 'م', since: i + 1, logId: '' }])) });
+    await adb.doc('duty/current').set(onDoc(users.s2, users.s1));
+    await s1.collection('transactions').doc('sDuty011').set(plain);
+    await s2.collection('transactions').doc('sDuty012').set(Object.assign({}, plain, { staffId: users.s2 }));
+    await adb.doc('duty/current').set(onDoc(users.s2));
+    await rejects(s1.collection('transactions').doc('sDuty013').set(plain), 'خرج من الخدمة وزميله باقٍ');
+    await adb.doc('duty/current').set(onDoc());
+    await rejects(s2.collection('transactions').doc('sDuty014').set(Object.assign({}, plain, { staffId: users.s2 })), 'خرج الجميع');
+    await adb.doc('pay_config/current').set({ saleNeedsDuty: true, supervisorUid: users.s2 });
+    await s2.collection('transactions').doc('sDuty004').set(Object.assign({}, plain, { staffId: users.s2 }));
+    await adb.doc('duty/current').delete();
+    await ad.collection('transactions').doc('sDuty005').set(Object.assign({}, plain, { staffId: users.admin }));
+    await rejects(s1.collection('transactions').doc('sDuty006').set(plain), 'مبيعة بلا مستند مناوبة');
+    // مستلم USDT (إبراهيم): مبيعات USDT له في أي وقت، وغيرها يبقى ممنوعاً خارج الخدمة
+    await adb.doc('pay_config/current').set({ saleNeedsDuty: true, supervisorUid: '', usdtUid: users.s1 });
+    await s1.collection('transactions').doc('sDuty008').set(Object.assign({}, plain, { method: 'USDT', price: 5 }));
+    await rejects(s1.collection('transactions').doc('sDuty009').set(plain), 'مستلم USDT يبيع بطريقة أخرى خارج الخدمة');
+    await rejects(s2.collection('transactions').doc('sDuty010').set(Object.assign({}, plain, { staffId: users.s2, method: 'USDT', price: 5 })), 'غير مستلم USDT');
+    await adb.doc('pay_config/current').set({ saleNeedsDuty: false, supervisorUid: '' });
+    await s1.collection('transactions').doc('sDuty007').set(plain);
+    await adb.doc('pay_config/current').delete();
+    for (const id of ['sDuty003', 'sDuty004', 'sDuty005', 'sDuty007', 'sDuty008', 'sDuty011', 'sDuty012']) await adb.doc('transactions/' + id).delete();
+    step('منع البيع خارج الخدمة: من في الخدمة فقط (واحد أو أكثر معاً)، والمشرف والمدير مستثنيان، ومستلم USDT في مبيعات USDT، والمفتاح المطفأ لا يمنع');
 
     // المدير: الحالة
     await rejects(ad.collection('orders').doc(o1.ref).update({ status: 'new', updatedAt: FV.serverTimestamp(), updatedBy: users.admin }), 'طلب مربوط يرجع جديد');
@@ -258,7 +384,7 @@ const step = (n) => passed.push(n);
     step('ربط يدوي للمدير (مبيعة من نسخة قديمة)');
 
     await adb.doc('order_usage/' + users.cust).set({ uid: users.cust, lastAt: 0 });
-    const o4 = (await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'lypay', key: key(8), shownPrice: 50 })).data.order;
+    const o4 = (await call(F.createOrder, users.cust, { productId: 'x', duration: '3 أشهر', method: 'onepay', key: key(8), shownPrice: 50 })).data.order;
     await adb.doc('transactions/sCodeOld').set({ type: 'sale', staffId: users.s2, product: 'سيرفر اكس (X)', duration: '3 أشهر', price: 50, companyCode: 'ASUM1' });
     r = await call(F.adminLinkOrderSale, users.admin, { ref: o4.ref, saleId: 'sCodeOld' });
     assert.equal(r.msg, 'code-sale');
@@ -270,12 +396,12 @@ const step = (n) => passed.push(n);
     assert.ok(r.ok, JSON.stringify(r));
     step('ربط المدير: كود شركة مرفوض، منتج مختلف يحتاج تأكيد صريح');
 
-    // أسعار الطرق: عامة للقراءة، المدير بس يكتب
+    // أسعار الطرق: عامة للقراءة، والكتابة للمالك فقط (قاعدة 2026-12-22: isStudioOwner؛ مدير آخر يُرفض)
     assert.ok((await cu.collection('product_pricing').doc('x').get()).exists);
     await rejects(s1.collection('product_pricing').doc('x').set({ deltas: {} }), 'المندوب يكتب الأسعار');
-    await ad.collection('product_pricing').doc('x').set({ deltas: { '3m': { sadad: 5 } }, updatedAt: FV.serverTimestamp(), updatedBy: users.admin });
+    await rejects(ad.collection('product_pricing').doc('x').set({ deltas: { '3m': { sadad: 5 } }, updatedAt: FV.serverTimestamp(), updatedBy: users.admin }), 'مدير غير المالك يكتب الأسعار');
     await rejects(cu.collection('wa_outbox').get(), 'الزبون يقرا الصندوق');
-    step('أسعار الطرق: قراءة عامة، كتابة للمدير');
+    step('أسعار الطرق: قراءة عامة، والكتابة للمالك فقط');
 
     // حذف حساب زبون: كل طلباته (301) بدون بياناته، والتنبيه المعلّق ينطفي ونصه يتمسح
     const many = adb.batch();

@@ -127,8 +127,12 @@ async function sendAdminNotification(orderData) {
 // المدير بنفسه. الرسالة اللي تنفتح في واتساب فيها رقم الطلب والسعر والمدينة. لو خدمة الطلبات
 // واقفة أو مطفية من المدير، يرجع للطريقة القديمة كما هي (بدون رقم) حتى ما يضيعش بيع.
 
+/** رسالة العميل الجاهزة بعد تعديلات المدير على سطورها (الاستوديو ← النصوص). */
+function mzOwnerText(text) {
+    return typeof window.mzTextLines === 'function' ? window.mzTextLines(text) : text;
+}
 function mzCustomerWaLink(text) {
-    return 'https://wa.me/' + ADMIN + '?text=' + encodeURIComponent(text);
+    return 'https://wa.me/' + ADMIN + '?text=' + encodeURIComponent(mzOwnerText(text));
 }
 
 /** الطريقة القديمة بالضبط (مع المدينة وسعر الطريقة لو معروف). */
@@ -141,7 +145,7 @@ function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
         city: user.city || '',
         product: currentProduct,
         duration: currentDuration + (ck && ck.productId && (methodPrice !== ck.base || methodPrice === null)
-            ? ' (بـ' + paymentMethod + ': ' + (methodPrice !== null ? methodPrice + ' د.ل' : 'السعر يحتاج إلى تأكيد') + ')' : ''),
+            ? ' (بـ' + paymentMethod + ': ' + (methodPrice !== null ? methodPrice + (mzMethodKey(paymentMethod) === 'usdt' ? ' $' : ' د.ل') : 'السعر يحتاج إلى تأكيد') + ')' : ''),
         paymentMethod: paymentMethod,
         bonus: ck && ck.bonus ? ck.bonus : 0
     };
@@ -161,7 +165,7 @@ function mzLegacyConfirm(user, paymentMethod, btn, originalHTML) {
     }
 
     var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
-    var customerMsg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
+    var customerMsg = 'السلام عليكم ورحمة الله وبركاته،\n\nأريد شراء:\n' +
         '● المنتج: ' + currentProduct + '\n' +
         '● المدة/السعر: ' + orderData.duration + '\n' +
         mzBonusLine(ck && ck.bonus) +
@@ -188,8 +192,8 @@ function mzBonusLine(n, bullet) {
 }
 
 function mzOrderMessage(o) {
-    var price = (o.priceNum !== null && o.priceNum !== undefined) ? o.priceNum + ' د.ل' : ((o.priceText || '') + ' (السعر يحتاج إلى تأكيد)').trim();
-    return 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء:\n' +
+    var price = (o.priceNum !== null && o.priceNum !== undefined) ? o.priceNum + (o.currency === 'USD' ? ' $' : ' د.ل') : ((o.priceText || '') + ' (السعر يحتاج إلى تأكيد)').trim();
+    return 'السلام عليكم ورحمة الله وبركاته،\n\nأريد شراء:\n' +
         '● رقم الطلب: ' + o.ref + '\n' +
         '● المنتج: ' + o.productName + ' (رقم المنتج: ' + o.productId + ')\n' +
         '● المدة: ' + (typeof window.mzDur === 'function' ? window.mzDur(o.duration) : o.duration) + '\n' +
@@ -210,21 +214,30 @@ function mzShowOrderDone(o, btn, originalHTML) {
     if (window.mzPayBox && typeof window.mzPayBox.open === 'function') {
         btn.innerHTML = originalHTML;
         btn.disabled = false;
-        if (typeof logActivity === 'function') {
-            logActivity({
-                action: 'order_confirmed_paybox',
-                category: 'order',
-                severity: 'success',
-                title: 'تأكيد طلب شراء: ' + o.productName + ' — ' + o.ref,
-                details: { ref: o.ref, productId: o.productId, product: o.productName, duration: o.duration, price: o.priceNum, paymentMethod: o.methodLabel }
-            });
-        }
+        // سجل النشاط: عند «دفعت» داخل الصندوق (paybox.js logPaid)، فطلب لم يُدفع لا يُسجَّل
         if (typeof closeModal === 'function') closeModal();
         window.mzPayBox.open(o.ref, {
             onFallback: function () {
                 var m = document.getElementById('checkoutModal');
                 if (m) m.style.display = 'flex';
                 mzShowOrderDoneLegacy(o, btn, originalHTML, true);
+            },
+            // عدد السلة 🛒 أسفل الشاشة يتحدث بالطلب الجديد
+            onClose: function () { if (typeof window.mzCartRefresh === 'function') window.mzCartRefresh(true); },
+            // «رجوع»: العميل يريد طريقة دفع أخرى — يُلغى هذا الطلب غير المدفوع بصمت (لا يتكرر في السلة)
+            // وتعود نافذة «إتمام الطلب» بنفس المنتج والمدة
+            onBack: function (ref) {
+                var ck = window.mzCheckout;
+                try {
+                    if (typeof functions !== 'undefined' && functions && ref) {
+                        functions.httpsCallable('orderRemove', { timeout: 15000 })({ ref: ref })
+                            .catch(function () { })
+                            .then(function () { if (typeof window.mzCartRefresh === 'function') window.mzCartRefresh(true); });
+                    }
+                } catch (e) { }
+                if (ck && typeof mzShowCheckout === 'function') {
+                    mzShowCheckout({ product: ck.product, duration: ck.duration, productId: ck.productId, planDuration: ck.planDuration, isVip: ck.isVip });
+                }
             }
         });
         return;
@@ -234,8 +247,8 @@ function mzShowOrderDone(o, btn, originalHTML) {
 
 /** الطريقة السابقة: الرقم يبان في النافذة مع زر «افتح واتساب» و«نسخ الرسالة»، ثم نفتح واتساب. */
 function mzShowOrderDoneLegacy(o, btn, originalHTML, logged) {
-    var msg = mzOrderMessage(o);
-    var link = mzCustomerWaLink(msg);
+    var link = mzCustomerWaLink(mzOrderMessage(o));
+    var msg = mzOwnerText(mzOrderMessage(o));
     var box = document.getElementById('checkoutOrderDone');
     var refEl = document.getElementById('checkoutOrderRef');
     if (refEl) refEl.textContent = o.ref;
@@ -249,7 +262,7 @@ function mzShowOrderDoneLegacy(o, btn, originalHTML, logged) {
     if (reopen) reopen.onclick = function () { window.location.href = link; };
     var copy = document.getElementById('checkoutCopyMsg');
     if (copy) copy.onclick = function () {
-        var ok = function () { showToast('تم نسخ الرسالة — الصقها في واتساب', 'success'); };
+        var ok = function () { showToast('تم نسخ الرسالة — الصقها في الواتساب', 'success'); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(msg).then(ok, function () { mzCopyFallback(msg) && ok(); });
         } else if (mzCopyFallback(msg)) ok();
@@ -299,8 +312,8 @@ function mzShowOrderUnconfirmed(user, paymentMethod, btn, originalHTML, shownPri
     var fullName = ((user.firstName || '') + ' ' + (user.lastName || '')).trim();
     var ck = window.mzCheckout || null;
     var priceNote = (ck && ck.productId && (shownPrice !== ck.base || shownPrice === null || shownPrice === undefined))
-        ? ' (بـ' + paymentMethod + ': ' + (shownPrice !== null && shownPrice !== undefined ? shownPrice + ' د.ل' : 'السعر يحتاج إلى تأكيد') + ')' : '';
-    var msg = 'السلام عليكم و رحمة الله و بركاته،\n\n أريد شراء (لم يتأكد رقم الطلب بسبب ضعف الإنترنت):\n' +
+        ? ' (بـ' + paymentMethod + ': ' + (shownPrice !== null && shownPrice !== undefined ? shownPrice + (mzMethodKey(paymentMethod) === 'usdt' ? ' $' : ' د.ل') : 'السعر يحتاج إلى تأكيد') + ')' : '';
+    var msg = 'السلام عليكم ورحمة الله وبركاته،\n\nأريد شراء (لم يتأكد رقم الطلب بسبب ضعف الإنترنت):\n' +
         '● المنتج: ' + currentProduct + '\n' +
         '● المدة/السعر: ' + currentDuration + priceNote + '\n' +
         mzBonusLine(ck && ck.bonus) +
@@ -326,7 +339,10 @@ function mzOrderErrorText(err) {
     var code = String((err && err.code) || '').replace('functions/', '');
     var m = String((err && err.message) || '');
     if (code === 'permission-denied') return 'حسابك موقوف، ولا يمكنك الطلب. تواصل معنا إن كان هناك خطأ.';
-    if (code === 'resource-exhausted') return m === 'daily' ? 'بلغت الحد اليومي للطلبات. تواصل معنا عبر واتساب مباشرة.' : 'انتظر قليلًا ثم اضغط «تأكيد» مرة أخرى.';
+    if (code === 'resource-exhausted') return m === 'daily' ? 'بلغت الحد اليومي للطلبات. تواصل معنا عبر الواتساب مباشرة.' : 'انتظر قليلًا ثم اضغط «تأكيد» مرة أخرى.';
+    if (code === 'failed-precondition' && m === 'no-usd') return 'الدفع بـ USDT غير متاح لهذه الباقة. اختر طريقة دفع أخرى.';
+    if (code === 'failed-precondition' && m === 'product-out') return 'انتهت كمية هذا المنتج حاليًا';
+    if (code === 'failed-precondition' && m === 'product-off') return 'هذا المنتج غير متوفر للشراء حاليًا';
     if (code === 'failed-precondition' && m === 'no-profile') return 'بيانات حسابك ناقصة. سجّل الخروج ثم ادخل مرة أخرى، وإن تكرر ذلك تواصل معنا.';
     return 'تغيّر المنتج أو السعر. حدّث الصفحة ثم اختر الباقة من جديد.';
 }
@@ -359,6 +375,10 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 showAlert('يرجى اختيار طريقة الدفع أولاً');
             }
+            return;
+        }
+        if (typeof mzUsdtBlocked === 'function' && mzMethodKey(paymentMethod) === 'usdt' && mzUsdtBlocked(window.mzCheckout)) {
+            showToast('الدفع بـ USDT غير متاح لهذه الباقة. اختر طريقة دفع أخرى.', 'info');
             return;
         }
 
@@ -420,6 +440,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 productId: ck.productId, duration: ck.planDuration, method: methodKey, key: mzOrderKeyFor(ck, methodKey),
                 shownPrice: shownAtPress
             };
+            // هذه الصفحة تعرض صندوق الدفع وعدّاده: مهلة الطلب 5 دقائق إن كان الصندوق مفعّلاً (functions/orders.js)
+            if (window.mzPayBox && typeof window.mzPayBox.open === 'function') payload.box = 1;
             var res = null, lastErr = null;
             for (var attempt = 0; attempt < 3 && !res; attempt++) {
                 if (attempt) await new Promise(function (r) { setTimeout(r, 1500 * attempt); });
@@ -436,7 +458,12 @@ document.addEventListener('DOMContentLoaded', function () {
             // مفتاحه يبقى محفوظ: يفتح نفس الباقة ويأكد → يرجع نفس الطلب ويفتح واتساب
             if (!stillSame()) {
                 btn.innerHTML = originalHTML; btn.disabled = false;
-                if (res && res.ok && res.order) showToast('سُجّل طلبك رقم ' + res.order.ref + ' — افتح الباقة نفسها واضغط «تأكيد» لإرساله عبر واتساب', 'success', 9000);
+                if (res && res.ok && res.order) {
+                    showToast('سُجّل طلبك رقم ' + res.order.ref + (res.order.payBy
+                        ? ' — أكمل دفعه خلال 5 دقائق من زر السلة 🛒 أسفل الشاشة، وإلا حُذف تلقائياً'
+                        : ' — افتح الباقة نفسها واضغط «تأكيد» لإرساله عبر الواتساب'), 'success', 9000);
+                    if (res.order.payBy && typeof window.mzCartRefresh === 'function') window.mzCartRefresh(true);
+                }
                 return;
             }
 
@@ -467,6 +494,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
+            // USDT: السيرفر لازم يرجّع سعراً بالدولار. سيرفر قديم (قبل نشر الدوال) يرجّع سعر الدينار:
+            // لا نعرضه بعلامة $ ولا نسجّل الطلب به
+            var usdtBad = methodKey === 'usdt' && ((res.priceChanged && res.currency !== 'USD') || (!res.priceChanged && res.order && res.order.currency !== 'USD'));
+            if (usdtBad) {
+                btn.innerHTML = originalHTML; btn.disabled = false;
+                showToast('الدفع بـ USDT غير متاح الآن. اختر طريقة دفع أخرى أو حاول لاحقاً.', 'info');
+                return;
+            }
             if (res.priceChanged) {
                 // السعر تغيّر (عرض بدا أو انتهى): نوري السعر الجديد، والضغطة الثانية تأكيد عليه
                 // السعر الجديد يتسجل للطريقة هذي ويبان على الشاشة (حتى لو بدّل الطريقة ورجع)
@@ -476,7 +511,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 ck.forceRow = true;   // السعر يبان في سطر الطريقة حتى لو كل الطرق صارت نفس السعر
                 if (typeof mzRefreshMethodPrices === 'function') mzRefreshMethodPrices();
                 btn.innerHTML = originalHTML; btn.disabled = false;
-                showToast(newPrice !== null ? 'تم تحديث السعر إلى ' + newPrice + ' د.ل — راجعه واضغط «تأكيد» مرة أخرى'
+                showToast(newPrice !== null ? 'تم تحديث السعر إلى ' + newPrice + (res.currency === 'USD' ? ' $' : ' د.ل') + ' — راجعه واضغط «تأكيد» مرة أخرى'
                     : 'سعر هذه الباقة يحتاج إلى تأكيد من الإدارة — اضغط «تأكيد» مرة أخرى إن أردت المتابعة', 'info');
                 return;
             }
@@ -537,7 +572,7 @@ function requestTrial(serverName, categoryKey) {
     }
 
     // 3. رسالة العميل المحولة لواتساب المدير
-    var customerMsg = 'السلام عليكم ورحمة الله و بركاته،\n\n' +
+    var customerMsg = 'السلام عليكم ورحمة الله وبركاته،\n\n' +
         'أريد الحصول على (حساب تجريبي) لمنتج ' + serverName + ' لاختبار الجودة:\n\n' +
         '● الاسم: ' + fullName + '\n' +
         '● رقم الهاتف: ' + (user.phone || '');
@@ -552,5 +587,5 @@ function requestTrial(serverName, categoryKey) {
         });
     }
 
-    window.location.href = 'https://wa.me/' + ADMIN + '?text=' + encodeURIComponent(customerMsg);
+    window.location.href = mzCustomerWaLink(customerMsg);
 }

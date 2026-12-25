@@ -9763,6 +9763,8 @@ body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { pad
 .main-category-card img[src*="-badge"] {
     background: transparent;
     border: 0;
+    /* صور شفافة تملأ حدودها: الزوايا الدائرية (.category-card-img) كانت تقصّ زاويتي شاشة «مشغلات IPTV» (المالك 2026-12-25) */
+    border-radius: 0;
     object-fit: contain;
     filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.55));
     transition: filter 0.3s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -10608,21 +10610,44 @@ html[data-site-performance="balanced"] .custom-alert-box .alert-icon { animation
 #saleOrderRef::placeholder { text-transform: none; }
 
 /* ===== العروض والتخفيضات (studio-render.js: علامة الخصم فوق المنتج والسعر، وعداد الوقت الباقي) ===== */
-.mz-offer-chip,.mz-offer-tag{position:absolute;top:10px;left:10px;z-index:2;direction:ltr;unicode-bidi:isolate;display:inline-block;padding:4px 11px;border-radius:999px;background:linear-gradient(135deg,#ff2e55,#ff8a00);color:#fff;font-weight:800;font-size:14px;line-height:1.3;box-shadow:0 4px 14px rgba(255,46,85,.35);letter-spacing:.3px;pointer-events:none}
-.mz-offer-tag{top:8px;left:8px;font-size:13px}
 .plan-card .mz-old-price{display:block;margin-bottom:2px;color:#ff8a8a;opacity:.85;font-size:.95em;text-decoration-thickness:2px}
-.mz-offer-end{display:block;margin:6px 0 4px;color:#ffb74d;font-size:13px;font-weight:700}
-.mz-offer-end strong{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
-/* عرض «أشهر إضافية» (طلب المالك 2026-12-24): سطر الهدية تحت المدة، وشارة خضراء بدل شارة الخصم */
+/* عرض «أشهر إضافية» (طلب المالك 2026-12-24): سطر الهدية تحت المدة */
 .plan-card .plan-bonus{margin:2px 0 6px;color:#4ade80;font-weight:800;font-size:15px}
-.mz-offer-chip.mz-offer-months,.mz-offer-tag.mz-offer-months{background:linear-gradient(135deg,#16a34a,#22c55e);box-shadow:0 4px 14px rgba(34,197,94,.35);direction:rtl}
-
-/* ملاحظة المجرّبين 2026-12-24: كلمات العروض («عرض»، «تخفيض 25%»، «عروض وتخفيضات») بدل الرموز، والمدة مع الأشهر المجانية في سطر واحد */
-.mz-offer-chip.mz-offer-word,.mz-offer-tag.mz-offer-word{direction:rtl;letter-spacing:0}
-.mz-offer-tag.mz-offer-home{top:12px;left:12px;font-size:14px;padding:5px 13px}
 .plan-card .plan-duration-bonus{line-height:1.5}
 .plan-card .plan-total{margin:0 0 6px;color:#4ade80;font-weight:800;font-size:14px}
-.plan-card.mz-has-chip{padding-top:46px}
+.plan-card.mz-has-chip{padding-top:72px}
+
+/* شارة العرض (طلب المالك 2026-12-25، studio-render.js offerBadge): شريط أحمر مائل على الزاوية العليا اليسرى.
+   الغلاف .mz-ob-corner مربّع يقصّ الشريط ويأخذ انحناء زاوية البطاقة؛ لمعة تمرّ كل بضع ثوانٍ. بلا flex gap (شاشات التلفاز القديمة). */
+.mz-ob-corner{position:absolute;top:0;left:0;z-index:2;width:112px;height:112px;overflow:hidden;border-top-left-radius:inherit;pointer-events:none}
+.mz-ob{position:absolute;top:28px;left:-44px;width:172px;-webkit-transform:rotate(-45deg);transform:rotate(-45deg);
+ display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;
+ direction:rtl;unicode-bidi:isolate;padding:6px 0;overflow:hidden;color:#fff;font-weight:800;font-size:12.5px;line-height:1.2;letter-spacing:0;white-space:nowrap;
+ background:#e11d48;background:linear-gradient(180deg,#f43f5e 0%,#e11d48 55%,#be123c 100%);
+ box-shadow:0 4px 12px rgba(190,18,60,.55),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(0,0,0,.2);text-shadow:0 1px 2px rgba(0,0,0,.3)}
+/* خطّا خياطة رفيعان يعطيان الشريط شكل الوشاح */
+.mz-ob::before{content:"";position:absolute;left:0;right:0;top:2px;bottom:2px;border-top:1px dashed rgba(255,255,255,.35);border-bottom:1px dashed rgba(255,255,255,.35)}
+.mz-ob-ic{display:inline-block;width:14px;height:14px;margin-left:5px;font-style:normal;-webkit-flex-shrink:0;flex-shrink:0}
+.mz-ob-ic svg{width:14px;height:14px;display:block}
+.mz-ob-tx{font-weight:800;position:relative}
+.mz-ob::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:30%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.5),rgba(255,255,255,0));-webkit-transform:skewX(-20deg);transform:skewX(-20deg);-webkit-animation:mzObShine 4.5s ease-in-out 1.2s infinite;animation:mzObShine 4.5s ease-in-out 1.2s infinite}
+@-webkit-keyframes mzObShine{0%{left:-40%}25%,100%{left:120%}}
+@keyframes mzObShine{0%{left:-40%}25%,100%{left:120%}}
+/* بطاقة القسم في الرئيسية أكبر: شريط أعرض لنص «عروض وتخفيضات» */
+.mz-ob-home{width:128px;height:128px}
+.mz-ob-home .mz-ob{top:32px;left:-48px;width:196px;font-size:13px;padding:7px 0}
+/* بطاقة السعر: شريط أصغر، والعنوان يبدأ تحته حتى لا يغطي أي كلمة (مثل «مجانًا») */
+.mz-ob-plan{width:88px;height:88px}
+.mz-ob-plan .mz-ob{top:20px;left:-38px;width:136px;font-size:11.5px;padding:5px 0}
+.mz-ob-plan .mz-ob-ic,.mz-ob-plan .mz-ob-ic svg{width:12px;height:12px}
+/* بطاقة السعر التي عليها عرض: إطار متوهّج بلون العرض */
+.plan-card.mz-has-gift,.plan-card.mz-has-sale{border-color:rgba(251,113,133,.55);box-shadow:0 0 0 1px rgba(251,113,133,.25),0 14px 34px -14px rgba(244,63,94,.55)}
+/* عدّاد الوقت الباقي: كبسولة بأيقونة ساعة */
+.mz-offer-end{display:table;max-width:100%;box-sizing:border-box;text-align:center;margin:8px auto 10px;padding:5px 12px;border-radius:16px;background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.32);color:#fbbf24;font-size:13px;font-weight:700;line-height:1.35}
+.mz-offer-end svg{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-left:5px}
+.mz-offer-end strong{display:inline-block;white-space:nowrap;unicode-bidi:isolate;font-variant-numeric:tabular-nums;color:#fde68a}
+@media (prefers-reduced-motion: reduce){.mz-ob::after{-webkit-animation:none;animation:none;display:none}}
+html[data-site-performance="lite"] .mz-ob::after{-webkit-animation:none;animation:none;display:none}
 
 /* =============================================
    صندوق «ادفع الآن» (paybox.js) — الدفع اليدوي
@@ -10776,6 +10801,10 @@ html[data-site-performance="balanced"] .custom-alert-box .alert-icon { animation
 }
 .mz-pay-choice-item:has(input:checked) { border-color: var(--green-accent); background: rgba(76, 175, 80, 0.14); }
 .mz-pay-choice-item input { accent-color: var(--green-accent); width: 18px; height: 18px; }
+/* «إلى أي رقم حوّلت؟»: رقم في كل سطر (أكثر من مندوب في الخدمة) */
+.mz-pay-choice.numbers .mz-pay-choice-item { flex: 1 1 100%; }
+.mz-pay-choice.numbers b { font-size: 1.05rem; letter-spacing: 0.5px; margin: 0 4px; color: #fff; }
+.mz-pay-choice.numbers small { margin-right: auto; color: #94a3b8; font-size: 0.8rem; text-align: left; }
 .mz-pay-input {
     width: 100%;
     box-sizing: border-box;
@@ -10841,8 +10870,11 @@ html.mz-pay-open body { overflow: hidden; }
     padding: 8px 10px; border-radius: 10px;
     background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
 }
-.duty-number.is-off { opacity: 0.6; }
+.duty-number.is-off > span:first-child { opacity: 0.6; }
 .duty-number small { color: #ffab91; }
+.duty-number-actions { flex: 0 0 auto; display: flex; }
+.duty-number-actions .mz-pay-btn + .mz-pay-btn { margin-right: 6px; }
+.duty-link.duty-del { color: #ff8a80; }
 .duty-link {
     display: block; margin: 14px auto 0; background: none; border: none;
     color: #90caf9; font-family: inherit; font-size: 0.88rem; cursor: pointer; text-decoration: underline;
@@ -10908,3 +10940,401 @@ html.mz-pay-open body { overflow: hidden; }
 .mzp-who label { display: inline-flex; align-items: center; gap: 4px; }
 .mzp-save { position: sticky; bottom: 0; padding: 12px 0 4px; background: linear-gradient(180deg, transparent, rgba(15, 20, 28, 0.95) 40%); }
 .mzp-save .mzo-btn { width: 100%; }
+/* من في الخدمة الآن: سطر لكل مندوب مع زر إيقاف خدمته */
+.mzp-on-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 4px 0; }
+.mzp-on-row > span { margin-left: 12px; }
+
+/* ===== زر السلة العائم (ui.js mzCartSync): أسفل اليسار مقابل جرس الإشعارات، للعملاء فقط ===== */
+.mz-cart-fab {
+    position: fixed; bottom: 90px; left: 20px; z-index: 1001;
+    width: 46px; height: 46px; border-radius: 50%; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    background: linear-gradient(135deg, #22c55e, #15803d);
+    color: #fff; font-size: 18px; cursor: pointer; font-family: inherit;
+    box-shadow: 0 4px 16px rgba(34, 197, 94, 0.45), 0 0 14px rgba(74, 222, 128, 0.3);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.mz-cart-fab:hover, .mz-cart-fab:focus-visible, .mz-cart-fab.tv-focused {
+    transform: translateY(-3px) scale(1.06); outline: none;
+    box-shadow: 0 8px 24px rgba(34, 197, 94, 0.65), 0 0 18px rgba(74, 222, 128, 0.5);
+}
+/* عليه طلبات تنتظر الدفع: نبض خفيف مثل الجرس */
+.mz-cart-fab.has-items { animation: mzCartPulse 2.5s infinite ease-in-out; }
+.mz-cart-fab.has-items:hover, .mz-cart-fab.has-items:focus-visible { animation: none; }
+@keyframes mzCartPulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 4px 16px rgba(34, 197, 94, 0.45), 0 0 14px rgba(74, 222, 128, 0.3); }
+    50% { transform: scale(1.05); box-shadow: 0 6px 22px rgba(34, 197, 94, 0.7), 0 0 18px rgba(74, 222, 128, 0.55); }
+}
+/* الشارة على الجهة الداخلية (نحو وسط الشاشة) مقابل شارة الجرس */
+.mz-cart-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
+    border-radius: 10px; background: #fbbf24; color: #1f2937; font-size: 11px; font-weight: 800;
+    line-height: 16px; text-align: center; border: 2px solid #0a0d12; box-sizing: border-box;
+}
+@media (max-width: 768px) { .mz-cart-fab { bottom: 85px; left: 14px; width: 44px; height: 44px; } }
+html[data-site-performance="lite"] .mz-cart-fab.has-items { animation: none; }
+/* لا يغطي صندوق الدفع أو نافذة الحساب */
+html.mz-pay-open .mz-cart-fab { display: none !important; }
+html:has(#logoutModal[style*="flex"]) .mz-cart-fab, html:has(#checkoutModal[style*="flex"]) .mz-cart-fab { display: none !important; }
+
+/* صندوق الدفع: أقسام «تحويل رصيد» و«الدفع بالكروت» */
+.mz-pay-section {
+    margin-top: 12px; padding: 12px; border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.10); background: rgba(255, 255, 255, 0.03);
+}
+.mz-pay-section-title { font-weight: 700; margin-bottom: 8px; color: #e8eaed; }
+.mz-pay-section-title i { color: var(--green-accent); }
+.mz-pay-section .mz-pay-actions { margin-top: 8px; }
+.mz-pay-section .mz-pay-text { margin: 0 0 4px; }
+
+/* «سلتي»: حذف الطلب بتأكيد داخل البطاقة */
+.my-order-btn.remove { color: #ff8a80; border-color: rgba(255, 82, 82, 0.35); }
+.my-order-btn.remove:hover, .my-order-btn.remove:focus-visible, .my-order-btn.remove.tv-focused { background: rgba(255, 82, 82, 0.18); }
+.my-order-confirm {
+    margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 0.88rem; line-height: 1.6;
+    background: rgba(255, 82, 82, 0.08); border: 1px solid rgba(255, 82, 82, 0.35); color: #ffccbc;
+}
+.my-order-confirm-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* «رقم طلب الموقع» في لوحة المندوب: زر يُفتح مثل «بيع بكود الشركة» (طلب المالك 2026-12-25، staff.js setOrderOpen) */
+/* الزرّان في صف واحد (بلا flex gap: هوامش بدلاً منه) */
+.sale-mode-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; margin: 0 -5px 12px; }
+.sale-mode-row > #ccStaff, .sale-mode-row > #saleOrderGroup { flex: 0 1 auto; width: auto; margin: 0 5px 8px; min-width: 0; text-align: center; }
+.sale-mode-row > #ccStaff.mz-wide, .sale-mode-row > #saleOrderGroup.mz-wide { flex: 1 1 100%; }
+.sale-mode-row .cc-staff-box { display: inline-block; margin-bottom: 0; text-align: right; box-sizing: border-box; max-width: 100%; }
+.sale-mode-row > .mz-wide .cc-staff-box, .sale-mode-row > .mz-wide .sale-order-box { display: block; }
+.sale-mode-row .cc-staff-head > span { margin-left: 14px; }
+#saleOrderGroup.is-off { display: none; }
+#saleOrderCard { margin-bottom: 14px; }
+/* الشاشات الضيقة: حشوة أصغر حتى يتسع الزرّان في سطر واحد */
+@media (max-width: 480px) {
+    .sale-mode-row { margin: 0 -3px 10px; }
+    .sale-mode-row > #ccStaff, .sale-mode-row > #saleOrderGroup { margin: 0 3px 6px; }
+    /* نصفان متساويان في السطر */
+    .sale-mode-row > #ccStaff, .sale-mode-row > #saleOrderGroup { flex: 1 1 0; }
+    .sale-mode-row > #ccStaff.mz-wide, .sale-mode-row > #saleOrderGroup.mz-wide { flex: 1 1 100%; }
+    .sale-mode-row .cc-staff-box, .sale-mode-row .sale-order-box { display: block; padding: 10px 8px; font-size: 0.84rem; white-space: nowrap; }
+    .sale-mode-row .cc-staff-head > span, .sale-mode-row .sale-order-head > span { margin-left: 5px; }
+    .sale-mode-row .sale-order-body { white-space: normal; }
+}
+.sale-order-box {
+    display: inline-block; text-align: right; box-sizing: border-box; max-width: 100%;
+    border: 1px dashed rgba(74, 222, 128, 0.45); border-radius: var(--radius-md, 12px);
+    background: rgba(74, 222, 128, 0.05); padding: 12px;
+}
+.sale-order-box.open { display: block; }
+.sale-order-head {
+    display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; width: 100%;
+    background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; font-size: inherit; line-height: inherit;
+    color: #4ade80; font-weight: 700; text-align: right;
+}
+.sale-order-head > span { margin-left: 14px; }
+/* أضيق الهواتف (320): الزران بجانب بعض والسهم داخل زره */
+@media (max-width: 340px) {
+    .sale-mode-row .cc-staff-box, .sale-mode-row .sale-order-box { padding: 10px 7px; font-size: 0.74rem; }
+    .sale-mode-row .cc-staff-head > span, .sale-mode-row .sale-order-head > span { margin-left: 3px; }
+}
+.sale-order-head:focus-visible, .sale-order-head.tv-focused { outline: 2px solid #4ade80; outline-offset: 4px; border-radius: 6px; }
+.sale-order-body { margin-top: 10px; }
+.sale-order-body[hidden] { display: none; }
+.sale-order-label { display: block; margin-bottom: 6px; color: var(--text-secondary, #94a3b8); font-size: 0.9rem; }
+
+/* صندوق «طلبات الدفع»: زر «حذف» هادئ (لا يُضغط بالخطأ) وخانة سبب الحذف (staff-pay.js deletePanel) */
+.pay-inbox-btn.ghost { background: transparent; border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; flex: 0 0 auto; }
+.pay-inbox-btn.ghost:hover, .pay-inbox-btn.ghost:focus-visible { background: rgba(239, 68, 68, 0.12); color: #fecaca; }
+.pay-inbox-reason { width: 100%; box-sizing: border-box; margin: 6px 0 4px; resize: vertical; min-height: 54px; font-family: inherit; }
+
+/* صندوق «ادفع الآن»: زر الرجوع بجانب العنوان (paybox.js backBtn) */
+.mz-pay-title.has-back { display: flex; align-items: center; }
+.mz-pay-title.has-back > i { margin-left: 6px; }
+.mz-pay-back {
+    flex: 0 0 auto; width: 34px; height: 34px; margin-left: 10px; padding: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.06);
+    color: #e5e7eb; font-size: 0.9rem; font-family: inherit;
+}
+.mz-pay-back:hover, .mz-pay-back:focus-visible, .mz-pay-back.tv-focused { background: rgba(76, 175, 80, 0.2); border-color: #4caf50; color: #fff; outline: none; }
+
+/* USDT غير متاح لهذه الباقة (لا سعر بالدولار) — ui.js mzRefreshMethodPrices */
+.custom-select-option.mz-opt-off { opacity: .5; cursor: not-allowed; }
+.custom-select-option.mz-opt-off:hover { background: transparent; }
+.custom-select-option[data-method="usdt"] .mz-opt-price.mz-usd-pill {
+    margin-inline-start: auto; direction: ltr; unicode-bidi: isolate; white-space: nowrap;
+    /* كبير وواضح (طلب المالك 2026-12-25) */
+    padding: 4px 16px; border-radius: 999px; font-size: 1.25rem; font-weight: 800; line-height: 1.4;
+    background: rgba(38, 161, 123, .2); color: #4ade80; border: 1.5px solid rgba(52, 211, 153, .55);
+}
+.custom-select-option.mz-opt-off .mz-opt-price.mz-usd-pill {
+    padding: 2px 10px; font-size: .8rem; font-weight: 700; border-width: 1px;
+    background: rgba(148, 163, 184, .12); color: #94a3b8; border-color: rgba(148, 163, 184, .3); direction: rtl;
+}
+/* عنوان محفظة USDT طويل: خط أصغر ويلتف */
+.mz-pay-number.mz-pay-addr .mz-pay-number-value { font-size: .82rem; letter-spacing: 0; font-family: ui-monospace, Consolas, monospace; line-height: 1.5; }
+/* أسعار USDT بالدولار (admin-orders.js) */
+.mzo-usd-cells { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.mzo-usd-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: .8rem; color: #cbd5e1; min-width: 84px; }
+.mzo-usd-cell .mzo-price-in { min-width: 70px; }
+.product-summary-usd { font-size: .78rem; color: #fbbf24; font-weight: 700; margin-top: 2px; }
+
+/* ===== مهلة الدفع 5 دقائق (طلب المالك 2026-12-25): العدّاد في صندوق الدفع وعلى بطاقة السلة ===== */
+.mz-pay-timer {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    margin: -4px 0 14px; padding: 8px 12px; border-radius: 12px; font-size: 0.95rem;
+    background: rgba(255, 179, 0, 0.10); border: 1px solid rgba(255, 179, 0, 0.40); color: #ffe082;
+}
+.mz-pay-timer > * { margin: 0 4px; }
+.mz-pay-timer strong { min-width: 52px; text-align: center; font-size: 1.35rem; color: #fff; font-variant-numeric: tabular-nums; }
+.mz-pay-timer small { flex: 1 1 100%; margin-top: 2px; text-align: center; color: #cbd5e1; font-size: 0.82rem; }
+.mz-pay-timer.soon { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.55); color: #ff8a80; }
+.my-order-timer { margin-top: 8px; font-size: 0.88rem; color: #ffe082; }
+.my-order-timer strong { display: inline-block; min-width: 38px; text-align: center; color: #fff; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.my-orders-foot { margin: 14px 0 0; text-align: center; font-size: 0.82rem; line-height: 1.8; color: var(--text-secondary, #94a3b8); }
+.my-orders-foot a { color: #4ade80; }
+/* وان باي ولي باي: اسم الحساب والمصرف ظاهران بوضوح ليتأكد منهما العميل قبل التحويل */
+.mz-pay-summary.mz-pay-bank { margin: 8px 0; background: rgba(76, 175, 80, 0.08); border-color: rgba(76, 175, 80, 0.40); }
+.mz-pay-bank .mz-pay-row { align-items: center; padding: 4px 0; }
+.mz-pay-bank .mz-pay-row strong { color: #fff; font-size: 1.08rem; }
+/* لوحة المدير: عدّاد الطلب غير المدفوع (admin-orders.js)، ومندوب غيّر رقمه بنفسه (admin-pay.js) */
+.mzo-timer { color: #ffe082; font-size: 0.9rem; }
+.mzo-timer b { color: #fff; font-variant-numeric: tabular-nums; }
+.mzp-self { margin: 2px 0; color: #ffe082; font-size: 0.85rem; }
+
+/* ===================================================================================================
+   أقسام صفحة المبيعات (staff.html) ولوحة المدير (admin-dashboard.html) — طلب المالك 2026-12-25
+   الشريط والتبديل في panel-sections.js. بلا الملف: لا شريط، والأقسام كلها ظاهرة تحت بعضها.
+   (هواتف المناديب قديمة أحياناً: grid-gap وهوامش بدل flex gap)
+   =================================================================================================== */
+.mzs-anchor { height: 0; }
+.mzs-nav { display: none; }
+.mzs-nav.mzs-ready {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-gap: 6px;
+    position: -webkit-sticky; position: sticky; top: var(--safe-top, 0px); z-index: 90;
+    margin: 0 0 20px; padding: 6px; border-radius: 16px;
+    background: rgba(13, 18, 26, 0.96); border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+html.mzs-on { scroll-padding-top: var(--mzs-pad, 0px); }
+/* الشريط يلتصق بأعلى الشاشة عند النزول: overflow-x: hidden على body يمنع الالتصاق، وclip يقص الزائد بلا منعه.
+   ورأس الموقع يصعد مع الصفحة كما كان (مكان الشاشة للعمل) */
+@supports (overflow: clip) { html.mzs-on body { overflow-x: clip !important; } }
+html.mzs-on body > header { position: relative; }
+.mzs-page { width: 100%; padding-bottom: 32px; }
+.mzs-tab {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    min-width: 0; min-height: 48px; margin: 0; padding: 8px 10px; border: 1px solid transparent; border-radius: 12px;
+    background: transparent; color: #cbd5e1; font-family: inherit; font-size: 0.95rem; font-weight: 700; line-height: 1.25;
+    cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.mzs-tab > i { margin-left: 8px; font-size: 1.05rem; color: #64b5f6; transition: color 0.2s ease; }
+.mzs-tab > span { white-space: nowrap; }
+.mzs-tab:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.mzs-tab.active { background: linear-gradient(135deg, #2e7d32, #43a047); color: #fff; box-shadow: 0 4px 14px rgba(67, 160, 71, 0.35); }
+.mzs-tab.active > i { color: #fff; }
+.mzs-tab:focus-visible, .mzs-tab.tv-focused { outline: 2px solid #a5d6a7; outline-offset: 2px; }
+.mzs-badge {
+    display: inline-block; min-width: 22px; height: 22px; margin-right: 8px; padding: 0 6px; box-sizing: border-box; border-radius: 999px;
+    background: #546e7a; color: #fff; font-size: 0.78rem; font-weight: 800; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.mzs-badge.urgent { background: #ffb300; color: #111; }
+.mzs-badge[hidden] { display: none; }
+
+/* أربعة أقسام في كل لوحة: الاسم الكامل حين يتسع الزر، وإلا المختصر، والمختصر ينزل إلى سطرين بلا قص */
+.mzs-tab > .mzs-l { display: none; }
+.mzs-tab > .mzs-s { display: inline; white-space: normal; text-align: center; }
+@media (min-width: 960px) {
+    .mzs-nav-staff .mzs-tab > .mzs-l { display: inline; }
+    .mzs-nav-staff .mzs-tab > .mzs-s { display: none; }
+}
+@media (min-width: 1240px) {
+    .mzs-nav-admin .mzs-tab > .mzs-l { display: inline; }
+    .mzs-nav-admin .mzs-tab > .mzs-s { display: none; }
+}
+/* الهاتف: الأيقونة فوق الاسم */
+@media (max-width: 640px) {
+    .mzs-nav.mzs-ready { grid-gap: 2px; margin-bottom: 14px; padding: 4px; border-radius: 14px; }
+    .mzs-tab { flex-direction: column; justify-content: flex-start; min-height: 54px; padding: 8px 2px 6px; border-radius: 10px; font-size: 0.75rem; }
+    .mzs-tab > i { margin: 0 0 5px; font-size: 1.1rem; }
+    .mzs-badge {
+        position: absolute; top: 3px; left: 50%; min-width: 18px; height: 18px; margin: 0 0 0 -32px; padding: 0 4px;
+        font-size: 0.68rem; line-height: 18px;
+    }
+}
+@media (max-width: 380px) { .mzs-tab { font-size: 0.71rem; } }
+/* شاشة قصيرة (هاتف بالعرض أو لوحة المفاتيح مفتوحة): الشريط لا يلتصق حتى لا يأخذ المكان */
+@media (max-height: 520px) { .mzs-nav.mzs-ready { position: static; } }
+
+.mzs-sec[hidden] { display: none !important; }
+.mzs-sec.mzs-in { animation: mzsIn 0.2s ease-out; }
+@keyframes mzsIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mzs-sec.mzs-in { animation: none; } }
+html[data-site-performance="lite"] .mzs-sec.mzs-in { animation: none; }
+
+/* بطاقات اللوحتين صناديق عمل لا أزرار: لا ترتفع عند مرور الماوس ولا تنكمش عند الضغط داخلها (حركة بطاقات الصفحة الرئيسية) */
+.mzs-page .main-category-card { animation: none; will-change: auto; }
+.mzs-page .main-category-card:hover, .mzs-page .main-category-card:active, .mzs-page .main-category-card:focus {
+    transform: none !important; border-color: var(--border-color) !important; box-shadow: none !important;
+}
+.mzs-page .main-category-card::before, .mzs-page .main-category-card::after { display: none; }
+.mzs-page .main-category-card.right-text { align-items: stretch; }
+.mzs-page button, html.mzs-on .admin-home-btn { font-family: inherit; }
+.mzs-page > .page-title { margin-top: 26px; }
+.mzs-page .staff-form-title { margin-bottom: 18px; }
+
+.mzs-page .form-card.staff-card { border-radius: var(--radius-lg, 16px); box-sizing: border-box; }
+
+/* السجل: التصفية، ثم الجدول بارتفاع أكبر، ثم إجمالي الأرباح */
+.mzs-page .history-search-container { margin-bottom: 18px; }
+.mzs-page .profit-card-container { margin-top: 18px; padding-top: 18px; padding-bottom: 18px; }
+.mzs-page .sales-log-header-container { margin: 20px 0 14px; }
+.mzs-page .sales-log-header-container .table-section-title { margin: 0 !important; font-size: 1.2rem !important; }
+.mzs-page .table-scrollable { max-height: 640px; max-height: min(70vh, 640px); margin-top: 0; }
+.mzs-page .history-search-btn {
+    border: 1px solid #43a047; background: linear-gradient(135deg, #2e7d32, #43a047); color: #fff; font-weight: 700; cursor: pointer;
+}
+.mzs-page .history-search-btn:hover { filter: brightness(1.1); }
+.mzs-page .history-search-btn i, .mzs-page .history-reset-btn i { margin-left: 6px; }
+.mzs-page .pay-inbox { max-width: none; margin: 0 0 18px; }
+
+/* القوائم المنسدلة كلها بسهم واحد بعيد عن الحافة (كان سهم المتصفح ملاصقاً لها في بعضها) */
+.mzs-page select.staff-input, .mzs-page select.history-search-input, .mzs-page select.cc-input {
+    -webkit-appearance: none; appearance: none; padding-left: 36px; cursor: pointer;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a0aabf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat; background-position: left 12px center; background-size: 16px;
+}
+
+/* رقم الطلب يُكتب من اليسار، وتلميحه العربي يُقرأ من اليمين */
+.mzs-page #saleOrderRef, .mzs-page #mzoSearch { text-align: right; }
+.mzs-page #saleOrderRef:placeholder-shown, .mzs-page #mzoSearch:placeholder-shown, .mzs-page .mzp-pin-in:placeholder-shown { direction: rtl; letter-spacing: normal; }
+/* بطاقة أرصدة المندوب مختصرة تحت سجله: الاسم والهاتف في سطر، والمربعات الستة في صفين على الشاشة العريضة */
+.mzs-page .staff-profile-card { margin-top: 20px; }
+.mzs-page .staff-profile-card-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.mzs-page .staff-profile-header { width: auto; margin: 0; }
+.mzs-page .staff-profile-title { margin: 0; padding: 0; border: 0; }
+.mzs-page .staff-profile-phone-text { margin: 0; }
+@media (min-width: 960px) {
+    .mzs-page .staff-profile-card .staff-balances-container { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .mzs-page .staff-profile-card .staff-balances-container > .balance-card { display: flex; flex-direction: column; justify-content: center; grid-column: auto !important; }
+}
+/* خانات السحب بالمسافة نفسها التي بين خانات البيع */
+.mzs-page .staff-form-grid-flex { gap: 0; }
+
+.admin-main-content.mzs-page { padding-top: 0; margin-top: 0 !important; margin-bottom: 0 !important; }
+/* رأس القسم: العنوان يميناً وأزراره يساراً */
+.mzs-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 16px; }
+.mzs-title { display: flex; align-items: center; margin: 0; font-size: 1.3rem; font-weight: 700; line-height: 1.5; color: #fff; }
+.mzs-title > i { margin-left: 10px; }
+/* مجموعة ثانية في القسم نفسه */
+.mzs-head-2 { margin-top: 30px; margin-bottom: 8px; }
+.mzs-page #staffBalancesGrid + .profits-tracking-container { margin-top: 30px !important; }
+.mzs-page .profits-tracking-container + .history-search-container, .mzs-page .mzs-sec > .history-search-container:first-child { margin-top: 0 !important; }
+.mzs-page .cc-wrap { margin-top: 24px; }
+.mzs-actions { display: grid; grid-auto-flow: column; grid-gap: 10px; }
+.mzs-actions:empty { display: none; }
+.mzs-actions .custom-staff-btn { min-height: 44px; white-space: nowrap; }
+
+/* لوحتا «طلبات الموقع» و«المناوبات والدفع» داخل قسميهما بدل النافذة */
+.mzo-docked {
+    padding: 18px 20px 20px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(18, 24, 33, 0.92);
+}
+.mzo-docked > .mzs-title { margin-bottom: 14px; }
+.mzo-docked > .staff-rules-tabs-nav { padding: 0 6px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; }
+.mzo-docked > .mzo-body { padding: 16px 0 0; }
+/* تبويبات المالك وحده (الأسعار والأرقام) لا تظهر لبقية المدراء */
+.mzs-page .staff-rules-tab-btn[hidden] { display: none !important; }
+.mzo-docked .mzp-save { z-index: 2; margin: 0 -20px -20px; padding: 14px 20px 16px; border-radius: 0 0 16px 16px; }
+.mzo-docked #mzoUsdBox, .mzo-docked #mzoPriceTable, .mzo-docked #mzpLog, .mzo-docked #mzpOff { overflow-x: auto; }
+@media (min-width: 960px) {
+    .mzo-docked .mzo-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 12px; align-items: start; }
+    .mzo-docked .mzo-list > .mzo-muted { grid-column: 1 / -1; }
+}
+
+/* سجل المبيعات: كل يوم بطاقة تُفتح وتُطوى، وآخر يوم مفتوح */
+.mz-days-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; color: #b0bec5; font-size: 0.92rem; }
+.mz-days-all {
+    min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 1px solid rgba(100, 181, 246, 0.45);
+    background: rgba(100, 181, 246, 0.1); color: #90caf9; font-size: 0.88rem; font-weight: 700; cursor: pointer;
+}
+.mz-days-all:hover { background: rgba(100, 181, 246, 0.2); color: #fff; }
+.mz-days-all > i { margin-left: 6px; }
+.mz-day { margin: 0 0 12px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(18, 24, 33, 0.9); overflow: hidden; }
+.mz-day.open { border-color: rgba(100, 181, 246, 0.35); }
+.mz-day > .sales-log-header-bar { margin: 0 !important; padding: 8px 14px; }
+.mz-day-title { margin: 0; font-size: 1.08rem; line-height: 1.5; }
+.mz-day-toggle {
+    display: flex; align-items: center; min-height: 44px; margin: 0; padding: 4px 0; border: 0; background: none;
+    color: #90caf9; font-size: inherit; font-weight: 700; text-align: right; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.mz-day-toggle:hover { color: #fff; }
+.mz-day-chev { width: 18px; margin-left: 10px; text-align: center; font-size: 0.95rem; transform: rotate(90deg); transition: transform 0.2s ease; }
+.mz-day.open .mz-day-chev { transform: none; }
+#masterHistoryContainer .mz-day > .table-responsive { margin: 0 !important; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0 !important; }
+#masterHistoryContainer .mz-day:not(.open) > .table-responsive, #masterHistoryContainer .mz-day:not(.open) .sales-log-header-left { display: none !important; }
+.mz-day-toggle:focus-visible, .mz-days-all:focus-visible, .mz-day-toggle.tv-focused, .mz-days-all.tv-focused { outline: 2px solid #90caf9; outline-offset: 2px; }
+
+/* بطاقات المناديب: البطاقة الأقصر من جارتها تتوزع مربعاتها على الارتفاع بدل فراغ في وسطها */
+.mzs-page #staffBalancesGrid .staff-balances-container { flex: 1 1 auto; align-content: stretch; margin-top: 0; }
+.mzs-page #staffBalancesGrid .balance-card { display: flex; flex-direction: column; justify-content: center; }
+.mzs-page .staff-balances-container .card-profit-title, .mzs-page .staff-balances-container #profitCardTitle { white-space: normal !important; }
+@media (min-width: 960px) {
+    .mzs-page #companyBalancesGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* التصفية في سطر واحد: التاريخان ثم الأزرار */
+    .mzs-page .profits-tracking-container + .history-search-container .history-search-group,
+    .mzs-page .mzs-sec > .history-search-container:first-child .history-search-group { flex: 1 1 150px; min-width: 0; max-width: 230px; }
+}
+/* عمود الوقت تحت عنوانه */
+.mzs-page #staffHistoryTableBody td:first-child { text-align: center !important; }
+/* أسطر التوضيح الصغيرة في جداول السجل لا تكون أكبر من النص الذي فوقها في الهاتف */
+@media (max-width: 768px) {
+    .mzs-page .data-table td span[style*="font-size"] { font-size: 0.56rem !important; }
+    .mzs-page #masterHistoryContainer .data-table .badge { white-space: normal !important; line-height: 1.35 !important; }
+    .mzs-page #masterHistoryContainer .data-table th:nth-child(4), .mzs-page #masterHistoryContainer .data-table td:nth-child(4) { width: 27% !important; }
+    .mzs-page #masterHistoryContainer .data-table th:nth-child(7), .mzs-page #masterHistoryContainer .data-table td:nth-child(7) { width: 12% !important; }
+}
+
+/* الهاتف: حقلا التاريخ متجاوران والزران متجاوران، وأزرار القسم في صف واحد تحت عنوانه */
+@media (max-width: 768px) {
+    .mzs-page .history-search-flex { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mzs-page .history-search-group { min-width: 0 !important; }
+    .mzs-page .history-search-btn-group { grid-column: 1 / -1; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mzs-page .history-search-btn, .mzs-page .history-reset-btn { min-width: 0 !important; }
+    .mzs-page .history-search-btn-group > .period-summary-btn { grid-column: 1 / -1; }
+    .mzs-page .company-sales-section .history-search-group:first-child, .mzs-page .company-summary-btn-stack { grid-column: 1 / -1; }
+    .mzs-page .cc-wrap > .history-search-title { font-size: 1.12rem !important; text-align: right !important; }
+    .mzs-title { font-size: 1.12rem; }
+    .mzs-page .sales-log-header-container .table-section-title { font-size: 1rem !important; }
+    .mzs-head { flex-wrap: wrap; margin-bottom: 12px; padding: 0 2px; }
+    .mzs-head > .admin-top-action-buttons { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 8px; align-items: stretch; width: 100%; margin-top: 10px; }
+    .mzs-head > .admin-top-action-buttons > .custom-staff-btn { flex-direction: column; justify-content: center; gap: 0; padding: 9px 4px !important; font-size: 0.78rem !important; line-height: 1.4; white-space: normal; }
+    .mzs-head > .admin-top-action-buttons > .custom-staff-btn > i { margin-bottom: 5px; font-size: 1.05rem; }
+    .mzo-docked { padding: 14px 12px; border-radius: 14px; }
+    .mzo-docked > .staff-rules-tabs-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-gap: 0; padding: 0; }
+    .mzo-docked > .staff-rules-tabs-nav > .staff-rules-tab-btn { flex-direction: column; justify-content: center; gap: 0; padding: 9px 4px; font-size: 0.8rem; line-height: 1.4; white-space: normal; }
+    .mzo-docked > .staff-rules-tabs-nav > .staff-rules-tab-btn > i { margin-bottom: 5px; }
+    .mzo-docked .mzp-save { margin: 0 -12px -14px; padding: 12px; }
+    .mzo-docked .mzo-table { font-size: 0.78rem; }
+    .mzo-docked .mzo-table th, .mzo-docked .mzo-table td { padding: 6px 3px; }
+    .mzo-docked .mzo-table .mzo-price-in { min-width: 0; padding: 7px 2px; }
+    .mzs-head-2 { margin-top: 24px; margin-bottom: 6px; }
+    .mzs-page #staffBalancesGrid + .profits-tracking-container { margin-top: 24px !important; }
+}
+@media (max-width: 640px) {
+    .mz-day > .sales-log-header-bar { padding: 6px 10px; }
+    .mz-day-title { font-size: 0.98rem; }
+}
+
+/* هاتف ضيق (360 وما دونه تقريباً): عنوان الموقع وزر الرجوع في سطر واحد بلا تلامس ولا خروج عن الحافة */
+@media (max-width: 400px) {
+    html.mzs-on body > header { padding-left: 0 !important; padding-right: 0 !important; }
+    html.mzs-on .header-flex { padding: 8px !important; }
+    html.mzs-on .logo { gap: 6px !important; min-width: 0; }
+    html.mzs-on .logo h1 { font-size: 0.84rem !important; }
+    html.mzs-on .admin-home-btn { padding: 6px 8px !important; font-size: 0.74rem !important; }
+    html.mzs-on .admin-home-btn i { margin-left: 4px; }
+}
+@media (max-width: 340px) {
+    html.mzs-on .logo h1 { font-size: 0.76rem !important; }
+    html.mzs-on .admin-home-btn { padding: 6px !important; font-size: 0.7rem !important; }
+}

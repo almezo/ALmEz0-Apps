@@ -13,6 +13,7 @@
  *   أن الطلب ينقفل مرة وحدة مع مبيعة جديدة لنفس المندوب. حذف المبيعة يرجّع الطلب (orderUnlinkOnSaleDelete).
  * - adminLinkOrderSale: إصلاح يدوي للمدير (ربط مبيعة موجودة، مثلاً من نسخة قديمة، بطلب).
  * - مفتاح تشغيل/إيقاف: systemSettings/orders.enabled (المدير). مطفي = الموقع يرجع للطريقة القديمة.
+ * - مهلة الدفع 5 دقائق لطلبات صندوق الدفع (payBy، طلب المالك 2026-12-25): الحذف والتنبيه المؤجل في payments.js.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
@@ -20,6 +21,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const { bonusLive, monthsText, normDur } = require("./offers");
+const { usdPrice, moneyText } = require("./usd");
 
 const ORDERS = "orders";
 const KEYS = "order_keys";
@@ -27,6 +29,7 @@ const USAGE = "order_usage";
 const LOOKUP_RATE = "order_lookup_rate";
 const OUTBOX = "wa_outbox";
 const PRICING = "product_pricing";
+const USD_PRICING = "usd_pricing";
 const ADMIN_PHONE = "218945772649";
 
 const ORDER_MIN_GAP_MS = 15 * 1000;  // طلب واحد كل 15 ثانية للحساب
@@ -38,6 +41,9 @@ const ALERT_BACKOFF_MIN = [2, 5, 15, 60]; // دقائق بين المحاولا�
 const ALERT_LEASE_MS = 90 * 1000;
 const KEY_KEEP_MS = 7 * 86400000;
 const PRICE_MAX_CENTS = 100000 * 100; // نفس حد قوانين المبيعات (100000 د.ل)
+const LAPSED = "orders_lapsed";      // نسخة مخفية ليوم واحد من طلب حُذف لانتهاء مهلته (payments.js)
+// مهلة الدفع (طلب المالك 2026-12-25): طلب لم يُدفع خلالها يُحذف من حساب العميل ومن لوحة المدير (payments.js)
+const PAY_WINDOW_MS = 5 * 60 * 1000;
 
 /** طرق الدفع الخمس كما يراها الزبون في الموقع (نفس الترتيب والأسماء). VIP يخفي «تحويل رصيد / كروت». */
 const METHODS = {
@@ -161,7 +167,7 @@ function libyaDateTime(ms) {
 }
 
 function priceLabel(order) {
-    return order.priceNum !== null && order.priceNum !== undefined ? order.priceNum + " د.ل" : ((order.priceText || "") + " (السعر يحتاج تأكيد)").trim();
+    return order.priceNum !== null && order.priceNum !== undefined ? moneyText(order.priceNum, order.currency) : ((order.priceText || "") + " (السعر يحتاج تأكيد)").trim();
 }
 
 /** نص تنبيه المدير: نفس رسالة الموقع القديمة + رقم الطلب ورقم المنتج والسعر. */
@@ -183,9 +189,16 @@ function publicOrder(o) {
     return {
         ref: o.ref, productId: o.productId, productName: o.productName, duration: o.duration, bonusMonths: o.bonusMonths || 0,
         priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
-        method: o.method, methodLabel: o.methodLabel,
+        currency: o.currency === "USD" ? "USD" : "LYD",
+        method: o.method, methodLabel: o.methodLabel, payBy: o.payBy || 0,
         customer: { name: o.customer.name, phone: o.customer.phone, city: o.customer.city }
     };
+}
+
+/** انتهت مهلة دفعه (payBy) ولم يُدفع: يُعامل كأنه محذوف إلى أن يمسحه المراقب خلال دقيقة (payments.js) */
+function orderLapsed(o, now) {
+    const st = (o.pay && o.pay.state) || "none";
+    return !!o.payBy && o.payBy <= now && o.status === "new" && (st === "none" || st === "expired");
 }
 
 function samePrice(a, b) {
@@ -304,30 +317,47 @@ module.exports = function (deps) {
                 const kd = k.data() || {};
                 if (kd.fp && kd.fp !== fingerprint) throw new HttpsError("invalid-argument", "key-reuse");
                 const o = await tx.get(fs.collection(ORDERS).doc(kd.ref));
-                if (o.exists) return { order: o.data(), repeated: true };
+                if (o.exists && !orderLapsed(o.data(), now)) return { order: o.data(), repeated: true };
             }
             // 2) كل القراءات المؤثرة داخل المعاملة: عرض ينشر أثناء الطلب ما يخليش سعر قديم يتسجل
-            const [flag, cust, prod, pricingSnap, daySnap, gapSnap] = await Promise.all([
+            const [flag, cust, prod, pricingSnap, daySnap, gapSnap, usdSnap] = await Promise.all([
                 tx.get(fs.collection("systemSettings").doc("orders")),
                 tx.get(fs.collection("customers").doc(uid)),
                 tx.get(fs.collection("products").doc(productId)),
                 tx.get(fs.collection(PRICING).doc(productId)),
                 tx.get(dayRef),
-                tx.get(gapRef)
+                tx.get(gapRef),
+                method === "usdt" ? tx.get(fs.collection(USD_PRICING).doc("current")) : null
             ]);
             if (!(flag.exists && (flag.data() || {}).enabled === true)) throw new HttpsError("failed-precondition", "orders-off");
             if (!cust.exists) throw new HttpsError("failed-precondition", "no-profile");
             if (!prod.exists) throw new HttpsError("failed-precondition", "no-product");
             const p = prod.data() || {};
+            // الحالة يختارها المدير بيده من الاستوديو (بلا علاقة بالمخزن): لا طلب جديد لمنتج متوقف
+            if (p.state === "out") throw new HttpsError("failed-precondition", "product-out");
+            if (p.state === "off" || p.state === "hide") throw new HttpsError("failed-precondition", "product-off");
             const plans = Array.isArray(p.plans) ? p.plans : [];
             const matches = plans.filter((x) => x && String(x.duration || "").trim() === duration.trim());
             if (matches.length !== 1) throw new HttpsError("failed-precondition", "no-plan");
             if (isVipProduct(p) && !METHODS[method].vip) throw new HttpsError("invalid-argument", "bad-method");
             const plan = matches[0];
-            const priced = computePrice(p, plan, pricingSnap.exists ? pricingSnap.data() : null, method);
+            // USDT بالدولار من جدول المالك (usd.js) — لا علاقة له بسعر الدينار ولا بتخفيضات النسبة
+            const isUsd = method === "usdt";
+            let priced;
+            if (isUsd) {
+                const k = planDurationKey(plan.duration);
+                const same = plans.filter((x) => x && planDurationKey(x.duration) === k).length;
+                const v = usdPrice(p, productId, k, same, usdSnap && usdSnap.exists ? usdSnap.data() : null);
+                if (v === null) throw new HttpsError("failed-precondition", "no-usd");
+                priced = { priceNum: v, planKey: k };
+            } else {
+                priced = computePrice(p, plan, pricingSnap.exists ? pricingSnap.data() : null, method);
+            }
+            const currency = isUsd ? "USD" : "LYD";
+            const priceText = isUsd ? moneyText(priced.priceNum, "USD") : line(plan.price, 40);
 
             // 3) السعر تغيّر من وقت ما فتح الزبون الصفحة (أو صار/بطّل ملتبس): نطلب تأكيد على الجديد
-            if (!samePrice(shown, priced.priceNum)) return { priceChanged: true, priceNum: priced.priceNum, priceText: line(plan.price, 40) };
+            if (!samePrice(shown, priced.priceNum)) return { priceChanged: true, priceNum: priced.priceNum, priceText: priceText, currency: currency };
 
             if (uid !== AI_ADMIN_UID) {
                 if (((daySnap.exists ? daySnap.data().count : 0) || 0) >= ORDER_DAILY_MAX) throw new HttpsError("resource-exhausted", "daily");
@@ -360,7 +390,8 @@ module.exports = function (deps) {
                 bonusMonths: bonusLive(plan, now),
                 planKey: priced.planKey,
                 priceNum: priced.priceNum,
-                priceText: line(plan.price, 40),
+                priceText: priceText,
+                currency: currency,
                 method: method,
                 methodLabel: METHODS[method].label,
                 status: "new",
@@ -368,18 +399,23 @@ module.exports = function (deps) {
                 createdAt: now,
                 day: day
             };
+            // صندوق الدفع مفعّل والصفحة تفتحه (box، من بيتا 2.3.6): للطلب مهلة دفع، ولا يصل تنبيهه إلى المدير إلا حين
+            // يبدأ العميل الدفع أو ينتظر مندوباً (payments.js)، فالطلب المتروك لا يترك أثراً. صفحة أقدم تنتقل
+            // إلى الواتساب مباشرة: بلا مهلة، والتنبيه فوري كما كان.
+            const timed = d.box === 1 && (flag.data() || {}).payBox === true;
+            if (timed) order.payBy = now + PAY_WINDOW_MS;
             tx.create(orderRef, order);
             tx.set(keyRef, { ref: ref, uid: uid, fp: fingerprint, createdAt: now, purgeAt: now + KEY_KEEP_MS });
             tx.set(dayRef, { uid: uid, day: day, count: FieldValue.increment(1), purgeAt: now + 3 * 86400000 }, { merge: true });
             tx.set(gapRef, { uid: uid, lastAt: now });
-            tx.create(fs.collection(OUTBOX).doc(ref), {
+            if (!timed) tx.create(fs.collection(OUTBOX).doc(ref), {
                 kind: "order", ref: ref, text: adminAlertText(order, now), status: "pending", tries: 0,
                 createdAt: now, nextAttemptAt: now, leaseUntil: 0
             });
             return { order: order, repeated: false };
         });
 
-        if (result.priceChanged) return { ok: false, priceChanged: true, priceNum: result.priceNum, priceText: result.priceText };
+        if (result.priceChanged) return { ok: false, priceChanged: true, priceNum: result.priceNum, priceText: result.priceText, currency: result.currency };
         if (!result.repeated) logger.info("order created", { ref: result.order.ref, productId: productId, method: method });
         return { ok: true, repeated: !!result.repeated, order: publicOrder(result.order) };
     });
@@ -454,7 +490,8 @@ module.exports = function (deps) {
         return {
             ref: o.ref, status: o.status, productId: o.productId, productName: o.productName, category: o.category,
             duration: o.duration, planKey: o.planKey || "", priceNum: o.priceNum === undefined ? null : o.priceNum,
-            priceText: o.priceText || "", method: o.method, methodLabel: o.methodLabel, createdAt: o.createdAt,
+            priceText: o.priceText || "", currency: o.currency === "USD" ? "USD" : "LYD",
+            method: o.method, methodLabel: o.methodLabel, createdAt: o.createdAt,
             linked: !!o.saleId,
             customer: {
                 name: who.isAdmin ? cust.name : String(cust.name || "").split(" ")[0],
@@ -477,15 +514,17 @@ module.exports = function (deps) {
         const col = db().collection(ORDERS);
         let docs;
         try {
-            docs = (await col.where("uid", "==", uid).orderBy("createdAt", "desc").limit(MY_ORDERS_MAX).get()).docs;
+            // طلبات مسحها الزبون (hiddenForCustomer) تنحسب في الحد: نجيبوا زيادة ونقصّوا بعد التصفية
+            docs = (await col.where("uid", "==", uid).orderBy("createdAt", "desc").limit(MY_ORDERS_MAX * 2).get()).docs;
         } catch (e) {
             if (!(e && (e.code === 9 || /index/i.test(String(e.message || ""))))) throw e;
             logger.warn("myOrders: index (uid, createdAt) missing, using fallback");
             docs = (await col.where("uid", "==", uid).limit(300).get()).docs
                 .sort((a, b) => ((b.get("createdAt") || 0) - (a.get("createdAt") || 0)))
-                .slice(0, MY_ORDERS_MAX);
+                .slice(0, MY_ORDERS_MAX * 2);
         }
-        const orders = docs.map((d) => {
+        const now = Date.now();
+        const orders = docs.filter((d) => !d.get("hiddenForCustomer") && !orderLapsed(d.data() || {}, now)).slice(0, MY_ORDERS_MAX).map((d) => {
             const o = d.data() || {};
             const cust = o.customer || {};
             return {
@@ -493,15 +532,18 @@ module.exports = function (deps) {
                 productId: o.productId || "", productName: o.productName || "", duration: o.duration || "",
                 bonusMonths: o.bonusMonths || 0,
                 priceNum: o.priceNum === undefined ? null : o.priceNum, priceText: o.priceText || "",
+                currency: o.currency === "USD" ? "USD" : "LYD",
                 method: o.method || "", methodLabel: o.methodLabel || "",
                 createdAt: toMs(o.createdAt), updatedAt: toMs(o.linkedAt) || toMs(o.updatedAt),
                 // الدفع اليدوي (payments.js): حالة «دفعت» وسبب الرفض، بدون أرقام أو بيانات المندوب
                 payState: (o.pay && o.pay.state) || "", rejectReason: (o.pay && o.pay.rejectReason) || "",
                 hasPayTo: !!o.payTo, waiting: !!(o.waiting && o.waiting.open),
+                // مهلة الدفع: العدّاد في السلة. wa: اختار الدفع عبر الواتساب
+                payBy: o.payBy || 0, wa: !!o.waAt,
                 customer: { name: cust.name || "", phone: cust.phone || "", city: cust.city || "" }
             };
         });
-        return { orders: orders };
+        return { orders: orders, now: now };
     });
 
     // ------------------------------------------------------------------ المدير: ربط يدوي (إصلاح)
@@ -604,6 +646,9 @@ module.exports = function (deps) {
             await b.commit();
             if (page.size < 200) { finished = true; break; }
         }
+        // نسخ مخفية من طلبات انتهت مهلتها (تُمسح وحدها بعد يوم): لا تبقى فيها بياناته
+        const late = await fs.collection(LAPSED).where("uid", "==", target).limit(300).get();
+        if (!late.empty) { const b = fs.batch(); late.docs.forEach((x) => b.delete(x.ref)); await b.commit(); }
         // أكثر من 20000 طلب: ما نقولوش «تم» وفي طلبات باقية ببياناته (يبان للمدير في نتيجة الحذف)
         if (!finished && last) throw new Error("incomplete after " + cleared + " orders");
         return cleared;
@@ -615,3 +660,5 @@ module.exports = function (deps) {
         _test: { deliver, planDurationKey, planPriceNumber, computePrice, normalizeRef, maskPhone, isVipProduct, newRef, adminAlertText, samePrice }
     };
 };
+// يستعملها payments.js (المهلة، والتنبيه المؤجل)
+Object.assign(module.exports, { PAY_WINDOW_MS, LAPSED, OUTBOX, USAGE, orderLapsed, adminAlertText });

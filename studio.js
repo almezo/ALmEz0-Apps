@@ -1,1880 +1,971 @@
-(async()=>{
+(() => {
 'use strict'
-const $=id=>document.getElementById(id), C=MZContent,S=StudioStore
-const clone=structuredClone, uid=()=>crypto.randomUUID().replaceAll('-','')
-const frame=$('canvas'),fields=$('fields'),panel=$('panel'),dialog=$('dialog')
-const mobile=()=>matchMedia('(max-width:850px)').matches
-let member=false,language='ar'
-let moving='',d,page='index',pid='',mode='layers',tab='content',selected='',scope='',layers=[],preview=false,before=false,history=[],redo=[],timer,pending=false,clip,drag='',deviceOnly=false,toastTimer
-function node(tag,text,cls,parent=fields){
- const e=document.createElement(tag)
- if(text!=null)e.textContent=text
- if(cls)e.className=cls
- if(parent)parent.append(e)
- return e
+// استوديو الميزو (طلب المالك 2026-12-25): كل ما في الموقع بيد المدير، بلا مسودة ولا نشر.
+//   المنتجات · الأقسام · النصوص · الصور · العروض · السجل
+// كل شاشة إما «قائمة» وإما «نموذج» واحد مفتوح (E). النموذج يظهر أثره في المعاينة أثناء الكتابة، ولا يصل إلى
+// الموقع إلا بزر «حفظ»، وكل حفظ له «تراجع».
+const S=window.StudioStore,C=window.MZContent,P=window.StudioPreview,M=window.StudioMedia,T=window.MZTexts
+const {h,icon,btn,iconBtn,note,empty,field,group,input,number,area,select,toggle,tiles,stepper,color,picture,card,fold,ask,toast}=window.StudioUI
+const $=id=>document.getElementById(id)
+const clone=v=>structuredClone(v)
+const hex=()=>crypto.randomUUID().replace(/-/g,'')
+// Firestore يرجع حقول الخرائط بترتيب مختلف في كل قراءة: المقارنة لا تعتمد على الترتيب أبدًا
+function same(a,b){
+ if(a===b)return true
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false
+ const x=Object.keys(a).filter(k=>a[k]!==undefined),y=Object.keys(b).filter(k=>b[k]!==undefined)
+ return x.length===y.length&&x.every(k=>same(a[k],b[k]))
 }
-function btn(label,fn,parent=fields,cls=''){
- const e=node('button',label,cls,parent)
- e.onclick=async()=>{try{await fn()}catch(err){report(err)}}
- return e
-}
-const row=(p=fields)=>node('div','','row',p)
-const note=(s,p=fields)=>node('small',s,'',p)
-const title=(s,p=fields)=>node('h3',s,'',p)
-function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4400)}
-// أخطاء Firebase تجي بالإنجليزي («internal» لما دالة النشر مش منصّبة على السيرفر): نحولوها لكلام مفهوم
-function friendly(err){
- const code=String(err&&err.code||'').replace(/^functions\//,''),msg=String(err&&err.message||'')
- if(code==='internal'||code==='not-found'||/^internal$/i.test(msg))return 'خدمة النشر مش شغالة على السيرفر. لازم تنصيب دوال الاستوديو (studioPublish و studioSchedule و studioSuggest) في Firebase، وبعدها عاود النشر. تعديلاتك محفوظة في المسودة.'
- if(code==='unavailable'||code==='deadline-exceeded'||/network|offline|failed to fetch/i.test(msg))return 'مافيش اتصال بالنت أو السيرفر بطيء. تعديلاتك محفوظة، عاود بعد شوية.'
- if(code==='permission-denied'||code==='unauthenticated')return 'الحساب هذا ما عندهش صلاحية الاستوديو. ادخل بحساب المدير العام.'
- if(code==='resource-exhausted')return 'وصلت حد الاستعمال المؤقت. عاود بعد دقايق.'
- return msg||'صار خطأ غير معروف'
-}
-function report(err){$('status').textContent='تعذّر إتمام العملية';const m=friendly(err);if(dialog.open)note(m,dialog);else toast(m)}
-function options(el,items,value){
- el.replaceChildren()
- for(const [k,v] of Object.entries(items))el.add(new Option(v,k))
- el.value=value
-}
-function input(label,value,fn,type='text',parent=fields){
- const l=node('label',label,type==='checkbox'?'check':'',parent)
- const e=node(typeof type==='object'?'select':type==='area'?'textarea':'input',null,'',l)
- if(typeof type==='object')options(e,type,value??'')
- else {
-  if(type!=='area')e.type=type
-  if(type==='checkbox')e.checked=!!value
-  else e.value=value??''
- }
- e.onchange=()=>{try{fn(type==='checkbox'?e.checked:e.value)}catch(err){report(err)}}
- return e
-}
-function modal(label){
- dialog.replaceChildren();title(label,dialog);dialog.showModal()
-}
-const active=()=>layers.find(x=>x.key===selected)
-// المنتجات = الحية + تعديلات المسودة: المحذوف (removed) يختفي، والمسترجع من السلة (restore) يرجع،
-// والترتيب بـ sortOrder نفسه اللي يرتب بيه الموقع (ui.js orderBy sortOrder)
-// خطط المسودة + العرض الشغال على المنتج الحي (نفس reconcilePlans في functions/studio.js): الاستوديو يشوف السعر المخفض
-const basePlan=x=>{if(!x||typeof x!=='object')return x;const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}if(offerId)delete y.bonusMonths;return y}
-// المدة الموحّدة بالأشهر (نفس normDur في functions/offers.js وmzDur في firebase-config.js): «12 شهر (سنة)» = «12 شهر»
+
+// ===== كلمات ومدد وأسعار =====
+const nth=(n,one,two,few,many)=>n===1?one:n===2?two:n>=3&&n<=10?n+' '+few:n+' '+many
+/** المدة بالأشهر دائمًا (نفس mzDur في firebase-config.js وnormDur في functions/offers.js). */
 function normDur(v){
  let t=String(v==null?'':v).replace(/\s+/g,' ').trim()
  t=t.replace(/\s*\((?:نصف |نص )?(?:سنة|سنه|عام)(?: واحدة| واحده| واحد| كاملة| كامل)?\)\s*/g,' ').trim()
  if(/^(?:1 ?)?(?:سنة|سنه|عام)(?: ?(?:واحدة|واحده|واحد|كاملة|كامله|كامل))?$/.test(t))return '12 شهر'
  if(/^(?:نصف|نص) (?:سنة|سنه|عام)$/.test(t))return '6 أشهر'
  if(/^(?:سنتان|سنتين|عامان|عامين)$/.test(t))return '24 شهر'
- if(t==='شهرين')return 'شهران'
- return t
+ return t==='شهرين'?'شهران':t
 }
 const monthsText=n=>n===1?'شهر':n===2?'شهران':n>=3&&n<=10?n+' أشهر':n+' شهرًا'
-function withOffers(draft,live){
- const now=Array.isArray(live)?live:[]
- return draft.map(dp=>{
-  if(!dp||typeof dp!=='object')return dp
-  const lp=now.find(x=>x&&x.offerId&&normDur(x.duration)===normDur(dp.duration))
-  if(lp){
-   // عرض أشهر إضافية: يبقى على الخطة ما دامت نفس المدة (السعر ما يتأثرش)
-   if(lp.bonusMonths)return {...basePlan(dp),bonusMonths:lp.bonusMonths,offerId:lp.offerId,offerEnd:lp.offerEnd}
-   if(dp.offerId===lp.offerId&&dp.price===lp.price&&dp.originalPrice===lp.originalPrice)return {...dp,offerEnd:lp.offerEnd}
-   const b=basePlan(dp)
-   if(!b.originalPrice&&b.price===lp.originalPrice)return {...b,price:lp.price,originalPrice:lp.originalPrice,offerId:lp.offerId,offerEnd:lp.offerEnd}
-   return b
-  }
-  return basePlan(dp)
+const durMonths=v=>{const t=normDur(v),m=/^(\d{1,2})(?!\d)/.exec(t);return m?+m[1]:/^شهر(?: واحد)?$/.test(t)?1:t==='شهران'?2:0}
+Object.assign(window,{mzDur:normDur,mzMonthsText:monthsText,mzDurMonths:durMonths}) // تستعملها المعاينة
+const DURS=['شهر واحد','شهران','3 أشهر','6 أشهر','12 شهر','24 شهر','مدى الحياة']
+/** رقم السعر كما كتبه المدير: «47,5» و«47٫5» = 47.5، و«1,250» = 1250، والأرقام الهندية مقبولة. */
+const price=v=>{const t=String(v==null?'':v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[^\d.,]/g,''),n=parseFloat(t.replace(/^(\d+),(\d{1,2})\.?$/,'$1.$2').replace(/,/g,''));return Number.isFinite(n)?n:null}
+const when=ms=>ms?new Date(+ms).toLocaleString('ar-LY',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit',timeZone:'Africa/Tripoli'}):''
+/** الخطة بلا عرض: السعر الأصلي بلا علامات العرض (نفس basePlans في functions/studio.js). */
+const basePlan=x=>{const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}if(offerId)delete y.bonusMonths;return y}
+/** العرض الساري يبقى على اشتراكه بعد تعديل المنتج (نفس reconcilePlans في الخادم). */
+function withOffers(rows,live){
+ return rows.map(x=>{
+  const o=(live||[]).find(y=>y&&y.offerId&&normDur(y.duration)===normDur(x.duration))
+  if(!o)return x
+  if(o.bonusMonths)return {...x,bonusMonths:o.bonusMonths,offerId:o.offerId,offerEnd:o.offerEnd}
+  return price(x.price)===price(o.originalPrice)?{...x,price:o.price,originalPrice:o.originalPrice,offerId:o.offerId,offerEnd:o.offerEnd}:x
  })
 }
-const products=(state=d)=>{
- const ps=state.products||{}
- const list=[
-  ...S.catalog.filter(p=>!ps[p.id]?.removed).map(p=>{const x={...p,...ps[p.id]};if(Array.isArray(ps[p.id]?.plans))x.plans=withOffers(ps[p.id].plans,p.plans);return x}),
-  ...Object.entries(ps).filter(([id,p])=>p.created&&!S.catalog.some(x=>x.id===id)).map(([id,p])=>({...p,id})),
-  ...S.trash.filter(t=>ps[t.id]?.restore&&!S.catalog.some(x=>x.id===t.id)).map(t=>({...t.data,...ps[t.id],id:t.id}))
- ]
- const at=p=>Number.isFinite(p.sortOrder)?p.sortOrder:Number.MAX_SAFE_INTEGER
- return list.sort((a,b)=>at(a)-at(b))
+// الوصف: المدير يكتب أسطرًا عادية و*خطًا عريضًا* كما في واتساب، والموقع يحفظ <br> و<b>
+const toEdit=s=>String(s||'').replace(/\r?\n/g,' ').replace(/ *<br\s*\/?> */gi,'\n').replace(/<b>([\s\S]*?)<\/b>/gi,(_,x)=>x.split('\n').map(l=>l.trim()?'*'+l.trim()+'*':l).join('\n')).replace(/<\/?b>/gi,'')
+const toSave=s=>String(s||'').trim().replace(/[<>]/g,'').replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/\n/g,'<br>')
+
+// ===== المنتجات والأقسام =====
+const CARD_OF={iptv:'iptv',smartApps:'smart',vip:'vip'},LIST_OF={iptv:'iptv',smartApps:'smart',vip:'vip'}
+const secs=()=>S.content.sections||{}
+const cardName=k=>C.homeCard(S.cards,k).name
+const catName=c=>CARD_OF[c]?cardName(CARD_OF[c]):(secs()[c]||{}).name||'قسم محذوف'
+const cats=()=>[...Object.keys(CARD_OF),...Object.keys(secs()).filter(C.isSec)]
+const productOf=id=>S.products.find(p=>p.id===id)
+const STATES=[
+ {value:'',label:'متوفر',hint:'يظهر للزبائن، ويمكن شراؤه',icon:'check',tone:'ok'},
+ {value:'out',label:'انتهت الكمية',hint:'يظهر وعليه هذه العلامة، ولا يمكن شراؤه',icon:'box',tone:'out'},
+ {value:'off',label:'غير متوفر',hint:'يظهر وعليه هذه العلامة، ولا يمكن شراؤه',icon:'block',tone:'off'},
+ {value:'hide',label:'مخفي عن الزبائن',hint:'لا يظهر في الموقع أبدًا',icon:'hide',tone:'hide'}]
+const stateName=v=>STATES.find(x=>x.value===v).label
+function priceLine(p){
+ const plans=p.plans||[],all=plans.map(x=>price(x.offerId&&x.originalPrice&&!C.offerLive(x)?x.originalPrice:x.price)).filter(n=>n!=null)
+ if(!all.length)return 'بلا أسعار'
+ const a=Math.min(...all),b=Math.max(...all)
+ return nth(plans.length,'اشتراك واحد','اشتراكان','اشتراكات','اشتراكًا')+' · '+(a===b?a:'من '+a+' إلى '+b)+' د.ل'
 }
-// الصفحات: الأصلية + الأقسام الرئيسية الجديدة (كل قسم صفحة قائمة، وصفحة تفاصيل وحدة لمنتجاتهم) + الصفحات المخصصة
-const secs=()=>d.sections||{}
-const pageNames=()=>{
- const base={...C.pages}
- for(const [k,x] of Object.entries(secs()))if(C.isSec(k))base[k]='قسم: '+(x.name||'جديد')
- if(Object.keys(secs()).length||products().some(p=>C.isSec(p.category)))base['section-details']='تفاصيل منتج في قسم'
- for(const [k,p] of Object.entries(d.pages)){
-  if(C.isSec(k))continue
-  if(k.startsWith('custom-'))base[k]=p.title||'صفحة'
-  else if(base[k])base[k]=p.title||base[k]
- }
- return base
+const hasOffer=p=>(p.plans||[]).some(x=>C.offerPct(x)||C.offerMonths(x))
+const pricesHidden=id=>!!((S.content.elements||{})['product.'+id+'.plans-container']||{}).hide
+
+// ===== النموذج المفتوح، والحفظ، والتراجع =====
+let tab='products',E=null,busy=false,refresh=null,signedOut=false
+const scrolls={}
+const dirty=()=>!!E&&!same(E.base,E.value)
+const live=()=>({content:S.content,products:S.products,cards:S.cards})
+const state=()=>E&&E.overlay?E.overlay(live(),E.value):live()
+let due=0,chase=false
+const repaint=()=>{if(!due)due=setTimeout(()=>{due=0;P.render();if(chase){chase=false;P.follow()}},30)}
+// تنبيه الخطأ يختفي مع أول خطوة بعده
+const calm=()=>{const e=document.querySelector('#toasts .toast.bad');if(e)e.remove()}
+const side=v=>{document.body.dataset.side=v;bar()}
+
+/** يفتح نموذجًا. make ترجع: {title,sub,value,draw,ops,overlay,reload,mark,page,isNew,saved,focus} */
+function open(ed,keep){
+ if(!ed)return
+ E={...ed,base:clone(ed.value),value:clone(ed.value)}
+ if(ed.dirtyFrom)E.base=ed.dirtyFrom
+ const y=keep?$('body').scrollTop:0
+ drawPanel();$('body').scrollTop=y
+ if(ed.page&&!keep)P.show(ed.page[0],ed.page[1]||'')
+ P.render()
+ P.mark(ed.mark||null,!keep)
+ if(!keep){calm();side('panel');if(ed.focus)focusOn(ed.focus)}
 }
-const tpl=k=>MZTemplates[k]||(C.isSec(k)?MZTemplates.section:MZTemplates.index)
-// صفحة قائمة القسم لأي صنف (الأصلي أو قسم جديد)
-const listOf=cat=>({iptv:'iptv',smartApps:'smart',vip:'vip'})[cat]||(C.isSec(cat)&&secs()[cat]?cat:'index')
-const catLabel=cat=>({iptv:'سيرفرات IPTV',smartApps:'تطبيقات السمارت',vip:'باقات VIP'})[cat]||(secs()[cat]?'قسم: '+secs()[cat].name:'قسم محذوف')
-function go(key,id){
- if(!Object.hasOwn(pageNames(),key))return
- page=key;pid=id||'';selected='';scope='';before=false;moving=''
- $('compare').textContent='مقارنة';$('tools').hidden=preview;$('publish').disabled=false;draw(true);if(!preview)show('layers',mobile())
+async function edit(make,opts={}){
+ if(!E)scrolls[tab]=$('body').scrollTop
+ if(!(await leave()))return
+ if(opts.tab)tab=opts.tab
+ open(make())
 }
-function catalogPicker(){
- const list=products().filter(p=>C.detailsOf(p.category)===page)
- if(!list.some(x=>x.id===pid))pid=list[0]?.id||''
- $('product').hidden=!list.length
- options($('product'),Object.fromEntries(list.map(p=>[p.id,p.name])),pid)
- options($('page'),pageNames(),page)
+function focusOn(part){
+ const box=$('body').querySelector('[data-part="'+part+'"]')
+ if(!box)return
+ box.scrollIntoView({block:'start'});box.classList.add('flash');setTimeout(()=>box.classList.remove('flash'),1500)
 }
-function fit(){
- const box=$('viewport'),stage=box.parentElement
- const width=stage.clientWidth-(mobile()?8:38),height=stage.clientHeight-(mobile()?8:38)
- const w=C.sizes[$('device').value]||width
- const scale=Math.min(1,width/w)
- Object.assign(box.style,{width:Math.min(w,width)+'px',height:height+'px'})
- Object.assign(frame.style,{width:w+'px',height:Math.ceil(height/scale)+'px',transform:'scale('+scale+')'})
+function touch(redraw){if(redraw)drawBody();calm();chase=true;bar();repaint()}
+/** قبل ترك نموذج فيه تعديل لم يُحفظ. true = يمكن المتابعة */
+async function leave(){
+ if(!dirty())return true
+ const a=await ask({title:'لديك تعديل لم يُحفظ',text:'ماذا تريد أن تفعل بتعديلك على «'+E.title+'»؟',buttons:[{label:'حفظ',value:'save',cls:'primary',icon:'check'},{label:'تجاهل التعديل',value:'drop',cls:'danger'},{label:'متابعة التعديل',value:''}]})
+ if(a==='save')return await saveEditor()
+ if(a!=='drop')return false
+ E.value=clone(E.base)
+ return true
 }
-function draw(top=false){
- catalogPicker()
- const doc=frame.contentDocument,state=before?S.published:d
- const y=top?0:doc.documentElement.scrollTop
- doc.body.innerHTML=tpl(page).markup
- C.fill(doc,page,products(state),pid,S.cards)
- doc.documentElement.lang=language;doc.documentElement.dir=language==='en'?'ltr':'rtl'
- layers=C.apply(doc,page,state,products(state),pid,member,!preview&&!before)
- doc.body.classList.toggle('editing',!preview&&!before)
- for(const l of layers){
-  if(l.config.lock)l.el.dataset.lock='1'
-  if(!preview&&!before&&group(l)&&l.key!==moving)l.el.draggable=true
-  if(l.key===moving&&!preview&&!before){l.el.style.touchAction='none';l.el.style.cursor='move';l.el.style.outline='2px dashed #ffd36b';l.el.style.outlineOffset='3px'}
- }
- if(moving&&!layers.some(l=>l.key===moving))moving=''
- highlight()
- doc.documentElement.scrollTop=y
- $('undo').disabled=!history.length;$('redo').disabled=!redo.length
+async function close(){
+ if(!(await leave()))return
+ E=null;P.mark(null);drawPanel();$('body').scrollTop=scrolls[tab]||0;repaint()
 }
-function highlight(){
- const doc=frame.contentDocument
- doc.querySelectorAll('.mz-selected').forEach(el=>el.classList.remove('mz-selected'))
- doc.getElementById('mzQuick')?.remove()
- const l=!preview&&!before?active():null
- if(l){l.el.classList.add('mz-selected');quickBar(doc,l)}
+async function commit(ops,done='حُفظ التعديل، وهو ظاهر في الموقع الآن'){
+ busy=true;bar()
+ try{
+  const r=await S.save(ops)
+  toast(r.nothing?'لا يوجد تغيير جديد لحفظه':done,r.id?{label:'تراجع',fn:()=>undo(r.id)}:null)
+  return r
+ }catch(e){trace(e);toast(S.explain(e),null,'bad');return null}
+ finally{busy=false;bar()}
 }
-// شريط سريع فوق العنصر المختار (2026-12-22، طلب المالك: الاستوديو أسهل): اكتب، أكبر، أصغر، غيّر الصورة،
-// نسخة، قبل/بعد، شيل. كل زر يمر من نفس دوال اللوحة (setProp/change/trash) فالتراجع والمسودة والنشر نفسهم.
-function quickBar(doc,l){
- if(l.config.lock||page==='devices'&&parentLocked(selected))return
- const r=l.el.getBoundingClientRect()
- if(!r.width&&!r.height)return
- const b=d.blocks[selected],img=b?b.kind==='image':l.type==='صورة',text=!b&&['نص','زر'].includes(l.type)
- // أزرار الموقع اللي تخدم حاجة (دخول، شراء، تجربة…) ما نعطوش عليها نسخة ولا شيل من الشريط: نسختها تطلع زر ميت وشيلها يكسر البيع
- const functional=!b&&['زر','رابط'].includes(l.type)&&(l.el.tagName==='BUTTON'||!!l.el.id||l.el.hasAttribute('onclick')||!l.el.getAttribute('href'))
- const plan=l.type==='اشتراك'?Number(l.el.dataset.plan):-1
- const grid=/\.plans-container$/.test(l.key)
- const bar=doc.createElement('div');bar.id='mzQuick';bar.dir='rtl'
- bar.style.cssText='position:absolute;z-index:2147483000;display:flex;flex-wrap:wrap;gap:4px;padding:5px;max-width:96vw;background:#0f1720;border:1px solid #71ffcb;border-radius:11px;box-shadow:0 8px 24px #000a;font:700 13px Tahoma,Arial,sans-serif'
- const add=(label,tip,fn,danger)=>{
-  const x=doc.createElement('button');x.type='button';x.textContent=label;x.title=tip
-  x.style.cssText='background:'+(danger?'#5b1d22':'#1c2733')+';color:#fff;border:0;border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit;white-space:nowrap'
-  x.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();try{fn()}catch(err){report(err)}})
-  bar.appendChild(x)
+async function saveEditor(){
+ if(!E||busy)return false
+ const ed=E;let ops
+ if(ed.submit){ // العرض له خطوته الخاصة (تأكيد ثم تشغيل)
+  busy=true;bar()
+  try{return await ed.submit(ed.value)}
+  catch(e){trace(e);toast(e.code?S.explain(e):e.message,null,'bad');return false}
+  finally{busy=false;bar()}
  }
- // بطاقة منتج في قائمة القسم: فتح، ترتيب، حذف (كانوا في المحرر القديم)
- if(/^product\.[^.]+$/.test(l.key)&&l.pid&&!b){
-  add('✎ افتح المنتج','افتح صفحته وعدّل اشتراكاته وبياناته',()=>{const p=products().find(x=>x.id===l.pid);if(p){go(C.detailsOf(p.category),p.id);select('product.'+p.id+'.plans-container')}})
-  add('↑ قبل','قدّمه في القائمة',()=>moveProduct(l.pid,-1))
-  add('↓ بعد','أخّره في القائمة',()=>moveProduct(l.pid,1))
-  add('🏷 تخفيض','دير عليه خصم بالنسبة لفترة',()=>offerDialog({target:'p:'+l.pid}))
-  add('🗑 حذف','احذفه من الموقع (يرجع من المنتجات المحذوفة)',()=>removeProduct(l.pid),true)
-  doc.body.appendChild(bar);return place(doc,bar,r)
- }
- // روابط برامج التشغيل (صفحة السيرفر): زر واحد يفتح تعديل الروابط في اللوحة
- if(l.type==='روابط'){
-  add('✎ عدّل روابط البرامج','غيّر أو زيد أو شيل روابط التطبيقات',()=>{panel.hidden=false;tab='content';show('edit')})
-  doc.body.appendChild(bar);return place(doc,bar,r)
- }
- // عنوان القسم الرئيسي الجديد ووصفه: إعداداته (الاسم، الصورة، الوصف، الإخفاء) وإضافة منتج فيه
- if(l.type==='القسم'){
-  const sid=l.key.split('.')[1]
-  add('✎ إعدادات القسم','الاسم والصورة والوصف والإخفاء',()=>{panel.hidden=false;tab='content';show('edit')})
-  add('＋ منتج في القسم','زيد منتج جديد في هذا القسم',()=>productDialog(sid))
-  doc.body.appendChild(bar);return place(doc,bar,r)
- }
- // بطاقة سعر: اشتراك واحد بس (تعديل، ترتيب، شيل)، وشبكة الأسعار كاملة ما تتنسخش وما تنشالش
- if(plan>=0||grid){
-  if(plan>=0){
-   add('✎ عدّل الاشتراك','غيّر المدة أو السعر أو العرض',()=>planDialog(l.pid,plan))
-   add('↑ قبل','حرّكه لقدّام',()=>movePlan(l.pid,plan,-1))
-   add('↓ بعد','حرّكه لورا',()=>movePlan(l.pid,plan,1))
-   add('🗑 شيل الاشتراك','شيل هذي المدة من المنتج',()=>removePlan(l.pid,plan),true)
-  }else{
-   add('＋ إضافة اشتراك','زيد مدة جديدة بسعرها',()=>planDialog(l.pid))
-   add('✎ كل الاشتراكات','افتح قائمة الاشتراكات في اللوحة',()=>{panel.hidden=false;show('edit')})
-   add('🏷 تخفيض','دير خصم على المنتج لفترة',()=>offerDialog({target:'p:'+l.pid}))
-  }
-  doc.body.appendChild(bar);return place(doc,bar,r)
- }
- // التصميم الحر: وضع التحريك (اسحب العنصر بالماوس أو الإصبع، أو حرّكه بالأسهم)، والشريط يولّي أسهم
- if(moving===l.key){
-  const [x,y]=offset()
-  const step=5,nudge=(dx,dy)=>writeOffset(x+dx,y+dy)
-  add('→','يمين',()=>nudge(step,0));add('←','يسار',()=>nudge(-step,0));add('↑','فوق',()=>nudge(0,-step));add('↓','تحت',()=>nudge(0,step))
-  add('↺ مكانه الأصلي','رجّعه لمكانه',()=>writeOffset(0,0))
-  add('✓ تم','اقفل وضع التحريك',()=>{moving='';draw()})
-  doc.body.appendChild(bar);return place(doc,bar,r)
- }
- if(text)add('✎ اكتب','اكتب النص الجديد مكانه مباشرة',()=>editText(l))
- else if(!img)add('✎ تعديل','افتح خيارات هذا الجزء في اللوحة',()=>{panel.hidden=false;show('edit')})
- if(img){
-  add('🖼 غيّر الصورة','اختار صورة من جهازك',()=>{
-   // نحفظ العنصر قبل ما تفتح نافذة الصور: لو المالك اختار حاجة ثانية وهي تتحمّل، الصورة تمشي للعنصر الصح
-   const key=selected,sc=scope,blk=b,pg=page
-   pickImage(src=>blk?change(()=>{if(d.blocks[key])d.blocks[key].src=src}):writeProp(sc,key,'src',src,pg))
-  })
-  add('＋ أكبر','كبّر الصورة',()=>resizePic(l,1.15))
-  add('－ أصغر','صغّر الصورة',()=>resizePic(l,1/1.15))
- }else if(text||(b&&['heading','paragraph','button','banner','ticker','list','faq'].includes(b.kind))){
-  add('أ＋','كبّر الخط',()=>resizeFont(l,1.12))
-  add('أ－','صغّر الخط',()=>resizeFont(l,1/1.12))
- }
- if(group(l)){add('↑ قبل','حرّكه لقدّام',()=>move(active(),-1));add('↓ بعد','حرّكه لورا',()=>move(active(),1))}
- add('✥ حرّك بحرية','اسحبه لأي مكان بالماوس أو الإصبع'+(deviceOnly?' (لهذا المقاس بس)':''),()=>{moving=selected;draw();toast('اسحب العنصر لمكانه، أو استعمل الأسهم. «✓ تم» لما تكمّل.')})
- if(functional){doc.body.appendChild(bar);return place(doc,bar,r)}
- add('⧉ نسخة','دير نسخة منه تحت الصفحة',duplicate)
- add('🗑 شيل','شيله من الموقع (ترجّعه بالتراجع ↶ أو من «كل العناصر»)',()=>{
-  if(b)return trash(selected)
-  setProp('hide',true);toast('انشال من الصفحة. ترجّعه بزر التراجع ↶ أو من «كل العناصر».')
- },true)
- doc.body.appendChild(bar);place(doc,bar,r)
+ try{ops=ed.ops(ed.value,ed.base)}catch(e){toast(e.message,null,'bad');if(e.part)focusOn(e.part);return false}
+ if(!ops.length){ed.value=clone(ed.base);drawPanel();repaint();return true}
+ const r=await commit(ops,ed.done)
+ if(!r)return false
+ if(E===ed){if(ed.saved)ed.saved(r);else reload()}
+ return true
 }
-function place(doc,bar,r){
- const W=doc.documentElement.clientWidth,sx=doc.documentElement.scrollLeft,sy=doc.documentElement.scrollTop
- const bw=bar.offsetWidth,bh=bar.offsetHeight
- const top=r.top-bh-8>=0?r.top-bh-8:r.bottom+8
- bar.style.top=Math.round(top+sy)+'px'
- bar.style.left=Math.round(Math.max(4,Math.min(r.right-bw,W-bw-4))+sx)+'px'
+function reload(){
+ const next=E&&E.reload?E.reload():null
+ if(next)open({...next,focus:''},true)
+ else{E=null;P.mark(null);drawPanel();repaint()}
 }
-function editText(l){
- if(!l||l.config.lock||l.type!=='نص'&&l.type!=='زر')return
- const doc=frame.contentDocument
- doc.getElementById('mzQuick')?.remove()
- l.el.contentEditable='plaintext-only';l.el.focus()
- doc.getSelection().selectAllChildren(l.el)
- // المعاينة بالإنجليزي تكتب في خانة الإنجليزية، والعربي في النص العادي
- const sc=scope,sel=selected,pg=page,field=language==='en'?'en':'text'
- l.el.onblur=()=>{
-  const text=l.el.innerText.trim()
-  l.el.onblur=null;l.el.contentEditable='false'
-  if(text)writeProp(sc,sel,field,text,pg);else draw()
+async function undo(id,again){
+ if(busy||!(await leave()))return
+ busy=true;bar()
+ try{
+  const r=await (again?S.redo(id):S.undo(id))
+  toast((again?'أُعيد التعديل: ':'تم التراجع عن: ')+short((r.lines||[])[0]||'التعديل',70),{label:again?'تراجع':'إعادة',fn:()=>undo(id,!again)})
+ }catch(e){trace(e);toast(S.explain(e),null,'bad')}
+ finally{busy=false;bar()}
+ if(E)reload();else if(refresh)refresh()
+ repaint()
+}
+const short=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s
+const bad=(message,part)=>Object.assign(Error(message),{part})
+// رسائلنا المفهومة للمدير ليست أعطالًا: لا تُكتب في سجل المتصفح
+const trace=e=>{if(e.code&&!/failed-precondition$/.test(e.code)||e instanceof TypeError)console.error(e)}
+
+// ===== هيكل الصفحة =====
+const TABS=[['products','المنتجات','box'],['sections','الأقسام','grid'],['texts','النصوص','text'],['images','الصور','image'],['offers','العروض','tag'],['log','السجل','clock']]
+const VIEWS={}
+async function go(name){
+ if(!(await leave()))return
+ if(!E)scrolls[tab]=$('body').scrollTop
+ E=null;calm();P.mark(null);tab=name;drawPanel();$('body').scrollTop=scrolls[tab]||0;repaint();side('panel')
+}
+function drawPanel(){
+ refresh=null
+ const head=$('head'),v=VIEWS[tab]
+ for(const b of $('tabs').children)b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')
+ if(E)head.replaceChildren(iconBtn('back','رجوع إلى القائمة',close),h('div',{class:'head-text'},h('h1',{},E.title),E.sub?h('p',{},E.sub):null))
+ else head.replaceChildren(h('div',{class:'head-text'},h('h1',{},v.title),h('p',{},v.sub)))
+ drawBody();bar()
+}
+function drawBody(){
+ const body=$('body'),y=body.scrollTop
+ body.replaceChildren()
+ if(E)E.draw(body,E.value,E)
+ else refresh=VIEWS[tab].draw(body)||null
+ body.scrollTop=y
+}
+const lastEntry=()=>(S.log||[]).find(x=>!x.undone&&Array.isArray(x.undo)&&x.undo.length)
+let saveBtn,dropBtn,undoBtn,sideBtn
+function bar(){
+ const d=dirty(),st=$('status'),foot=$('foot'),cut=navigator.onLine===false
+ st.className=signedOut||cut?'bad':busy?'busy':d?'dirty':''
+ st.replaceChildren(h('span',{class:'dot'}),h('span',{},signedOut?'انتهت جلستك. سجّل الدخول من جديد':cut?'لا يوجد اتصال بالإنترنت':busy?'جارٍ الحفظ…':d?'لديك تعديل لم يُحفظ بعد':'كل التعديلات محفوظة وظاهرة في الموقع'))
+ const last=lastEntry()
+ undoBtn.disabled=busy||!last
+ undoBtn.title=last?'التراجع عن: '+(last.lines||[])[0]:'لا يوجد تعديل سابق'
+ sideBtn.replaceChildren(icon(document.body.dataset.side==='view'?'edit':'eye'),h('span',{},document.body.dataset.side==='view'?'التعديل':'المعاينة'))
+ foot.hidden=!E||!!E.noFoot
+ if(E&&!E.noFoot){
+  saveBtn.disabled=busy||!d;dropBtn.hidden=!d
+  saveBtn.querySelector('span:last-child').textContent=busy?'جارٍ الحفظ…':E.saveLabel||(E.isNew?'إضافة إلى الموقع':'حفظ في الموقع')
  }
 }
-// نفس setProp بس على عنصر محفوظ مسبقًا (للكتابة والصور اللي تكمل بعد ما يتبدل الاختيار)
-function writeProp(sc,sel,key,value,pg){
- change(()=>{
-  if(sc===sel&&sc.startsWith('global.')&&d.elements[pg+'.'+sc])delete d.elements[pg+'.'+sc][key]
-  ;(d.elements[sc]??={})[key]=value
- })
-}
-// أكبر/أصغر يبدوا من المقاس الظاهر فعلًا على الشاشة (مش من رقم قديم محفوظ لمقاس جهاز ثاني)
-function resizeFont(l,k){
- const b=d.blocks[selected],t=b&&l.el.querySelector('h2,h3,p,a,li,summary')||l.el
- const now=parseFloat(frame.contentWindow.getComputedStyle(t).fontSize)||16
- setProp('size',String(Math.max(8,Math.min(160,Math.round(now*k)))),true)
-}
-function resizePic(l,k){
- const b=d.blocks[selected]
- if(b){
-  // صورة عنصر مضاف: الحجم يتحفظ في العنصر نفسه ويتطبق على الصورة اللي جوّاه
-  const img=l.el.querySelector('img'),key=selected
-  const now=Math.round((img||l.el).getBoundingClientRect().width)||80
-  return change(()=>{if(d.blocks[key])d.blocks[key].pic=String(Math.max(12,Math.min(1600,Math.round(now*k))))})
- }
- // شعارات البطاقات الرئيسية بحجم واحد (طلب المالك 2026-12-22): أكبر/أصغر على أي شعار يغيّرهم كلهم معاً،
- // والبداية من الحجم الموحّد الظاهر (الشعار العريض يبان أعرض منه شوية حسب شكله)
- if(/^index\.card\.[\w-]+\.image$/.test(l.key)){
-  const base=parseFloat(l.el.dataset.mzUnified)||Math.round(l.el.getBoundingClientRect().width)||80
-  const v=String(Math.max(40,Math.min(160,Math.round(base*k))))
-  const dev=deviceOnly&&$('device').value
-  return change(()=>{
-   for(const x of layers)if(/^index\.card\.[\w-]+\.image$/.test(x.key)){
-    let rec=d.elements[x.key]??={}
-    if(dev)rec=rec[dev]??={}
-    rec.pic=v
-   }
-  },false)
- }
- const now=Math.round(l.el.getBoundingClientRect().width)||80
- setProp('pic',String(Math.max(12,Math.min(1600,Math.round(now*k)))),true)
-}
-function pickImage(fn){
- const f=document.createElement('input');f.type='file';f.accept='image/png,image/webp,image/jpeg'
- f.onchange=async()=>{try{const src=f.files[0]&&await StudioMedia.crop(f.files[0]);if(src)fn(src)}catch(e){report(e)}}
- f.click()
-}
-function select(key,scroll=false){
- const l=layers.find(l=>l.key===key)
- if(!l)return
- if(moving&&moving!==key)moving=''
- selected=key;scope=d.elements[l.local]?l.local:key;tab='content'
- highlight();show('edit')
- if(scroll)l.el.scrollIntoView({block:'center'})
-}
-function group(l){
- if(!l)return ''
- const parent=l.el.parentElement
- if(parent.id==='deviceCatalog')return 'device-groups'
- if(parent.classList.contains('mz-device-items'))return parent.parentElement.dataset.mz
- if(parent.tagName==='MAIN')return page
- if(parent.id==='homeCategoriesGrid')return page+'-cards'
- return ''
-}
-function move(from,to){
- if(page==='devices'&&deviceEntry(from.key))return reorderDevice(from.key,to)
- const list=layers.filter(l=>group(l)===group(from)).sort((a,b)=>a.el.compareDocumentPosition(b.el)&4?-1:1).map(l=>l.key)
- const i=list.indexOf(from.key),j=typeof to==='number'?i+to:list.indexOf(to)
- if(!group(from)||from.config.lock||j<0||j>=list.length||i===j)return
- list.splice(i,1);list.splice(j,0,from.key)
- change(()=>d.order[group(from)]=list)
-}
-async function save(){
- clearTimeout(timer)
- const v=JSON.stringify(d)
- $('status').textContent='حفظ المسودة…'
- await S.save(d)
- if(v===JSON.stringify(d)){pending=false;$('status').textContent=S.local?'✓ محفوظة على هذا المتصفح':'✓ حُفظت المسودة'}
-}
-function changed(){
- pending=true;$('status').textContent='تعديلات غير محفوظة'
- clearTimeout(timer);timer=setTimeout(()=>save().catch(report),650)
- draw()
-}
-function change(fn,refresh=true){
- const scroll=fields.scrollTop
- if(preview||before)return
- history.push(clone(d));if(history.length>45)history.shift();redo=[]
- fn();if(!pageNames()[page])page='index';changed()
- if(refresh&&!panel.hidden){show(mode);fields.scrollTop=scroll}
-}
-function back(from,to){if(!from.length||before||preview)return;to.push(d);d=from.pop();if(!pageNames()[page])page='index';changed();show(mode)}
-function setProp(key,value,style=false){
- change(()=>{
-  if(scope===selected&&scope.startsWith('global.')&&d.elements[page+'.'+scope])delete d.elements[page+'.'+scope][key]
-  let rec=d.elements[scope]??={}
-  if(style&&deviceOnly&&$('device').value)rec=rec[$('device').value]??={}
-  if(value===''&&style)delete rec[key];else rec[key]=value
- },false)
-}
-// إزاحة التصميم الحر للعنصر المختار (للمقاس الحالي بس لو «تخصيص لهذا المقاس» شغال)
-function offset(){
- const dev=deviceOnly&&$('device').value,rec=d.elements[scope]||{},v=dev?rec[dev]||{}:rec
- return [Math.round(+v.x||0),Math.round(+v.y||0)]
-}
-function writeOffset(x,y){
- const clamp=n=>Math.max(-2000,Math.min(2000,Math.round(n)))
- x=clamp(x);y=clamp(y)
- const dev=deviceOnly&&$('device').value
- change(()=>{
-  if(scope===selected&&scope.startsWith('global.')&&d.elements[page+'.'+scope]){delete d.elements[page+'.'+scope].x;delete d.elements[page+'.'+scope].y}
-  let rec=d.elements[scope]??={}
-  if(dev)rec=rec[dev]??={}
-  if(x)rec.x=String(x);else delete rec.x
-  if(y)rec.y=String(y);else delete rec.y
- },false)
-}
-// الأدوات الأساسية ظاهرة، والباقي تحت «المزيد» (طلب المالك: الاستوديو كان معقد)
-const tools={edit:['✎','تعديل'],add:['＋','إضافة'],catalog:['◈','المنتجات'],offers:['🏷','العروض'],media:['▧','الصور'],pages:['▤','الصفحات'],history:['↶','الإصدارات'],layers:['☷','كل العناصر'],theme:['◐','الألوان'],search:['⌕','بحث'],assistant:['✧','المساعد'],fabs:['⇅','أزرار المدير']}
-const moreTools=['layers','theme','search','assistant','fabs']
-function show(name,hide=false){
- mode=name;panel.hidden=hide||preview||before
- for(const b of $('tools').children)b.classList.toggle('active',b.dataset.name===name)
- if(panel.hidden)return
- $('heading').textContent=tools[name][1]
- fields.replaceChildren()
- ;({layers:tree,edit:properties,add:library,theme:themes,pages:pagesPanel,catalog:catalogPanel,offers:offersPanel,media:mediaPanel,history:versions,search,assistant,fabs:fabsPanel})[name]()
-}
-// ترتيب أزرار المدير العائمة في الموقع (كان في المحرر القديم). يتحفظ طول في siteConfig/adminLayout ويتبع المدير في كل أجهزته
-const FABS={adminBroadcastFab:'إرسال الإشعارات',adminStudioFab:'استوديو الميزو',adminSecurityBtn:'غرفة المراقبة والأمان',adminReportsBtn:'التقارير ولوحة الإدارة',adminPurchasesBtn:'المشتريات والمخزون',adminUsersIntelBtn:'مركز العملاء'}
-const FABS_DEFAULT={right:['adminSecurityBtn','adminStudioFab','adminBroadcastFab'],left:['adminUsersIntelBtn','adminPurchasesBtn','adminReportsBtn']}
-function fabLayout(){
- const saved=S.layout||{},seen=new Set(),out={right:[],left:[]}
- for(const side of ['right','left'])for(const id of Array.isArray(saved[side])?saved[side]:[])if(FABS[id]&&!seen.has(id)){seen.add(id);out[side].push(id)}
- for(const side of ['right','left'])for(const id of FABS_DEFAULT[side])if(!seen.has(id)){seen.add(id);out[side].push(id)}
- return out
-}
-function fabsPanel(){
- note('ترتيب الأزرار العائمة اللي تشوفها في الموقع وأنت داخل بحساب المدير (من فوق لتحت). يتحفظ طول، ما يحتاجش نشر.')
- if(S.local)return note('غير متاح في التجربة المحلية.')
- const save=async layout=>{try{await S.saveLayout(layout);toast('تحفظ ترتيب الأزرار');show('fabs')}catch(e){report(e)}}
- const layout=fabLayout()
- for(const [side,label] of [['right','الجهة اليمنى'],['left','الجهة اليسرى']]){
-  title(label)
-  layout[side].forEach((id,i)=>{
-   const box=node('div','','box');node('b',FABS[id],'',box)
-   const r=row(box)
-   const move=step=>{const l=fabLayout(),a=l[side],j=i+step;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save(l)}
-   btn('↑',()=>move(-1),r);btn('↓',()=>move(1),r)
-   btn('⇄ للجهة الثانية',()=>{const l=fabLayout();l[side].splice(i,1);l[side==='right'?'left':'right'].push(id);save(l)},r)
-  })
- }
- btn('الترتيب الأصلي',()=>save(clone(FABS_DEFAULT)),fields,'full')
-}
-function tree(){
- if(page==='devices')deviceToolbar()
- note('حدّد عنصرًا من القائمة. اسحب الأقسام والبطاقات لتغيير ترتيبها.')
- const filter=input('بحث في الصفحة','',()=>{})
- const list=node('div')
- function update(){
-  list.replaceChildren()
-  for(const l of [...layers].sort((a,b)=>a.el.compareDocumentPosition(b.el)&4?-1:1)){
-   if(!(l.label+l.type).includes(filter.value))continue
-   const e=btn((l.config.lock?'🔒 ':l.config.hide?'◌ ':group(l)?'⠿ ':'  ')+l.label,()=>select(l.key,true),list,'layer')
-   note(l.type,e)
-   e.draggable=!!group(l)
-   e.ondragstart=()=>drag=l.key;e.ondragover=ev=>ev.preventDefault()
-   e.ondrop=()=>{const from=layers.find(x=>x.key===drag);if(from)move(from,l.key)}
-  }
- }
- filter.oninput=update;update()
-}
-const styleFields=[
- ['color','لون النص','color'],['background','الخلفية','color'],['font','الخط',{'':'تلقائي',Tahoma:'Tahoma',Arial:'Arial',Tajawal:'Tajawal',Georgia:'Georgia',Cairo:'Cairo'}],
- ['size','حجم الخط بالبكسل','number'],['weight','السماكة',{'':'تلقائي',400:'عادي',600:'متوسط',800:'عريض'}],
- ['align','المحاذاة',{'':'تلقائي',right:'يمين',center:'وسط',left:'يسار'}],['direction','الاتجاه',{'':'تلقائي',rtl:'عربي',ltr:'إنجليزي'}],
- ['line','تباعد الأسطر','number'],['opacity','الشفافية من 0 إلى 1','number'],['border','لون الإطار','color'],['thick','سمك الإطار','number'],
- ['radius','استدارة الحواف','number'],['shadow','الظل',{'':'افتراضي',none:'بدون','0 8px 28px #0005':'ناعم','0 0 20px #76f3b866':'توهج'}],
- ['animation','الظهور',{'':'افتراضي',none:'ثابت','mzRise .5s ease':'صعود'}]]
-const layoutFields=[['width','العرض ٪','number'],['height','الارتفاع px','number'],['gap','التباعد','number'],['pad','المسافة الداخلية','number'],['space','الهامش العمودي','number'],['cols','الأعمدة 1–12','number'],['fit','عرض الصورة',{'':'تلقائي',contain:'احتواء',cover:'تغطية'}],['position','موضع الصورة',{'':'تلقائي',center:'الوسط',top:'أعلى',bottom:'أسفل'}],['rotate','الدوران بالدرجات','number'],['x','إزاحة يمين/يسار px (التصميم الحر)','number'],['y','إزاحة فوق/تحت px (التصميم الحر)','number'],['hide','إخفاء','checkbox']]
-function styleInputs(rec,arr,fn){
- for(const [k,label,t] of arr){
-  const e=input(label,rec[k],v=>fn(k,v),t)
-  if(t==='number'){e.step='any';if(!['rotate','x','y'].includes(k))e.min=0;if(k==='opacity')e.max=1}
- }
-}
-function properties(){
- const l=active()
- if(!l){
-  title('كيف تعدّل؟')
-  note('اضغط على أي حاجة في الصفحة (كلام، صورة، بطاقة، زر). يطلعلك فوقها شريط صغير:')
-  const list=node('ul','','live-list')
-  for(const s of ['✎ اكتب: تكتب الكلام الجديد مكانه','أ＋ / أ－: تكبّر أو تصغّر الخط','🖼 غيّر الصورة، و＋ أكبر / － أصغر للصور','⧉ نسخة، و↑ قبل / ↓ بعد للترتيب','✥ حرّك بحرية: اسحب أي عنصر لأي مكان (أو بالأسهم)، ولكل مقاس لو فعّلت «تخصيص لهذا المقاس»','🗑 شيل: يشيله من الموقع (والتراجع ↶ يرجّعه)','＋ إضافة اشتراك: تحت أسعار أي منتج، و«＋ إضافة باقة/سيرفر» في آخر القسم','◈ المنتجات: كل المنتجات واشتراكاتها في مكان واحد، ومنها «＋ إضافة قسم رئيسي جديد»','🏷 العروض: خصم بالنسبة على منتج أو قسم أو كل الموقع لفترة، مع إشعار للزبائن','＋ إضافة: تزيد عنوان، صورة، زر، بانر…','لما تكمّل اضغط «نشر للزبائن» فوق'])node('li',s,'',list)
-  return
- }
- if(page==='devices'&&parentLocked(selected)){
-  note('هذا العنصر داخل صنف مقفل. أزل قفل الصنف أولًا.')
-  btn('فتح خصائص الصنف',()=>select(deviceEntry().group.id,true))
-  return
- }
- const b=d.blocks[selected]
- note(l.type+'  /  '+l.label)
- if(l.local!==l.key)input('نطاق التعديل',scope,v=>{scope=v;show('edit')},{[l.key]:'جميع الصفحات',[l.local]:'هذه الصفحة فقط'})
- const cfg=scope===l.local?l.config:d.elements[scope]||{}
- input('قفل العنصر',cfg.lock,v=>{setProp('lock',v);show('edit')},'checkbox')
- if(cfg.lock)return
- const r=row()
- for(const [k,v] of Object.entries({content:'المحتوى',design:'التصميم',layout:'التخطيط',advanced:'متقدم'}))btn(v,()=>{tab=k;show('edit')},r,tab===k?'active':'')
- if(tab==='content'){
-  const attr=(k,label,val,type)=>input(label,val,v=>setProp(k,v),type)
-  if(page==='devices'&&deviceEntry())deviceFields(deviceEntry())
-  else if(b)blockFields(b)
-  else if(l.type==='اشتراك')planPanel(l.pid,Number(l.el.dataset.plan))
-  else if(l.type==='القسم')sectionFields(l.key.split('.')[1])
-  else if(l.type==='روابط'){const p=products().find(x=>x.id===l.pid);if(p)appsFields(l.pid,p)}
-  else if(l.pid)productFields(l.pid)
-  else {
-   if(['نص','زر'].includes(l.type)){
-    attr('text','النص المعروض',cfg.text??l.el.textContent.trim(),'area')
-    attr('en','الإنجليزية',cfg.en)
-   }
-   if(l.type==='صورة'){
-    attr('src','رابط الصورة',cfg.src?.startsWith('data:')?'':cfg.src||l.el.getAttribute('src'))
-    attr('alt','النص البديل',cfg.alt??l.el.alt)
-    upload(src=>{setProp('src',src);show('edit')})
-    btn('مكتبة الصور',()=>show('media'))
-   }
-   if(l.el.tagName==='A'&&!l.el.id)linkField(cfg.href||l.el.getAttribute('href'),v=>setProp('href',v))
-   if(l.type==='بطاقة'){
-    input('إيقاف البطاقة مؤقتًا',cfg.disabled,v=>setProp('disabled',v),'checkbox')
-    input('سبب الإيقاف',cfg.reason,v=>setProp('reason',v))
-   }
-   if(l.type==='قسم')note('لتعديل الشبكة أو المسافات افتح التخطيط، أو اختر نصًا داخل القسم.')
-  }
- }else if(tab==='advanced'){
-  for(const [k,label,type] of [['audience','الجمهور',{'':'الجميع',members:'مسجّلون',guests:'زوار'}],['lang','اللغة',{'':'الكل',ar:'العربية',en:'الإنجليزية'}],['platform','المنصة',{'':'الكل',android:'Android',ios:'iOS',windows:'Windows'}],['start','بداية الظهور','datetime-local'],['end','نهاية الظهور','datetime-local']])
-   input(label,cfg[k],v=>setProp(k,v),type)
-  note('شروط الظهور تخص العرض فقط. راجع النتيجة في المعاينة.')
- }else{
-  const device=$('device').value
-  if(device)input('تخصيص لهذا المقاس فقط',deviceOnly,v=>{deviceOnly=v;show('edit')},'checkbox')
-  styleInputs(device&&deviceOnly?cfg[device]||{}:cfg,tab==='design'?styleFields:layoutFields,(k,v)=>setProp(k,v,true))
- }
- title('إجراءات العنصر')
- if(group(l)){
-  const r=row();btn('↑ للأعلى',()=>move(active(),-1),r);btn('↓ للأسفل',()=>move(active(),1),r)
- }
- const actions=row()
- if(l.pid){
-  const key='product.'+l.pid
-  btn(d.elements[key]?.hide?'إظهار في القائمة':'إخفاء من القائمة',()=>change(()=>{const x=d.elements[key]??={};x.hide=!x.hide}),actions)
- }
- btn(cfg.hide?'إظهار':'إخفاء',()=>{setProp('hide',!cfg.hide);show('edit')},actions)
- btn('تكرار',duplicate,actions)
- btn('نسخ النمط',()=>{clip=Object.fromEntries([...styleFields,...layoutFields].filter(([k])=>cfg[k]!=null).map(([k])=>[k,cfg[k]]));toast('نُسخ النمط')},actions)
- btn('لصق النمط',()=>clip&&change(()=>Object.assign(d.elements[scope]??={},clip)),actions)
- btn('إعادة الضبط',()=>change(()=>delete d.elements[scope]),actions)
- if(page==='devices'&&deviceEntry())btn('حذف',()=>removeDevice(deviceEntry()),fields,'danger full')
- if(b)btn('نقل إلى السلة',()=>trash(selected),fields,'danger full')
-}
-function linkField(url,fn){
- const e=input('الوجهة',url,fn)
- const list={'':'اختيار وجهة',...Object.fromEntries(Object.entries(pageNames()).filter(([k])=>!k.includes('details')).map(([k,v])=>[k.startsWith('custom-')?'index.html?studioPage='+k:C.isSec(k)?'section.html?s='+k:k+'.html',v])),'player.html':'المشغل','https://wa.me/':'واتساب','tel:':'اتصال'}
- input('روابط سريعة','',v=>{if(v){e.value=v;fn(v)}},list)
-}
-function upload(fn){
- const file=input('رفع صورة من الجهاز','',()=>{},'file')
- file.accept='image/png,image/webp,image/jpeg'
- file.onchange=async()=>{
-  try{
-   const src=await StudioMedia.crop(file.files[0]);file.value=''
-   if(src)fn(src)
-  }catch(e){report(e)}
- }
+function shell(){
+ $('tabs').append(...TABS.map(([k,label,name])=>h('button',{type:'button',class:'tab',data:{tab:k},onclick:()=>go(k)},icon(name),h('span',{},label))))
+ undoBtn=btn('تراجع','undo',()=>{const x=lastEntry();if(x)return undo(x.id)},'only-ic')
+ sideBtn=btn('المعاينة','eye',()=>side(document.body.dataset.side==='view'?'panel':'view'),'',{id:'side-btn'})
+ const from=new URLSearchParams(location.search).get('from')
+ const home=btn('العودة إلى الموقع','exit',async()=>{if(await leave()){E=null;location.href=from&&/^[\w-]+\.html(?:\?[\w%=&.-]*)?$/.test(from)?from:'index.html'}},'only-ic')
+ $('bar-act').append(sideBtn,undoBtn,home)
+ saveBtn=btn('حفظ في الموقع','check',saveEditor,'primary')
+ dropBtn=btn('تجاهل التعديل','',()=>{if(E.isNew){E.value=clone(E.base);close()}else{E.value=clone(E.base);drawPanel();repaint()}})
+ $('foot').append(saveBtn,dropBtn)
+ addEventListener('beforeunload',e=>{if(dirty()||busy){e.preventDefault();e.returnValue=''}})
+ addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&/^[sس]$/i.test(e.key)&&!document.querySelector('dialog[open]')){e.preventDefault();saveEditor()}})
+ addEventListener('online',bar);addEventListener('offline',bar)
+ $('body').addEventListener('focusin',follow);$('body').addEventListener('click',follow)
 }
 
-const kinds={video:'فيديو',ticker:'شريط إعلان',tabs:'تبويبات',comparison:'مقارنة باقات',heading:'عنوان',paragraph:'فقرة',banner:'بانر إعلاني',image:'صورة',button:'زر',countdown:'عد تنازلي',product:'بطاقة وأسعار',faq:'سؤال وجواب',list:'قائمة',gallery:'معرض صور',slider:'صور قابلة للسحب',columns:'أعمدة',popup:'إعلان منبثق',line:'فاصل',spacer:'مسافة'}
-function addBlock(kind,values={},style={}){
- const key='block.'+uid()
- const def={page,kind,text:['line','spacer','image'].includes(kind)?'':kinds[kind]}
- if(kind==='tabs'||kind==='comparison')def.body='الأولى | مميزات الباقة الأولى\nالثانية | مميزات الباقة الثانية'
- if(kind==='product')def.product=products()[0]?.id
- if(kind==='image')def.src='photo/logo.ico'
- if(kind==='banner')def.body='اكتب هنا تفاصيل العرض'
- if(kind==='columns')Object.assign(def,{body:'العمود الثاني',label:'التفاصيل',href:'iptv.html'})
- // التصميم الحر: العنصر الجديد يدخل تحت العنصر المختار (لو هو من أجزاء الصفحة الرئيسية)، مش في آخر الصفحة
- const at=active(),list=at&&group(at)===page?layers.filter(x=>group(x)===page).sort((a,b)=>a.el.compareDocumentPosition(b.el)&4?-1:1).map(x=>x.key):null
- change(()=>{
-  d.blocks[key]={...def,...values};d.elements[key]=clone(style)
-  if(list){list.splice(list.indexOf(at.key)+1,0,key);d.order[page]=list}
- })
- select(key,true)
+// المعاينة تتبع الجزء الذي يعمل عليه المدير في نموذج المنتج
+const LOOK={state:'.mz-state-note',name:'#server-title-text,#detail-title-text',logo:'#detail-server-logo,#detail-logo',description:'#server-description-text',plans:'#plans-container',ios:'#apps-grid-container'}
+function follow(e){const part=e.target.closest&&e.target.closest('[data-part]');if(part&&E&&E.product)setTimeout(()=>P.look(LOOK[part.dataset.part]),70)}
+
+// ===== شريط المعاينة =====
+function pageGroups(){
+ const own=Object.entries(secs()).filter(([k])=>C.isSec(k)),out=[
+  {group:'صفحات الموقع',options:[['index','الصفحة الرئيسية'],['iptv',cardName('iptv')],['smart',cardName('smart')],['vip',cardName('vip')],['devices',cardName('devices')],...own.map(([k,x])=>[k,x.name||'قسم'])]},
+  {group:'النوافذ',options:Object.entries(MZTemplates).filter(([,t])=>t.window).map(([k,t])=>[k,t.title])}]
+ for(const c of cats()){const list=S.products.filter(p=>p.category===c);if(list.length)out.push({group:'منتجات '+catName(c),options:list.map(p=>[C.detailsOf(c)+'|'+p.id,p.name])})}
+ return out
 }
-function library(){
- if(page==='devices')deviceToolbar()
- note(active()&&group(active())===page?'العنصر الجديد يدخل تحت الجزء المختار في الصفحة. بعدها «✥ حرّك بحرية» تحطه وين تبي.':'العنصر الجديد يدخل في آخر الصفحة (اختار جزء في الصفحة قبل باش يدخل تحته). بعدها «✥ حرّك بحرية» تحطه وين تبي.')
- const tiles=node('div','','tiles')
- for(const [kind,name] of Object.entries(kinds))btn('＋ '+name,()=>addBlock(kind),tiles)
+function drawViewBar(){
+ const now=P.id?P.page+'|'+P.id:P.page,box=$('view-bar'),list=pageGroups()
+ if(P.id&&!productOf(P.id))list.unshift([now,'المنتج الجديد'])
+ const pick=select(list,now,v=>{const [p,id]=v.split('|');P.show(p,id||'')},{'aria-label':'الصفحة المعروضة'})
+ const seg=h('div',{class:'seg'},[['phone','هاتف'],['desktop','كمبيوتر']].map(([d,label])=>h('button',{type:'button',title:'عرض الموقع كما يظهر في '+(d==='phone'?'الهاتف':'الكمبيوتر'),'aria-pressed':String(P.device===d),onclick:()=>{P.setDevice(d);try{localStorage.setItem('mz.studio.device',d)}catch(e){}drawViewBar()}},icon(d),h('span',{},label))))
+ box.replaceChildren(h('label',{},h('span',{},'الصفحة'),pick),seg)
 }
-function duplicate(){
- const l=active(),b=d.blocks[selected]
- if(!l||l.config.lock)return
- if(page==='devices'&&parentLocked(selected))return toast('الصنف مقفل')
- if(page==='devices'&&deviceEntry())return copyDevice(deviceEntry())
- if(b)addBlock(b.kind,{...b,shared:false,page},l.config)
- else if(l.pid)addBlock('product',{product:l.pid,text:'التفاصيل'})
- else if(l.type==='صورة')addBlock('image',{src:l.el.getAttribute('src')},l.config)
- else if(['نص','زر'].includes(l.type))addBlock(l.type==='زر'?'button':'heading',{text:l.el.textContent.trim(),href:l.el.getAttribute('href')||''},l.config)
- else toast('لنسخ قسم أضفه كعنصر مستقل أولاً')
+const HINT='اضغط على أي نص أو صورة أو منتج في الموقع لتعديله'
+function hover(x){
+ const e=$('hint')
+ if(!x)return void(e.textContent=HINT)
+ const what=x.kind==='text'?'«'+short(C.norm(x.shown||x.raw),60)+'»':x.kind==='product'?'«'+((productOf(x.id)||{}).name||'منتج جديد')+'»':x.kind==='card'?'«'+cardName(x.id)+'»':x.kind==='section'?'«'+((secs()[x.id]||{}).name||'')+'»':''
+ e.replaceChildren('اضغط لتعديل ',h('b',{},x.label),' '+what)
 }
-function blockFields(b){
- const set=(k,v)=>change(()=>b[k]=v,false)
- if(!['line','spacer','slider','gallery'].includes(b.kind))input('النص',b.text,v=>set('text',v),'area')
- if(b.kind==='video'){
-  input('رابط ملف الفيديو HTTPS',b.video,v=>set('video',v))
-  note('يُعرض الفيديو على الموقع بعد النشر. لا تتصل التجربة المحلية بروابط الفيديو.')
- }
- if(['tabs','comparison'].includes(b.kind))input('كل سطر بصيغة العنوان | التفاصيل',b.body,v=>set('body',v),'area')
- if(['faq','banner','columns','popup','paragraph'].includes(b.kind))input('التفاصيل',b.body,v=>set('body',v),'area')
- if(['image','banner','columns','popup'].includes(b.kind)){
-  input('رابط الصورة',b.src?.startsWith('data:')?'':b.src,v=>set('src',v))
-  upload(src=>set('src',src));input('النص البديل',b.alt,v=>set('alt',v))
- }
- if(['slider','gallery'].includes(b.kind))input('رابط صورة في كل سطر',b.images,v=>set('images',v),'area')
- if(['button','banner','columns','image','popup'].includes(b.kind)){
-  if(b.kind!=='button')input('عنوان الزر',b.label,v=>set('label',v))
-  linkField(b.href,v=>set('href',v))
- }
- if(['slider','gallery'].includes(b.kind))upload(src=>{set('images',((b.images||'')+'\n'+src).trim());show('edit')})
- if(b.kind==='product')input('المنتج',b.product,v=>set('product',v),Object.fromEntries(products().map(p=>[p.id,p.name])))
- if(b.kind==='countdown')input('ينتهي في',b.until,v=>set('until',v),'datetime-local')
- input('عنصر مشترك في كل الصفحات',b.shared,v=>set('shared',v),'checkbox')
+function picked(x){
+ if(x.kind==='hint')return toast(x.text,null,'info')
+ if(x.kind==='product')return E&&E.product===x.id?(side('panel'),x.part&&focusOn(x.part)):edit(()=>productEditor(x.id,x.part),{tab:'products'})
+ if(x.kind==='card')return edit(()=>cardEditor(x.id),{tab:'sections'})
+ if(x.kind==='section')return edit(()=>sectionEditor(x.id),{tab:'sections'})
+ if(x.kind==='block')return E&&E.block===x.id?side('panel'):edit(()=>blockEditor(x.id),{tab:(S.content.blocks||{})[x.id]&&/^(?:image|ad)$/.test(S.content.blocks[x.id].kind)?'images':'texts'})
+ if(x.kind==='devices')return E&&E.devices?(E.openItem(x.group,x.item),side('panel')):edit(()=>devicesEditor(x.group,x.item),{tab:'products'})
+ if(x.kind==='contact')return edit(contactEditor,{tab:'texts'})
+ if(x.kind==='image')return edit(()=>imageEditor(x.id,x.width),{tab:'images'})
+ if(x.kind==='text')return edit(()=>textEditor(textKey(x.raw),{legacy:x.legacy,size:x.size,parts:x.parts,button:x.button,stay:true}),{tab:'texts'})
 }
-function trash(key){
- change(()=>{
-  ;(d.trash??={})[key]={at:Date.now(),block:d.blocks[key],style:d.elements[key]||{}}
-  delete d.blocks[key];delete d.elements[key]
- })
- show('layers')
-}
-function themes(){
- const tiles=node('div','','tiles')
- for(const [k,colors] of Object.entries(C.themes)){
-  const e=btn(k,()=>change(()=>d.theme={...colors}),tiles)
-  e.style.background=colors[0]||'#101820';e.style.color=colors[1]||'#7be2ae'
- }
- title('ألوان الموقع')
- ;['الخلفية','اللون البارز','البطاقات','النص','الأساسي','النص الثانوي','الحدود','التمييز'].forEach((label,i)=>{
-  const defaults=['#0a0d12','#4caf50','#141820','#f0f0f0','#2e7d32','#9e9e9e','#1e2430','#ffb300']
-  input(label,d.theme[i]||defaults[i],v=>change(()=>d.theme[i]=v,false),'color')
- })
- styleInputs(d.theme,[styleFields[2]],(k,v)=>change(()=>d.theme[k]=v,false))
- title('شكل البطاقات')
- styleInputs(d.theme.cards||{},styleFields.slice(11,14),(k,v)=>change(()=>(d.theme.cards??={})[k]=v,false))
- btn('حفظ القالب على هذا الجهاز',()=>{
-  const name=prompt('اسم القالب');if(name){localStorage.setItem('mz.theme.'+name,JSON.stringify(d.theme));show(mode)}
- })
- for(const k of Object.keys(localStorage).filter(k=>k.startsWith('mz.theme.')))btn(k.slice(9),()=>change(()=>d.theme=JSON.parse(localStorage[k])))
-}
-function pagesPanel(){
- input('محاكاة الزيارة',member?'members':'guests',value=>{member=value==='members';draw()},{guests:'زائر',members:'مستخدم مسجل'})
- input('لغة المعاينة',language,value=>{language=value;draw()},{ar:'العربية',en:'English'})
- title('الصفحة الحالية')
- input('عنوان المتصفح',d.pages[page]?.title??MZTemplates[page]?.title,v=>change(()=>(d.pages[page]??={}).title=v,false))
- input('وصف الصفحة',d.pages[page]?.desc,v=>change(()=>(d.pages[page]??={}).desc=v,false),'area')
- if(page.startsWith('custom-')){
-  input('إظهار بطاقة على الرئيسية',d.pages[page].menu,v=>change(()=>d.pages[page].menu=v),'checkbox')
-  input('تعطيل الصفحة',d.pages[page].hide,v=>change(()=>d.pages[page].hide=v),'checkbox')
-  note('index.html?studioPage='+page)
- }
- const create=copy=>{
-  const name=prompt('اسم الصفحة');if(!name?.trim())return
-  const k='custom-'+uid()
-  change(()=>{
-   d.pages[k]={title:name,menu:true}
-   if(copy)for(const [id,b] of Object.entries(d.blocks))if(b.page===page&&!b.shared){
-    const next='block.'+uid();d.blocks[next]={...b,page:k};d.elements[next]=clone(d.elements[id]||{})
-   }
-  });go(k);show('add')
- }
- const r=row();btn('＋ صفحة جديدة',()=>create(false),r);btn('نسخ العناصر المضافة',()=>create(true),r)
- for(const [k,n] of Object.entries(pageNames()))btn(n,()=>go(k),fields,'layer')
-}
-function mediaPanel(){
- const l=active()
- const use=src=>{
-  if(!l||l.config.lock){toast('حدّد صورة أو بانر أولاً');return}
-  if(page==='devices'&&parentLocked(selected))return toast('الصنف مقفل')
-  if(page==='devices'&&deviceEntry())updateDevices(()=>deviceEntry().entry.src=src)
-  else if(['slider','gallery'].includes(d.blocks[selected]?.kind))change(()=>{const b=d.blocks[selected];b.images=((b.images||'')+'\n'+src).trim()})
-  else if(d.blocks[selected])change(()=>d.blocks[selected].src=src)
-  else if(l.type==='صورة')setProp('src',src)
-  else if(l.pid)patchProduct(l.pid,{logo:src})
-  else return toast('اختر صورة من الصفحة أولاً')
-  show('edit')
- }
- note('اختيار الصورة يستبدل صورة العنصر المحدد. تُضغط الصور المرفوعة محليًا.')
- upload(src=>{if(l)use(src);else show('media')})
- title('ملفات على هذا الجهاز')
- const folder=input('المجلد','',()=>refreshFiles(),{'':'جميع الصور',...Object.fromEntries(StudioMedia.folders.map(v=>[v,v]))})
- const files=node('div','','tiles')
- async function refreshFiles(){
-  const items=await StudioMedia.list()
-  files.replaceChildren()
-  for(const item of items.filter(x=>!folder.value||x.folder===folder.value)){
-   const card=node('div','','box',files)
-   const b=btn('',()=>use(item.src),card)
-   node('img',null,'',b).src=item.src;note(item.name,card)
-   btn('حذف',async()=>{
-    if([d,S.published,...S.jobs].some(x=>JSON.stringify(x).includes(item.src)))return toast('الصورة مستخدمة حاليًا')
-    if(confirm('حذف الصورة من مكتبة الجهاز؟')){await StudioMedia.remove(item.id);await refreshFiles()}
-   },card,'danger')
+
+// ====================================================================================== المنتجات
+const find={q:'',cat:''}
+VIEWS.products={title:'المنتجات',sub:'أضف منتجًا، أو غيّر سعره وصورته، أو علّمه «انتهت الكمية»',draw(body){
+ const list=h('div',{class:'list'}),chips=h('div',{class:'chips'}),gone=h('div',{})
+ const search=h('div',{class:'search'},icon('search'),input(find.q,v=>{find.q=v;fill()},{type:'search',placeholder:'ابحث عن منتج',enterKeyHint:'search'}))
+ body.append(h('div',{class:'row'},btn('إضافة منتج','plus',()=>edit(()=>newProduct(find.cat)),'primary')),search,chips,list,gone)
+ function fill(){
+  if(find.cat&&find.cat!=='devices'&&!cats().includes(find.cat))find.cat=''
+  const chip=(v,label)=>h('button',{type:'button',class:'chip','aria-pressed':String(find.cat===v),onclick:()=>{if(v==='devices')return edit(()=>devicesEditor());find.cat=v;fill()}},label)
+  chips.replaceChildren(chip('','الكل'),...cats().map(c=>chip(c,catName(c))),chip('devices',cardName('devices')))
+  list.replaceChildren()
+  const q=plain(find.q)
+  for(const c of cats()){
+   if(find.cat&&find.cat!==c)continue
+   const all=S.products.filter(p=>p.category===c),shown=q?all.filter(p=>plain(p.name).includes(q)):all
+   if(!shown.length&&(q||!C.isSec(c)))continue
+   list.append(h('div',{class:'list-title'},h('span',{},catName(c)+' ',h('small',{},'('+all.length+')')),all.length>1&&!q?btn('ترتيب','sort',()=>edit(()=>orderProducts(c)),'small ghost'):null))
+   for(const p of shown)list.append(productRow(p))
+   if(!shown.length)list.append(note('لا توجد منتجات في هذا القسم بعد.'))
   }
+  if(!list.children.length)list.append(empty('لا يوجد منتج بهذا الاسم.','search'))
+  const old=S.trash||[]
+  gone.replaceChildren(old.length?fold('المنتجات المحذوفة ('+old.length+')',false,h('div',{class:'list'},old.map(t=>h('div',{class:'item dim'},h('div',{class:'item-main'},h('img',{src:C.safe((t.data||{}).logo,true)?t.data.logo:'photo/logo.png',alt:'',loading:'lazy'}),h('span',{class:'item-text'},h('b',{},t.name||'منتج'),h('small',{},'حُذف '+when(t.at)))),btn('إرجاع','undo',()=>commit([{do:'product.back',id:t.id}],'عاد «'+t.name+'» إلى الموقع'),'small'))))):'')
  }
- refreshFiles().catch(report)
- title('صور الموقع')
- const tiles=node('div','','tiles')
- const images=new Set([...Object.values(d.elements),...Object.values(d.blocks)].map(e=>e.src).concat(Object.values(secs()).map(x=>x.image)).concat(products().map(p=>p.logo),['photo/logo.ico','photo/mizo-player-logo.webp','photo/mizo-cube.webp','photo/iptv-badge.webp','photo/smart-badge.webp','photo/devices-badge.webp','photo/vip-badge.webp']))
- for(const src of images)if(C.safe(src,true)){
-  const b=btn('',()=>use(src),tiles);node('img',null,'',b).src=src;b.title=src.startsWith('data:')?'صورة مرفوعة':src
- }
+ fill();return fill
+}}
+const plain=s=>C.norm(s).toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[إأآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي')
+function productRow(p){
+ const st=C.stateOf(p)
+ const quick=select(STATES.map(o=>[o.value,o.value==='hide'?'مخفي':o.label]),st,async v=>{quick.disabled=true;const r=await commit([{do:'product',id:p.id,set:{state:v}}],'«'+p.name+'»: '+stateName(v));if(!r&&refresh)refresh()},{class:'state '+(st||'ok'),'aria-label':'حالة '+p.name})
+ return h('div',{class:'item'+(st?' dim':''),data:{product:p.id}},h('button',{type:'button',class:'item-main',onclick:()=>edit(()=>productEditor(p.id))},
+  h('img',{src:C.safe(p.logo,true)?p.logo:'photo/logo.png',alt:'',loading:'lazy'}),
+  h('span',{class:'item-text'},h('b',{},p.name),h('small',{},priceLine(p)),hasOffer(p)||pricesHidden(p.id)?h('span',{},hasOffer(p)?h('span',{class:'tagx amber'},'عليه عرض'):null,pricesHidden(p.id)?h('span',{class:'tagx red'},'أسعاره مخفية'):null):null)),quick)
 }
-// روابط التطبيقات (من المحرر القديم): آيفون تطلع للزبون في صفحة السيرفر، والباقي محفوظ بس
-// (أندرويد وويندوز الزبون يشوف ديما مشغل الميزو، وبطاقة Downloader اتشالت من صفحة الزبون)
-function appList(apps,os){
- const v=apps&&apps[os]
- if(!v)return []
- if(typeof v==='string')return [{name:'تحميل التطبيق',link:v}]
- return Array.isArray(v)?v.map(x=>({name:String(x.name||''),link:String(x.link||'')})):[]
-}
-function appsData(p){
- const a=p.apps||{}
- const smart=a.smart&&typeof a.smart==='object'?{link:String(a.smart.link||''),codes:(a.smart.codes||[]).map(x=>({name:String(x.name||''),code:String(x.code||'')}))}:{link:'',codes:a.downloader?[{name:'تحميل مباشر',code:String(a.downloader)}]:[]}
- return {android:appList(a,'android'),ios:appList(a,'ios'),windows:appList(a,'windows'),smart}
-}
-function appsFields(id,p){
- const edit=fn=>{const a=appsData(products().find(x=>x.id===id));fn(a);patchProduct(id,{apps:a},true)}
- const rows=(box,os,label)=>{
-  title(label,box)
-  appsData(p)[os].forEach((x,i)=>{
-   const r=node('div','','box',box)
-   input('اسم الزر',x.name,v=>edit(a=>a[os][i].name=v.trim().slice(0,80)),'text',r)
-   input('الرابط (يبدا بـ https://)',x.link,v=>edit(a=>a[os][i].link=v.trim()),'text',r)
-   btn('شيل',()=>edit(a=>a[os].splice(i,1)),r,'danger')
-  })
-  btn('＋ إضافة رابط',()=>edit(a=>a[os].push({name:'تحميل التطبيق',link:''})),box)
- }
- title('روابط التطبيقات')
- note('الآيفون يطلع للزبون في صفحة السيرفر. أندرويد وويندوز الزبون يشوف ديما مشغل الميزو.')
- rows(fields,'ios','تطبيقات iPhone (تطلع للزبون)')
- const more=node('details','','box');node('summary','روابط محفوظة ما تطلعش للزبون (أندرويد، ويندوز، Downloader)','',more)
- rows(more,'android','Android')
- rows(more,'windows','Windows')
- title('Downloader',more)
- input('رابط Downloader',appsData(p).smart.link,v=>edit(a=>a.smart.link=v.trim()),'text',more)
- appsData(p).smart.codes.forEach((x,i)=>{
-  const r=node('div','','box',more)
-  input('اسم التطبيق',x.name,v=>edit(a=>a.smart.codes[i].name=v.trim().slice(0,80)),'text',r)
-  input('الكود',x.code,v=>edit(a=>a.smart.codes[i].code=v.trim().slice(0,40)),'text',r)
-  btn('شيل',()=>edit(a=>a.smart.codes.splice(i,1)),r,'danger')
- })
- btn('＋ إضافة كود',()=>edit(a=>a.smart.codes.push({name:'',code:''})),more)
-}
-// حذف منتج منشور: يتحذف من الموقع بعد «نشر للزبائن»، ونسخته الكاملة تتحفظ في «المنتجات المحذوفة» للاسترجاع
-function removeProduct(id){
- const p=products().find(x=>x.id===id)
- if(!p)return
- if(!confirm('تحذف «'+p.name+'» من الموقع؟\nيتحذف بعد «نشر للزبائن»، وتقدر ترجّعه بعدها من أداة «المنتجات» ← المنتجات المحذوفة.'))return
- if(d.products[id]?.created&&!S.catalog.some(x=>x.id===id))change(()=>{delete d.products[id]})
- else if(S.trash.some(t=>t.id===id)&&!S.catalog.some(x=>x.id===id))change(()=>{delete d.products[id].restore})
- else change(()=>{d.products[id]={removed:true}})
- selected=''
- if(page!==listOf(p.category))go(listOf(p.category))
- toast('«'+p.name+'» بيتحذف بعد النشر. تراجع ↶ لو غلطت.')
-}
-// ترتيب المنتجات في القسم: نفس sortOrder اللي يرتب بيه الموقع والمناديب
-function moveProduct(id,step){
- const p=products().find(x=>x.id===id)
- if(!p)return
- const list=products().filter(x=>x.category===p.category)
- const i=list.findIndex(x=>x.id===id),j=i+step
- if(j<0||j>=list.length)return
- list.splice(j,0,...list.splice(i,1))
- change(()=>list.forEach((x,k)=>{
-  const so=(k+1)*10
-  if(x.sortOrder!==so)(d.products[x.id]??={}).sortOrder=so
- }))
- select('product.'+id)
-}
-function planPanel(id,i){
- const p=products().find(p=>p.id===id),plan=p&&(p.plans||[])[i]
- if(!plan)return
- title('اشتراك في '+p.name)
- planRow(id,plan,i,fields)
- btn('＋ إضافة اشتراك آخر',()=>planDialog(id),fields,'primary full')
- btn('كل اشتراكات المنتج وبياناته',()=>select('product.'+id+'.plans-container'),fields,'full')
-}
-function patchProduct(id,patch,refresh=false){
- change(()=>Object.assign(d.products[id]??={},patch),refresh)
-}
-function productFields(id){
- const p=products().find(p=>p.id===id)
- if(!p)return
- // الاشتراكات أولًا (هي اللي يدوّر عليها المالك)، وبعدها اسم المنتج وشعاره ووصفه (طلب المالك 2026-12-23)
- title('اشتراكات '+p.name)
- note('كل اشتراك = مدة وسعر. الإضافة والتعديل من هنا أو من زر «＋ إضافة اشتراك» تحت الأسعار في الصفحة.')
- btn('＋ إضافة اشتراك',()=>planDialog(id),fields,'primary full')
- if(S.catalog.some(x=>x.id===id))btn('🏷 دير تخفيض على المنتج',()=>offerDialog({target:'p:'+id}),fields,'full')
- ;(p.plans||[]).forEach((plan,i)=>planRow(id,plan,i,fields))
- input('نسخ الاشتراكات من منتج آخر','',v=>{if(v&&confirm('تستبدل اشتراكات «'+p.name+'» كلها باشتراكات المنتج الثاني؟'))patchProduct(id,{plans:clone(products().find(p=>p.id===v).plans).map(basePlan)},true)},{'':'اختر المنتج',...Object.fromEntries(products().filter(p=>p.id!==id).map(p=>[p.id,p.name]))})
- title('بيانات المنتج')
- const live=S.catalog.find(x=>x.id===id),draft=d.products[id]||{}
- const real=live&&draft.realName!==undefined
- input('الاسم',p.name,v=>{
-  v=v.trim();if(!v)throw Error('الاسم ما يكونش فاضي')
-  patchProduct(id,real?{name:v,realName:v}:{name:v},true)
- })
- // الاسم الحقيقي يمس المبيعات والتقارير ونقاط المناديب، فيتبدل بس لما المالك يختار هذا صراحة (نفس تحذير المحرر القديم)
- if(live){
-  input('غيّر الاسم كمان في المبيعات والتقارير',real,v=>change(()=>{
-   const x=d.products[id]??={}
-   if(v)x.realName=(x.name||live.name).trim();else delete x.realName
-  }),'checkbox')
-  note(real?'الاسم الحقيقي في المبيعات يولّي «'+draft.realName+'» بعد النشر، وينقل معاه وحده: رصيد المخزن وترتيبه، وربط أكواد الشركات، والطلبات المفتوحة. المبيعات القديمة تبقى في التقارير بالاسم القديم «'+live.name+'»، ولو تنلغى ترجع نقاطها للاسم الجديد.':'الاسم في المبيعات والتقارير: «'+live.name+'». بدون الاختيار هذا التغيير للزبون بس.')
-  if(p.category==='vip'&&real&&!/vip\s*[12]\b/i.test(draft.realName))note('⚠️ نقاط المناديب لباقات VIP تتعرف على «VIP 1» و«VIP 2» في الاسم. اسم من غيرهم يخلّي النقاط تنكتب يدوي.')
- }
- input('الشعار',p.logo?.startsWith('data:')?'':p.logo,v=>patchProduct(id,{logo:v}))
- upload(logo=>patchProduct(id,{logo}))
- input('الوصف',(p.description||'').replace(/<br\s*\/?>/gi,'\n'),v=>patchProduct(id,{description:v}),'area')
- if(p.category==='iptv'||p.apps)appsFields(id,p)
- if(live)btn('🗑 حذف المنتج من الموقع',()=>removeProduct(id),fields,'danger full')
- // منتج جديد ما تنشرش بعد: يتشال من المسودة طول (ما عندهش نسخة في السلة)
- if(d.products[id]?.created&&!S.catalog.some(x=>x.id===id))btn('حذف هذا المنتج الجديد (ما تنشرش بعد)',()=>{
-  if(!confirm('تحذف «'+p.name+'» من المسودة؟'))return
-  const cat=p.category
-  change(()=>{delete d.products[id]})
-  go(listOf(cat))
- },fields,'danger full')
-}
-// المدد الجاهزة: بنفس الكتابة اللي يفهمها حساب نقاط المناديب وسعر الطلب («شهر واحد» مش «شهر»، firebase-config _durationKey)
-// المدد بالأشهر دائماً (طلب المالك 2026-12-24: بلا كلمة «سنة»)
-const DURATIONS=[['شهر واحد',1],['شهران',2],['3 أشهر',3],['6 أشهر',6],['12 شهر',12],['مدى الحياة',9999]]
-function months(text){
- const t=String(text||'').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim()
- if(/مدى|life/i.test(t))return 9999
- const n=t.match(/^(\d+)/)
- if(n)return /سن[ةه]|عام|year/i.test(t)&&!/شهر|أشهر|اشهر|month/i.test(t)?Number(n[1])*12:Number(n[1])
- if(/^شهر[يا]ن/.test(t))return 2
- if(/^(شهر|month)/i.test(t))return 1
- if(/^(سن[ةه]|عام|year)/i.test(t))return 12
- return NaN
-}
-function planText(plan){return plan.duration+' · '+plan.price+(plan.originalPrice?' (بدل '+plan.originalPrice+')':'')+(plan.bonusMonths?' · 🎁 + '+monthsText(+plan.bonusMonths)+' مجانًا':'')}
-function planRow(id,plan,i,parent){
- const box=node('div','','box',parent)
- node('b',planText(plan),'',box)
- if(plan.badge)note('الشارة: '+plan.badge,box)
- if(plan.offerId)note('🏷 عليه عرض شغال لين '+when(plan.offerEnd),box)
- const r=row(box)
- btn('✎ تعديل',()=>planDialog(id,i),r)
- btn('↑',()=>movePlan(id,i,-1),r)
- btn('↓',()=>movePlan(id,i,1),r)
- btn('شيل',()=>removePlan(id,i),r,'danger')
-}
-function updatePlans(id,fn){
- const plans=clone(products().find(p=>p.id===id).plans||[]);fn(plans);patchProduct(id,{plans},true)
-}
-function movePlan(id,i,step){
- const n=(products().find(p=>p.id===id).plans||[]).length,j=i+step
- if(j<0||j>=n)return
- updatePlans(id,a=>a.splice(j,0,...a.splice(i,1)))
- const to='product.'+id+'.plan'+j
- if(selected.startsWith('product.'+id+'.plan'))select(to)
-}
-function removePlan(id,i){
- const p=products().find(p=>p.id===id),plan=(p.plans||[])[i]
- if(!plan)return
- if(p.plans.length<2)return toast('لازم يبقى اشتراك واحد على الأقل. زيد الجديد قبل ما تشيل هذا.')
- if(!confirm('تشيل اشتراك «'+plan.duration+'» من '+p.name+'؟'))return
- if(selected.startsWith('product.'+id+'.plan'))selected=''
- updatePlans(id,a=>a.splice(i,1))
- toast('انشال الاشتراك. ترجّعه بزر التراجع ↶ لو غلطت.')
-}
-// نافذة واحدة للإضافة والتعديل: المدة من قائمة (أو مدة أخرى)، السعر رقم بس، والعرض والشارة اختياريين
-function planDialog(id,i){
- const p=products().find(p=>p.id===id)
- if(!p)return
- const plans=p.plans||[],old=i==null?null:plans[i]
- if(i!=null&&!old)return
- modal((old?'تعديل اشتراك · ':'إضافة اشتراك · ')+p.name)
- const known=DURATIONS.map(x=>x[0])
- const used=new Set(plans.map(x=>x.duration.trim()))
- const first=old?(known.includes(old.duration)?old.duration:'other'):(known.find(k=>!used.has(k))||'other')
- const pick=input('المدة',first,()=>{other.parentElement.hidden=pick.value!=='other'},{...Object.fromEntries(known.map(k=>[k,k+(used.has(k)&&(!old||old.duration!==k)?' (موجودة)':'')])),other:'مدة أخرى…'},dialog)
- const other=input('اكتب المدة',old&&!known.includes(old.duration)?old.duration:'',()=>{},'text',dialog)
- other.parentElement.hidden=pick.value!=='other'
- const price=input('السعر بالدينار',old?String(number(old.originalPrice||old.price)):'',()=>{},'text',dialog)
- price.inputMode='decimal';price.placeholder='مثلاً 120'
- const sale=input('سعر العرض (اختياري، لازم أقل من السعر)',old&&old.originalPrice?String(number(old.price)):'',()=>{},'text',dialog)
- sale.inputMode='decimal'
- const badge=input('شارة فوق البطاقة (اختياري، مثل «الأكثر طلبًا»)',old?.badge||'',()=>{},'text',dialog)
- badge.maxLength=50
- if(old?.offerId)note('🏷 الاشتراك هذا عليه عرض شغال لين '+when(old.offerEnd)+'. لو بدّلت السعر هنا، العرض يتشال منه وسعرك أنت يمشي.',dialog)
- note('الزبائن يشوفوه في الموقع والبرامج طول بعد «نشر للزبائن»، بدون تحديث للبرنامج.',dialog)
- btn(old?'حفظ التعديل':'إضافة الاشتراك',()=>{
-  const duration=(pick.value==='other'?other.value:pick.value).trim()
-  if(!duration)throw Error('اختار المدة أو اكتبها')
-  if(/[<>"'\\]/.test(duration)||duration.length>60)throw Error('المدة فيها رموز ممنوعة أو طويلة برشا')
-  if(plans.some((x,j)=>j!==i&&x.duration.trim()===duration))throw Error('المدة «'+duration+'» موجودة في هذا المنتج. عدّلها بدل ما تزيدها مرة ثانية.')
-  const base=number(price.value)
-  if(!(base>0)||!validPrice(base))throw Error('اكتب سعر صحيح بالأرقام، مثلاً 120')
-  const offer=sale.value.trim()?number(sale.value):null
-  if(offer!=null&&!(offer>0&&validPrice(offer)&&offer<base))throw Error('سعر العرض لازم يكون رقم أقل من السعر')
-  const plan={...(old||{}),duration,price:normalize(offer??base)}
-  delete plan.originalPrice;delete plan.badge
-  if(offer!=null)plan.originalPrice=normalize(base)
-  if(badge.value.trim())plan.badge=badge.value.trim().slice(0,50)
-  // عرض أشهر إضافية يبقى ما دامت نفس المدة؛ عرض الخصم يتشال لو تبدّل السعر أو المدة
-  if(old?.offerId&&(old.bonusMonths?normDur(duration)!==normDur(old.duration):(plan.price!==old.price||plan.originalPrice!==old.originalPrice||duration!==old.duration))){delete plan.offerId;delete plan.offerEnd;delete plan.bonusMonths}
-  dialog.close()
-  updatePlans(id,a=>{
-   if(old)return void(a[i]=plan)
-   // الجديد يدخل في مكانه حسب طول المدة (شهر قبل 3 أشهر…)، والباقي يبقى بترتيبه
-   const m=months(duration);let at=Number.isFinite(m)?a.findIndex(x=>months(x.duration)>m):-1
-   if(at<0)at=a.length
-   a.splice(at,0,plan)
-  })
-  toast((old?'تعدّل الاشتراك':'تزاد اشتراك «'+duration+'»')+'. ما يوصلش للزبائن إلا بعد «نشر للزبائن».')
- },dialog,'primary')
- btn('إلغاء',()=>dialog.close(),dialog)
-}
-// منتج جديد (سيرفر / تطبيق / باقة): الاسم وأول اشتراك من البداية، فما يطلعش منتج بسعر صفر
-function productDialog(category){
- modal('إضافة منتج جديد')
- const kinds={iptv:'سيرفر IPTV',smartApps:'تطبيق شاشات سمارت',vip:'باقة VIP',...Object.fromEntries(Object.entries(secs()).map(([k,x])=>[k,'قسم: '+x.name]))}
- const cat=input('القسم',kinds[category]?category:'vip',()=>{},kinds,dialog)
- const name=input('الاسم (مثل: باقة VIP 3)','',()=>{},'text',dialog)
- name.maxLength=80
- const known=DURATIONS.map(x=>x[0])
- const pick=input('أول اشتراك: المدة','شهر واحد',()=>{other.parentElement.hidden=pick.value!=='other'},{...Object.fromEntries(known.map(k=>[k,k])),other:'مدة أخرى…'},dialog)
- const other=input('اكتب المدة','',()=>{},'text',dialog)
- other.parentElement.hidden=true
- const price=input('سعره بالدينار','',()=>{},'text',dialog)
- price.inputMode='decimal';price.placeholder='مثلاً 120'
- let logo='photo/logo.ico'
- const pic=node('img','','',dialog);pic.src=logo;pic.alt='';pic.style.cssText='width:56px;height:56px;object-fit:contain;border-radius:10px;background:#0b1118;display:block;margin:6px 0'
- btn('اختار شعار (اختياري)',()=>pickImage(src=>{logo=src;pic.src=src}),dialog)
- note('بعد الإضافة تقدر تزيد باقي الاشتراكات من صفحته. الاسم يطلع في المبيعات والتقارير، فاختاره صح من الأول.',dialog)
- btn('إضافة المنتج',()=>{
-  const n=name.value.trim(),type=cat.value
-  if(!n)throw Error('اكتب اسم المنتج')
-  if(/[<>"'\\]/.test(n))throw Error('الاسم فيه رموز ممنوعة')
-  if(products().some(p=>String(p.name||'').trim().toLowerCase()===n.toLowerCase()))throw Error('فيه منتج بنفس الاسم. اختار اسم ثاني.')
-  const duration=(pick.value==='other'?other.value:pick.value).trim()
-  if(!duration||/[<>"'\\]/.test(duration))throw Error('اختار مدة أول اشتراك')
-  const base=number(price.value)
-  if(!(base>0)||!validPrice(base))throw Error('اكتب سعر صحيح بالأرقام، مثلاً 120')
-  const id='studio_'+uid()
-  change(()=>d.products[id]={name:n,category:type,created:true,logo,plans:[{duration,price:normalize(base)}]})
-  dialog.close();go(C.detailsOf(type),id);select('product.'+id+'.plans-container')
-  toast('تزاد «'+n+'». زيد باقي الاشتراكات، وبعدين «نشر للزبائن».')
- },dialog,'primary');btn('إلغاء',()=>dialog.close(),dialog)
-}
-// نفس قاعدة المحرر القديم (ui.js normalizePrice): 1,250 = ألف ومية وخمسين (فاصل آلاف)، 12,5 = اتناش ونص.
-// قبل كانت كل فاصلة تتحول لنقطة فـ 1,250 تولي 1.25 د.ل (مراجعة GPT 2026-12-22). أي شكل ملتبس يترفض.
-function number(v){
- const t=String(v).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\s*(د\s*\.?\s*ل\s*\.?|دينار(\s*ليبي)?|LYD)\s*$/i,'').trim().replace(/٫/g,'.').replace(/[٬،]/g,',')
- if(/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(t))return Number(t.replace(/,/g,''))
- if(/^\d+,\d{1,2}$/.test(t))return Number(t.replace(',','.'))
- if(/^\d+(\.\d{1,2})?$/.test(t))return Number(t)
- return NaN
-}
-function normalize(v){const n=typeof v==='number'?v:number(v);return Number.isFinite(n)?Number(n.toFixed(2))+' د.ل':v}
-// Device groups are page content, separate from subscription plans and accounting.
-function deviceEntry(key=selected){
- const groups=C.deviceGroups(d)
- for(const group of groups){
-  if(group.id===key)return {entry:group,list:groups,groups}
-  const entry=group.items.find(x=>x.id===key)
-  if(entry)return {entry,group,list:group.items,groups}
- }
-}
-function lockedGroup(group){return !!group&&!!d.elements[group.id]?.lock}
-function lockedChild(group){return group.items.some(x=>d.elements[x.id]?.lock)}
-function parentLocked(key){return lockedGroup(deviceEntry(key)?.group)}
-function updateDevices(fn,refresh=true){
- const groups=C.deviceGroups(d)
- change(()=>{
-  ;(d.pages.devices??={}).catalog=groups
-  fn(groups)
- },refresh)
-}
-const typeChoices=Object.fromEntries(Object.entries(C.catalogTypes).map(([k,t])=>[k,t.label]))
-function createDevice(parent){
- const groups=C.deviceGroups(d)
- const editable=groups.filter(g=>!lockedGroup(g))
- if(parent&&!editable.length)return toast('أزل قفل الصنف أولًا')
- if(parent&&!editable.some(g=>g.id===parent))return toast('هذا الصنف مقفل')
- const isItem=!!parent
- const typeFor=id=>C.catalogType(groups.find(g=>g.id===id))
- modal(isItem?'إضافة '+typeFor(parent).noun:'إضافة صنف')
- const selector=isItem?input('الصنف',parent,updateType,Object.fromEntries(editable.map(g=>[g.id,g.name])) ,dialog):null
- const kind=isItem?null:input('نوع الصنف',d.pages.devices?.defaultKind||'device',()=>{},typeChoices,dialog)
- const name=input(isItem?'اسم ال'+typeFor(parent).noun:'اسم الصنف','',()=>{},'text',dialog)
- const period=isItem?input('مدة الاشتراك','',()=>{},'text',dialog):null
- const price=isItem?input('السعر بالدينار','',()=>{},'text',dialog):null
- function updateType(id){
-  const t=typeFor(id)
-  dialog.querySelector('h3').textContent='إضافة '+t.noun
-  name.parentElement.firstChild.nodeValue='اسم ال'+t.noun
-  period.parentElement.hidden=t!==C.catalogTypes.subscription
- }
- if(isItem)updateType(parent)
- const submit=()=>{
-  if(!name.value.trim())throw Error('اكتب الاسم أولًا')
-  const amount=price?.value.trim()
-  if(amount&&!validPrice(amount))throw Error('أدخل سعرًا موجبًا بأرقام فقط')
-  const id='devices.'+(isItem?'item.':'group.')+uid()
-  dialog.close()
-  updateDevices(all=>{
-   const value={id,name:name.value.trim()}
-   if(isItem)all.find(g=>g.id===selector.value).items.push({...value,period:period.value.trim(),status:'ready',price:amount?String(number(amount)):''})
-   else all.push({...value,kind:kind.value,items:[]})
-  },false)
-  select(id,true);fields.scrollTop=0
- }
- btn('إضافة إلى المسودة',submit,dialog,'primary')
- btn('إلغاء',()=>dialog.close(),dialog)
- name.focus()
-}
-function deviceToolbar(){
- const groups=C.deviceGroups(d)
- const bar=row();btn('＋ إضافة صنف',()=>createDevice(),bar,'primary')
- const editable=groups.find(g=>!lockedGroup(g))
- if(editable)btn('＋ إضافة عنصر',()=>createDevice(editable.id),bar)
- btn('تغيير اسم القسم ونوعه',()=>{
-  modal('إعدادات القسم')
-  const name=input('اسم القسم',d.elements['devices.part0']?.text||'الأجهزة الإلكترونية',()=>{},'text',dialog)
-  const kind=input('النوع الافتراضي للأصناف الجديدة',d.pages.devices?.defaultKind||'device',()=>{},typeChoices,dialog)
-  const all=input('تطبيق النوع على الأصناف الحالية أيضًا',false,()=>{},'checkbox',dialog)
-  note('يمكنك الجمع بين أصناف مختلفة. تغيير النوع يحافظ على الأسماء والأسعار والصور.',dialog)
-  btn('تطبيق',()=>{
-   if(!name.value.trim())throw Error('أدخل اسم القسم')
-   if(all.checked&&groups.some(g=>lockedGroup(g)||lockedChild(g)))throw Error('أزل قفل الأصناف أولًا')
-   dialog.close()
-   updateDevices(list=>{
-    d.pages.devices.defaultKind=kind.value
-    d.pages.devices.title=name.value.trim()
-    for(const key of ['devices.part0','index.card.devices.title'])(d.elements[key]??={}).text=name.value.trim()
-    if(all.checked)for(const group of list)group.kind=kind.value
+/** ترتيب عام: نموذج فيه صفوف بأسهم. */
+function orderEditor({title,sub,items,save,overlay,page,back}){
+ return {title,sub,value:items.map(x=>x.id),page,reload:back,done:'حُفظ الترتيب الجديد',
+  draw(body,v){
+   body.append(note('استعمل الأسهم لتغيير المكان، ثم اضغط «حفظ في الموقع».'))
+   const list=h('div',{class:'list'});body.append(list)
+   v.forEach((id,i)=>{
+    const x=items.find(y=>y.id===id)
+    const move=to=>{v.splice(i,1);v.splice(to,0,id);touch(true);const b=$('body').querySelectorAll('.item')[to];if(b){const t=b.querySelector(to<i?'.up':'.down');if(t&&!t.disabled)t.focus();b.scrollIntoView({block:'nearest'})}}
+    const up=iconBtn('up','إلى الأعلى',()=>move(i-1),'small up'),down=iconBtn('down','إلى الأسفل',()=>move(i+1),'small down')
+    up.disabled=!i;down.disabled=i===v.length-1
+    list.append(h('div',{class:'item'},h('img',{src:x.image,alt:''}),h('span',{class:'item-text'},h('b',{},x.name)),h('div',{class:'move'},up,down)))
    })
-  },dialog,'primary')
-  btn('إلغاء',()=>dialog.close(),dialog)
- },fields,'full')
+  },ops:v=>[save(v)],overlay}
 }
-function devicePanel(){
- deviceToolbar()
- note('اضغط على نوع الصنف لتغييره. يمكن أن تحتوي الصفحة على أجهزة ومنتجات واشتراكات معًا.')
- for(const g of C.deviceGroups(d)){
-  const box=node('div','','box')
-  btn(g.name+' · '+g.items.length,()=>select(g.id,true),box,'layer')
-  for(const x of g.items)btn((d.elements[x.id]?.hide?'◌ ':'')+x.name,()=>select(x.id,true),box,'layer')
-  btn('إضافة '+C.catalogType(g).noun+' لهذا الصنف',()=>createDevice(g.id),box).disabled=lockedGroup(g)
- }
-}
-function deviceFields(record){
- const {entry:x,group,groups}=record
- const type=C.catalogType(group||x)
- const set=(key,value,refresh=false)=>updateDevices(()=>x[key]=value,refresh)
- if(group)input('الصنف',group.id,v=>updateDevices(()=>{
-  const destination=groups.find(g=>g.id===v)
-  if(!destination||lockedGroup(destination)||destination===group)return
-  group.items.splice(group.items.indexOf(x),1)
-  destination.items.push(x)
- }),Object.fromEntries(groups.filter(g=>!lockedGroup(g)).map(g=>[g.id,g.name])))
- else {
-  input('نوع الصنف',x.kind||'device',kind=>set('kind',kind,true),typeChoices).disabled=lockedChild(x)
-  if(lockedChild(x))note('أزل قفل العناصر لتغيير نوع الصنف.')
-  btn('＋ إضافة '+type.noun,()=>createDevice(x.id),fields,'primary full')
- }
- input(group?'اسم ال'+type.noun:'اسم الصنف',x.name,v=>set('name',v))
- if(group?.kind==='subscription')input('مدة الاشتراك',x.period,v=>set('period',v.trim())).placeholder='مثلاً شهر أو سنة'
- input(group?'المواصفات والوصف':'وصف الصنف',x.description,v=>set('description',v),'area')
- if(group){
-  input('التوفر',x.status,v=>set('status',v),{ready:'متوفر',soon:'قريبًا',out:group.kind==='subscription'?'غير متاح':'نفدت الكمية'})
-  input('السعر بالدينار',x.price,v=>set('price',validPrice(v)?String(number(v)):v.trim()))
-  input('سعر العرض بالدينار',x.sale,v=>set('sale',validPrice(v)?String(number(v)):v.trim()))
-  note('اترك السعر فارغًا لإخفائه. يظهر زر الطلب للعنصر المتوفر عند إدخال وجهة.')
- }else input('رسالة الصنف الفارغ',x.empty||type.empty,v=>set('empty',v))
- title('الصورة')
- input('رابط الصورة',x.src?.startsWith('data:')?'':x.src,v=>set('src',v.trim()))
- upload(src=>set('src',src,true))
- const r=row();btn('مكتبة الصور',()=>show('media'),r);btn('إزالة الصورة',()=>set('src','',true),r)
- title(group?'طلب ال'+type.noun:'رابط الصنف الاختياري')
- input('نص الزر',x.label??(group?(group.kind==='subscription'?'اشترك الآن':'اطلب الآن'):''),v=>set('label',v))
- linkField(x.href,v=>set('href',v.trim()))
-}
-function reorderDevice(key,to){
- const rec=deviceEntry(key)
- if(!rec||d.elements[key]?.lock||lockedGroup(rec.group))return
- const {entry,list}=rec,i=list.indexOf(entry)
- const j=typeof to==='number'?i+to:list.findIndex(x=>x.id===to)
- if(j<0||j>=list.length||i===j)return
- updateDevices(()=>list.splice(j,0,...list.splice(i,1)))
-}
-function copyDevice(record){
- const value=clone(record.entry)
- updateDevices(()=>{
-  for(const x of [value,...(value.items||[])]){
-   const old=x.id;x.id='devices.'+(x.items?'group.':'item.')+uid()
-   if(d.elements[old])d.elements[x.id]=clone(d.elements[old])
-  }
-  value.name+=' (نسخة)'
-  record.list.splice(record.list.indexOf(record.entry)+1,0,value)
+const orderProducts=c=>orderEditor({title:'ترتيب المنتجات',sub:catName(c),page:[LIST_OF[c]||c],back:()=>orderProducts(c),
+ items:S.products.filter(p=>p.category===c).map(p=>({id:p.id,name:p.name,image:C.safe(p.logo,true)?p.logo:'photo/logo.png'})),
+ save:v=>({do:'product.order',category:c,ids:v}),
+ overlay:(s,v)=>({...s,products:[...s.products.filter(p=>p.category!==c),...v.map(id=>s.products.find(p=>p.id===id)).filter(Boolean)]})})
+
+const planRow=x=>{const b=basePlan(x),d=normDur(b.duration);return {src:{duration:b.duration,...(b.badge?{badge:b.badge}:{}),...(b.originalPrice?{originalPrice:b.originalPrice}:{})},dur:d,own:!DURS.includes(d),price:price(b.price)==null?'':String(price(b.price))}}
+const iosOf=p=>{const x=(p.apps||{}).ios;return typeof x==='string'?(x?[{name:'تحميل التطبيق',link:x}]:[]):Array.isArray(x)?x.filter(y=>y&&y.link).map(y=>({name:y.name||'تحميل التطبيق',link:y.link})):[]}
+function plansOut(rows){
+ if(!rows.length)throw bad('أضف اشتراكًا واحدًا على الأقل: المدة والسعر.','plans')
+ const seen=new Set()
+ return rows.map(r=>{
+  const d=C.norm(r.dur),n=price(r.price)
+  if(!d)throw bad('اختر مدة كل اشتراك.','plans')
+  if(!(n>0))throw bad('اكتب سعر اشتراك «'+d+'».','plans')
+  if(seen.has(normDur(d)))throw bad('المدة «'+d+'» مكررة. احذف واحدة منهما.','plans')
+  seen.add(normDur(d))
+  // المدة لم تتغير: تبقى مكتوبة في قاعدة البيانات كما كانت
+  const {duration,...more}=r.src||{}
+  return {...more,duration:duration!==undefined&&normDur(duration)===d?duration:d,price:n+' د.ل'}
  })
- select(value.id,true)
 }
-function removeDevice(record){
- const {entry,group,list}=record
- if(lockedGroup(group)||d.elements[entry.id]?.lock||entry.items?.some(x=>d.elements[x.id]?.lock))return toast('أزل القفل قبل الحذف')
- modal(group?'حذف ال'+C.catalogType(group).noun:'حذف الصنف')
- note('هل تريد حذف «'+entry.name+'»'+(entry.items?.length?' مع كل ما بداخله ('+entry.items.length+')':'')+'؟ يمكنك استرجاعه من الإصدارات.',dialog)
- btn('تأكيد الحذف',()=>{dialog.close();commitRemoval(record)},dialog,'danger')
- btn('إلغاء',()=>dialog.close(),dialog)
+const iosOut=list=>list.filter(x=>x.link.trim()||x.name.trim()&&x.name!=='تحميل التطبيق').map(x=>{
+ const link=x.link.trim()
+ if(!/^https?:\/\/\S+$/i.test(link))throw bad('رابط الآيفون يجب أن يبدأ بـ https://','ios')
+ return {name:x.name.trim()||'تحميل التطبيق',link}
+})
+const safePlans=rows=>rows.map(r=>({duration:(r.src&&normDur(r.src.duration)===C.norm(r.dur)?r.src.duration:C.norm(r.dur))||'المدة',price:(price(r.price)||0)+' د.ل'}))
+
+function productForm(body,v,ed,p){
+ const part=(name,e)=>{e.dataset.part=name;return e}
+ // 1) الحالة أولًا: أكثر ما يحتاجه المدير يوميًا
+ body.append(part('state',card('حالة المنتج','box',tiles(STATES,v.state,x=>{v.state=x;touch()}))))
+ // 2) الاسم والصورة
+ const rename=note('الاسم الجديد يظهر في الموقع والمبيعات والمخزن. المبيعات السابقة تبقى بالاسم القديم.','warn');rename.hidden=ed.isNew||v.name===ed.base.name
+ const basics=[]
+ if(ed.isNew)basics.push(field('القسم',select([...cats().map(c=>[c,catName(c)]),['devices',cardName('devices')+' (جهاز)']],v.category,x=>{if(x==='devices'){const seed={name:v.name,src:v.logo,description:v.description.replace(/\*/g,'')};E=null;edit(()=>devicesEditor('','new',seed));return}v.category=x;P.show(C.detailsOf(x),ed.product);touch(true)})))
+ basics.push(part('name',field('اسم المنتج',input(v.name,x=>{v.name=x;rename.hidden=ed.isNew||x===ed.base.name;touch()},{maxLength:120,placeholder:'مثال: سيرفر نوفا (Nova)'}))),rename,
+  part('logo',group('صورة المنتج',picture({src:v.logo,onPick:async()=>{const x=await M.pick({max:640,limit:110000,title:'صورة المنتج'});if(x){v.logo=x;touch()}return x}}))))
+ body.append(card('الاسم والصورة','image',...basics))
+ // 3) الاشتراكات
+ body.append(part('plans',plansCard(v,ed,p)))
+ // 4) الوصف
+ body.append(part('description',card('الوصف','text',field('ما يقرؤه الزبون عن المنتج',area(v.description,x=>{v.description=x;touch()},{rows:5,maxLength:9000}),'للخط العريض ضع الكلمة بين نجمتين: *محتوياته*'))))
+ // 5) الآيفون: للسيرفرات فقط، وروابط أندرويد وويندوز هي مشغل الميزو دائمًا
+ if(v.category==='iptv')body.append(part('ios',iosCard(v)))
+ if(ed.isNew)return
+ body.append(h('div',{class:'row'},btn('إضافة عرض على هذا المنتج','tag',()=>edit(()=>offerEditor({target:'p:'+p.id}),{tab:'offers'})),
+  btn('حذف المنتج','trash',async()=>{
+   const a=await ask({title:'حذف «'+p.name+'»؟',text:'سيختفي من الموقع ومن قائمة المبيعات. يمكنك إرجاعه لاحقًا من «المنتجات المحذوفة».\n\nإن كانت الكمية قد انتهت فقط، فاختر «انتهت الكمية» بدل الحذف.',buttons:[{label:'حذف المنتج',value:'yes',cls:'danger',icon:'trash'},{label:'إلغاء',value:''}]})
+   if(a!=='yes')return
+   const r=await commit([{do:'product.del',id:p.id}],'حُذف «'+p.name+'»')
+   if(r){E=null;P.mark(null);const list=LIST_OF[p.category]||(C.isSec(p.category)?p.category:'index');drawPanel();P.show(list)}
+  },'danger')))
 }
-function commitRemoval(record){
- const {entry,group,list}=record
- updateDevices(()=>{
-  const index=list.indexOf(entry),styles={}
-  if(index<0)return
-  for(const x of [entry,...(entry.items||[])]){
-   if(d.elements[x.id]){styles[x.id]=d.elements[x.id];delete d.elements[x.id]}
-  }
-  ;(d.trash??={})[entry.id]={at:Date.now(),device:entry,parent:group?.id||'',index,styles}
-  list.splice(index,1)
- },false)
- selected='';show('catalog')
-}
-function restoreDevice(key,v){
- if(deviceEntry(key)||v.device.items?.some(x=>deviceEntry(x.id)))return toast('العنصر أو أحد محتوياته موجود بالفعل')
- if(v.parent&&d.elements[v.parent]?.lock)return toast('أزل قفل الصنف أولًا')
- if(v.parent&&!deviceEntry(v.parent))return toast('استرجع الصنف أولًا')
- updateDevices(groups=>{
-  const list=v.parent?groups.find(g=>g.id===v.parent).items:groups
-  list.splice(v.index,0,v.device)
-  Object.assign(d.elements,v.styles);delete d.trash[key]
+function plansCard(v,ed,p){
+ const box=card('الاشتراكات والأسعار','tag')
+ if(p&&pricesHidden(p.id))box.append(note('أسعار هذا المنتج مخفية عن الزبائن الآن، فلا يستطيعون شراءه.','bad'),btn('إظهار الأسعار للزبائن','eye',async()=>{if(await commit([{do:'prices',id:p.id}],'ظهرت أسعار «'+p.name+'» للزبائن'))touch(true)},'primary'))
+ v.plans.forEach((r,i)=>{
+  const now=p?(p.plans||[]).find(x=>x&&x.offerId&&normDur(x.duration)===normDur(r.dur)):null
+  const move=to=>{v.plans.splice(i,1);v.plans.splice(to,0,r);touch(true)}
+  const up=iconBtn('up','إلى الأعلى',()=>move(i-1),'small ghost'),down=iconBtn('down','إلى الأسفل',()=>move(i+1),'small ghost')
+  up.disabled=!i;down.disabled=i===v.plans.length-1
+  const line=h('div',{class:'plan'},h('div',{class:'plan-line'},
+   select([...DURS.map(d=>[d,d]),['*','مدة أخرى…']],r.own?'*':r.dur,x=>{r.own=x==='*';r.dur=r.own?'':x;touch(true)},{'aria-label':'المدة'}),
+   h('div',{class:'money'},number(r.price,x=>{r.price=x;touch()},{placeholder:'السعر','aria-label':'السعر',maxLength:9}),h('span',{},'د.ل')),
+   h('div',{class:'move'},up,down,iconBtn('trash','حذف هذا الاشتراك',()=>{v.plans.splice(i,1);touch(true)},'small ghost'))))
+  if(r.own)line.append(input(r.dur,x=>{r.dur=x;touch()},{placeholder:'اكتب المدة، مثل: 9 أشهر',maxLength:60,'aria-label':'المدة'}))
+  if(now&&(C.offerPct(now)||C.offerMonths(now)))line.append(note(C.offerMonths(now)?'عليه عرض: + '+monthsText(+now.bonusMonths)+' مجانًا حتى '+when(now.offerEnd):'عليه عرض حتى '+when(now.offerEnd)+': الزبون يدفع الآن '+now.price+'. السعر هنا هو السعر الأصلي، وإن غيّرته توقف العرض على هذا الاشتراك.','good'))
+  box.append(line)
  })
- go('devices');select(key,true)
+ if(!v.plans.length)box.append(note('لا توجد اشتراكات. أضف مدة وسعرها ليتمكن الزبون من الشراء.','warn'))
+ box.append(btn('إضافة اشتراك','plus',()=>{const used=v.plans.map(x=>x.dur),d=['3 أشهر','6 أشهر','12 شهر','شهر واحد','شهران','24 شهر','مدى الحياة'].find(x=>!used.includes(x))||'';v.plans.push({src:null,dur:d,own:!d,price:''});touch(true);const all=$('body').querySelectorAll('.plan .money input');if(all.length)all[all.length-1].focus()},'small'))
+ return box
 }
-function validPrice(value){
- if(!/^[0-9٠-٩]+([.,٫][0-9٠-٩]{1,2})?$/.test(String(value).trim()))return false
- const price=number(value)
- return Number.isFinite(price)&&price>0&&Math.abs(price*100-Math.round(price*100))<1e-7
+function iosCard(v){
+ const box=card('روابط تطبيقات الآيفون','link',note('أندرويد وويندوز ينزّلان مشغل الميزو دائمًا، والآيفون من الروابط التي تكتبها هنا.'))
+ v.ios.forEach((x,i)=>box.append(h('div',{class:'plan'},field('اسم الزر',input(x.name,t=>{x.name=t;touch()},{maxLength:80})),field('الرابط',input(x.link,t=>{x.link=t;touch()},{dir:'ltr',type:'url',placeholder:'https://apps.apple.com/…',maxLength:600})),btn('حذف الرابط','trash',()=>{v.ios.splice(i,1);touch(true)},'small ghost'))))
+ box.append(btn('إضافة رابط','plus',()=>{v.ios.push({name:'تحميل التطبيق',link:''});touch(true)},'small'))
+ return box
 }
-function checkDevices(errors){
- const groups=d.pages.devices?.catalog||[]
- for(const group of groups)for(const x of [group,...group.items]){
-  if(!x.name?.trim())errors.push('راجع أسماء العناصر والأصناف')
-  if(x.src&&!C.safe(x.src,true))errors.push('صورة غير صالحة · '+x.name)
-  if(x.href&&(!C.safe(x.href)||x.href==='https://wa.me/'))errors.push('وجهة غير صالحة · '+x.name)
-  if(x.price&&!validPrice(x.price))errors.push('راجع سعر '+x.name)
-  if(x.sale&&(!validPrice(x.sale)||!(number(x.sale)<number(x.price))))errors.push('يجب أن يكون سعر عرض '+x.name+' أقل من سعره الأساسي')
- }
+function productEditor(id,focus){
+ const p=productOf(id)
+ if(!p)return null
+ const shown=(s,v)=>({...s,products:s.products.map(x=>x.id===id?{...x,name:v.name.trim()||x.name,description:toSave(v.description),logo:v.logo,state:v.state,plans:withOffers(safePlans(v.plans),p.plans),apps:{...(x.apps||{}),ios:v.ios}}:x)})
+ return {title:p.name,sub:catName(p.category),product:id,focus,page:[C.detailsOf(p.category),id],reload:()=>productEditor(id),
+  value:{category:p.category,name:p.name||'',description:toEdit(p.description),logo:p.logo||'',state:C.stateOf(p),plans:(p.plans||[]).filter(Boolean).map(planRow),ios:iosOf(p)},
+  draw:(body,v,ed)=>productForm(body,v,ed,productOf(id)||p),
+  // بلا أي تعديل تُعرض بيانات المنتج نفسها، لا نسخة النموذج
+  overlay:(s,v)=>dirty()?shown(s,v):s,
+  ops(v,b){
+   const set={}
+   if(v.name.trim()!==b.name.trim()){if(!v.name.trim())throw bad('اكتب اسم المنتج.','name');set.name=v.name}
+   if(v.description!==b.description)set.description=toSave(v.description)
+   if(v.logo!==b.logo)set.logo=v.logo
+   if(v.state!==b.state)set.state=v.state
+   if(!same(v.plans,b.plans))set.plans=plansOut(v.plans)
+   if(!same(v.ios,b.ios))set.ios=iosOut(v.ios)
+   return Object.keys(set).length?[{do:'product',id,set}]:[]
+  }}
 }
-// ===== العروض والتخفيضات (طلب المالك 2026-12-23) =====
-// العرض مش مسودة: يتنفذ على المنتجات طول من السيرفر (functions/offers.js) في وقته، والسعر يرجع وحده لما يخلص.
-// نقاط المناديب وربحهم ما يتغيروش، والتقريب لأقرب دينار، وإشعار تلقائي لكل الزبائن لما يبدا (لو المالك خلاه).
-const DAY=86400000
-function when(ms){return ms?new Date(Number(ms)).toLocaleString('ar-LY',{weekday:'long',day:'numeric',month:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Africa/Tripoli'}):''}
-const offerPrice=(base,p)=>{const n=Math.round(base*(100-p)/100);return n>0&&n<base?n:null}
-function offerTargetLabel(o){
- if(o.scope==='products'){const n=o.productIds.map(id=>S.catalog.find(x=>x.id===id)?.name||'منتج محذوف');return n.slice(0,3).join('، ')+(n.length>3?' و'+(n.length-3)+' غيرهم':'')}
- if(o.scope==='category')return catLabel(o.category)
- return 'كل المنتجات'
+function newProduct(category){
+ const id='studio_'+hex(),cat=cats().includes(category)?category:'iptv'
+ return {title:'منتج جديد',sub:'يظهر في الموقع بعد الضغط على «إضافة إلى الموقع»',isNew:true,product:id,page:[C.detailsOf(cat),id],done:'أُضيف المنتج إلى الموقع',
+  value:{category:cat,name:'',description:'',logo:'',state:'',plans:[{src:null,dur:'3 أشهر',own:false,price:''}],ios:[]},
+  draw:(body,v,ed)=>productForm(body,v,ed,null),
+  overlay:(s,v)=>({...s,products:[...s.products,{id,category:v.category,name:v.name.trim()||'اسم المنتج',description:toSave(v.description),logo:v.logo||'photo/logo.png',state:v.state,plans:safePlans(v.plans),apps:{ios:v.ios}}]}),
+  ops(v){
+   if(!v.name.trim())throw bad('اكتب اسم المنتج.','name')
+   if(!v.logo)throw bad('اختر صورة للمنتج.','logo')
+   const set={name:v.name,description:toSave(v.description),logo:v.logo,plans:plansOut(v.plans),state:v.state}
+   if(v.category==='iptv'){const ios=iosOut(v.ios);if(ios.length)set.ios=ios}
+   return [{do:'product.new',id,category:v.category,set}]
+  },
+  saved(){const next=productEditor(id);if(next)open(next);else{E=null;drawPanel();P.show('index')}}}
 }
-const offerWhat=o=>o.kind==='months'?'🎁 '+monthsText(+o.bonus)+' مجانًا':'خصم '+o.percent+'%'
-function offersPanel(){
- note('خصم بالنسبة، أو أشهر إضافية مجانًا (مثل 14 شهر بسعر 12)، على منتج أو قسم أو كل الموقع لفترة تحددها. يبدا وحده ويخلص وحده، وتطلع علامة العرض فوق المنتج وعداد للوقت الباقي.')
- if(S.local)return note('غير متاح في التجربة المحلية.')
- btn('＋ عرض جديد',()=>offerDialog(),fields,'primary full')
- const open=S.offers.filter(o=>o.status==='active'||o.status==='scheduled')
- title('العروض الشغالة والمجدولة')
- if(!open.length)note('ما فيش عروض حالياً.')
- for(const o of open){
-  const box=node('div','','box')
-  node('b',(o.name?o.name+' · ':'')+offerWhat(o)+' · '+offerTargetLabel(o),'',box)
-  note(o.status==='active'?'🟢 شغال لين '+when(o.end):'🕒 يبدا '+when(o.start)+' لين '+when(o.end),box)
-  if(o.status==='active')note((o.kind==='months'?'عليه العرض ':'اتخفض ')+Object.values(o.applied||{}).reduce((n,a)=>n+a.length,0)+' اشتراك'+(o.skipped?' · اتخطى '+o.skipped+' (عليهم عرض قبل أو سعرهم مش واضح)':''),box)
-  if(o.durations?.length)note('المدد: '+o.durations.join('، '),box)
-  btn(o.status==='active'?'⏹ وقّف العرض الآن':'إلغاء العرض',async()=>{
-   if(!confirm(o.status==='active'?'توقف العرض؟ الأسعار ترجع لأصلها طول.':'تلغي العرض المجدول؟'))return
-   await save().catch(()=>{})
-   await S.offer({action:'stop',id:o.id});toast('اتوقف العرض');setTimeout(()=>location.reload(),1200)
-  },box,'danger')
- }
- const old=S.offers.filter(o=>o.status==='ended'||o.status==='cancelled').slice(0,10)
- if(old.length){
-  title('عروض خلصت')
-  for(const o of old)note((o.status==='cancelled'?'⏹ ':'✓ ')+(o.name?o.name+' · ':'')+offerWhat(o)+' · '+offerTargetLabel(o)+' · '+when(o.endedAt||o.end)+(o.note?' · '+o.note:''))
- }
-}
-function offerDialog(preset={}){
- if(S.local)return toast('العروض غير متاحة في التجربة المحلية')
- modal('🏷 عرض جديد')
- note('العرض يتطبق على الموقع والبرامج والمناديب طول في وقته (مش مسودة)، ويرجع كل شي وحده لما يخلص. نقاط المناديب وربحهم ما يتغيروش.',dialog)
- // نوعين: خصم بالنسبة، أو أشهر إضافية مجانًا (مثلاً السيرفر يعطي 14 شهر بسعر 12) — طلب المالك 2026-12-24
- const kind=input('نوع العرض',preset.kind==='months'?'months':'percent',()=>{pct.parentElement.hidden=kind.value!=='percent';gift.parentElement.hidden=kind.value!=='months';edited=false;refresh()},{percent:'🏷 خصم بالنسبة على السعر',months:'🎁 أشهر إضافية مجانًا (السعر كما هو)'},dialog)
- const live=S.catalog
- const cats=[...new Set(live.map(p=>p.category))]
- const choices={...Object.fromEntries(live.map(p=>['p:'+p.id,'منتج: '+p.name])),...Object.fromEntries(cats.map(c=>['c:'+c,'كل '+catLabel(c)])),all:'كل المنتجات في الموقع'}
- const target=input('على شنو العرض؟',choices[preset.target]?preset.target:'p:'+(live[0]?.id||''),()=>{durs();refresh()},choices,dialog)
- const pct=input('نسبة الخصم ٪ (من 1 لين 90)','',()=>refresh(),'number',dialog)
- pct.min=1;pct.max=90;pct.step=1;pct.oninput=()=>refresh()
- const gift=input('كم شهر إضافي مجانًا؟ (مثلاً 2: اشتراك 12 شهر يصير 14)','2',()=>refresh(),'number',dialog)
- gift.min=1;gift.max=24;gift.step=1;gift.oninput=()=>refresh()
- const isMonths=()=>kind.value==='months'
- pct.parentElement.hidden=isMonths();gift.parentElement.hidden=!isMonths()
- const durBox=node('div','','box',dialog)
- const startSel=input('يبدا',  'now',()=>{startAt.parentElement.hidden=startSel.value!=='at';refresh()},{now:'الآن',at:'في وقت أحدده'},dialog)
- const startAt=input('وقت البداية (توقيت ليبيا)','',()=>refresh(),'datetime-local',dialog)
- startAt.parentElement.hidden=true
- const len=input('مدة العرض','7',()=>{endAt.parentElement.hidden=len.value!=='at';refresh()},{1:'يوم',3:'3 أيام',7:'أسبوع',14:'أسبوعين',30:'شهر',at:'لين وقت أحدده'},dialog)
- const endAt=input('ينتهي في (توقيت ليبيا)','',()=>refresh(),'datetime-local',dialog)
- endAt.parentElement.hidden=true
- const name=input('اسم العرض (اختياري، مثل «عرض رمضان»)','',()=>refresh(),'text',dialog)
- name.maxLength=60;name.oninput=()=>refresh()
- const notify=input('ابعث إشعار لكل الزبائن لما يبدا العرض',true,()=>refresh(),'checkbox',dialog)
- const nTitle=input('عنوان الإشعار','',()=>{edited=true},'text',dialog)
- const nMsg=input('نص الإشعار','',()=>{edited=true},'area',dialog)
- nTitle.maxLength=120;nMsg.maxLength=400;nMsg.rows=5
- nTitle.oninput=nMsg.oninput=()=>{edited=true}
- note('الإشعار يتكتب وحده من العرض، وتقدر تعدّله. لو العرض بدا بعد نص الليل، الإشعار يستنى لين 10 الصبح.',dialog)
- const prev=node('div','','box',dialog)
- let edited=false
- const picked=()=>{
-  const v=target.value
-  if(v.startsWith('p:'))return live.filter(p=>p.id===v.slice(2))
-  if(v.startsWith('c:'))return live.filter(p=>p.category===v.slice(2))
-  return live
- }
- function durs(){
-  durBox.replaceChildren();node('b','المدد اللي عليها الخصم','',durBox)
-  const all=[...new Set(picked().flatMap(p=>(p.plans||[]).map(x=>String(x.duration||'').trim())).filter(Boolean))]
-  for(const dname of all){const c=input(dname,true,()=>refresh(),'checkbox',durBox);c.dataset.dur=dname}
- }
- const chosenDurs=()=>{const boxes=[...durBox.querySelectorAll('input[data-dur]')];const on=boxes.filter(b=>b.checked).map(b=>b.dataset.dur);return {on,all:on.length===boxes.length}}
- function times(){
-  const start=startSel.value==='at'&&startAt.value?Date.parse(startAt.value+':00+02:00'):Date.now()
-  const end=len.value==='at'?(endAt.value?Date.parse(endAt.value+':00+02:00'):0):start+Number(len.value)*DAY
-  return {start,end}
- }
- function lines(){
-  const p=Number(pct.value),g=Number(gift.value),{on}=chosenDurs(),out=[]
-  let skip=0
-  for(const prod of picked())for(const plan of prod.plans||[]){
-   if(!on.includes(String(plan.duration||'').trim()))continue
-   if(isMonths()){
-    // الأشهر الإضافية: الخطة لازم بالأشهر (مش «مدى الحياة») وما عليهاش عرض قبل
-    const m=months(normDur(plan.duration))
-    if(plan.originalPrice||plan.offerId||plan.bonusMonths||!(m>0&&m<9999)){skip++;continue}
-    if(Number.isInteger(g)&&g>=1&&g<=24)out.push({prod,plan,months:m,to:plan.price})
-    continue
+
+// ------------------------------------------------------------------ الأجهزة الإلكترونية
+const DEVICE=[{value:'ready',label:'متوفر',icon:'check',tone:'ok'},{value:'soon',label:'قريبًا',icon:'clock',tone:'ok'},{value:'out',label:'انتهت الكمية',icon:'box',tone:'out'},{value:'off',label:'غير متوفر',icon:'block',tone:'off'}]
+function devicesEditor(groupId='',itemId='',seed={}){
+ let openId=itemId==='new'?'':itemId
+ const value={catalog:clone(C.deviceGroups(S.content))},item=x=>({status:'soon',...x})
+ for(const g of value.catalog){g.items=(g.items||[]).map(item)}
+ let fresh=''
+ const first=clone(value)
+ if(itemId==='new'){if(!value.catalog.length)value.catalog.push({id:'g_'+hex().slice(0,12),name:'أجهزة',items:[]});fresh=openId='i_'+hex().slice(0,12);value.catalog[0].items.push({id:fresh,name:seed.name||'',status:'ready',...(seed.src?{src:seed.src}:{}),...(seed.description?{description:seed.description}:{})})}
+ const ed={title:cardName('devices'),sub:'أصناف الأجهزة وما تحتها، كما تظهر في صفحتها',devices:true,page:['devices'],value,dirtyFrom:fresh?first:null,reload:()=>devicesEditor(groupId,openId),done:'حُفظت قائمة الأجهزة',
+  openItem(g,i){openId=i;groupId=g;drawBody();const e=$('body').querySelector('[data-dev="'+(i||g)+'"]');if(e)e.scrollIntoView({block:'center'})},
+  draw(body,v){
+   v.catalog.forEach((g,gi)=>{
+    const box=card('','',h('div',{class:'row',data:{dev:g.id}},field('اسم الصنف',input(g.name,t=>{g.name=t;touch()},{maxLength:80}))))
+    const list=h('div',{class:'list'});box.append(list)
+    g.items.forEach((x,i)=>{
+     const st=DEVICE.find(d=>d.value===x.status)||DEVICE[1]
+     if(x.id!==openId)return void list.append(h('div',{class:'item'+(x.status==='ready'?'':' dim'),data:{dev:x.id}},h('button',{type:'button',class:'item-main',onclick:()=>{openId=x.id;drawBody()}},h('img',{src:C.safe(x.src,true)?x.src:'photo/logo.png',alt:''}),h('span',{class:'item-text'},h('b',{},x.name||'جهاز بلا اسم'),h('small',{},(x.price?(x.sale||x.price)+' د.ل':'بلا سعر')))),h('span',{class:'tagx '+(x.status==='ready'?'':x.status==='out'?'red':'gray')},st.label)))
+     list.append(h('div',{class:'plan',data:{dev:x.id}},
+      field('اسم الجهاز',input(x.name,t=>{x.name=t;touch()},{maxLength:120,placeholder:'مثال: TV Box X96'})),
+      group('الحالة',tiles(DEVICE,x.status,t=>{x.status=t;touch()},'four')),
+      group('الصورة',picture({src:C.safe(x.src,true)?x.src:'',onPick:async()=>{const s=await M.pick({max:640,limit:90000,title:'صورة الجهاز'});if(s){x.src=s;touch()}return s},onClear:()=>{delete x.src;touch()}})),
+      h('div',{class:'two'},field('السعر (د.ل)',number(x.price??'',t=>{const n=price(t);if(n)x.price=n;else delete x.price;touch()})),field('سعر بعد التخفيض (اختياري)',number(x.sale??'',t=>{const n=price(t);if(n)x.sale=n;else delete x.sale;touch()}))),
+      field('الوصف (اختياري)',area(x.description,t=>{if(t.trim())x.description=t;else delete x.description;touch()},{rows:3,maxLength:1500})),
+      field('رابط زر «اطلب الآن» (اختياري)',input(x.href||'',t=>{if(t.trim())x.href=t.trim();else delete x.href;touch()},{dir:'ltr',type:'url',placeholder:'https://…'}),'اتركه فارغًا ليفتح واتساب الصفحة برسالة طلب جاهزة باسم الجهاز.'),
+      h('div',{class:'row'},btn('تم','check',()=>{openId='';drawBody()},'small'),btn('حذف الجهاز','trash',()=>{g.items.splice(i,1);openId='';touch(true)},'small danger'))))
+    })
+    if(!g.items.length)list.append(note('لا توجد أجهزة في هذا الصنف. يظهر للزبون: «'+(g.empty||C.catalogType(g).empty)+'».'))
+    box.append(h('div',{class:'row'},btn('إضافة جهاز','plus',()=>{openId='i_'+hex().slice(0,12);g.items.push({id:openId,name:'',status:'ready'});touch(true);ed.openItem(g.id,openId)},'small'),
+     btn('حذف الصنف','trash',async()=>{if(!g.items.length||await ask({title:'حذف الصنف «'+g.name+'»؟',text:'ستُحذف معه الأجهزة التي تحته.',buttons:[{label:'حذف',value:'yes',cls:'danger'},{label:'إلغاء',value:''}]})==='yes'){v.catalog.splice(gi,1);touch(true)}},'small ghost')))
+    body.append(box)
+   })
+   body.append(btn('إضافة صنف جديد','plus',()=>{v.catalog.push({id:'g_'+hex().slice(0,12),name:'صنف جديد',items:[]});touch(true)}))
+  },
+  overlay:(s,v)=>({...s,content:{...s.content,pages:{...(s.content.pages||{}),devices:{...((s.content.pages||{}).devices||{}),catalog:v.catalog}}}}),
+  ops(v,b){
+   for(const g of v.catalog){
+    if(!C.norm(g.name))throw bad('اكتب اسم الصنف.')
+    for(const x of g.items){
+     if(!C.norm(x.name)){openId=x.id;drawBody();throw bad('اكتب اسم الجهاز.')}
+     if(x.href&&!/^https:\/\/\S+$/i.test(x.href)){openId=x.id;drawBody();throw bad('رابط الطلب يجب أن يبدأ بـ https://')}
+     if(x.sale&&!(x.price>x.sale)){openId=x.id;drawBody();throw bad('سعر «'+x.name+'» بعد التخفيض يجب أن يكون أقل من سعره الأصلي.')}
+    }
    }
-   const base=number(plan.price)
-   if(plan.originalPrice||plan.offerId||plan.bonusMonths||!Number.isFinite(base)){skip++;continue}
-   const to=p>=1&&p<=90?offerPrice(base,p):null
-   if(to==null){skip++;continue}
-   out.push({prod,plan,to})
+   const names=c=>new Map(c.flatMap(g=>g.items.map(x=>[x.id,x]))),was=names(b.catalog),now=names(v.catalog),note=[]
+   for(const [k,x] of now)if(!was.has(k))note.push('إضافة «'+x.name+'»');else if(!same(was.get(k),x))note.push('تعديل «'+x.name+'»')
+   for(const [k,x] of was)if(!now.has(k))note.push('حذف «'+x.name+'»')
+   return [{do:'devices',catalog:v.catalog,note:note.join('، ')||'تعديل الأصناف'}]
+  }}
+ return ed
+}
+
+// ====================================================================================== الأقسام
+const MODES=[{value:'on',label:'ظاهر',hint:'يعمل كالمعتاد',icon:'eye',tone:'ok'},{value:'stop',label:'متوقف مع رسالة',hint:'يظهر ولا يُفتح',icon:'block',tone:'off'},{value:'hide',label:'مخفي',hint:'لا يراه الزبائن',icon:'hide',tone:'hide'}]
+const modeOf=k=>{const c=C.homeCard(S.cards,k);return c.hidden?'hide':c.enabled===false?'stop':'on'}
+const cardImage=k=>{const c=C.homeCard(S.cards,k);return C.safe(c.image,true)?c.image:k==='player'?'photo/mizo-player-logo.webp':'photo/logo.png'}
+/** ترتيب بطاقات الرئيسية كما هو الآن: الخمسة الأصلية ومعها أقسام المدير. */
+function homeOrder(){
+ const saved=(S.content.order||{})['index-cards'],own=Object.keys(secs()).filter(C.isSec)
+ const base=Array.isArray(saved)?saved.map(k=>String(k).replace(/^index\.card\./,'')).map(k=>k==='web-player'?'player':k):C.homeKeys(S.cards)
+ const out=base.filter((k,i)=>(C.HOME_CARDS[k]||own.includes(k))&&base.indexOf(k)===i)
+ return out.concat([...C.homeKeys(S.cards),...own].filter(k=>!out.includes(k)))
+}
+const homeItems=()=>homeOrder().map(k=>C.isSec(k)?{id:k,name:secs()[k].name||'قسم',image:C.safe(secs()[k].image,true)?secs()[k].image:'photo/logo.ico',mode:secs()[k].hide?'hide':'on',own:true}:{id:k,name:cardName(k),image:cardImage(k),mode:modeOf(k)})
+VIEWS.sections={title:'الأقسام',sub:'بطاقات الصفحة الرئيسية: الاسم والصورة والظهور والترتيب',draw(body){
+ const list=h('div',{class:'list'}),tools=h('div',{class:'row'})
+ body.append(tools,list)
+ function fill(){
+  tools.replaceChildren(btn('إضافة قسم جديد','plus',()=>edit(newSection),'primary'),btn('ترتيب الأقسام','sort',()=>edit(orderSections)))
+  list.replaceChildren(...homeItems().map(x=>{
+   const quick=select(MODES.filter(m=>!x.own||m.value!=='stop').map(m=>[m.value,m.label]),x.mode,async v=>{
+    if(v==='stop')return edit(()=>{const e=cardEditor(x.id);e.dirtyFrom=clone(e.value);e.value.mode='stop';e.focus='mode';return e})
+    quick.disabled=true
+    const r=await commit([x.own?{do:'section',id:x.id,set:{hide:v==='hide'}}:{do:'card',key:x.id,set:{mode:v}}],'«'+x.name+'»: '+MODES.find(m=>m.value===v).label);if(!r)fill()
+   },{class:'state '+(x.mode==='on'?'ok':x.mode),'aria-label':'حالة '+x.name})
+   const n=x.own?S.products.filter(p=>p.category===x.id).length:x.id==='devices'||x.id==='player'?-1:S.products.filter(p=>p.category===Object.keys(CARD_OF).find(c=>CARD_OF[c]===x.id)).length
+   return h('div',{class:'item'+(x.mode==='on'?'':' dim')},h('button',{type:'button',class:'item-main',onclick:()=>edit(()=>x.own?sectionEditor(x.id):cardEditor(x.id))},h('img',{src:x.image,alt:''}),h('span',{class:'item-text'},h('b',{},x.name),n>=0?h('small',{},n?nth(n,'منتج واحد','منتجان','منتجات','منتجًا'):'بلا منتجات بعد'):x.id==='player'?h('small',{},'يفتح مشغل الميزو'):h('small',{},'أصناف وأجهزة'))),quick)
+  }),h('div',{class:'row'},btn('حجم شعارات الأقسام','image',()=>edit(logosEditor),'small'),btn('أزرارك العائمة في الموقع','grid',()=>edit(fabsEditor),'small')))
+ }
+ fill();return fill
+}}
+const orderSections=()=>orderEditor({title:'ترتيب الأقسام',sub:'كما تظهر في الصفحة الرئيسية',page:['index'],back:orderSections,items:homeItems(),save:v=>({do:'cards.order',keys:v}),
+ overlay:(s,v)=>({...s,cards:{...s.cards,_order:v.filter(k=>C.HOME_CARDS[k])},content:{...s.content,order:{...(s.content.order||{}),'index-cards':v.map(k=>'index.card.'+(k==='player'?'web-player':k))}}})})
+/** تعديلات قديمة على البطاقة نفسها (اسم أو صورة من الاستوديو السابق) لا تغطي ما يكتبه المدير هنا. */
+function clearCard(content,k){
+ const key='index.card.'+(k==='player'?'web-player':k),el={...(content.elements||{})}
+ for(const [id,gone] of [[key+'.title',['text','hide']],[key+'.image',['src','hide']],[key,['hide']]])if(el[id]){el[id]={...el[id]};for(const g of gone)delete el[id][g]}
+ return {...content,elements:el}
+}
+function cardEditor(k){
+ const c=C.homeCard(S.cards,k),cat=Object.keys(CARD_OF).find(x=>CARD_OF[x]===k)
+ const own=((S.content.elements||{})['index.card.'+(k==='player'?'web-player':k)+'.title']||{}).text,pic=((S.content.elements||{})['index.card.'+(k==='player'?'web-player':k)+'.image']||{}).src
+ return {title:own||c.name,sub:'قسم في الصفحة الرئيسية',page:['index'],reload:()=>cardEditor(k),mark:doc=>[doc.querySelector('.main-category-card.'+(k==='player'?'web-player':k))],
+  value:{name:own||c.name,image:pic||c.image||'',mode:modeOf(k),reason:c.reason||''},
+  draw(body,v){
+   const why=field('الرسالة التي تظهر على القسم',input(v.reason,x=>{v.reason=x;touch()},{maxLength:120,placeholder:'مثال: سيتوفر قريبًا'}));why.hidden=v.mode!=='stop'
+   const box=card('الظهور','eye',tiles(MODES,v.mode,x=>{v.mode=x;why.hidden=x!=='stop';touch()},'three'),why);box.dataset.part='mode'
+   body.append(box,card('الاسم والصورة','image',field('اسم القسم',input(v.name,x=>{v.name=x;touch()},{maxLength:60})),
+    group('صورة القسم',picture({src:v.image||cardImage(k),onPick:async()=>{const x=await M.pick({max:512,limit:90000,title:'صورة القسم'});if(x){v.image=x;touch()}return x}}))))
+   if(k==='player'&&v.image)body.append(btn('إرجاع شعار مشغل الميزو الأصلي','undo',()=>{v.image='';touch(true)},'small'))
+   body.append(h('div',{class:'row'},cat?btn('منتجات هذا القسم','box',async()=>{if(await leave()){E=null;find.cat=cat;find.q='';tab='products';P.mark(null);drawPanel();P.show(LIST_OF[cat])}}):k==='devices'?btn('إدارة الأجهزة','box',()=>edit(()=>devicesEditor(),{tab:'products'})):null))
+  },
+  overlay:(s,v)=>({...s,content:clearCard(s.content,k),cards:{...s.cards,[k]:{...(s.cards[k]||{}),name:v.name.trim()||c.name,...(v.image?{image:v.image}:k==='player'?{image:''}:{}),enabled:v.mode==='on',hidden:v.mode==='hide',reason:v.reason}}}),
+  ops(v,b){
+   const set={}
+   if(v.name.trim()!==b.name){if(!v.name.trim())throw bad('اكتب اسم القسم.');set.name=v.name}
+   if(v.image!==b.image)set.image=v.image
+   if(v.mode!==b.mode)set.mode=v.mode
+   if(v.reason!==b.reason)set.reason=v.reason
+   return Object.keys(set).length?[{do:'card',key:k,set}]:[]
+  }}
+}
+function sectionForm(body,v){
+ body.append(card('الاسم والصورة','image',field('اسم القسم',input(v.name,x=>{v.name=x;touch()},{maxLength:60,placeholder:'مثال: اشتراكات الألعاب'})),
+  group('صورة القسم',picture({src:v.image,onPick:async()=>{const x=await M.pick({max:512,limit:90000,title:'صورة القسم'});if(x){v.image=x;touch()}return x}})),
+  field('نص فوق المنتجات (اختياري)',area(v.desc,x=>{v.desc=x;touch()},{rows:3,maxLength:1500}))),
+  card('الظهور','eye',tiles(MODES.filter(m=>m.value!=='stop'),v.hide?'hide':'on',x=>{v.hide=x==='hide';touch()})))
+}
+const sectionOverlay=(s,id,v)=>({...s,content:{...s.content,sections:{...(s.content.sections||{}),[id]:{name:v.name.trim()||'قسم جديد',image:v.image,desc:v.desc,...(v.hide?{hide:true}:{})}}}})
+function sectionEditor(id){
+ const x=secs()[id]
+ if(!x)return null
+ return {title:x.name,sub:'قسم أضفته إلى الموقع',page:[P.page===id?id:'index'],reload:()=>sectionEditor(id),mark:doc=>[doc.querySelector('[data-extra="'+id+'"]')],
+  value:{name:x.name||'',image:x.image||'',desc:x.desc||'',hide:!!x.hide},
+  draw(body,v){
+   sectionForm(body,v)
+   const mine=S.products.filter(p=>p.category===id)
+   body.append(card('منتجات القسم','box',mine.length?h('div',{class:'list'},mine.map(productRow)):note('لا توجد منتجات في هذا القسم بعد.'),btn('إضافة منتج إلى هذا القسم','plus',()=>edit(()=>newProduct(id),{tab:'products'}),'small')),
+    btn('حذف القسم','trash',async()=>{
+     if(mine.length)return toast('في هذا القسم منتجات. احذفها أولًا، أو اختر «مخفي» بدل الحذف.',null,'bad')
+     if(await ask({title:'حذف قسم «'+x.name+'»؟',text:'تختفي بطاقته من الصفحة الرئيسية، ويمكنك التراجع من السجل.',buttons:[{label:'حذف القسم',value:'yes',cls:'danger',icon:'trash'},{label:'إلغاء',value:''}]})!=='yes')return
+     if(await commit([{do:'section.del',id}],'حُذف قسم «'+x.name+'»')){E=null;P.mark(null);drawPanel();P.show('index')}
+    },'danger'))
+  },
+  overlay:(s,v)=>sectionOverlay(s,id,v),
+  ops(v,b){const set={};if(!v.name.trim())throw bad('اكتب اسم القسم.');for(const k of ['name','image','desc','hide'])if(v[k]!==b[k])set[k]=v[k];return Object.keys(set).length?[{do:'section',id,set}]:[]}}
+}
+function newSection(){
+ const id='sec_'+hex().slice(0,12)
+ return {title:'قسم جديد',sub:'بطاقة في الصفحة الرئيسية، ولها صفحة تضع فيها منتجاتك',isNew:true,page:['index'],done:'أُضيف القسم. أضف إليه الآن منتجاته',mark:doc=>[doc.querySelector('[data-extra="'+id+'"]')],
+  value:{name:'',image:'',desc:'',hide:false},draw:sectionForm,overlay:(s,v)=>sectionOverlay(s,id,v),
+  ops(v){if(!v.name.trim())throw bad('اكتب اسم القسم.');if(!v.image)throw bad('اختر صورة للقسم.');return [{do:'section',id,set:{name:v.name,image:v.image,desc:v.desc,hide:v.hide}}]},
+  saved(){const next=sectionEditor(id);if(next)open(next);else{E=null;drawPanel()}}}
+}
+function logosEditor(){
+ const now=P.logoSize(live())
+ return {title:'حجم شعارات الأقسام',sub:'حجم واحد لكل الشعارات في الصفحة الرئيسية',page:['index'],reload:logosEditor,value:{size:now},
+  draw(body,v){const out=h('output',{},v.size+' بكسل'),r=h('input',{type:'range',min:40,max:160,value:v.size,oninput:e=>{v.size=+e.target.value;out.textContent=v.size+' بكسل';touch()}});body.append(card('','',group('الحجم',r),out))},
+  overlay(s,v){const el={...(s.content.elements||{})};for(const k of [...C.homeKeys(s.cards).map(x=>x==='player'?'web-player':x),...Object.keys(s.content.sections||{})])el['index.card.'+k+'.image']={...(el['index.card.'+k+'.image']||{}),pic:v.size};return {...s,content:{...s.content,elements:el}}},
+  ops:v=>[{do:'logos',size:v.size}]}
+}
+const FABS={adminBroadcastFab:'إرسال الإشعارات',adminStudioFab:'استوديو الميزو',adminSecurityBtn:'غرفة المراقبة والأمان',adminReportsBtn:'التقارير ولوحة الإدارة',adminPurchasesBtn:'المشتريات والمخزون',adminUsersIntelBtn:'مركز العملاء'}
+const FABS_DEFAULT={right:['adminSecurityBtn','adminStudioFab','adminBroadcastFab'],left:['adminUsersIntelBtn','adminPurchasesBtn','adminReportsBtn']}
+function fabsEditor(){
+ const saved=S.layout||{},seen=new Set(),value={right:[],left:[]}
+ for(const src of [saved,FABS_DEFAULT])for(const s of ['right','left'])for(const id of Array.isArray(src[s])?src[s]:[])if(FABS[id]&&!seen.has(id)){seen.add(id);value[s].push(id)}
+ return {title:'أزرارك العائمة في الموقع',sub:'تظهر لك وحدك وأنت داخل بحساب المدير',value,reload:fabsEditor,done:'حُفظ ترتيب أزرارك',
+  draw(body,v){
+   for(const [s,label,other,where] of [['right','الجهة اليمنى','left','نقل إلى اليسار'],['left','الجهة اليسرى','right','نقل إلى اليمين']]){
+    const box=card(label,'');body.append(box)
+    if(!v[s].length)box.append(note('لا توجد أزرار في هذه الجهة.'))
+    v[s].forEach((id,i)=>{
+     const move=by=>{v[s].splice(i,1);v[s].splice(i+by,0,id);touch(true)},up=iconBtn('up','إلى الأعلى',()=>move(-1),'small'),down=iconBtn('down','إلى الأسفل',()=>move(1),'small')
+     up.disabled=!i;down.disabled=i===v[s].length-1
+     box.append(h('div',{class:'item'},h('span',{class:'item-text'},h('b',{},FABS[id])),h('div',{class:'move'},btn(where,'',()=>{v[s].splice(i,1);v[other].push(id);touch(true)},'small ghost'),up,down)))
+    })
+   }
+  },ops:v=>[{do:'fabs',right:v.right,left:v.left}]}
+}
+
+// ====================================================================================== النصوص
+// كل نص يراه الزبون مجرود في studio-texts.js (scripts/studio-texts.cjs)، وما ليس فيه يُعدَّل بالضغط عليه في المعاينة
+const ITEMS=T.items.map(([o,...at])=>({o,at,key:plain(o)})),BY=new Map(ITEMS.map(x=>[x.o,x]))
+const hasHole=o=>/\{\d\}/.test(o)
+const TPL=C.dictionaryOf({texts:ITEMS.filter(x=>hasHole(x.o)).map(x=>({o:x.o,t:x.o}))})
+const entryOf=o=>(S.content.texts||[]).find(x=>x&&C.norm(x.o)===o)
+/** النص كما ظهر في الصفحة ← مفتاحه في القائمة («المجموع: 14 شهرًا» ← «المجموع: {1}»). */
+function textKey(raw){
+ const t=C.norm(raw)
+ if(BY.has(t)||entryOf(t))return t
+ const hit=C.findText(TPL,t)
+ return hit?hit.x.o:t
+}
+/** نصوص ثابتة أخرى يطابقها قالب فيه {1} صدفةً: يتجاهلها المحرك. */
+function lookalikes(o){
+ const d=C.dictionaryOf({texts:[{o,t:o}]})
+ return ITEMS.filter(x=>x.o!==o&&x.o.length<=300&&!hasHole(x.o)&&C.findText(d,x.o)).map(x=>x.o).slice(0,40)
+}
+let old={v:null,list:[]}
+const oldTexts=()=>{if(old.v!==S.content)old={v:S.content,list:P.oldTexts(live())};return old.list}
+function changedTexts(){
+ const a=oldTexts().map(x=>({o:C.norm(x.o),x:{o:x.o,t:x.t},legacy:{key:x.key,parts:x.parts}}))
+ return a.concat((S.content.texts||[]).filter(x=>x&&x.o).map(x=>({o:C.norm(x.o),x})))
+}
+const holes=t=>String(t).split(/(\{\d\})/).map(p=>/^\{\d\}$/.test(p)?h('span',{class:'hole'},p):p)
+const words={q:'',place:'',limit:60}
+VIEWS.texts={title:'النصوص',sub:'اضغط على النص في المعاينة، أو ابحث عنه هنا',draw(body){
+ const list=h('div',{class:'list'}),place=h('div',{})
+ const search=h('div',{class:'search'},icon('search'),input(words.q,v=>{words.q=v;words.limit=60;fill()},{type:'search',placeholder:'ابحث عن أي كلمة تراها في الموقع',enterKeyHint:'search'}))
+ body.append(search,place,list,h('div',{class:'row'},btn('إضافة نص إلى صفحة','plus',()=>edit(()=>newBlock('text'))),btn('أرقام وروابط التواصل','phone',()=>edit(contactEditor))))
+ function fill(){
+  const changed=changedTexts(),mine=new Map(changed.map(x=>[x.o,x])),q=plain(words.q)
+  place.replaceChildren(select([['','كل نصوص الموقع ('+ITEMS.length+')'],['*','النصوص التي غيّرتها ('+changed.length+')'],{group:'حسب المكان',options:T.places.map((p,i)=>[String(i),p[1]])}],words.place,v=>{words.place=v;words.limit=60;fill()},{'aria-label':'المكان'}))
+  const extra=changed.filter(x=>!BY.has(x.o)).map(x=>({o:x.o,at:[],key:plain(x.o)}))
+  let all=[...extra,...ITEMS]
+  if(words.place==='*')all=changed.map(x=>BY.get(x.o)||{o:x.o,at:[],key:plain(x.o)})
+  else if(words.place!=='')all=all.filter(x=>x.at.includes(+words.place))
+  if(q)all=all.filter(x=>x.key.includes(q)||mine.has(x.o)&&plain(mine.get(x.o).x.t||'').includes(q))
+  list.replaceChildren(...all.slice(0,words.limit).map(x=>textRow(x,mine.get(x.o))))
+  if(!all.length)list.append(words.place==='*'&&!q?empty('لم تغيّر أي نص بعد.','text'):empty('لا يوجد نص بهذه الكلمة. جرّب كلمة واحدة من النص.','search'))
+  if(all.length>words.limit)list.append(btn('عرض المزيد ('+(all.length-words.limit)+')','down',()=>{words.limit+=120;fill()}))
+ }
+ fill();return fill
+}}
+function textRow(item,mine){
+ const x=mine&&mine.x,now=x&&x.t!=null?x.t:item.o
+ return h('button',{type:'button',class:'item text-item',onclick:()=>edit(()=>textEditor(item.o,{legacy:mine&&mine.legacy}))},h('b',{},holes(now)),x&&x.t!=null&&C.norm(x.t)!==item.o?h('s',{},item.o):null,
+  h('span',{class:'tags'},x?h('span',{class:'tagx '+(x.hide?'gray':'')},x.hide?'مخفي':'غيّرته'):null,h('small',{},item.at.length?item.at.slice(0,3).map(i=>T.places[i][1]).join(' · ')+(item.at.length>3?' · وغيرها':''):'نص في الموقع')))
+}
+const textValue=x=>({t:x.t==null?C.norm(x.o):x.t,hide:!!x.hide,size:x.size||null,color:x.color||''})
+function textOp(o,v){
+ const t=v.t.split('\n').map(C.norm).join('\n').trim(),op={o}
+ if(t&&t!==o)op.t=t
+ if(v.hide)op.hide=true
+ if(v.size)op.size=v.size
+ if(v.color)op.color=v.color
+ return op
+}
+function textEditor(o,{legacy,size,parts,button,stay}={}){
+ o=C.norm(o)
+ const item=BY.get(o),places=item?item.at.map(i=>T.places[i]):[],entry=entryOf(o)
+ if(!legacy&&!entry){const x=oldTexts().find(y=>C.norm(y.o)===o);if(x)legacy={key:x.key,parts:x.parts}}
+ const was=entry||(legacy?{o,t:((S.content.elements||{})[legacy.key]||{}).text}:{o})
+ if(was.t!=null&&C.norm(was.t)===o&&!was.t.includes('\n'))delete was.t
+ const only=k=>places.length>0&&places.every(p=>p[0]===k),message=only('wa'),tabTitle=only('titles')
+ const page=stay?null:P.where(o,places.map(p=>p[2]).filter(Boolean),live()),visible=stay||!!page
+ const rest=(legacy?legacy.parts.slice(1):[]).map(C.norm).filter(x=>x&&x!==o&&/[\p{L}\p{N}]/u.test(x))
+ return {title:message?'سطر من رسالة واتساب':tabTitle?'اسم الصفحة في المتصفح':button?'تعديل اسم الزر':'تعديل النص',sub:places.length?'يظهر في: '+places.map(p=>p[1]).join('، '):'نص في الموقع',text:o,page,
+  reload:()=>textEditor(o,{size,parts,button,stay:true}),mark:doc=>P.textPlaces(doc,o),value:textValue(was),
+  draw(body,v){
+   const list=[...new Set(o.match(/\{\d\}/g)||[])],lost=note('','warn'),sample=h('div',{class:'sample'})
+   const check=()=>{
+    const gone=list.filter(x=>!v.t.includes(x));lost.hidden=!gone.length||v.hide
+    lost.textContent='حذفت '+gone.join(' و')+' من النص، فلن تظهر المعلومة التي كانت مكانه (مثل الاسم أو الرقم أو السعر).'
+    sample.replaceChildren(v.hide?'(مخفي)':(v.t.trim()||o).replace(/\{\d\}/g,'…'));sample.style.cssText=v.hide?'color:var(--muted)':(v.size?'font-size:'+v.size+'px;':'')+(v.color?'color:'+v.color:'')
+   }
+   const main=card('','')
+   if(list.length||entry||legacy)main.append(group('النص الأصلي',h('div',{class:'origin'},holes(o))))
+   main.append(field(entry||legacy||list.length?'النص الجديد':'النص',area(v.t,x=>{v.t=x;check();touch()},{maxLength:3000,rows:o.length>90?4:2})))
+   if(list.length)main.append(note('الرمز '+list.join(' و')+' يمتلئ تلقائيًا (مثل الاسم أو الرقم أو السعر). اتركه في المكان المناسب من الجملة.'))
+   main.append(lost)
+   if(!visible||list.length)main.append(group(visible?'مثال':'هكذا سيظهر',sample))
+   body.append(main)
+   check()
+   if(!message&&!tabTitle)body.append(card('الشكل','edit',group('حجم الخط',stepper({value:v.size,base:()=>size||P.fontOf(o)||16,min:8,max:90,unit:' بكسل',onChange:n=>{v.size=n;check();touch()}})),group('اللون',color({value:v.color,base:P.colorOf(o),onChange:c=>{v.color=c;check();touch()}}))))
+   if(!tabTitle)body.append(card('','',toggle(message?'حذف هذا السطر من الرسالة':'إخفاء هذا النص',v.hide,x=>{v.hide=x;check();touch()},message?'':'إن كان النص اسم زر، اختفى الزر كله.')))
+   const near=[...new Set((parts||[]).map(textKey))].filter(x=>x!==o)
+   if(near.length)body.append(card('نصوص أخرى في المكان نفسه','text',h('div',{class:'list'},near.map(x=>h('button',{type:'button',class:'item text-item',onclick:()=>edit(()=>textEditor(x,{parts,stay:true}))},h('b',{},holes((entryOf(x)||{}).t||x)))))))
+   if(entry||legacy)body.append(btn('إرجاع النص الأصلي','undo',async()=>{const r=await commit([{do:'text',o,...(legacy?{legacy:legacy.key}:{})}],'عاد النص إلى أصله');if(r)reload()},'wide'))
+  },
+  overlay(s,v){
+   if(!dirty())return s
+   const op=textOp(o,v),el={...(s.content.elements||{})},hide=new Set([o,...rest])
+   if(legacy&&el[legacy.key]){el[legacy.key]={...el[legacy.key]};delete el[legacy.key].text}
+   const texts=(s.content.texts||[]).filter(x=>!hide.has(C.norm(x.o)))
+   if(Object.keys(op).length>1)texts.push({...op,...(hasHole(o)?{n:lookalikes(o)}:{})})
+   for(const x of rest)texts.push({o:x,hide:true})
+   return {...s,content:{...s.content,elements:el,texts}}
+  },
+  ops(v){
+   const op=textOp(o,v)
+   if(!v.t.trim()&&!v.hide)throw bad('اكتب النص، أو اختر «إخفاء هذا النص».')
+   if(hasHole(o)&&Object.keys(op).length>1)op.n=lookalikes(o)
+   const out=[{do:'text',...op,...(legacy?{legacy:legacy.key}:{})}]
+   // فقرة قديمة كانت من عدة أجزاء وصارت نصًا واحدًا: بقية أجزائها تبقى مخفية كما كانت
+   if(legacy)for(const x of rest)out.push({do:'text',o:x,hide:true})
+   return out
+  }}
+}
+function contactEditor(){
+ const box=document.implementation.createHTMLDocument('');box.body.innerHTML=MZTemplates.index.markup
+ const links=[...box.querySelectorAll('footer .social-icons a')].map((a,i)=>((S.content.elements||{})['global.contact'+i]||{}).href||a.getAttribute('href')||'')
+ const value={phone:links[0].replace(/^tel:/,''),facebook:links[1],whatsapp:links[2].replace(/^https:\/\/wa\.me\//,'')}
+ return {title:'أرقام وروابط التواصل',sub:'الأيقونات أسفل كل صفحة',page:['index'],reload:contactEditor,mark:doc=>[doc.querySelector('footer .social-icons')],value,
+  draw(body,v){
+   const one=(k,label,props)=>field(label,input(v[k],x=>{v[k]=x;touch()},{dir:'ltr',...props}))
+   body.append(card('','',one('phone','رقم الاتصال',{inputMode:'tel',maxLength:20}),one('whatsapp','رقم الواتساب',{inputMode:'tel',maxLength:20}),one('facebook','رابط صفحة فيسبوك',{type:'url',maxLength:300})),note('هذه الأيقونات للتواصل العام. أرقام استقبال الطلبات والدفع تُدار من لوحة المدير، في قسم «المناوبات والدفع».'))
+  },
+  ops(v,b){
+   const op={do:'contact'}
+   if(v.phone!==b.phone){if(!/^\+?\d{6,15}$/.test(v.phone.replace(/[\s-]/g,'')))throw bad('رقم الاتصال غير صحيح.');op.phone=v.phone}
+   if(v.whatsapp!==b.whatsapp){if(!/^\+?\d{8,15}$/.test(v.whatsapp.replace(/[\s-]/g,'')))throw bad('رقم الواتساب غير صحيح.');op.whatsapp=v.whatsapp}
+   if(v.facebook!==b.facebook){if(!/^https:\/\/\S+$/i.test(v.facebook.trim()))throw bad('رابط فيسبوك يجب أن يبدأ بـ https://');op.facebook=v.facebook}
+   return Object.keys(op).length>1?[op]:[]
+  }}
+}
+
+// ====================================================================================== إضافات المدير على الصفحات
+const KINDS=[{value:'text',label:'نص',icon:'text'},{value:'image',label:'صورة',icon:'image'},{value:'button',label:'زر',icon:'link'},{value:'ad',label:'إعلان',icon:'gift'}]
+const PAGE_NAMES=()=>[['index','الصفحة الرئيسية'],['iptv',cardName('iptv')],['smart',cardName('smart')],['vip',cardName('vip')],['devices',cardName('devices')],...Object.entries(secs()).filter(([k])=>C.isSec(k)).map(([k,x])=>[k,x.name]),['server-details','كل صفحات السيرفرات'],['app-details','كل صفحات المشغلات'],['vip-details','كل صفحات باقات VIP']]
+const pageName=k=>(PAGE_NAMES().find(x=>x[0]===k)||['','صفحة محذوفة'])[1]
+const firstOf=page=>{const c=Object.keys(C.details).find(k=>C.details[k]===page),p=c&&S.products.find(x=>x.category===c);return p?p.id:''}
+/** رابط بلا كتابة: صفحة من الموقع أو منتج، أو رابط آخر يكتبه المدير. */
+function linkField(label,v){
+ const pages=PAGE_NAMES().filter(([k])=>!P.isDetail(k)).map(([k,n])=>[C.isSec(k)?'section.html?s='+k:k+'.html',n]).concat([['player.html','مشغل الميزو']])
+ const goods=S.products.map(p=>[C.detailsOf(p.category)+'.html?id='+encodeURIComponent(p.id),p.name]),known=[...pages,...goods].some(x=>x[0]===v.href)
+ let own=!!v.href&&!known
+ const box=h('div',{class:'st-field'}),text=input(own?v.href:'',x=>{v.href=x.trim();touch()},{dir:'ltr',type:'url',placeholder:'https://…',maxLength:600,hidden:!own})
+ box.append(h('span',{class:'st-label'},label),select([['','لا يفتح شيئًا'],{group:'صفحات الموقع',options:pages},{group:'المنتجات',options:goods},['*','رابط آخر أكتبه بنفسي']],own?'*':v.href,x=>{own=x==='*';v.href=own?text.value.trim():x;text.hidden=!own;if(own)text.focus();touch()}),text)
+ return box
+}
+const KEEP={text:['text'],image:['src','href','pic','text'],button:['label','href'],ad:['text','body','src','label','href','pic']}
+function blockOut(v){
+ const x={page:v.page,kind:v.kind}
+ for(const k of [...KEEP[v.kind],'size','color','align'])if(v[k]!=null&&v[k]!=='')x[k]=v[k]
+ if(v.at!=null)x.at=v.at
+ if(v.n!=null)x.n=v.n
+ return x
+}
+function blockForm(body,v,ed){
+ if(ed.isNew)body.append(card('ماذا تريد أن تضيف؟','plus',tiles(KINDS,v.kind,x=>{v.kind=x;touch(true)},'four')))
+ const c=card(ed.isNew?'المحتوى':'','edit'),pic=(label)=>group(label,picture({src:v.src,onPick:async()=>{const x=await M.pick({max:1000,limit:150000,title:'الصورة'});if(x){v.src=x;touch()}return x},...(v.kind==='ad'?{onClear:()=>{v.src='';touch()}}:{})}))
+ if(v.kind==='text')c.append(field('النص',area(v.text,x=>{v.text=x;touch()},{rows:4,maxLength:3000,placeholder:'اكتب ما تريد أن يقرأه الزبون'})))
+ if(v.kind==='image')c.append(pic('الصورة'),linkField('عند الضغط عليها تفتح',v))
+ if(v.kind==='button')c.append(field('اسم الزر',input(v.label,x=>{v.label=x;touch()},{maxLength:80,placeholder:'مثال: اطلب الآن'})),linkField('عند الضغط عليه يفتح',v))
+ if(v.kind==='ad')c.append(field('العنوان',input(v.text,x=>{v.text=x;touch()},{maxLength:200})),field('الكلام (اختياري)',area(v.body,x=>{v.body=x;touch()},{rows:3,maxLength:3000})),pic('الصورة (اختياري)'),field('اسم الزر (اختياري)',input(v.label,x=>{v.label=x;touch()},{maxLength:80,placeholder:'المزيد'})),linkField('الزر يفتح',v))
+ body.append(c)
+ const spots=P.spots(v.page,live()),val=x=>x==null?'end':String(x)
+ if(!spots.some(s=>s.at===v.at))v.at=null
+ body.append(card('المكان','grid',field('الصفحة',select(PAGE_NAMES(),v.page,x=>{v.page=x;v.at=null;P.show(x,P.isDetail(x)?firstOf(x):'');touch(true);P.mark(ed.mark)})),field('الموضع في الصفحة',select(spots.map(s=>[val(s.at),s.label]),val(v.at),x=>{v.at=x==='end'?null:+x;touch();setTimeout(()=>P.mark(ed.mark),60)}))))
+ const look=card('الشكل','edit')
+ if(v.kind!=='image')look.append(group('حجم الخط',stepper({value:v.size,base:()=>16,min:8,max:90,unit:' بكسل',onChange:n=>{v.size=n;touch()}})),group('لون الخط',color({value:v.color,onChange:x=>{v.color=x;touch()}})))
+ if(v.kind==='image'||v.kind==='ad')look.append(group('عرض الصورة',stepper({value:v.pic,base:()=>300,min:24,max:1200,step:10,unit:' بكسل',onChange:n=>{v.pic=n;touch()}})))
+ look.append(group('المحاذاة',tiles([{value:'right',label:'يمين'},{value:'',label:'وسط'},{value:'left',label:'يسار'}],v.align||'',x=>{v.align=x;touch()},'three')))
+ body.append(look)
+ if(!ed.isNew)body.append(btn('حذف من الموقع','trash',async()=>{if(await commit([{do:'block.del',id:ed.block}],'حُذفت الإضافة من الموقع')){E=null;P.mark(null);drawPanel();repaint()}},'danger'))
+}
+const blockOps=id=>v=>{
+ if(v.kind==='text'&&!v.text.trim())throw bad('اكتب النص.')
+ if(v.kind==='image'&&!v.src)throw bad('اختر الصورة.')
+ if(v.kind==='button'&&!v.label.trim())throw bad('اكتب اسم الزر.')
+ if(v.kind==='button'&&!v.href)throw bad('اختر ما يفتحه الزر.')
+ if(v.kind==='ad'&&!v.text.trim()&&!v.src)throw bad('اكتب عنوان الإعلان أو اختر صورته.')
+ if(v.href&&!C.safe(v.href))throw bad('الرابط يجب أن يبدأ بـ https://')
+ return [{do:'block',id,set:blockOut(v)}]
+}
+const blockOverlay=id=>(s,v)=>({...s,content:{...s.content,blocks:{...(s.content.blocks||{}),[id]:blockOut(v)}}})
+const blockValue=b=>({page:b.page,kind:KEEP[b.kind]?b.kind:'text',text:b.text||'',body:b.body||'',src:b.src||'',href:b.href||'',label:b.label||'',pic:b.pic?+b.pic:null,size:b.size?+b.size:null,color:b.color||'',align:b.align==='center'?'':b.align||'',at:b.at==null?null:b.at,n:b.n})
+function blockEditor(id){
+ const b=(S.content.blocks||{})[id]
+ if(!b)return null
+ const kind=KINDS.find(k=>k.value===b.kind)||KINDS[0]
+ return {title:kind.label+' أضفته أنت',sub:pageName(b.page),block:id,page:P.page===b.page?null:[b.page,P.isDetail(b.page)?firstOf(b.page):''],reload:()=>blockEditor(id),mark:doc=>[doc.querySelector('[data-block="'+id+'"]')],value:blockValue(b),draw:blockForm,overlay:blockOverlay(id),ops:blockOps(id)}
+}
+function newBlock(kind){
+ const id='block.'+hex(),page=PAGE_NAMES().some(x=>x[0]===P.page)?P.page:'index'
+ return {title:'إضافة إلى صفحة',sub:'نص أو صورة أو زر أو إعلان، في المكان الذي تختاره',isNew:true,block:id,page:[page,P.isDetail(page)?P.id||firstOf(page):''],mark:doc=>[doc.querySelector('[data-block="'+id+'"]')],done:'أُضيف إلى الموقع',
+  value:blockValue({page,kind}),draw:blockForm,overlay:blockOverlay(id),ops:blockOps(id),saved(){const next=blockEditor(id);if(next){open(next,true);P.follow()}else{E=null;drawPanel()}}}
+}
+function blockList(kinds){
+ const mine=Object.entries(S.content.blocks||{}).filter(([,b])=>b&&kinds.includes(b.kind)).sort(([,a],[,b])=>(b.n||0)-(a.n||0))
+ return mine.map(([id,b])=>h('button',{type:'button',class:'item item-main',style:'padding:8px',onclick:()=>edit(()=>blockEditor(id))},b.src?h('img',{src:C.safe(b.src,true)?b.src:'photo/logo.png',alt:''}):icon((KINDS.find(k=>k.value===b.kind)||KINDS[0]).icon),h('span',{class:'item-text'},h('b',{},short(C.norm(b.text||b.label||(KINDS.find(k=>k.value===b.kind)||KINDS[0]).label),60)),h('small',{},(KINDS.find(k=>k.value===b.kind)||KINDS[0]).label+' · '+pageName(b.page)))))
+}
+
+// ====================================================================================== الصور
+const imageEntry=o=>(S.content.images||[]).find(x=>x&&C.srcKey(x.o)===C.srcKey(o))
+const imageName=o=>{const x=T.images.find(y=>C.srcKey(y[0])===C.srcKey(o));return x?x[1]:'صورة في الموقع'}
+VIEWS.images={title:'الصور',sub:'أضف صورة أو إعلانًا إلى أي صفحة، أو غيّر صور الموقع',draw(body){
+ function fill(){
+  const mine=blockList(['image','ad','button','text']),known=T.images.map(x=>x[0]),more=(S.content.images||[]).map(x=>x.o).filter(o=>!known.some(k=>C.srcKey(k)===C.srcKey(o)))
+  body.replaceChildren(h('div',{class:'row'},btn('إضافة صورة إلى صفحة','plus',()=>edit(()=>newBlock('image')),'primary'),btn('إضافة إعلان','gift',()=>edit(()=>newBlock('ad')))),
+   ...(mine.length?[h('div',{class:'list-title'},'ما أضفته إلى الصفحات'),h('div',{class:'list'},mine)]:[]),
+   h('div',{class:'list-title'},'صور الموقع الثابتة'),
+   h('div',{class:'shots'},[...known,...more].map(o=>{const x=imageEntry(o);return h('button',{type:'button',class:'shot'+(x&&x.hide?' dim':''),onclick:()=>edit(()=>imageEditor(o))},h('img',{src:x&&x.src&&C.safe(x.src,true)?x.src:o,alt:''}),h('span',{},imageName(o)),x?h('span',{class:'tagx '+(x.hide?'gray':'')},x.hide?'مخفية':'غيّرتها'):null)})),
+   note('صورة كل منتج تُغيَّر من «المنتجات»، وصورة كل قسم من «الأقسام».'))
+ }
+ fill();return fill
+}}
+function imageEditor(o,width){
+ const x=imageEntry(o)||{},listed=T.images.find(y=>C.srcKey(y[0])===C.srcKey(o)),at=listed?[listed[2]]:null
+ const places=doc=>[...doc.querySelectorAll('img')].filter(e=>!e.matches(C.OWN_IMAGES)&&C.srcKey(e.__mzi?e.__mzi.orig:e.getAttribute('src'))===C.srcKey(o))
+ return {title:imageName(o),sub:'صورة ثابتة في الموقع',page:P.doc&&places(P.doc).length?null:at,reload:()=>imageEditor(o,width),mark:places,value:{src:x.src||'',hide:!!x.hide,w:x.w||null},
+  draw(body,v){
+   body.append(card('','',picture({src:v.src||o,onPick:async()=>{const s=await M.pick({max:900,limit:120000,title:imageName(o)});if(s){v.src=s;touch(true)}return s}})),
+    card('الشكل','edit',group('عرض الصورة',stepper({value:v.w,base:()=>width||(places(P.doc)[0]||{}).offsetWidth||80,min:12,max:1200,step:2,unit:' بكسل',onChange:n=>{v.w=n;touch()}})),toggle('إخفاء الصورة من الموقع',v.hide,t=>{v.hide=t;touch()})))
+   if(imageEntry(o))body.append(btn('إرجاع الصورة الأصلية','undo',async()=>{if(await commit([{do:'image',o}],'عادت الصورة إلى أصلها'))reload()},'wide'))
+  },
+  overlay(s,v){const x={o,...(v.src?{src:v.src}:{}),...(v.hide?{hide:true}:{}),...(v.w?{w:v.w}:{})},rest=(s.content.images||[]).filter(y=>C.srcKey(y.o)!==C.srcKey(o));return {...s,content:{...s.content,images:Object.keys(x).length>1?[...rest,x]:rest}}},
+  ops:v=>[{do:'image',o:(imageEntry(o)||{}).o||o,...(v.src?{src:v.src}:{}),...(v.hide?{hide:true}:{}),...(v.w?{w:v.w}:{})}]}
+}
+
+// ====================================================================================== العروض
+// العرض يعمل على الخادم (functions/offers.js): يبدأ وينتهي وحده، والسعر الأصلي يعود وحده
+const DAY=86400000,LENGTHS=[['1','يوم واحد'],['3','3 أيام'],['7','أسبوع'],['14','أسبوعان'],['30','شهر'],['at','حتى وقت أحدده']]
+const offerWhat=o=>o.kind==='months'?monthsText(+o.bonus)+' مجانًا':'خصم '+o.percent+'%'
+function offerOn(o){
+ if(o.scope==='products'){const n=(o.productIds||[]).map(id=>(productOf(id)||{}).name||'منتج محذوف');return n.slice(0,3).join('، ')+(n.length>3?' و'+(n.length-3)+' غيرها':'')}
+ return o.scope==='category'?'كل «'+catName(o.category)+'»':'كل المنتجات'
+}
+VIEWS.offers={title:'العروض',sub:'خصم أو أشهر مجانية لمدة تحددها، ثم يعود السعر وحده',draw(body){
+ function fill(){
+  body.replaceChildren(h('div',{class:'row'},btn('عرض جديد','plus',()=>edit(()=>offerEditor()),'primary')))
+  if(!S.offers)return void body.append(note('تعذّر تحميل العروض. أعد فتح الاستوديو.','bad'))
+  const open=S.offers.filter(o=>o.status==='active'||o.status==='scheduled'),done=S.offers.filter(o=>o.status==='ended'||o.status==='cancelled').slice(0,10)
+  if(!open.length)body.append(empty('لا توجد عروض الآن.','tag'))
+  for(const o of open){
+   const on=o.status==='active',n=Object.values(o.applied||{}).reduce((a,x)=>a+x.length,0)
+   body.append(card((o.name?o.name+': ':'')+offerWhat(o),'tag',h('p',{},'على '+offerOn(o)),h('p',{},h('span',{class:'tagx '+(on?'':'amber')},on?'يعمل الآن':'لم يبدأ بعد')),note((on?'':'يبدأ '+when(o.start)+'، و')+'ينتهي '+when(o.end)),
+    on?note('شمل '+nth(n,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+(o.skipped?'، وتجاوز '+o.skipped+' (عليها عرض آخر أو لا تصلح له)':'')):null,o.durations&&o.durations.length?note('المدد: '+o.durations.map(normDur).join('، ')):null,
+    btn(on?'إيقاف العرض الآن':'إلغاء العرض','block',async()=>{
+     if(await ask({title:on?'إيقاف العرض الآن؟':'إلغاء العرض؟',text:on?'تعود الأسعار إلى أصلها فورًا.':'لن يبدأ هذا العرض.',buttons:[{label:on?'إيقاف العرض':'إلغاء العرض',value:'yes',cls:'danger'},{label:'رجوع',value:''}]})!=='yes')return
+     try{await S.offer({action:'stop',id:o.id});toast('توقف العرض')}catch(e){trace(e);toast(S.explain(e),null,'bad')}
+    },'danger')))
+  }
+  if(done.length)body.append(fold('عروض انتهت ('+done.length+')',false,h('div',{class:'list'},done.map(o=>h('div',{class:'log'},h('div',{class:'log-text'},h('p',{},(o.name?o.name+': ':'')+offerWhat(o)+' على '+offerOn(o)),h('small',{},(o.status==='cancelled'?'أُوقف ':'انتهى ')+when(o.endedAt||o.end)+(o.note?' · '+o.note:''))))))))
+ }
+ fill();return fill
+}}
+function offerEditor(preset={}){
+ const targets=[...S.products.map(p=>'p:'+p.id),...cats().map(c=>'c:'+c),'all'],start=targets.includes(preset.target)?preset.target:'c:iptv'
+ const items=v=>v.target==='all'?S.products:v.target.startsWith('c:')?S.products.filter(p=>p.category===v.target.slice(2)):S.products.filter(p=>p.id===v.target.slice(2))
+ const durs=v=>[...new Set(items(v).flatMap(p=>(p.plans||[]).map(x=>String(x.duration||'').trim())).filter(Boolean))]
+ const times=v=>{const a=v.startMode==='at'&&v.startAt?Date.parse(v.startAt+':00+02:00'):Date.now();return {a,b:v.len==='at'?(v.endAt?Date.parse(v.endAt+':00+02:00'):0):a+Number(v.len)*DAY}}
+ const gift=v=>v.kind==='months'
+ /** ما سيشمله العرض بالضبط، بنفس قواعد الخادم. */
+ function apply(v){
+  const out=[],p=Number(v.percent),g=Number(v.bonus);let skip=0
+  for(const prod of items(v))for(const plan of prod.plans||[]){
+   if(v.off.includes(String(plan.duration||'').trim()))continue
+   const taken=plan.originalPrice||plan.offerId||plan.bonusMonths,base=price(plan.price)
+   if(gift(v)){const m=durMonths(plan.duration);if(taken||!m)skip++;else if(g>=1&&g<=24)out.push({prod,plan,months:m});continue}
+   const to=p>=1&&p<=90&&base?Math.round(base*(100-p)/100):null
+   if(taken||!base||to!=null&&!(to>0&&to<base))skip++
+   else if(to!=null)out.push({prod,plan,to})
   }
   return {out,skip}
  }
- function refresh(){
-  const p=Number(pct.value),g=Number(gift.value),{out,skip}=lines(),{start,end}=times(),many=new Set(out.map(x=>x.prod.id)).size>1
-  const item=x=>(many?x.prod.name+' · ':'')+normDur(x.plan.duration)+': '+(isMonths()?(x.months+g)+' شهر بسعر '+x.plan.price:x.plan.price+' ← '+x.to+' د.ل')
-  prev.replaceChildren();node('b',isMonths()?'الاشتراكات بعد العرض':'الأسعار بعد الخصم','',prev)
-  if(isMonths()?!(g>=1&&g<=24):!(p>=1&&p<=90))note(isMonths()?'اكتب عدد الأشهر الإضافية (من 1 لين 24).':'اكتب نسبة الخصم.',prev)
-  for(const x of out.slice(0,12))note(item(x),prev)
-  if(out.length>12)note('و'+(out.length-12)+' اشتراك ثاني',prev)
-  if(skip)note('يتخطى '+skip+(isMonths()?' (عليهم عرض قبل، أو مدتهم مش بالأشهر مثل «مدى الحياة»)':' (عليهم عرض قبل، أو سعرهم مش واضح، أو الخصم صغير برشا)'),prev)
-  nTitle.parentElement.hidden=nMsg.parentElement.hidden=!notify.checked
-  if(edited||!(isMonths()?g>=1:p>=1))return
-  const v=target.value,what=v.startsWith('p:')?picked()[0]?.name||'':v.startsWith('c:')?catLabel(v.slice(2)).replace(/^قسم: /,''):'جميع الاشتراكات'
-  // نص الإشعار للزبائن بالعربية الفصحى
-  nTitle.value=((isMonths()?'🎁 ':'🔥 ')+(name.value.trim()?name.value.trim()+': ':'')+(isMonths()?monthsText(g)+' مجانًا على '+what:'خصم '+p+'% على '+what)).slice(0,120)
-  const span={1:'يوم واحد',3:'3 أيام',7:'أسبوع',14:'أسبوعين',30:'شهر'}[len.value]
-  const msg=out.slice(0,3).map(x=>'• '+(many?x.prod.name+' ('+normDur(x.plan.duration)+')':normDur(x.plan.duration))+': '+(isMonths()?(x.months+g)+' شهر بسعر '+normDur(x.plan.duration):x.plan.price+' ← '+x.to+' د.ل'))
-  if(end)msg.push('⏳ '+(span?'مدة العرض '+span+'، ':'')+'وينتهي '+when(end))
-  msg.push('اطلب الآن قبل انتهاء العرض 🛒')
-  nMsg.value=msg.join('\n').replace(/[<>\\]/g,'').slice(0,400)
+ const what=v=>v.target==='all'?'جميع الاشتراكات':v.target.startsWith('c:')?catName(v.target.slice(2)):(items(v)[0]||{}).name||''
+ function compose(v){
+  const {out}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,{b}=times(v),g=+v.bonus,name=v.name.trim()
+  const sell=out.filter(x=>!C.stateOf(x.prod)),shown=sell.length?sell:out // لا يُعلن عن منتج «انتهت الكمية» أو مخفي
+  const line=x=>'• '+(many?x.prod.name+' ('+normDur(x.plan.duration)+')':normDur(x.plan.duration))+': '+(gift(v)?(x.months+g)+' شهر بسعر '+normDur(x.plan.duration):x.plan.price+' ← '+x.to+' د.ل')
+  const span=(LENGTHS.find(x=>x[0]===v.len&&x[0]!=='at')||[])[1]
+  return {title:((gift(v)?'🎁 ':'🔥 ')+(name?name+': ':'')+(gift(v)?monthsText(g)+' مجانًا على ':'خصم '+v.percent+'% على ')+what(v)).slice(0,120),
+   message:[...shown.slice(0,3).map(line),...(b?['⏳ '+(span?'مدة العرض '+span+'، ':'')+'وينتهي '+when(b)]:[]),'اطلب الآن قبل انتهاء العرض 🛒'].join('\n').replace(/[<>\\]/g,'').slice(0,400)}
  }
- durs();refresh()
- btn('🏷 شغّل العرض',async()=>{
-  const p=Number(pct.value),g=Number(gift.value),{on,all}=chosenDurs(),{start,end}=times(),{out}=lines()
-  if(!isMonths()&&!(Number.isInteger(p)&&p>=1&&p<=90))throw Error('نسبة الخصم لازم رقم من 1 لين 90')
-  if(isMonths()&&!(Number.isInteger(g)&&g>=1&&g<=24))throw Error('عدد الأشهر الإضافية لازم رقم من 1 لين 24')
-  if(!on.length)throw Error('اختار مدة وحدة على الأقل')
-  if(startSel.value==='at'&&!(start>Date.now()))throw Error('وقت البداية لازم في المستقبل')
-  if(!(end>start+15*60000))throw Error('وقت النهاية لازم بعد البداية')
-  if(!out.length)throw Error(isMonths()?'ما فيش اشتراكات بالأشهر تنفع للعرض في اللي اخترته':'ما فيش أسعار تنفع للخصم في اللي اخترته')
-  if(notify.checked&&(!nTitle.value.trim()||!nMsg.value.trim()))throw Error('اكتب عنوان ونص الإشعار')
-  if(/[<>\\]/.test(nTitle.value+nMsg.value+name.value))throw Error('النص فيه رموز ممنوعة')
-  const v=target.value
-  const offer={kind:kind.value,percent:isMonths()?0:p,bonus:isMonths()?g:0,scope:v.startsWith('p:')?'products':v.startsWith('c:')?'category':'all',productIds:v.startsWith('p:')?[v.slice(2)]:[],category:v.startsWith('c:')?v.slice(2):'',
-   durations:all?[]:on,start:startSel.value==='at'?start:0,end,name:name.value.trim(),notify:notify.checked,title:notify.checked?nTitle.value.trim():'',message:notify.checked?nMsg.value.trim():''}
-  const sum=(isMonths()?monthsText(g)+' مجانًا':'خصم '+p+'%')+' على '+out.length+' اشتراك، '+(offer.start?'يبدا '+when(start):'من الآن')+' لين '+when(end)+'.'+(notify.checked?'\nويوصل إشعار لكل الزبائن.':'')
-  if(!confirm('تشغّل العرض؟\n'+sum))return
-  await save().catch(()=>{})
-  const r=await S.offer({action:'create',offer})
-  dialog.close()
-  toast(r.scheduled?'العرض متجدول، يبدا في وقته':r.started?'العرض شغال الآن على '+r.applied+' منتج':'ما اتطبقش: ما فيش اشتراكات تنفع للعرض')
-  setTimeout(()=>location.reload(),1500)
- },dialog,'primary')
- btn('إلغاء',()=>dialog.close(),dialog)
-}
-// قسم رئيسي جديد (طلب المالك 2026-12-23): اسم وصورة (ووصف اختياري). يطلع بطاقة في الرئيسية وصفحة فيها منتجاته
-function sectionDialog(){
- modal('إضافة قسم رئيسي جديد')
- const name=input('اسم القسم (مثل: اشتراكات الألعاب)','',()=>{},'text',dialog)
- name.maxLength=60
- const desc=input('وصف قصير يطلع فوق المنتجات (اختياري)','',()=>{},'area',dialog)
- let image='photo/logo.ico'
- const pic=node('img','','',dialog);pic.src=image;pic.alt='';pic.style.cssText='width:56px;height:56px;object-fit:contain;border-radius:10px;background:#0b1118;display:block;margin:6px 0'
- btn('اختار صورة القسم (اختياري)',()=>pickImage(src=>{image=src;pic.src=src}),dialog)
- note('بعد الإضافة زيد منتجات القسم واشتراكاتها، وبعدين «نشر للزبائن». البرامج تشوفه طول بدون تحديث.',dialog)
- btn('إضافة القسم',()=>{
-  const n=name.value.trim()
-  if(!n)throw Error('اكتب اسم القسم')
-  if(/[<>"'\\]/.test(n))throw Error('الاسم فيه رموز ممنوعة')
-  if(Object.values(secs()).some(x=>String(x.name||'').trim().toLowerCase()===n.toLowerCase())||['باقات vip','سيرفرات iptv','تطبيقات السمارت'].includes(n.toLowerCase()))throw Error('فيه قسم بنفس الاسم. اختار اسم ثاني.')
-  if(Object.keys(secs()).length>=12)throw Error('وصلت 12 قسم، هذا الحد')
-  const id='sec_'+uid().slice(0,12)
-  const x={name:n,image}
-  if(desc.value.trim())x.desc=desc.value.trim().slice(0,1500)
-  change(()=>{(d.sections??={})[id]=x})
-  dialog.close();go(id);select('section.'+id)
-  toast('تزاد القسم «'+n+'». زيد منتجاته، وبعدين «نشر للزبائن».')
- },dialog,'primary');btn('إلغاء',()=>dialog.close(),dialog)
-}
-function sectionFields(sid){
- const x=secs()[sid]
- if(!x)return note('القسم هذا انحذف.')
- const set=(k,v)=>change(()=>{const y=d.sections[sid];if(v===''||v===false||v==null)delete y[k];else y[k]=v})
- title('إعدادات القسم')
- input('اسم القسم',x.name,v=>{
-  v=v.trim();if(!v)throw Error('الاسم ما يكونش فاضي')
-  if(/[<>"'\\]/.test(v))throw Error('الاسم فيه رموز ممنوعة')
-  set('name',v.slice(0,60))
- })
- note('الاسم يطلع في بطاقة الرئيسية وفوق صفحة القسم وفي لوحة المناديب.')
- const pic=node('img');pic.src=C.safe(x.image,true)?x.image:'photo/logo.ico';pic.alt='';pic.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:12px;background:#0b1118;display:block;margin:6px 0'
- btn('🖼 غيّر صورة القسم',()=>pickImage(src=>set('image',src)))
- input('الوصف (يطلع فوق المنتجات)',x.desc,v=>set('desc',v.trim().slice(0,1500)),'area')
- input('إخفاء القسم عن الزبائن',!!x.hide,v=>set('hide',v),'checkbox')
- note(x.hide?'القسم مخفي: بطاقته ما تطلعش في الرئيسية. المناديب يقدروا يبيعوه عادي.':'القسم ظاهر في الرئيسية بعد النشر.')
- const list=products().filter(p=>p.category===sid)
- title('منتجات القسم ('+list.length+')')
- btn('＋ إضافة منتج في القسم',()=>productDialog(sid),fields,'primary full')
- for(const p of list)btn(p.name,()=>{go('section-details',p.id);select('product.'+p.id+'.plans-container')},fields,'layer')
- btn('🗑 حذف القسم',()=>removeSection(sid),fields,'danger full')
-}
-function removeSection(sid){
- const x=secs()[sid]
- if(!x)return
- if(products().some(p=>p.category===sid))return toast('احذف منتجات القسم الأول (من «◈ المنتجات»)، وبعدين احذف القسم. أو خفيه بس.')
- if(!confirm('تحذف القسم «'+x.name+'»؟ يتشال من الموقع بعد «نشر للزبائن».'))return
- change(()=>{delete d.sections[sid];delete d.pages[sid];delete d.order[sid];delete d.order[sid+'-cards']})
- selected='';go('index')
- toast('القسم بيتحذف بعد النشر. تراجع ↶ لو غلطت.')
-}
-// يحوّل كتابة المدد في كل المنتجات إلى الأشهر (في المسودة، وبعدها «نشر للزبائن»). العروض الشغالة تبقى (المطابقة بـnormDur)،
-// ونقاط المناديب وسعر الطلب ما يتأثروش (_durationKey يقرا «12 شهر» = 12m). منتج تطلع فيه مدتين بنفس الاسم يتخطى.
-function convertDurations(){
- const skip=[],plan=[]
- for(const p of products()){
-  const plans=clone(p.plans||[])
-  let changed=false
-  for(const x of plans){const to=normDur(x.duration);if(to&&to!==String(x.duration||'').trim()){x.duration=to;changed=true}}
-  if(!changed)continue
-  const names=plans.map(x=>String(x.duration||'').trim())
-  if(new Set(names).size!==names.length){skip.push(p.name||p.id);continue}
-  plan.push([p.id,plans])
- }
- if(!plan.length)return toast(skip.length?'ما اتحوّلش شي: فيه مدد مكررة في '+skip.join('، '):'كل المدد مكتوبة بالأشهر')
- if(!confirm('تحوّل كتابة المدد إلى الأشهر في '+plan.length+' منتج؟\nبعدها اضغط «نشر للزبائن».'))return
- change(()=>{for(const [id,plans] of plan)Object.assign(d.products[id]??={},{plans})})
- toast('اتحوّلت المدد في '+plan.length+' منتج. راجع واضغط «نشر للزبائن».'+(skip.length?' (اتخطى: '+skip.join('، ')+' لأن فيه مدة مكررة)':''))
-}
-function catalogPanel(){
- if(page==='devices')return devicePanel()
- // كل المنتجات واشتراكاتها في مكان واحد (طلب المالك 2026-12-23: الإضافة كانت مخفية)
- note('اضغط اسم المنتج باش تفتحه وتعدّل اشتراكاته، أو «＋ اشتراك» باش تزيد مدة جديدة طول.')
- btn('＋ إضافة منتج جديد',()=>productDialog({vip:'vip',iptv:'iptv',smart:'smartApps','vip-details':'vip','server-details':'iptv','app-details':'smartApps'}[page]||(C.isSec(page)?page:page==='section-details'?products().find(x=>x.id===pid)?.category:'')),fields,'primary full')
- btn('＋ إضافة قسم رئيسي جديد',sectionDialog,fields,'full')
- // المدد بالأشهر دائماً (طلب المالك 2026-12-24): «12 شهر (سنة)» → «12 شهر»، «سنة واحدة» → «12 شهر»، «شهرين» → «شهران»
- const oldDurs=products().reduce((n,p)=>n+(p.plans||[]).filter(x=>normDur(x.duration)!==String(x.duration||'').trim()).length,0)
- if(oldDurs){
-  note('⚠ فيه '+oldDurs+' اشتراك مدته مكتوبة بالطريقة القديمة (مثل «12 شهر (سنة)» أو «سنة واحدة»). الموقع يعرضها بالأشهر من الآن، والزر هذا يصلّح كتابتها في المنتجات نفسها.')
-  btn('🗓 حوّل كل المدد إلى الأشهر',convertDurations,fields,'full')
- }
- note('القسم الجديد يطلع بطاقة في الصفحة الرئيسية، وفيه منتجاته واشتراكاتها، ويبيعوه المناديب (نقاطه تنكتب يدوي).')
- const cats=[['vip','باقات VIP'],['iptv','سيرفرات IPTV'],['smartApps','تطبيقات السمارت'],...Object.entries(secs()).map(([k,x])=>[k,'قسم: '+x.name+(x.hide?' (مخفي)':'')])]
- for(const p of products())if(!cats.some(c=>c[0]===p.category))cats.push([p.category,catLabel(p.category)])
- for(const [cat,label] of cats){
-  title(label)
-  if(C.isSec(cat)&&secs()[cat]){
-   const r=row()
-   btn('✎ إعدادات القسم',()=>{go(cat);select('section.'+cat)},r)
-   btn('＋ منتج',()=>productDialog(cat),r)
-   if(!products().some(p=>p.category===cat))note('القسم فاضي: زيد أول منتج فيه.')
-  }
-  for(const p of products().filter(p=>p.category===cat)){
-   const box=node('div','','box')
-   btn(p.name,()=>{go(C.detailsOf(p.category),p.id);select('product.'+p.id+'.plans-container')},box,'layer')
-   note((p.plans||[]).map(x=>x.duration+' '+x.price).join(' · ')||'بدون اشتراكات',box)
-   const r=row(box)
-   btn('＋ اشتراك',()=>planDialog(p.id),r)
-   btn('↑',()=>{moveProduct(p.id,-1);show('catalog')},r)
-   btn('↓',()=>{moveProduct(p.id,1);show('catalog')},r)
-   btn('🗑',()=>{removeProduct(p.id);show('catalog')},r,'danger')
-  }
- }
- const pending=Object.entries(d.products).filter(([,x])=>x.removed)
- if(pending.length){
-  title('بيتحذفوا بعد النشر')
-  for(const [id] of pending){
-   const live=S.catalog.find(x=>x.id===id)
-   const r=row();note(live?live.name:id,r)
-   btn('تراجع عن الحذف',()=>{change(()=>{delete d.products[id]});show('catalog')},r)
-  }
- }
- const bin=S.trash.filter(t=>!S.catalog.some(x=>x.id===t.id))
- if(bin.length){
-  title('المنتجات المحذوفة')
-  note('نسخة كاملة من كل منتج انحذف (اسمه وأسعاره ووصفه وروابطه). الاسترجاع يرجّعه بعد «نشر للزبائن».')
-  for(const t of bin){
-   const box=node('div','','box')
-   node('b',(t.name||t.id)+(d.products[t.id]?.restore?' · بيرجع بعد النشر':''),'',box)
-   note('انحذف '+new Date(t.at).toLocaleString('ar-LY'),box)
-   if(d.products[t.id]?.restore)btn('إلغاء الاسترجاع',()=>{change(()=>{delete d.products[t.id]});show('catalog')},box)
-   // يرجع في آخر قسمه (ترتيبه القديم ممكن يتساوى مع منتج تحرّك بعد ما انحذف)
-   else btn('استرجاع',()=>{
-    const last=Math.max(0,...products().filter(x=>x.category===t.data?.category).map(x=>Number.isFinite(x.sortOrder)?x.sortOrder:0))
-    change(()=>{d.products[t.id]={restore:true,sortOrder:Math.min(Number.MAX_SAFE_INTEGER,last+10)}});show('catalog')
-   },box,'primary')
-  }
- }
- const more=node('details','','box');node('summary','تعديل جماعي للأسعار (زيادة أو خصم بالنسبة)','',more)
- const target=input('التصنيف','',()=>render(),{'':'كل التصنيفات',iptv:'IPTV',smartApps:'سمارت',vip:'VIP',...Object.fromEntries(Object.entries(secs()).map(([k,x])=>[k,x.name]))},more)
- const amount=input('نسبة التعديل ٪، استخدم السالب للخصم','',()=>{},'number',more)
- const period=input('المدة المطلوبة، اتركها فارغة للكل','',()=>{},'text',more)
- const chosen=new Set()
- btn('مراجعة التعديل الجماعي',()=>{
-  const changes={}
-  for(const p of products().filter(p=>chosen.has(p.id))){
-   const plans=(p.plans||[]).map(x=>!x.offerId&&(!period.value||x.duration.includes(period.value))?{...x,price:normalize(number(x.price)*(1+Number(amount.value)/100))}:x)
-   if(plans.some(x=>!Number.isFinite(number(x.price))||number(x.price)<0))throw Error('راجع قيمة التخفيض والأسعار')
-   changes[p.id]={plans}
-  }
-  if(!chosen.size||!amount.value)return toast('حدّد منتجات ونسبة التعديل')
-  modal('مراجعة الأسعار')
-  for(const [id,c] of Object.entries(changes)){
-   const p=products().find(p=>p.id===id)
-   title(p.name,dialog);c.plans.forEach((x,i)=>note(x.duration+' • '+p.plans[i].price+' ← '+x.price,dialog))
-  }
-  btn('تطبيق في المسودة',()=>{dialog.close();change(()=>{for(const [k,v] of Object.entries(changes))Object.assign(d.products[k]??={},v)})},dialog,'primary')
-  btn('رجوع',()=>dialog.close(),dialog)
- },more)
- const list=node('div','','',more)
- function render(){
-  list.replaceChildren();chosen.clear()
-  for(const p of products().filter(p=>!target.value||p.category===target.value)){
-   const r=row(list);input(p.name,false,v=>v?chosen.add(p.id):chosen.delete(p.id),'checkbox',r)
-  }
- }
- render()
-}
-function restoreSnapshot(snapshot){
- const trash=clone(d.trash||{})
- d=clone(snapshot)
- const existing=new Set(C.deviceGroups(d).flatMap(g=>[g.id,...g.items.map(i=>i.id)]))
- d.trash={...d.trash,...trash}
- for(const key of Object.keys(d.trash))if(existing.has(key)||d.blocks[key])delete d.trash[key]
-}
-function versions(){
- note('استعادة نسخة تضعها في المسودة أولاً. العمليات المالية السابقة لا تتغير.')
- btn('استعادة آخر نشر',()=>{change(()=>restoreSnapshot(S.published));go('index')})
- btn('إعادة تصميم الصفحة للأصل',()=>{
-  if(!confirm('إزالة تخصيصات الصفحة داخل المسودة؟ تبقى الهوية العامة والمنتجات كما هي.'))return
-  change(()=>{
-   for(const key of Object.keys(d.elements))if(key.startsWith(page+'.')){
-    if(page==='devices'){
-     const config=d.elements[key]
-     if(config.lock||parentLocked(key))continue
-     for(const [name] of [...styleFields,...layoutFields])if(name!=='hide')delete config[name]
-     for(const size of Object.keys(C.sizes))if(config[size])config[size]={hide:!!config[size].hide}
-    }else delete d.elements[key]
+ const ready=v=>gift(v)?Number.isInteger(+v.bonus)&&+v.bonus>=1&&+v.bonus<=24:Number.isInteger(+v.percent)&&+v.percent>=1&&+v.percent<=90
+ const where=v=>v.target.startsWith('p:')?[C.detailsOf((items(v)[0]||{}).category),v.target.slice(2)]:v.target.startsWith('c:')?[LIST_OF[v.target.slice(2)]||v.target.slice(2)]:['index']
+ return {title:'عرض جديد',sub:'يبدأ وينتهي وحده، ويظهر للزبائن مع عدّاد للوقت',isNew:true,saveLabel:'تشغيل العرض',page:where({target:start}),
+  value:{kind:'percent',percent:'',bonus:'2',target:start,off:[],startMode:'now',startAt:'',len:'7',endAt:'',name:'',notify:true,title:'',message:'',mine:false},
+  draw(body,v){
+   const lines=h('div',{class:'preview-lines'}),tbox=input(v.title,x=>{v.title=x;v.mine=true;bar()},{maxLength:120}),mbox=area(v.message,x=>{v.message=x;v.mine=true;bar()},{rows:6,maxLength:400})
+   const show=()=>{
+    if(v.target.startsWith('p:'))setTimeout(()=>P.look('#plans-container'),90)
+    const {out,skip}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,shut=[...new Set(out.map(x=>x.prod))].filter(p=>C.stateOf(p))
+    lines.replaceChildren(...(!ready(v)?[note(gift(v)?'اكتب عدد الأشهر المجانية (من 1 إلى 24).':'اكتب نسبة الخصم (من 1 إلى 90).')]:out.length?[...out.slice(0,10).map(x=>h('p',{},(many?x.prod.name+' · ':'')+normDur(x.plan.duration)+': ',gift(v)?h('b',{},(x.months+ +v.bonus)+' شهر بسعر '+x.plan.price):[x.plan.price+' ← ',h('b',{},x.to+' د.ل')])),out.length>10?note('و'+(out.length-10)+' غيرها'):null]:[note('لا يوجد اشتراك يصلح لهذا العرض في اختيارك.','warn')]).filter(Boolean),
+     ...(skip&&ready(v)?[note('لن يشمل '+nth(skip,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+(gift(v)?': عليها عرض آخر، أو مدتها ليست بالأشهر.':': عليها عرض آخر، أو سعرها لا يقبل هذا الخصم.'))]:[]),
+     ...(shut.length&&ready(v)?[note(shut.length===1&&!many?'حالة «'+shut[0].name+'» الآن «'+stateName(C.stateOf(shut[0]))+'»، فلا يستطيع الزبون شراءه حتى تعيده «متوفر».':'في اختيارك '+nth(shut.length,'منتج واحد لا يستطيع الزبون شراءه','منتجان لا يستطيع الزبون شراءهما','منتجات لا يستطيع الزبون شراءها','منتجًا لا يستطيع الزبون شراءها')+' الآن (انتهت الكمية أو غير متوفر أو مخفي)، فلن يُذكر في الإشعار.','warn')]:[]))
+    if(!v.mine&&ready(v)){Object.assign(v,compose(v));tbox.value=v.title;mbox.value=v.message;mbox.dispatchEvent(new Event('mz'));mbox.style.height='auto';mbox.style.height=Math.max(mbox.scrollHeight+2,120)+'px'}
    }
-   for(const [key,b] of Object.entries(d.blocks))if(!b.shared&&b.page===page){delete d.blocks[key];delete d.elements[key]}
-   delete d.order[page];delete d.order[page+'-cards']
-   // The devices page stores the catalogue itself alongside its page metadata.
-   if(page!=='devices'&&!page.startsWith('custom-'))delete d.pages[page]
-  })
- })
- if(S.local)btn('استعادة تصميم نقطة البداية',()=>{
-  if(!confirm('بدء مسودة محلية من التصميم الأصلي؟ يمكنك التراجع.'))return
-  change(()=>d=S.empty());go('index')
- },fields,'danger')
- btn('تصدير المسودة إلى ملف',()=>{
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.download='studio-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
- })
- title('الجدول')
- for(const j of S.jobs)btn((j.base<S.version?'متعارض · ':'')+'إلغاء · '+new Date(j.due).toLocaleString('ar-LY'),async()=>{await S.cancel(j.id);show(mode)})
- title('الإصدارات')
- for(const v of S.history){
-  const panel=node('div','','box')
-  note('#'+v.version+' · '+new Date(v.at).toLocaleString('ar-LY'),panel)
-  const r=row(panel)
-  btn('النسخة كاملة',()=>{change(()=>restoreSnapshot(v.content));go('index')},r)
-  btn('التصميم',()=>change(()=>d.theme=clone(v.content.theme)),r)
-  if(selected)btn(page==='devices'&&deviceEntry()?'تنسيق العنصر':'العنصر',()=>change(()=>{
-   for(const k of ['elements','blocks']){
-    if(v.content[k][selected])d[k][selected]=clone(v.content[k][selected])
-    else delete d[k][selected]
-   }
-  }),r)
-  btn('الصفحة',()=>change(()=>{
-   const old=v.content
-   for(const k of new Set([...Object.keys(d.elements),...Object.keys(old.elements)])){
-    if(!k.startsWith(page+'.')&&d.blocks[k]?.page!==page&&old.blocks[k]?.page!==page)continue
-    for(const bucket of ['elements','blocks']){
-     if(old[bucket][k])d[bucket][k]=clone(old[bucket][k])
-     else delete d[bucket][k]
-    }
-   }
-   for(const key of [page,page+'-cards']){
-    if(old.order[key])d.order[key]=clone(old.order[key]);else delete d.order[key]
-   }
-   if(old.pages[page])d.pages[page]=clone(old.pages[page]);else delete d.pages[page]
-   if(page==='devices'){
-    const name='index.card.devices.title'
-    if(old.elements[name])d.elements[name]=clone(old.elements[name]);else delete d.elements[name]
-    for(const [key,item] of Object.entries(d.trash||{}))if(item.device&&deviceEntry(key))delete d.trash[key]
-   }
-  }),r)
- }
- title('سلة العناصر')
- for(const [k,v] of Object.entries(d.trash||{}))if(v.device)btn('استرجاع '+v.device.name,()=>restoreDevice(k,v),fields,'layer');else btn('استرجاع '+v.block.text,()=>change(()=>{d.blocks[k]=v.block;d.elements[k]=v.style;delete d.trash[k]}),fields,'layer')
-}
-function search(){
- const q=input('بحث في صفحات الموقع','',()=>{})
- const replacement=input('البديل','',()=>{})
- const list=node('div')
- q.oninput=()=>{
-  list.replaceChildren()
-  if(!q.value.trim())return
-  const matches=new Map()
-  for(const k of Object.keys(pageNames())){
-   const doc=document.implementation.createHTMLDocument()
-   doc.body.innerHTML=tpl(k).markup
-   for(const l of C.apply(doc,k,d,products()))if(['نص','زر','عنصر'].includes(l.type)&&l.el.textContent.includes(q.value)){
-    const key=d.elements[l.local]?l.local:l.key
-    matches.set(key,l)
-    btn(pageNames()[k]+' · '+l.el.textContent.slice(0,55),()=>{go(k);select(l.key,true)},list,'layer')
-   }
-  }
-  if(matches.size)btn('استبدال في '+matches.size+' عنصرًا',()=>{
-   if(!confirm('تطبيق الاستبدال في المسودة؟'))return
-   change(()=>{for(const [key,l] of matches)if(!l.config.lock){
-    const b=d.blocks[key]
-    if(b){for(const field of ['text','body'])if(b[field])b[field]=b[field].replaceAll(q.value,replacement.value)}
-    else (d.elements[key]??={}).text=l.el.textContent.trim().replaceAll(q.value,replacement.value)
-   }})
-  },list,'primary')
- }
-}
-function assistant(){
- note(S.local?'أوامر محلية جاهزة بدون إرسال نصوص للخارج. جرّب «ذهبي» أو «أضف بانر رمضان».':'يقترح المساعد نصًا لعنصر جديد. راجع اقتراحه قبل إضافته.')
- const q=input('ما الذي تريد تغييره؟','',()=>{},'area')
- btn('تجهيز اقتراح',async()=>{
-  const text=q.value.trim();if(!text)return
-  const theme=Object.keys(C.themes).find(t=>text.includes(t))
-  if(theme)btn('تطبيق قالب '+theme,()=>change(()=>d.theme={...C.themes[theme]}))
-  const result=S.local?text.replace(/^(أضف|اضف)?\s*(بانر|عنوان)\s*/,''):await S.ai(text)
-  const edit=input('اقتراح قابل للتعديل',result,()=>{},'area')
-  btn('إضافة إلى المسودة',()=>addBlock(text.includes('بانر')?'banner':'heading',{text:edit.value}))
- })
+   const set=(k,again)=>x=>{v[k]=x;show();if(again)drawBody();bar();repaint()}
+   body.append(card('نوع العرض','tag',tiles([{value:'percent',label:'خصم على السعر',hint:'مثل 25%',icon:'tag'},{value:'months',label:'أشهر مجانية',hint:'مثل 12 + 2',icon:'gift'}],v.kind,set('kind',true)),
+     gift(v)?field('عدد الأشهر المجانية',number(v.bonus,set('bonus'),{maxLength:2})):field('نسبة الخصم %',number(v.percent,set('percent'),{maxLength:2,placeholder:'مثال: 25'}))),
+    card('على ماذا؟','box',field('المنتج أو القسم',select([['all','كل المنتجات'],{group:'قسم كامل',options:cats().map(c=>['c:'+c,catName(c)])},...cats().map(c=>({group:catName(c),options:S.products.filter(p=>p.category===c).map(p=>['p:'+p.id,p.name])}))],v.target,x=>{v.target=x;v.off=[];const [p,id]=where(v);P.show(p,id||'');show();drawBody();bar()})),
+     durs(v).length>1?group('المدد التي يشملها',h('div',{class:'checks'},durs(v).map(d=>h('label',{class:'check'},h('input',{type:'checkbox',checked:!v.off.includes(d),onchange:e=>{v.off=e.target.checked?v.off.filter(x=>x!==d):[...v.off,d];show();bar();repaint()}}),normDur(d))))):null,
+     group('النتيجة',lines)),
+    card('الوقت','clock',field('يبدأ',select([['now','الآن'],['at','في وقت أحدده']],v.startMode,set('startMode',true))),v.startMode==='at'?field('وقت البداية (بتوقيت ليبيا)',input(v.startAt,set('startAt'),{type:'datetime-local'})):null,
+     field('مدة العرض',select(LENGTHS,v.len,set('len',true))),v.len==='at'?field('وقت النهاية (بتوقيت ليبيا)',input(v.endAt,set('endAt'),{type:'datetime-local'})):null,field('اسم العرض (اختياري)',input(v.name,set('name'),{maxLength:60,placeholder:'مثال: عرض رمضان'}))),
+    card('إشعار الزبائن','bell',toggle('إرسال إشعار إلى كل الزبائن عند بدء العرض',v.notify,set('notify',true)),...(v.notify?[field('عنوان الإشعار',tbox),field('نص الإشعار',mbox,'يُكتب تلقائيًا، ويمكنك تعديله. إن بدأ العرض بعد منتصف الليل وصل الإشعار في العاشرة صباحًا.')]:[])))
+   show()
+  },
+  overlay(s,v){
+   if(!ready(v))return s
+   const {out}=apply(v),end=times(v).b||Date.now()+DAY
+   return {...s,products:s.products.map(p=>{const mine=out.filter(x=>x.prod.id===p.id);return mine.length?{...p,plans:p.plans.map(x=>{const y=mine.find(z=>z.plan===x);return !y?x:gift(v)?{...x,bonusMonths:+v.bonus,offerId:'x',offerEnd:end}:{...x,originalPrice:x.price,price:y.to+' د.ل',offerId:'x',offerEnd:end}})}:p})}
+  },
+  async submit(v){
+   const {out}=apply(v),{a,b}=times(v)
+   if(!ready(v))throw bad(gift(v)?'اكتب عدد الأشهر المجانية من 1 إلى 24.':'اكتب نسبة الخصم من 1 إلى 90.')
+   if(!out.length)throw bad('لا يوجد اشتراك يصلح لهذا العرض في اختيارك.')
+   if(v.startMode==='at'&&!(a>Date.now()))throw bad('اختر وقت بداية في المستقبل.')
+   if(!(b>a+15*60000))throw bad('وقت النهاية يجب أن يكون بعد البداية بربع ساعة على الأقل.')
+   if(v.notify&&(!v.title.trim()||!v.message.trim()))throw bad('اكتب عنوان الإشعار ونصه.')
+   if(/[<>\\]/.test(v.title+v.message+v.name))throw bad('احذف من النص العلامات: < > \\')
+   if(await ask({title:'تشغيل العرض؟',lines:[(gift(v)?monthsText(+v.bonus)+' مجانًا':'خصم '+v.percent+'%')+' على '+nth(out.length,'اشتراك واحد','اشتراكين','اشتراكات','اشتراكًا'),(v.startMode==='at'?'يبدأ '+when(a):'يبدأ الآن')+'، وينتهي '+when(b),v.notify?'يصل إشعار إلى كل الزبائن':'بلا إشعار للزبائن'],buttons:[{label:'تشغيل العرض',value:'yes',cls:'primary',icon:'check'},{label:'رجوع',value:''}]})!=='yes')return false
+   const all=!v.off.length
+   const r=await S.offer({action:'create',offer:{kind:v.kind,percent:gift(v)?0:+v.percent,bonus:gift(v)?+v.bonus:0,scope:v.target==='all'?'all':v.target.startsWith('c:')?'category':'products',productIds:v.target.startsWith('p:')?[v.target.slice(2)]:[],category:v.target.startsWith('c:')?v.target.slice(2):'',durations:all?[]:durs(v).filter(d=>!v.off.includes(d)),start:v.startMode==='at'?a:0,end:b,name:v.name.trim(),notify:v.notify,title:v.notify?v.title.trim():'',message:v.notify?v.message.trim():''}})
+   toast(r.scheduled?'حُفظ العرض، وسيبدأ في وقته':r.started?'العرض يعمل الآن على '+nth(r.applied,'منتج واحد','منتجين','منتجات','منتجًا'):'لم يُطبَّق العرض: لا يوجد اشتراك يصلح له',null,r.scheduled||r.started?'':'bad')
+   E=null;tab='offers';P.mark(null);drawPanel();repaint()
+   return true
+  }}
 }
 
-function validate(){
- const errors=[]
- checkDevices(errors)
- for(const [key,x] of [...Object.entries(d.elements),...Object.entries(d.blocks)]){
-  if(x.kind==='video'&&(!C.safe(x.video)||!x.video.startsWith('https://')))errors.push('راجع رابط الفيديو')
-  if(x.kind==='product'&&!products().some(p=>p.id===x.product))errors.push('فيه «بطاقة وأسعار» لمنتج محذوف أو مش محدد: اختار منتج ثاني أو شيل البطاقة')
-  if(x.href&&!C.safe(x.href))errors.push('وجهة غير صالحة '+key)
-  if(x.kind==='button'&&!x.href)errors.push('زر بلا وجهة')
-  if(x.src&&!C.safe(x.src,true))errors.push('صورة غير صالحة '+key)
-  if(x.start&&x.end&&x.start>=x.end)errors.push('راجع فترة الظهور')
-  if(x.kind==='countdown'&&!x.until)errors.push('حدّد موعد انتهاء العد التنازلي')
- }
- for(const [id,p] of Object.entries(d.products)){
-  if(p.removed)continue
-  const shown=products().find(x=>x.id===id)?.name||id
-  if(p.realName!==undefined&&(!p.realName.trim()||/[<>"'\\/]/.test(p.realName)))errors.push('راجع اسم المبيعات لـ '+shown+' (بدون علامة /)')
-  if(p.apps){
-   const a=appsData(p),bad=x=>x&&!/^https?:\/\/[^\s"'<>\\]+$/i.test(x)
-   if(['android','ios','windows'].some(os=>a[os].some(x=>bad(x.link)||/[<>"\\]/.test(x.name)))||bad(a.smart.link)||a.smart.codes.some(x=>/[<>"\\]/.test(x.name+x.code)))errors.push('راجع روابط تطبيقات '+shown+' (كل رابط لازم يبدا بـ https://)')
+// ====================================================================================== السجل
+VIEWS.log={title:'سجل التعديلات',sub:'كل ما حفظته، ويمكنك التراجع عن أي تعديل',draw(body){
+ function fill(){
+  body.replaceChildren()
+  if(!S.log)return void body.append(note('لا يمكن عرض السجل الآن. يعمل بعد نشر تحديث الخادم (دالة الحفظ وقواعد البيانات).','warn'))
+  if(!S.log.length)return void body.append(empty('لا توجد تعديلات بعد. كل ما تحفظه من الآن سيظهر هنا.','clock'))
+  for(const x of S.log){
+   const lines=x.lines||['تعديل'],can=x.undone?Array.isArray(x.redo)&&x.redo.length:Array.isArray(x.undo)&&x.undo.length
+   body.append(h('div',{class:'log'+(x.undone?' undone':'')},h('div',{class:'log-text'},lines.slice(0,4).map(l=>h('p',{},l)),lines.length>4?h('p',{},'و'+(lines.length-4)+' غيرها'):null,h('small',{},when(x.at)+(x.undone?' · تم التراجع عنه':''))),
+    can?btn(x.undone?'إعادة':'تراجع',x.undone?'redo':'undo',()=>undo(x.id,x.undone),'small'):null))
   }
-  if(p.name!==undefined&&!p.name.trim()||p.logo&&!C.safe(p.logo,true))errors.push('راجع بيانات '+shown)
-  if(p.created&&/[<>"'\\]/.test(p.name))errors.push('راجع أحرف اسم المنتج الجديد')
-  if(p.plans?.some(x=>x.originalPrice&&!(number(x.price)<number(x.originalPrice))))errors.push('يجب أن يقل العرض عن السعر الأساسي')
-  if(p.plans&&(!p.plans.length||p.plans.some(x=>!x.duration.trim()||/[<>"'\\]/.test(x.duration)||!Number.isFinite(number(x.price))||number(x.price)<=0)))errors.push('راجع أسعار '+shown+' (كل اشتراك لازم مدة وسعر أكبر من صفر)')
  }
- for(const [k,x] of Object.entries(secs())){
-  if(!C.isSec(k)||!x.name?.trim()||/[<>"'\\]/.test(x.name))errors.push('راجع اسم القسم '+(x.name||''))
-  if(x.image&&!C.safe(x.image,true))errors.push('راجع صورة القسم '+x.name)
- }
- for(const p of products())if(!['iptv','smartApps','vip'].includes(p.category)&&!secs()[p.category])errors.push('المنتج «'+p.name+'» في قسم محذوف. احذفه أو رجّع القسم بالتراجع.')
- const {trash,...visible}=d
- if(new Blob([JSON.stringify(visible)]).size>780000)errors.push('تجاوز المحتوى حد النشر. قلّل حجم الصور.')
- return errors
+ fill();return fill
+}}
+
+// ====================================================================================== البداية
+let ready=false,later
+S.onChange(part=>{
+ if(!ready)return
+ clearTimeout(later)
+ later=setTimeout(()=>{
+  bar();drawViewBar()
+  if(P.id&&!productOf(P.id)&&!(E&&E.product===P.id&&E.isNew))P.show(LIST_OF[Object.keys(C.details).find(c=>C.details[c]===P.page)]||'index')
+  if(!E){if(refresh)refresh()}
+  else if(!busy&&!E.isNew&&E.reload&&!dirty()){const next=E.reload();if(!next)reload();else if(!same(next.value,E.base)||part==='products'&&E.product)open({...next,focus:''},true)}
+  repaint()
+ },60)
+})
+S.signedOut=x=>{signedOut=x;if(ready)bar()}
+function stopped(e){
+ const net=e&&e.kind==='net'
+ $('cover-text').textContent=e&&e.kind?e.message:'تعذّر تحميل بيانات الموقع. تأكد من اتصال الإنترنت، ثم أعد المحاولة.'
+ $('cover-act').replaceChildren(h('div',{class:'row'},btn(net||!e||!e.kind?'إعادة المحاولة':'الذهاب إلى الموقع',net||!e||!e.kind?'redo':'exit',()=>{if(net||!e||!e.kind)location.reload();else location.href='index.html'},'primary')))
 }
-function reviewCatalog(){
- const index=state=>{
-  const map=new Map()
-  for(const group of C.deviceGroups(state)){
-   map.set(group.id,{entry:group})
-   for(const item of group.items)map.set(item.id,{entry:item,group})
-  }
-  return map
- }
- const old=index(S.published),current=index(d)
- const money=x=>x.sale?x.sale+' د.ل (بدل '+x.price+')':x.price?x.price+' د.ل':'بلا سعر'
- const changes=[]
- for(const [id,{entry,group}] of old){
-  if(!current.has(id)&&(!group||current.has(group.id))){
-   const detail=entry.items?.length?' مع '+entry.items.length+' عناصر':''
-   changes.push(['حذف '+entry.name+detail,'danger'])
-  }
- }
- for(const [id,{entry:x,group}] of current){
-  const previous=old.get(id),prior=previous?.entry
-  if(!prior){
-   changes.push([group?'إضافة '+x.name+' ضمن '+group.name+' · '+money(x):'صنف جديد · '+x.name+' ('+C.catalogType(x).label+')'])
-   continue
-  }
-  const summary=[]
-  if(x.name!==prior.name)summary.push('الاسم السابق «'+prior.name+'»')
-  if(group){
-   if(group.id!==previous.group?.id)summary.push('نقل إلى '+group.name)
-   if(money(x)!==money(prior))summary.push('السعر من '+money(prior)+' إلى '+money(x))
-   if(x.period!==prior.period)summary.push('المدة '+(x.period||'غير محددة'))
-   if(x.status!==prior.status)summary.push('تغيير التوفر')
-  }else if(C.catalogType(x)!==C.catalogType(prior))summary.push('تغيير النوع إلى '+C.catalogType(x).label)
-  if(x.href!==prior.href||x.label!==prior.label)summary.push('تعديل الزر أو الوجهة')
-  if(x.src!==prior.src)summary.push('تعديل الصورة')
-  if(x.description!==prior.description||x.empty!==prior.empty)summary.push('تعديل الوصف')
-  if(!!d.elements[id]?.hide!==!!S.published.elements[id]?.hide)summary.push(d.elements[id]?.hide?'إخفاء':'إظهار')
-  if(summary.length)changes.push([x.name+' · '+summary.join('، ')])
- }
- if(!changes.length)return
- title('تغييرات الأصناف والعناصر',dialog)
- for(const [message,cls] of changes)node('div',message,cls||'box',dialog)
+async function start(){
+ shell()
+ try{const d=localStorage.getItem('mz.studio.device');P.device=d==='phone'||d==='desktop'?d:innerWidth>1500?'desktop':'phone'}catch(e){}
+ try{
+  await S.signIn()
+  $('cover-text').textContent='جارٍ تحميل المنتجات والأقسام…'
+  await Promise.all([S.load(),P.start({frame:$('canvas'),stage:$('stage'),state,pick:picked,hover,moved:drawViewBar,key:saveEditor})])
+ }catch(e){if(!e.kind)console.error(e);return stopped(e)}
+ // نبدأ من الصفحة التي جاء منها المدير
+ const m=/^([\w-]+)\.html(?:\?(.*))?$/.exec(new URLSearchParams(location.search).get('from')||''),q=new URLSearchParams(m&&m[2]||'')
+ const page=m?(m[1]==='section'&&secs()[q.get('s')]?q.get('s'):MZTemplates[m[1]]&&!['section','section-details'].includes(m[1])?m[1]:'index'):'index',id=q.get('id')||''
+ ready=true;hover(null);drawPanel()
+ if(P.isDetail(page)&&!productOf(id))P.show('index');else P.show(page,id)
+ drawViewBar();P.render();$('cover').remove()
 }
-function review(){
- modal(S.local?'مراجعة النشر المحلي':'مراجعة النشر')
- note(S.local?'تجربة على هذا المتصفح فقط. لن تتغير النسخة الحية.':'سيظهر النشر للزوار. تأكد من مراجعة الأسعار.',dialog)
- for(const [field,label] of Object.entries({elements:'عناصر',blocks:'مكونات',products:'منتجات',sections:'أقسام رئيسية',pages:'صفحات',theme:'خصائص الهوية',order:'ترتيب'})){
-  const was=S.published[field]||{},now=d[field]||{}
-  const keys=Object.keys({...was,...now}).filter(k=>JSON.stringify(was[k])!==JSON.stringify(now[k]))
-  if(keys.length)node('div',label+' · '+keys.length,'box',dialog)
- }
- if(d.pages.devices?.catalog||S.published.pages.devices?.catalog||page==='devices')reviewCatalog()
- // الأقسام الرئيسية: جديد، محذوف، اسم جديد، إخفاء
- const oldSecs=S.published.sections||{}
- for(const [k,x] of Object.entries(secs())){
-  const o=oldSecs[k]
-  if(!o)note('＋ قسم رئيسي جديد «'+x.name+'»'+(x.hide?' (مخفي)':''),dialog)
-  else{
-   if(o.name!==x.name)note('✎ اسم القسم «'+o.name+'» ← «'+x.name+'»',dialog)
-   if(!!o.hide!==!!x.hide)note((x.hide?'◌ إخفاء القسم «':'◉ إظهار القسم «')+x.name+'»',dialog)
-  }
- }
- for(const [k,o] of Object.entries(oldSecs))if(!secs()[k])node('p','🗑 حذف القسم «'+o.name+'»','danger',dialog)
- // عمليات المنتجات (حذف، استرجاع، اسم المبيعات، الترتيب، الروابط) قبل تفاصيل الأسعار
- for(const [id,x] of Object.entries(d.products)){
-  const live=S.catalog.find(c=>c.id===id),name=live?.name||S.trash.find(t=>t.id===id)?.name||x.name||id
-  if(x.removed)node('p','🗑 حذف المنتج «'+name+'» من الموقع (يرجع من المنتجات المحذوفة)','danger',dialog)
-  if(x.restore)note('↩ استرجاع المنتج «'+name+'»',dialog)
-  if(live&&x.realName!==undefined&&x.realName!==live.name)note('✎ الاسم في المبيعات والتقارير: «'+live.name+'» ← «'+x.realName+'»',dialog)
-  if(live&&x.apps&&JSON.stringify(x.apps)!==JSON.stringify(S.published.products[id]?.apps??live.apps))note('🔗 روابط تطبيقات «'+name+'» تتبدل',dialog)
- }
- if(Object.entries(d.products).some(([id,x])=>x.sortOrder!==undefined&&x.sortOrder!==(S.published.products[id]?.sortOrder??S.catalog.find(c=>c.id===id)?.sortOrder)))note('↕ ترتيب المنتجات في القوائم يتبدل',dialog)
- for(const p of products())if(d.products[p.id]?.plans){
-  title(p.name,dialog)
-  const old=products(S.published).find(x=>x.id===p.id)
-  // المقارنة بالمدة نفسها (مش بالترتيب): إضافة «شهر واحد» في الأول كانت تطلع كأن كل الأسعار تبدلت
-  const before=old?.plans||[],seen=new Set()
-  for(const plan of p.plans){
-   const prev=before.find(x=>x.duration.trim()===plan.duration.trim())
-   seen.add(plan.duration.trim())
-   if(!prev)note('＋ جديد · '+planText(plan),dialog)
-   else if(prev.price!==plan.price||(prev.originalPrice||'')!==(plan.originalPrice||'')||(prev.badge||'')!==(plan.badge||''))note(plan.duration+' · '+prev.price+' ← '+plan.price+(plan.originalPrice?' (عرض، الأساسي '+plan.originalPrice+')':''),dialog)
-  }
-  for(const x of before)if(!seen.has(x.duration.trim()))note('🗑 انشال · '+planText(x),dialog)
-  if(before.length===p.plans.length&&before.every((x,i)=>x.duration.trim()===p.plans[i].duration.trim())===false&&before.every(x=>seen.has(x.duration.trim())))note('↕ تغيّر ترتيب الاشتراكات',dialog)
- }
- const errors=validate()
- const doc=frame.contentDocument
- if(doc.documentElement.scrollWidth>frame.clientWidth+3)note('تنبيه · يوجد محتوى أعرض من مساحة المعاينة',dialog)
- if([...doc.images].some(img=>img.complete&&!img.naturalWidth&&img.getAttribute('src')))note('تنبيه · بعض الصور غير متاحة في المعاينة',dialog)
- if(S.local&&[...doc.images].some(img=>img.getAttribute('src')?.startsWith('https://')))note('لا يمكن اختبار الصور الخارجية في الوضع المحلي',dialog)
- for(const e of errors)node('p',e,'danger',dialog)
- if(!errors.length){
-  const date=input('جدولة اختيارية بتوقيت ليبيا','',()=>{},'datetime-local',dialog)
-  const hasOffers=d.pages.devices?.catalog?.some(g=>g.items.some(item=>item.sale))||Object.values(d.products).some(p=>p.plans?.some(x=>x.originalPrice&&!x.offerId))
-  const end=hasOffers?input('انتهاء العروض واستعادة سعرها الأساسي بتوقيت ليبيا','',()=>{},'datetime-local',dialog):null
-  if(hasOffers)note('يشمل الموعد كل الباقات والمنتجات ذات سعر العرض. يتوقف الاسترجاع التلقائي إذا نُشر إصدار آخر، لتجنّب الكتابة فوقه.',dialog)
-  if(S.local)note('تُنفذ الجدولة المحلية عند فتح الاستوديو أو أثناء عمله. تتوقف عند تعارض الإصدارات.',dialog)
-  const publish=btn(S.local?'نشر محلي فقط':'تأكيد النشر',async()=>{
-   const due=date.value?Date.parse(date.value+':00+02:00'):0
-   if(date.value&&!(due>Date.now()))throw Error('اختر موعدًا في المستقبل')
-   const expiry=end?.value?Date.parse(end.value+':00+02:00'):0
-   if(end?.value&&!(expiry>(due||Date.now())))throw Error('اختر موعد انتهاء بعد بداية العرض')
-   publish.disabled=true;clearTimeout(timer)
-   try{await S.publish(clone(d),due,expiry);pending=false;dialog.close();toast(due?'تمت الجدولة':'تم النشر');$('status').textContent='✓ حُفظت المسودة'}
-   finally{publish.disabled=false}
-  },dialog,'primary')
- }
- btn('عودة',()=>dialog.close(),dialog)
-}
-function interact(doc){
- doc.addEventListener('click',ev=>{
-  // وضع التحريك: الضغط على العنصر نفسه (أو جزء جوّاه) ما يبدّلش الاختيار
-  const mv=moving&&!preview&&!before?layers.find(x=>x.key===moving):null
-  if(mv&&mv.el.contains(ev.target)&&!ev.target.closest('#mzQuick')){ev.preventDefault();ev.stopPropagation();return}
-  const control=ev.target.closest('[data-delete-entry],[data-edit-kind]')
-  if(control&&!preview&&!before){
-   ev.preventDefault()
-   if(control.dataset.deleteEntry)removeDevice(deviceEntry(control.dataset.deleteEntry))
-   else {select(control.dataset.editKind);fields.scrollTop=0}
-   return
-  }
-  const addPlan=ev.target.closest('[data-add-plan],[data-add-product]')
-  if(addPlan&&!before&&!preview){
-   ev.preventDefault()
-   if(addPlan.dataset.addPlan)planDialog(addPlan.dataset.addPlan);else productDialog(addPlan.dataset.addProduct)
-   return
-  }
-  const add=ev.target.closest('[data-add-device]')
-  if(add&&!before&&!preview){
-   ev.preventDefault()
-   createDevice(add.dataset.addDevice==='new'?null:add.dataset.addDevice)
-   return
-  }
-  const el=ev.target.closest('[data-mz]'),a=ev.target.closest('a')
-  if(ev.target.closest('.mz-popup button'))return
-  if(!ev.target.isContentEditable&&!ev.target.closest('summary'))ev.preventDefault()
-  if(before)return
-  if(preview){
-   if(a&&!a.hasAttribute('href'))return
-   if(!a){if(ev.target.closest('button:not(.mz-tabs button)'))toast('العمليات الفعلية معطلة في المعاينة');return}
-   const url=new URL(a.getAttribute('href')||'',location.href)
-   const to=url.searchParams.get('studioPage')||url.searchParams.get('s')||url.pathname.split('/').pop().split('.')[0]
-   if(url.origin===location.origin&&pageNames()[to])go(to,url.searchParams.get('id'))
-   else toast('الروابط الخارجية معطلة في المعاينة')
-  }else if(el){select(el.dataset.mz)}
- },true)
- doc.addEventListener('dblclick',ev=>{
-  const l=active()
-  if(!l||l.config.lock||preview||before||l.type!=='نص'||!l.el.contains(ev.target))return
-  editText(l)
- })
- // سحب حر في وضع التحريك: الإزاحة تتحسب من مكان الضغط، وتتحفظ مرة وحدة لما تسيب
- let free=null
- doc.addEventListener('pointerdown',e=>{
-  const l=moving&&!preview&&!before?layers.find(x=>x.key===moving):null
-  if(!l||!l.el.contains(e.target)||e.target.closest('#mzQuick'))return
-  e.preventDefault()
-  const [x,y]=offset()
-  free={l,x,y,cx:e.clientX,cy:e.clientY,moved:false}
-  doc.getElementById('mzQuick')?.remove()
-  try{l.el.setPointerCapture(e.pointerId)}catch(err){}
- },true)
- doc.addEventListener('pointermove',e=>{
-  if(!free)return
-  const dx=e.clientX-free.cx,dy=e.clientY-free.cy
-  if(Math.abs(dx)+Math.abs(dy)>2)free.moved=true
-  free.l.el.style.setProperty('position','relative','important')
-  free.l.el.style.setProperty('left',(free.x+dx)+'px','important')
-  free.l.el.style.setProperty('top',(free.y+dy)+'px','important')
- })
- const drop=e=>{
-  if(!free)return
-  const f=free;free=null
-  if(f.moved)writeOffset(f.x+e.clientX-f.cx,f.y+e.clientY-f.cy);else highlight()
- }
- doc.addEventListener('pointerup',drop);doc.addEventListener('pointercancel',()=>{free=null;draw()})
- let hold,source,pointer
- doc.addEventListener('pointerdown',e=>{
-  if(e.pointerType!=='touch'||preview||before)return
-  const target=e.target.closest('[data-mz][draggable=true]')
-  if(!target)return
-  pointer=[e.clientX,e.clientY]
-  hold=setTimeout(()=>{
-   source=layers.find(l=>l.el===target)
-   target.style.outline='3px solid #75efce';toast('اسحب فوق عنصر آخر في المجموعة نفسها')
-  },480)
- })
- doc.addEventListener('touchmove',e=>{
-  const t=e.touches[0]
-  if(!source){
-   if(pointer&&Math.hypot(t.clientX-pointer[0],t.clientY-pointer[1])>9)clearTimeout(hold)
-   return
-  }
-  e.preventDefault()
- },{passive:false})
- doc.addEventListener('touchend',e=>{
-  clearTimeout(hold)
-  if(!source)return
-  const t=e.changedTouches[0],node=doc.elementFromPoint(t.clientX,t.clientY)
-  const dest=layers.find(x=>group(x)===group(source)&&x.el.contains(node))
-  source.el.style.removeProperty('outline')
-  if(dest)move(source,dest.key)
-  source=null
- })
- doc.addEventListener('touchcancel',()=>{clearTimeout(hold);source?.el.style.removeProperty('outline');source=null})
- doc.addEventListener('dragstart',e=>{
-  const l=e.target.closest('[data-mz][draggable=true]')
-  if(!l||preview||before||moving){e.preventDefault();return}
-  drag=l.dataset.mz;e.dataTransfer.setData('text/plain',drag)
- })
- doc.addEventListener('dragover',e=>e.preventDefault())
- doc.addEventListener('drop',e=>{
-  e.preventDefault();const l=layers.find(l=>l.key===drag)
-  const to=layers.filter(x=>group(x)===group(l)&&x.el.contains(e.target)).pop()
-  if(to&&l)move(l,to.key)
- })
- doc.addEventListener('keydown',shortcuts)
-}
-function shortcuts(e){
- if(document.querySelector('dialog[open]'))return
- if(e.key==='Escape'){if(e.target.isContentEditable)e.target.blur();else panel.hidden=true;return}
- if(!(e.ctrlKey||e.metaKey)||e.target.isContentEditable||/INPUT|TEXTAREA/.test(e.target.tagName))return
- const fn={z:()=>back(history,redo),y:()=>back(redo,history),s:()=>save().catch(report),d:duplicate}[e.key.toLowerCase()]
- if(fn){e.preventDefault();fn()}
-}
-try{
- d=clone(await S.start())
- const from=new URLSearchParams(location.search).get('from')||'index.html'
- const src=new URL(from,location.href)
- page=src.searchParams.get('studioPage')||src.pathname.split('/').pop().split('.')[0]
- if(page==='section')page=src.searchParams.get('s')||'index'
- if(!Object.hasOwn(pageNames(),page))page='index'
- pid=src.searchParams.get('id')||''
- $('exit').hidden=!!window.offlineCatalog&&!location.search.includes('from=')
- $('mode').textContent=window.offlineCatalog?'محلي · بيانات تجريبية':S.local?'المدير العام · حفظ محلي':'المدير العام'
- $('status').textContent='مسودة · إصدار '+S.version
- for(const [k,[icon,name]] of Object.entries(tools)){
-  if(k===moreTools[0]){
-   const m=btn('المزيد',()=>{const open=!$('tools').classList.toggle('mz-less');m.firstChild.textContent=open?'▴':'⋯'},$('tools'),'more')
-   m.prepend(node('span','⋯','',null))
-  }
-  const b=btn(name,()=>show(k,mode===k&&!panel.hidden),$('tools'));b.dataset.name=k
-  if(moreTools.includes(k))b.classList.add('extra')
-  b.prepend(node('span',icon,'',null))
- }
- $('tools').classList.add('mz-less')
- $('page').onchange=e=>go(e.target.value)
- $('product').onchange=e=>go(page,e.target.value)
- $('device').onchange=()=>{fit();show(mode,panel.hidden)}
- $('close').onclick=()=>panel.hidden=true
- $('undo').onclick=()=>back(history,redo);$('redo').onclick=()=>back(redo,history)
- $('save').onclick=()=>save().catch(report)
- $('publish').onclick=review
- $('exit').onclick=async()=>{
-  try{await save();if(S.local&&!location.search.includes('from=')){preview=true;before=false;toggleView();toast('المعاينة المحلية. اضغط «تحرير» للعودة.')}
-  else if(page==='devices')location.href='devices.html'
-  else location.href=src.origin===location.origin&&/^(index|iptv|smart|vip|devices|server-details|vip-details|app-details|section|section-details)\.html(\?.*)?$/.test(from)?from:'index.html'}catch(e){report(e)}
- }
- function toggleView(){
-  $('preview').textContent=preview?'✎ تحرير':'معاينة'
-  $('compare').textContent=before?'عودة للمسودة':'مقارنة'
-  $('tools').hidden=preview||before
-  $('publish').disabled=before
-  $('hint').textContent=before?'النسخة المنشورة':preview?'معاينة آمنة · الشراء وإرسال الرسائل معطلان':'اضغط على أي حاجة في الصفحة باش تعدّلها'
-  draw();show(mode,mobile())
- }
- $('preview').onclick=()=>{before=false;preview=!preview;toggleView()}
- $('compare').onclick=()=>{preview=false;before=!before;toggleView()}
- document.addEventListener('keydown',shortcuts)
- addEventListener('beforeunload',e=>{if(pending){e.preventDefault();e.returnValue=''}})
- new ResizeObserver(fit).observe($('viewport').parentElement)
- frame.onload=()=>{
-  const doc=frame.contentDocument
-  interact(doc);draw(true);fit();show('edit',mobile())
-  if(S.local&&location.hash==='#view'){preview=true;toggleView()}
-  setInterval(()=>C.tick(doc),1000)
-  if(S.local){
-   S.onExpiry=(offer,next)=>{
-    const {trash,...visible}=d
-    if(!pending&&JSON.stringify(visible)===JSON.stringify(offer)){
-     d=clone(next);draw();show(mode,panel.hidden)
-    }
-   }
-   setInterval(()=>{
-    try{
-     const v=S.version;S.runJobs()
-     if(v!==S.version)toast('تغيّر الإصدار المحلي المنشور')
-    }catch(err){report(err)}
-   },10000)
-  }
- }
- frame.srcdoc='<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="studio-blocks.css?v=217"><style>body{overflow:auto!important;visibility:visible!important;opacity:1!important}body.editing [data-mz]{cursor:pointer;pointer-events:auto!important;animation:none!important}body.editing [data-mz]:hover{outline:1px dashed #7bf5cd;outline-offset:2px}body.editing .mz-selected{outline:2px solid #71ffcb!important;outline-offset:3px}body.editing [contenteditable]{cursor:text!important}body.editing [data-lock]{outline-color:orange}body.editing .main-category-card{opacity:1;transform:none}body{font-family:Tahoma,Arial,sans-serif}body.editing [data-mz]:has([data-mz]:hover){outline:none}#pwa-install-container{display:block!important}.mz-block{max-width:100%}.mz-studio-add{min-height:110px;width:100%;border:2px dashed #63eac0;border-radius:16px;background:#10332ecc;color:#a6ffe2;font:800 18px Tahoma,Arial,sans-serif;cursor:pointer;padding:16px}.mz-studio-add:hover{background:#15453d}</style></head><body></body></html>'
-}catch(e){$('mode').textContent='تعذر فتح الاستوديو';$('heading').textContent=e.message;report(e)}
+start()
 })()
-

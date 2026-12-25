@@ -1,10 +1,10 @@
 {
     "name": "almezo-servers",
-    "version": "2.3.5",
+    "version": "2.3.6",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
-        "studio": "node scripts/studio-templates.js && node scripts/studio-local.js",
+        "studio": "node scripts/studio-templates.js && node scripts/studio-texts.cjs",
         "prepare:app": "node scripts/prepare-app.js",
         "export:hosting": "node scripts/export-hosting.js",
         "electron:dev": "electron .",
@@ -92,6 +92,7 @@
             "duty.js",
             "staff-pay.js",
             "admin-pay.js",
+            "panel-sections.js",
             "photo/**/*",
             "sounds/**/*", "vendor/**/*"
         ],

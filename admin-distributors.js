@@ -53,13 +53,13 @@
             '      <span class="close-modal edit-balances-modal-close" id="mzdClose">&times;</span>' +
             '    </div>' +
             '    <div class="mzo-body">' +
-            '      <p class="mzo-help">الشريط يطلع في الصفحة الرئيسية للموقع تحت البطاقات (مش في المشغل). كل موزّع لما الزبون يضغط عليه تنفتح صفحته. في الشاشات يبان الرابط مع زر «نسخ».</p>' +
+            '      <p class="mzo-help">يظهر الشريط في الصفحة الرئيسية للموقع تحت البطاقات (ولا يظهر في المشغل). عندما يضغط الزبون على موزّع تُفتح صفحته، وفي الشاشات يظهر له الرابط مع زر «نسخ».</p>' +
             '      <label class="mzd-toggle"><input type="checkbox" id="mzdEnabled"> الشريط ظاهر في الموقع</label>' +
             '      <div class="mzd-preview-wrap"><div class="mzo-muted">شكله في الموقع:</div><div id="mzdPreview"></div></div>' +
             '      <div id="mzdRows" class="mzd-rows"></div>' +
             '      <div class="mzd-actions">' +
             '        <button type="button" class="mzo-btn ghost" id="mzdAdd"><i class="fas fa-plus"></i> إضافة موزّع</button>' +
-            '        <button type="button" class="mzo-btn ghost" id="mzdDefaults"><i class="fas fa-undo"></i> رجّع الخمسة الأساسيين</button>' +
+            '        <button type="button" class="mzo-btn ghost" id="mzdDefaults"><i class="fas fa-undo"></i> استعادة الموزّعين الخمسة الأساسيين</button>' +
             '        <button type="button" class="mzo-btn" id="mzdSave"><i class="fas fa-save"></i> حفظ</button>' +
             '      </div>' +
             '    </div>' +
@@ -73,14 +73,14 @@
         modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
         document.getElementById('mzdEnabled').addEventListener('change', function () { state.enabled = this.checked; renderPreview(); });
         document.getElementById('mzdAdd').addEventListener('click', function () {
-            if (state.items.length >= MD.MAX_ITEMS) { toast('أكثر شي ' + MD.MAX_ITEMS + ' موزّعين', 'error'); return; }
+            if (state.items.length >= MD.MAX_ITEMS) { toast('بلغت الحد الأقصى لعدد الموزّعين: ' + MD.MAX_ITEMS, 'error'); return; }
             state.items.push({ name: '', url: 'https://www.facebook.com/', logo: '' });
             renderRows(state.items.length - 1);
         });
         document.getElementById('mzdDefaults').addEventListener('click', function () {
             state.items = copyItems(MD.DEFAULTS.items);
             renderRows();
-            toast('رجعوا الخمسة الأساسيين — اضغط «حفظ» عشان يتطبقوا', 'info');
+            toast('عاد الموزّعون الخمسة الأساسيون. اضغط «حفظ» ليظهروا في الموقع', 'info');
         });
         document.getElementById('mzdSave').addEventListener('click', save);
     }
@@ -115,14 +115,14 @@
     function renderRows(focusIndex) {
         var rows = document.getElementById('mzdRows');
         rows.textContent = '';
-        if (!state.items.length) rows.appendChild(el('p', 'mzo-muted', 'ما فيش موزّعين. اضغط «إضافة موزّع».'));
+        if (!state.items.length) rows.appendChild(el('p', 'mzo-muted', 'لا يوجد موزّعون. اضغط «إضافة موزّع».'));
         state.items.forEach(function (it, i) {
             var row = el('div', 'mzd-row');
             var logoBox = el('div', 'mzd-logo');
             var img = el('img');
             img.alt = '';
             if (it.logo) img.src = it.logo; else img.className = 'mzd-empty';
-            var pick = el('label', 'mzo-btn ghost sm mzd-pick', it.logo ? 'تغيير الشعار' : 'اختار شعار');
+            var pick = el('label', 'mzo-btn ghost sm mzd-pick', it.logo ? 'تغيير الشعار' : 'اختيار شعار');
             var file = el('input');
             file.type = 'file';
             file.accept = 'image/png,image/jpeg,image/webp';
@@ -143,7 +143,7 @@
             fields.appendChild(url);
 
             var tools = el('div', 'mzd-tools');
-            [['up', 'fa-arrow-up', 'لفوق'], ['down', 'fa-arrow-down', 'لتحت'], ['del', 'fa-trash', 'حذف']].forEach(function (b) {
+            [['up', 'fa-arrow-up', 'نقل إلى أعلى'], ['down', 'fa-arrow-down', 'نقل إلى أسفل'], ['del', 'fa-trash', 'حذف']].forEach(function (b) {
                 var btn = el('button', 'mzo-btn ghost sm' + (b[0] === 'del' ? ' danger' : ''));
                 btn.type = 'button';
                 btn.title = b[2];
@@ -165,8 +165,8 @@
     function move(i, how) {
         var list = state.items;
         if (how === 'del') {
-            var n = list[i] && list[i].name ? '«' + list[i].name + '»' : 'الموزّع هذا';
-            if (!window.confirm('تحذف ' + n + ' من الشريط؟ (يتطبق لما تضغط «حفظ»)')) return;
+            var n = list[i] && list[i].name ? '«' + list[i].name + '»' : 'هذا الموزّع';
+            if (!window.confirm('هل تريد حذف ' + n + ' من الشريط؟ (يُطبَّق الحذف عند الضغط على «حفظ»)')) return;
             list.splice(i, 1);
         } else {
             var j = how === 'up' ? i - 1 : i + 1;
@@ -207,8 +207,8 @@
         var f = input.files && input.files[0];
         input.value = '';
         if (!f) return;
-        if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast('اختار صورة PNG أو JPG أو WEBP', 'error'); return; }
-        if (f.size > 8 * 1024 * 1024) { toast('الصورة كبيرة برشا (أكثر من 8 ميجا)', 'error'); return; }
+        if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast('اختر صورة بصيغة PNG أو JPG أو WEBP', 'error'); return; }
+        if (f.size > 8 * 1024 * 1024) { toast('الصورة كبيرة جداً (أكثر من 8 ميجابايت)', 'error'); return; }
         // نمسكو الموزّع نفسه مش رقمه: لو المدير رتّب أو حذف قبل ما تكمل الصورة، الشعار ما يمشيش لغيره
         var target = state.items[i];
         if (!target) return;
@@ -240,7 +240,7 @@
                     data = c2.toDataURL('image/jpeg', 0.88);
                 }
                 doneJob();
-                if (data.length > 80000) { toast('ما قدرناش نصغّر الشعار كفاية — جرّب صورة أبسط', 'error'); return; }
+                if (data.length > 80000) { toast('تعذّر تصغير الشعار بما يكفي. جرّب صورة أبسط', 'error'); return; }
                 if (state.items.indexOf(target) === -1) return; // انحذف أو النافذة تحمّلت من جديد
                 if (target.__logoReq !== token) return;
                 target.logo = data;
@@ -257,19 +257,19 @@
 
     function save() {
         if (state.busy) return;
-        if (state.logoJobs > 0) { toast('استنى ثانية — الشعار لسه يتجهز', 'error'); return; }
+        if (state.logoJobs > 0) { toast('انتظر لحظة، فالشعار ما زال قيد التجهيز', 'error'); return; }
         var items = copyItems(state.items).map(function (x) {
             return { name: String(x.name || '').replace(/\s+/g, ' ').trim(), url: String(x.url || '').trim(), logo: x.logo || '' };
         });
         for (var i = 0; i < items.length; i++) {
             var it = items[i], n = 'الموزّع رقم ' + (i + 1) + (it.name ? ' (' + it.name + ')' : '');
             if (!it.name) { toast(n + ': اكتب الاسم', 'error'); return; }
-            if (!/^https:\/\/[^\s"'<>\\]{4,300}$/i.test(it.url)) { toast(n + ': الرابط لازم يبدا بـ https:// (رابط صفحته)', 'error'); return; }
-            if (!it.logo) { toast(n + ': اختار الشعار', 'error'); return; }
+            if (!/^https:\/\/[^\s"'<>\\]{4,300}$/i.test(it.url)) { toast(n + ': يجب أن يبدأ الرابط بـ https:// (رابط صفحته)', 'error'); return; }
+            if (!it.logo) { toast(n + ': اختر الشعار', 'error'); return; }
         }
         var cfg = MD.clean({ enabled: state.enabled, items: items });
-        if (!cfg || cfg.items.length !== items.length) { toast('في موزّع بياناته مش سليمة — راجع الأسماء والروابط والشعارات', 'error'); return; }
-        if (state.enabled && !cfg.items.length) { toast('الشريط ظاهر بس ما فيه حتى موزّع — زيد موزّع أو أخفيه', 'error'); return; }
+        if (!cfg || cfg.items.length !== items.length) { toast('بيانات أحد الموزّعين غير صحيحة. راجع الأسماء والروابط والشعارات', 'error'); return; }
+        if (state.enabled && !cfg.items.length) { toast('الشريط ظاهر وليس فيه أي موزّع. أضف موزّعاً أو أخفِ الشريط', 'error'); return; }
         var btn = document.getElementById('mzdSave');
         // النسخة اللي انبنى عليها التعديل هذا: لو النافذة تسكّرت وانفتحت أثناء الحفظ، state.loadedStamp
         // يتبدّل للنسخة الجديدة، والمقارنة بيه كانت تخلّي تعديل المدير الثاني ينمسح
@@ -282,7 +282,7 @@
                 tx.set(DOC(), { enabled: cfg.enabled, items: cfg.items, updatedAt: FV().serverTimestamp(), updatedBy: uid() });
             });
         }).then(function () {
-            toast('تم حفظ الموزّعين — يبانوا في الموقع على طول', 'success');
+            toast('تم حفظ الموزّعين، ويظهر التغيير في الموقع مباشرة', 'success');
             if (typeof logActivity === 'function') {
                 logActivity({
                     action: 'distributors_saved', category: 'admin', severity: 'info',
@@ -293,13 +293,13 @@
             load();
         }).catch(function (e) {
             if (String(e && e.message) === 'stale') {
-                toast('مدير ثاني بدّل الموزّعين من وقت ما فتحت النافذة — تحمّلت النسخة الجديدة، عاود تعديلك واحفظ', 'error');
+                toast('عدّل مدير آخر الموزّعين بعد أن فتحت النافذة. حُمّلت النسخة الجديدة، فأعد تعديلك ثم احفظ', 'error');
                 load();
             } else toast('تعذّر الحفظ: ' + ((e && e.message) || ''), 'error');
         }).then(function () { state.busy = false; btn.disabled = false; });
     }
 
-    // زر في أعلى لوحة المدير
+    // الزر في قسم «شركات التوزيع» من لوحة المدير (وفي أعلى الصفحة إن لم يوجد القسم)
     // تعديل الموقع للمالك فقط (نفس قاعدة الاستوديو وقواعد Firestore)
     function isOwner() {
         try {
@@ -308,7 +308,7 @@
         } catch (e) { return false; }
     }
     function addButton() {
-        var bar = document.querySelector('.admin-top-action-buttons');
+        var bar = document.getElementById('companiesActions') || document.querySelector('.admin-top-action-buttons');
         var old = document.getElementById('btnDistributors');
         if (old && !isOwner()) { old.parentNode.removeChild(old); return; }   // تبدّل الحساب لمدير ثاني
         if (!bar || old || !isOwner()) return;

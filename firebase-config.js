@@ -327,6 +327,71 @@ window.MizoPlanPrice = function (category, productName, duration) {
     return found;
 };
 
+// ============ أسعار USDT بالدولار (طلب المالك 2026-12-25) — نفس functions/usd.js حرفياً ============
+// جدول حسب الفئة والمدة (iptv_3m، smart_12m، vip1_6m...) + استثناء لمنتج (0 = غير متاح). سعر الدولار ثابت:
+// تخفيضات النسبة لا تغيّره. المستند usd_pricing/current، وإن لم يوجد فأسعار المالك هذه.
+var MZ_USD_DEFAULT = {
+    iptv_3m: 5, iptv_6m: 8, iptv_12m: 15,
+    smart_12m: 5, smart_life: 10,
+    vip1_3m: 15, vip1_6m: 25, vip1_12m: 45,
+    vip2_1m: 10, vip2_3m: 16, vip2_12m: 50
+};
+window.MZ_USD_DEFAULT = MZ_USD_DEFAULT;
+window.mzUsdGroup = function (category, productName) {
+    var c = String(category || '');
+    if (c === 'iptv') return 'iptv';
+    if (c === 'smartApps' || c === 'smart') return 'smart';
+    if (c === 'vip') return _vipTier(productName);
+    return '';
+};
+function _cleanUsd(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    if (!isFinite(n) || n < 0 || n > 10000) return null;
+    return Math.round(n * 100) / 100;
+}
+/** سعر الدولار أو null (USDT غير متاح). product = {category, name}. */
+window.mzUsdPrice = function (product, productId, planKey, sameKeyCount, doc) {
+    if (!planKey || sameKeyCount !== 1) return null;
+    var d = doc && typeof doc === 'object' ? doc : null;
+    var groups = d && d.groups && typeof d.groups === 'object' ? d.groups : MZ_USD_DEFAULT;
+    var prod = d && d.products && typeof d.products === 'object' ? d.products[productId] : null;
+    if (prod && typeof prod === 'object' && Object.prototype.hasOwnProperty.call(prod, planKey)) {
+        var pv = _cleanUsd(prod[planKey]);
+        if (pv !== null) return pv > 0 ? pv : null;
+    }
+    var g = window.mzUsdGroup(product && product.category, product && product.name);
+    if (!g) return null;
+    var v = _cleanUsd(groups[g + '_' + planKey]);
+    return v !== null && v > 0 ? v : null;
+};
+/** نص المبلغ بعملته: «15 $» أو «50 د.ل». */
+window.mzMoney = function (num, currency) { return num + (currency === 'USD' ? ' $' : ' د.ل'); };
+/** مستند أسعار الدولار (مخبأ 5 دقائق). يرجع null إن لم يوجد، فتُستعمل الأسعار الافتراضية. */
+var _mzUsdCache = { at: 0, doc: undefined, p: null };
+window.mzLoadUsd = function (force) {
+    if (!force && _mzUsdCache.doc !== undefined && Date.now() - _mzUsdCache.at < 300000) return Promise.resolve(_mzUsdCache.doc);
+    if (_mzUsdCache.p) return _mzUsdCache.p;
+    if (typeof db === 'undefined' || !db) return Promise.resolve(null);
+    _mzUsdCache.p = db.collection('usd_pricing').doc('current').get().then(function (s) {
+        _mzUsdCache = { at: Date.now(), doc: s.exists ? (s.data() || null) : null, p: null };
+        return _mzUsdCache.doc;
+    }).catch(function () { _mzUsdCache.p = null; return _mzUsdCache.doc === undefined ? null : _mzUsdCache.doc; });
+    return _mzUsdCache.p;
+};
+window.mzUsdDocNow = function () { return _mzUsdCache.doc === undefined ? null : _mzUsdCache.doc; };
+/** سعر الدولار لمبيعة المندوب بطريقة USDT (من اسم المنتج وصنفه والمدة)، أو null. */
+window.MizoUsdPlanPrice = function (category, productName, duration) {
+    var want = _planDurationKey(duration);
+    if (!want || !productName) return null;
+    var data = window.allProductsData || {};
+    var list = data[category === 'smart' ? 'smartApps' : category] || [];
+    var same = list.filter(function (x) { return x && x.name === productName; });
+    if (same.length !== 1 || !Array.isArray(same[0].plans)) return null;
+    var cnt = same[0].plans.filter(function (pl) { return pl && _planDurationKey(pl.duration) === want; }).length;
+    return window.mzUsdPrice({ category: same[0].category || category, name: productName }, same[0].id || '', want, cnt, window.mzUsdDocNow());
+};
+
 // دالة مساعدة لحساب عمولة بيعة واحدة للأرباح الأسبوعية بناءً على القوانين الحية
 function _calcCommissionForSale(productName, duration, storedCategory) {
     if (!productName || !duration) return 0;
@@ -4361,9 +4426,11 @@ window.MizoLedger = (function () {
             const rawHw = String(hw || 'غير متوفر');
             const safeHw = lockdownEsc(rawHw);
             const safeReason = lockdownEsc(reason || (isAccount ? 'تم إيقاف هذا الحساب بقرار من الإدارة' : 'حظر إداري دائم بقرار من المدير العام'));
-            const waMsg = encodeURIComponent(isAccount
-                ? 'السلام عليكم، تم إيقاف حسابي في موقع سيرفرات الميزو، ومعرّف جهازي هو: ' + rawHw
-                : 'السلام عليكم، تم حظر جهازي في موقع سيرفرات الميزو ومعرّف جهازي هو: ' + rawHw);
+            let waText = 'السلام عليكم ورحمة الله وبركاته،\n' +
+                (isAccount ? 'تم إيقاف حسابي في موقع سيرفرات الميزو، وأرغب في مراجعة السبب.' : 'تم حظر جهازي في موقع سيرفرات الميزو، وأرغب في مراجعة السبب.') +
+                '\n● معرّف جهازي: ' + rawHw;
+            if (typeof window.mzTextLines === 'function') waText = window.mzTextLines(waText); // نصوص المدير من الاستوديو
+            const waMsg = encodeURIComponent(waText);
 
             overlay.innerHTML = `
                 <div style="background:rgba(20,24,34,0.96); border:2px solid #f44336; border-radius:20px; max-width:540px; width:100%; padding:35px 24px; box-shadow:0 0 60px rgba(244,67,54,0.4); text-align:center; box-sizing:border-box; margin:auto;">

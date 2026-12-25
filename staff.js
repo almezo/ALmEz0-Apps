@@ -82,6 +82,17 @@ document.addEventListener('DOMContentLoaded', () => {
         return false;
     }
 
+    // صفحة من تُعرض الآن؟ المدير يعاين مندوباً من الشريط، فيرى ما يراه ذلك المندوب لا ما يراه اسمه هو
+    function isShownStaffIbrahim() {
+        const sel = document.getElementById('adminStaffSelect');
+        const isAdmin = !!(window.currentStaffProfile && window.currentStaffProfile.role === 'admin');
+        if (isAdmin && sel && sel.value) {
+            const opt = sel.options[sel.selectedIndex];
+            return String((opt && (opt.dataset.staffName || opt.textContent)) || '').includes('ابراهيم');
+        }
+        return isCurrentStaffIbrahim();
+    }
+
     // ابراهيم: طريقة الدفع المصرفية تنقسم إلى الصحاري (القيمة القديمة) والشمال
     function updateSaleMethodBankOptions() {
         const sel = document.getElementById('saleMethod');
@@ -165,9 +176,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const isIbr = isCurrentStaffIbrahim();
         const pointsInput = document.getElementById('salePoints');
         if (pointsInput) {
-            pointsInput.placeholder = isIbr ? 'اختار المنتج والمدة، أو سجّل مبيعة مباشرة' : 'اختر المنتج والمدة';
+            pointsInput.placeholder = isIbr ? 'اختر المنتج والمدة، أو سجّل مبيعة مباشرة' : 'اختر المنتج والمدة';
         }
         if (typeof window.updateSalePoints === 'function') window.updateSalePoints();
+        if (typeof window.updateSalePrice === 'function') window.updateSalePrice();
         updateWithdrawalWalletOptions();
     }
 
@@ -262,14 +274,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (data.category === 'iptv' || data.category === 'smartApps' || data.category === 'vip' || mzIsSectionCat(data.category)) {
                     if (!window.allProductsData[data.category]) window.allProductsData[data.category] = [];
                     window.allProductsData[data.category].push({
+                        id: doc.id,
+                        category: data.category,
                         name: data.name,
                         price: data.price,
+                        state: data.state || '',
                         plans: Array.isArray(data.plans) ? data.plans : []
                     });
                 }
             });
 
             syncSectionOptions();
+            if (typeof window.mzLoadUsd === 'function') window.mzLoadUsd().then(() => { if (typeof window.updateSalePrice === 'function') window.updateSalePrice(); });
             // تحديث القوائم إذا كانت محددة مسبقاً
             if (typeof window.refreshSaleLists === 'function') window.refreshSaleLists();
         }, err => {
@@ -824,21 +840,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (isIbrUser && isDirectWithoutProduct) {
                     const m = (vw.method || '').trim();
                     if (m === 'USD') {
-                        badgeText = 'اضافة USD';
+                        badgeText = 'إضافة USD';
                     } else if (m === 'المدخرات') {
-                        badgeText = 'اضافة للمدخرات';
+                        badgeText = 'إضافة للمدخرات';
                     } else if (m === 'حساب الشمال') {
-                        badgeText = 'اضافة رصيد الشمال';
+                        badgeText = 'إضافة رصيد الشمال';
                     } else if (m === 'تحويلات مصرفية' || m.includes('مصرف')) {
-                        badgeText = 'اضافة رصيد مصرفي';
+                        badgeText = 'إضافة رصيد مصرفي';
                     } else if (m === 'سداد' || m.includes('سداد')) {
-                        badgeText = 'اضافة سداد';
+                        badgeText = 'إضافة سداد';
                     } else if (m.toUpperCase() === 'USDT' || m.toUpperCase().includes('USDT')) {
-                        badgeText = 'اضافة USDT';
+                        badgeText = 'إضافة USDT';
                     } else if (m === 'كاش') {
-                        badgeText = 'اضافة كاش';
+                        badgeText = 'إضافة كاش';
                     } else if (m === 'ليبيانا' || m === 'المدار' || m.includes('مشترك')) {
-                        badgeText = 'اضافة رصيد';
+                        badgeText = 'إضافة رصيد';
                     }
                 }
 
@@ -847,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
                       <td style="text-align: right;">${dateStr}</td>
                       <td><span class="badge badge-sale">${badgeText}</span></td>
                       <td>${vw.product || ''} ${vw.duration ? ' - ' + vw.duration : ''}</td>
-                      <td>${vw.price}</td>
+                      <td>${vw.price}${/^USDT?$/i.test(String(vw.method || '').trim()) ? ' $' : ''}</td>
                       <td>${methodDisplay}</td>
                       <td><button class="btn-delete-trans" onclick="deleteTransaction('${doc.id}')" title="إلغاء العملية"><i class="fas fa-trash"></i></button></td>
                   </tr>
@@ -1106,6 +1122,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const product = selectItem ? selectItem.value : '';
             const duration = selectDuration ? selectDuration.value : '';
             const isIbr = isCurrentStaffIbrahim();
+            // خانة النقاط مخفية حتى تُختار المدة / الباقة، مثل خانة اسم المنتج
+            const pointsGroup = document.getElementById('salePointsGroup');
+            if (pointsGroup) pointsGroup.classList.toggle('hidden-group', !duration);
             const key = [cat, product, duration, isIbr ? 'i' : ''].join('|');
             const changed = input.dataset.autoFor !== key;
             input.dataset.autoFor = key;
@@ -1113,7 +1132,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const showToggle = (on) => {
                 if (!pointsToggle) return;
                 pointsToggle.hidden = !on;
-                pointsToggle.querySelector('span').textContent = pointsManual ? 'رجّعها' : 'تعديل';
+                pointsToggle.querySelector('span').textContent = pointsManual ? 'استعادة' : 'تعديل';
                 pointsToggle.querySelector('i').className = pointsManual ? 'fas fa-undo' : 'fas fa-pen';
             };
 
@@ -1128,8 +1147,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.value = '';
                 input.readOnly = true;
                 showToggle(false);
-                setHint('', isIbr ? 'النقاط تنكتب وحدها حسب المنتج والمدة. وتقدر تسجّل بدون منتج: «مبيعة مباشرة» وما ينخصم شي من المخزن'
-                    : 'النقاط تنكتب وحدها حسب المنتج والمدة');
+                setHint('', isIbr ? 'تُكتب النقاط تلقائياً حسب المنتج والمدة. ويمكنك التسجيل من دون منتج («مبيعة مباشرة») فلا يُخصم شيء من المخزن'
+                    : 'تُكتب النقاط تلقائياً حسب المنتج والمدة');
                 return;
             }
             const r = window.getSalePoints(cat, product, duration);
@@ -1139,14 +1158,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.readOnly = !pointsManual;
                 showToggle(true);
                 if (pointsManual) setHint('warn', 'النقاط العادية: ' + r.points + ' — اكتب النقاط بعد التخفيض');
-                else setHint('ok', 'النقاط اللي تنخصم من المخزن: ' + r.points);
+                else setHint('ok', 'النقاط التي ستُخصم من المخزن: ' + r.points);
             } else {
                 if (changed) input.value = '';
                 input.readOnly = false;
                 pointsManual = false;
                 showToggle(false);
-                setHint('warn', mzIsSectionCat(cat) ? 'منتج من قسم جديد: اكتب نقاطه بيدك (هي ربحك في المبيعة)'
-                    : 'الباقة هذي ما لهاش نقاط محددة — اكتب النقاط بيدك وبلّغ المدير');
+                setHint('warn', mzIsSectionCat(cat) ? 'منتج من قسم جديد: اكتب نقاطه بنفسك (هي ربحك في هذه المبيعة)'
+                    : 'لا توجد نقاط محددة لهذه الباقة — اكتب النقاط بنفسك وأبلغ المدير');
             }
         }
         window.updateSalePoints = updateSalePoints;
@@ -1182,7 +1201,21 @@ document.addEventListener('DOMContentLoaded', () => {
             const cat = selectCategory ? selectCategory.value : '';
             const product = selectItem ? selectItem.value : '';
             const duration = selectDuration ? selectDuration.value : '';
-            const key = [cat, product, duration].join('|');
+            // USDT بالدولار (طلب المالك 2026-12-25): السعر من جدول الدولار، لا من سعر الدينار
+            const mEl = document.getElementById('saleMethod');
+            const isUsd = !!mEl && mEl.value === 'USDT';
+            const cur = isUsd ? ' $' : ' د.ل';
+            // الصندوق مخفي حتى يُختار المنتج والمدة، فيظهر مع صندوق النقاط (طلب المالك 2026-12-25).
+            // ابراهيم مستثنى: يسجّل قيمة بأي طريقة دفع من دون منتج، فيراه دائماً
+            const shownIbr = isShownStaffIbrahim();
+            const priceGroup = document.getElementById('salePriceGroup');
+            if (priceGroup) priceGroup.classList.toggle('hidden-group', !(shownIbr || (cat && product && duration)));
+            const setCurrency = (usd) => {
+                const lab = document.getElementById('salePriceLabel');
+                if (lab) lab.textContent = 'سعر البيع الفعلي (' + (usd ? '$' : 'د.ل') + ')';
+            };
+            setCurrency(isUsd);
+            const key = [cat, product, duration, isUsd ? 'usd' : ''].join('|');
             const changed = input.dataset.autoFor !== key;
             input.dataset.autoFor = key;
             if (changed) { priceManual = false; input.dataset.typed = ''; }
@@ -1191,7 +1224,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const showToggle = (on) => {
                 if (!priceToggle) return;
                 priceToggle.hidden = !on;
-                priceToggle.querySelector('span').textContent = priceManual ? 'رجّعه' : 'تعديل';
+                priceToggle.querySelector('span').textContent = priceManual ? 'استعادة' : 'تعديل';
                 priceToggle.querySelector('i').className = priceManual ? 'fas fa-undo' : 'fas fa-pen';
             };
             const setHint = (cls, text) => {
@@ -1202,50 +1235,80 @@ document.addEventListener('DOMContentLoaded', () => {
             input.dataset.sitePrice = '';
             // بيع برقم طلب الموقع: السعر من الطلب (السيرفر حسبه للطريقة اللي اختارها الزبون)، والمندوب
             // يقدر يعدّله (تخفيض)، والفرق يبان للمدير في سجل النشاط
+            // سعر معروف (من الطلب أو الكود): الخانة مقفلة عليه، وزر «تعديل» يفتحها مثل سعر الموقع (طلب المالك 2026-12-25)
+            const lockTo = (base, label) => {
+                input.dataset.sitePrice = String(base);
+                if (!priceManual) input.value = base;
+                input.readOnly = !priceManual;
+                showToggle(true);
+                if (priceManual) setHint('warn', label + ': ' + base + c2 + ' — اكتب السعر الجديد');
+                else setHint('ok', label + ': ' + base + c2);
+            };
+            let c2 = cur;
             const order = window.MizoOrder && window.MizoOrder.pending;
             if (order) {
+                const hasPrice = order.priceNum !== null && order.priceNum !== undefined;
                 if (input.dataset.orderFor !== order.ref) {
                     input.dataset.orderFor = order.ref;
-                    input.value = order.priceNum !== null && order.priceNum !== undefined ? order.priceNum : '';
+                    priceManual = false; input.dataset.typed = '';
+                    if (!hasPrice) input.value = '';
                 }
-                if (order.priceNum !== null && order.priceNum !== undefined) input.dataset.sitePrice = String(order.priceNum);
+                if (hasPrice) {
+                    c2 = order.currency === 'USD' ? ' $' : ' د.ل';
+                    setCurrency(order.currency === 'USD');
+                    lockTo(order.priceNum, 'سعر الطلب');
+                    if (order.currency === 'USD' && !isUsd) setHint('warn', 'طلب USDT بالدولار (' + order.priceNum + ' $) — اختر طريقة الدفع «USDT»');
+                    return;
+                }
                 input.readOnly = false;
                 priceManual = false;
                 showToggle(false);
-                if (order.priceNum !== null && order.priceNum !== undefined) setHint('ok', 'سعر الطلب: ' + order.priceNum + ' د.ل');
-                else setHint('warn', 'سعر الطلب يحتاج تأكيد (' + (order.priceText || '') + ') — اكتب السعر اللي اتفقت عليه');
+                setHint('warn', 'سعر الطلب يحتاج تأكيداً (' + (order.priceText || '') + ') — اكتب السعر الذي اتفقت عليه');
                 return;
             }
-            // بيع بكود شركة: السعر من الكود والمندوب يقدر يعدله زي قبل
+            input.dataset.orderFor = '';
+            // بيع بكود الشركة: السعر من الكود (company-codes.js يضعه في dataset.codePrice)
             if (window.MizoCodes && window.MizoCodes.pending) {
+                const cp = input.dataset.codePrice;
+                if (cp !== undefined && cp !== '' && !isNaN(parseFloat(cp))) { lockTo(parseFloat(cp), 'سعر الكود'); return; }
                 input.readOnly = false;
                 priceManual = false;
                 showToggle(false);
-                setHint('', 'سعر البيع بالكود — تأكد منه قبل التسجيل');
+                setHint('warn', 'الكود بلا سعر محدد — اكتب سعر البيع');
                 return;
             }
             if (!cat || !product || !duration) {
                 if (changed) input.value = '';
                 input.readOnly = false;
                 showToggle(false);
-                setHint('', 'السعر ينكتب وحده من أسعار الموقع حسب المنتج والمدة');
+                setHint('', shownIbr ? 'يُكتب السعر تلقائياً بعد اختيار المنتج والمدة، ويمكنك كتابة قيمة هنا من دون منتج (مبيعة مباشرة)'
+                    : 'يُكتب السعر تلقائياً من أسعار الموقع حسب المنتج والمدة');
                 return;
             }
-            const sitePrice = window.MizoPlanPrice ? window.MizoPlanPrice(cat, product, duration) : null;
+            const sitePrice = isUsd
+                ? (window.MizoUsdPlanPrice ? window.MizoUsdPlanPrice(cat, product, duration) : null)
+                : (window.MizoPlanPrice ? window.MizoPlanPrice(cat, product, duration) : null);
+            const siteLabel = isUsd ? 'سعر USDT' : 'سعر الموقع';
             if (sitePrice !== null) {
                 input.dataset.sitePrice = String(sitePrice);
                 if (changed || !priceManual) input.value = sitePrice;
                 input.readOnly = !priceManual;
                 showToggle(true);
-                if (priceManual) setHint('warn', 'سعر الموقع: ' + sitePrice + ' د.ل — اكتب السعر الجديد');
-                else setHint('ok', 'سعر الموقع: ' + sitePrice + ' د.ل');
+                if (priceManual) setHint('warn', siteLabel + ': ' + sitePrice + cur + ' — اكتب السعر الجديد');
+                else setHint('ok', siteLabel + ': ' + sitePrice + cur);
+            } else if (isUsd) {
+                if (changed || input.dataset.typed !== '1') input.value = '';
+                input.readOnly = false;
+                priceManual = false;
+                showToggle(false);
+                setHint('warn', 'لا يوجد سعر بالدولار لهذه الباقة — اكتب السعر بالدولار ($)');
             } else {
                 // سعر تلقائي قديم (الموقع شال السعر أو صار نص): يتمسح، ما يتسجلش بالغلط
                 if (changed || input.dataset.typed !== '1') input.value = '';
                 input.readOnly = false;
                 priceManual = false;
                 showToggle(false);
-                setHint('warn', 'الباقة هذي ما لهاش سعر في الموقع — اكتب السعر بيدك');
+                setHint('warn', 'لا يوجد سعر لهذه الباقة في الموقع — اكتب السعر بنفسك');
             }
         }
         window.updateSalePrice = updateSalePrice;
@@ -1348,10 +1411,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 else if (cat === 'vip') itemLabel.textContent = 'اختر باقة VIP';
                 else itemLabel.textContent = 'اختر المنتج';
 
+                // حالة يضعها المدير بيده من الاستوديو: تنبيه بجانب الاسم فقط، ولا تمنع تسجيل البيعة
+                const states = { out: 'انتهت الكمية', off: 'غير متوفر', hide: 'مخفي من الموقع' };
                 window.allProductsData[cat].forEach(p => {
                     const option = document.createElement('option');
                     option.value = p.name;
-                    option.textContent = p.name + (p.price ? ` - ${p.price} د.ل` : '');
+                    option.textContent = p.name + (p.price ? ` - ${p.price} د.ل` : '') + (states[p.state] ? ` (${states[p.state]})` : '');
                     selectItem.appendChild(option);
                 });
 
@@ -1376,6 +1441,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // --- التحكم في إظهار حقول الدفع واستلام الرصيد ---
         if (saleMethodSelect) {
+            // تبديل الطريقة من/إلى USDT يبدّل العملة والسعر
+            saleMethodSelect.addEventListener('change', () => { if (typeof updateSalePrice === 'function') updateSalePrice(); });
             saleMethodSelect.addEventListener('change', () => {
                 const method = saleMethodSelect.value;
                 if (method === 'ليبيانا' || method === 'المدار') {
@@ -1455,7 +1522,41 @@ document.addEventListener('DOMContentLoaded', () => {
         const orderInput = document.getElementById('saleOrderRef');
         const orderFetchBtn = document.getElementById('saleOrderFetch');
         const orderCard = document.getElementById('saleOrderCard');
-        const ORDER_STATUS_AR = { new: 'جديد', paid: 'مدفوع', done: 'تم', cancelled: 'ملغي' };
+        // «رقم طلب الموقع» زر يُفتح مثل «بيع بكود الشركة» (طلب المالك 2026-12-25)
+        const orderBody = document.getElementById('saleOrderBody');
+        const orderHead = document.getElementById('saleOrderHead');
+        function setOrderOpen(open) {
+            if (!orderBody) return;
+            orderBody.hidden = !open;
+            const box = orderBody.parentNode;
+            if (box && box.classList) box.classList.toggle('open', !!open);
+            if (orderHead) orderHead.setAttribute('aria-expanded', open ? 'true' : 'false');
+            const chev = document.getElementById('saleOrderChev');
+            if (chev) chev.className = open ? 'fas fa-chevron-up' : 'fas fa-chevron-down';
+        }
+        // الزرّان بجانب بعض؛ المفتوح منهما (أو الذي فيه بيع بكود مقفول) يأخذ السطر كاملاً حتى تتسع الخانة
+        (function syncSaleModeRow() {
+            const row = document.getElementById('saleModeRow');
+            if (!row || typeof MutationObserver === 'undefined') return;
+            const sync = () => {
+                const cc = document.getElementById('ccStaff');
+                const body = document.getElementById('ccStaffBody');
+                const lock = document.getElementById('ccStaffLock');
+                const ccOpen = !!(body && body.style.display !== 'none') || !!(lock && lock.children.length);
+                if (cc) cc.classList.toggle('mz-wide', ccOpen);
+                const og = document.getElementById('saleOrderGroup');
+                if (og) og.classList.toggle('mz-wide', !!(orderBody && !orderBody.hidden));
+            };
+            new MutationObserver(sync).observe(row, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'hidden'] });
+            sync();
+        })();
+        function focusOrderInput() { setOrderOpen(true); if (orderInput) orderInput.focus(); }
+        if (orderHead) orderHead.addEventListener('click', () => {
+            const open = !!(orderBody && orderBody.hidden);
+            setOrderOpen(open);
+            if (open && orderInput && !orderInput.readOnly) orderInput.focus();
+        });
+        const ORDER_STATUS_AR = { new: 'جديد', paid: 'مدفوع', done: 'تم', cancelled: 'ملغى' };
         const escOrder = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
         function lockOrderFields(on) {
@@ -1473,7 +1574,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 orderCard.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + escOrder(err);
                 return;
             }
-            const price = o.priceNum !== null && o.priceNum !== undefined ? o.priceNum + ' د.ل' : (escOrder(o.priceText) + ' (السعر يحتاج تأكيد)');
+            const price = o.priceNum !== null && o.priceNum !== undefined ? o.priceNum + (o.currency === 'USD' ? ' $' : ' د.ل') : (escOrder(o.priceText) + ' (السعر يحتاج إلى تأكيد)');
             orderCard.className = 'sale-order-card ok';
             orderCard.innerHTML =
                 '<div class="sale-order-head"><b dir="ltr">' + escOrder(o.ref) + '</b> <span class="sale-order-status">' + escOrder(ORDER_STATUS_AR[o.status] || o.status) + '</span>' +
@@ -1481,9 +1582,43 @@ document.addEventListener('DOMContentLoaded', () => {
                 '<div>👤 ' + escOrder(o.customer && o.customer.name) + ' — <span dir="ltr">' + escOrder(o.customer && o.customer.phone) + '</span></div>' +
                 '<div>📦 ' + escOrder(o.productName) + ' — ' + escOrder(o.duration) + '</div>' +
                 '<div>💵 ' + price + ' — دفع في الموقع بـ: ' + escOrder(o.methodLabel) + '</div>' +
-                (o.durationLocked ? '' : '<div class="sale-order-warn">اختار المدة بيدك (مدة الطلب: ' + escOrder(o.duration) + ')</div>');
+                (o.durationLocked ? '' : '<div class="sale-order-warn">اختر المدة بنفسك (مدة الطلب: ' + escOrder(o.duration) + ')</div>');
             const clr = document.getElementById('saleOrderClear');
             if (clr) clr.addEventListener('click', () => clearOrder(false));
+            // العميل طلب إلغاء طلبه (ما دفعش): المندوب يلغيه، والعميل يوصله إشعار. السيرفر يرفض لو فيه دفع.
+            if (o.status === 'new') {
+                const row = document.createElement('div');
+                row.className = 'sale-order-cancel';
+                const cb = document.createElement('button');
+                cb.type = 'button';
+                cb.className = 'sale-order-clear';
+                cb.innerHTML = '<i class="fas fa-ban"></i> إلغاء الطلب (طلب العميل)';
+                cb.addEventListener('click', () => {
+                    if (cb.dataset.sure !== '1') {
+                        cb.dataset.sure = '1';
+                        cb.innerHTML = '<i class="fas fa-exclamation-triangle"></i> هل أنت متأكد؟ اضغط مرة أخرى للإلغاء';
+                        setTimeout(() => { if (cb.isConnected) { cb.dataset.sure = ''; cb.innerHTML = '<i class="fas fa-ban"></i> إلغاء الطلب (طلب العميل)'; } }, 5000);
+                        return;
+                    }
+                    cb.disabled = true;
+                    functions.httpsCallable('orderRemove', { timeout: 15000 })({ ref: o.ref }).then(() => {
+                        if (typeof showToast === 'function') showToast('تم إلغاء الطلب ' + o.ref + ' — أُرسل إشعار إلى العميل', 'success');
+                        clearOrder(false);
+                    }).catch((e) => {
+                        const m = String((e && e.message) || '');
+                        const say = (t) => { if (typeof showToast === 'function') showToast(t, 'error'); };
+                        // حذفه العميل، أو انتهت مهلته قبل الضغطة: لا شيء يُلغى، ويُفكّ ربطه بالنموذج
+                        if (m === 'no-order') { say('لم يعد الطلب ' + o.ref + ' موجوداً (حذفه العميل أو انتهت مهلته).'); clearOrder(false); return; }
+                        cb.disabled = false;
+                        say(m === 'need-reason' ? 'في هذا الطلب دفع («دفعت» أو مؤكد)، فلا يُلغى من هنا. احذفه أو ارفضه من صندوق «طلبات الدفع» أعلى هذا القسم.'
+                            : m === 'linked' ? 'سُجّلت لهذا الطلب مبيعة، فلا يمكن إلغاؤه.'
+                            : m === 'not-unpaid' ? 'تغيّرت حالة الطلب، فلم يُلغَ. اجلبه من جديد.'
+                            : 'تعذّر الإلغاء — تأكد من الإنترنت وأعد المحاولة');
+                    });
+                });
+                row.appendChild(cb);
+                orderCard.appendChild(row);
+            }
         }
 
         function clearOrder(keepInput) {
@@ -1509,12 +1644,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (saleInFlight || !orderInput || MizoOrder.busy) return;
             if (MizoOrder.pending) return;
             if (window.MizoCodes && window.MizoCodes.pending) {
-                renderOrderCard(null, 'في كود شركة مستعمل في النموذج — كمّله أو ألغيه قبل ما تجيب الطلب');
+                renderOrderCard(null, 'يوجد كود شركة مستعمل في النموذج — أكمله أو ألغِه قبل جلب الطلب');
                 return;
             }
             const raw = orderInput.value.trim();
-            if (!raw) { renderOrderCard(null, 'اكتب رقم الطلب اللي بعته الزبون'); orderInput.focus(); return; }
-            if (!normOrderRef(raw)) { renderOrderCard(null, 'رقم الطلب غلط — شكله: MZ-7K4P9X'); orderInput.focus(); return; }
+            if (!raw) { renderOrderCard(null, 'اكتب رقم الطلب الذي أرسله الزبون'); focusOrderInput(); return; }
+            if (!normOrderRef(raw)) { renderOrderCard(null, 'رقم الطلب غير صحيح — شكله: MZ-7K4P9X'); focusOrderInput(); return; }
             if (typeof functions === 'undefined' || !functions) { renderOrderCard(null, 'خدمة السيرفر غير متاحة الآن'); return; }
             // البحث شغال: الخانة والتسجيل وكود الشركة مقفولين لين يرجع الرد (ما يتبدلش الرقم في النص)
             const seq = ++orderLookupSeq;
@@ -1528,11 +1663,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (seq !== orderLookupSeq) return;                       // رد قديم
                 if (saleInFlight || MizoOrder.pending || (window.MizoCodes && window.MizoCodes.pending) ||
                     normOrderRef(orderInput.value) !== o.ref) {
-                    renderOrderCard(null, 'النموذج تبدّل أثناء البحث — عاود اضغط «جيب الطلب»');
+                    renderOrderCard(null, 'تغيّر النموذج أثناء البحث — اضغط «اجلب الطلب» مرة أخرى');
                     return;
                 }
-                if (o.linked || o.status === 'done') { renderOrderCard(null, 'الطلب ' + o.ref + ' متسجّل قبل (تم). ما يتسجلش مرتين.'); return; }
-                if (o.status === 'cancelled') { renderOrderCard(null, 'الطلب ' + o.ref + ' ملغي من المدير.'); return; }
+                if (o.linked || o.status === 'done') { renderOrderCard(null, 'الطلب ' + o.ref + ' مسجّل من قبل (تم)، ولا يمكن تسجيله مرتين.'); return; }
+                if (o.status === 'cancelled') { renderOrderCard(null, 'الطلب ' + o.ref + ' ملغى.'); return; }
                 const cat = o.category === 'smart' ? 'smartApps' : o.category;
                 if (!selectCategory || !Array.from(selectCategory.options).some(x => x.value === cat)) {
                     renderOrderCard(null, 'نوع المنتج في الطلب غير معروف: ' + (o.category || ''));
@@ -1543,7 +1678,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // اسم المنتج لازم يكون نفسه في قائمتك: المخزن والنقاط مربوطين بالاسم. لو المنتج تسمّى من
                 // جديد بعد الطلب، ما نضيفوش الاسم القديم (المبيعة تمشي بلا خصم من المخزن) — المدير يربطه
                 if (!Array.from(selectItem.options).some(x => x.value === o.productName)) {
-                    renderOrderCard(null, 'المنتج «' + (o.productName || '') + '» مش موجود بنفس الاسم في قائمتك (يمكن تبدّل اسمه) — سجّل المبيعة عادي (امسح رقم الطلب) وكلّم المدير يربطها من «طلبات الموقع»');
+                    renderOrderCard(null, 'المنتج «' + (o.productName || '') + '» غير موجود بهذا الاسم في قائمتك (ربما تغيّر اسمه) — امسح رقم الطلب وسجّل المبيعة كالمعتاد، ثم اطلب من المدير ربطها بالطلب من «طلبات الموقع»');
                     return;
                 }
                 selectValue(selectItem, o.productName);
@@ -1555,26 +1690,30 @@ document.addEventListener('DOMContentLoaded', () => {
                     durOpt = Array.from(selectDuration.options).find(x => x.value && _planDurationKey(x.value) === o.planKey) || null;
                 }
                 if (!durOpt) {
-                    renderOrderCard(null, 'مدة الطلب «' + (o.duration || '') + '» مش موجودة في قائمة مددك — سجّل المبيعة عادي (امسح رقم الطلب) وكلّم المدير يربطها بالطلب من «طلبات الموقع»');
+                    renderOrderCard(null, 'مدة الطلب «' + (o.duration || '') + '» غير موجودة في قائمة المدد — امسح رقم الطلب وسجّل المبيعة كالمعتاد، ثم اطلب من المدير ربطها بالطلب من «طلبات الموقع»');
                     return;
                 }
                 o.durationLocked = true;
                 MizoOrder.pending = o;
                 selectDuration.value = durOpt.value;
                 updateSalePoints();
+                if (o.currency === 'USD' && saleMethodSelect && Array.from(saleMethodSelect.options).some(x => x.value === 'USDT')) {
+                    saleMethodSelect.value = 'USDT';
+                    saleMethodSelect.dispatchEvent(new Event('change'));
+                }
                 updateSalePrice();
                 lockOrderFields(true);
                 renderOrderCard(o);
-                if (typeof showToast === 'function') showToast('تم جلب الطلب ' + o.ref + ' — اختار طريقة الدفع وسجّل', 'success');
+                if (typeof showToast === 'function') showToast('تم جلب الطلب ' + o.ref + ' — اختر طريقة الدفع ثم سجّل المبيعة', 'success');
             } catch (e) {
                 if (seq !== orderLookupSeq) return;
                 MizoOrder.pending = null;
                 const code = String((e && e.code) || '').replace('functions/', '');
-                const msg = code === 'not-found' ? 'ما فيش طلب بالرقم هذا — تأكد منه مع الزبون'
-                    : code === 'invalid-argument' ? 'رقم الطلب غلط — شكله: MZ-7K4P9X'
-                    : code === 'resource-exhausted' ? 'بحثت برشا في الساعة هذي — استنى شوية'
-                    : code === 'permission-denied' ? 'البحث برقم الطلب للمناديب بس (أو حسابك موقوف)'
-                    : 'تعذّر جلب الطلب — تأكد من النت وعاود';
+                const msg = code === 'not-found' ? 'لا يوجد طلب بهذا الرقم. الطلب الذي لا يُدفع خلال 5 دقائق يُحذف تلقائياً. إن وصل المبلغ فعلاً فامسح رقم الطلب وسجّل المبيعة بدونه.'
+                    : code === 'invalid-argument' ? 'رقم الطلب غير صحيح. شكله: MZ-7K4P9X'
+                    : code === 'resource-exhausted' ? 'أكثرت من البحث في هذه الساعة. انتظر قليلاً ثم أعد المحاولة.'
+                    : code === 'permission-denied' ? 'البحث برقم الطلب للمناديب فقط (أو حسابك موقوف).'
+                    : 'تعذّر جلب الطلب. تأكد من الإنترنت وأعد المحاولة.';
                 renderOrderCard(null, msg);
             } finally {
                 if (seq === orderLookupSeq) {
@@ -1663,20 +1802,20 @@ document.addEventListener('DOMContentLoaded', () => {
             // طلب الموقع المربوط لحظة الضغط (ما يتبدلش أثناء الانتظار)
             const orderAtStart = window.MizoOrder ? window.MizoOrder.pending : null;
             if (orderAtStart && codeSaleAtStart) {
-                if (typeof showToast === 'function') showToast('ما تقدرش تسجل كود شركة ورقم طلب في نفس المبيعة — ألغِ واحد منهم', 'error');
+                if (typeof showToast === 'function') showToast('لا يمكن تسجيل كود شركة ورقم طلب في المبيعة نفسها — ألغِ أحدهما', 'error');
                 return;
             }
             // رقم طلب مكتوب بس مش مربوط (البحث شغال، أو انرفض الربط لأن مندوب ثاني سبقك): ما تتسجلش
-            // مبيعة عادية بالغلط — لازم «جيب الطلب» من جديد، أو مسح الخانة صراحة لو المبيعة عادية
+            // مبيعة عادية بالغلط — لازم «اجلب الطلب» من جديد، أو مسح الخانة صراحة لو المبيعة عادية
             if (window.MizoOrder && window.MizoOrder.busy) {
-                if (typeof showToast === 'function') showToast('استنى لين يكمل جلب الطلب', 'error');
+                if (typeof showToast === 'function') showToast('انتظر حتى يكتمل جلب الطلب', 'error');
                 return;
             }
             const typedOrderRef = orderInput ? orderInput.value.trim() : '';
             if (typedOrderRef && (!orderAtStart || normOrderRef(typedOrderRef) !== orderAtStart.ref)) {
-                if (typeof showToast === 'function') showToast('رقم الطلب مكتوب بس مش مربوط — اضغط «جيب الطلب»، أو امسح الخانة لو المبيعة عادية', 'error');
-                else showAlert('رقم الطلب مكتوب بس مش مربوط');
-                if (orderInput) orderInput.focus();
+                if (typeof showToast === 'function') showToast('رقم الطلب مكتوب لكنه غير مربوط — اضغط «اجلب الطلب»، أو امسح الخانة إن كانت المبيعة عادية', 'error');
+                else showAlert('رقم الطلب مكتوب لكنه غير مربوط');
+                focusOrderInput();
                 return;
             }
             // النقاط كما هي لحظة الضغط (الخانة ممكن تتغير أثناء الانتظار)
@@ -1693,6 +1832,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!method) {
                 if (typeof showToast === 'function') showToast('الرجاء اختيار طريقة الدفع المستلمة', 'error');
                 else showAlert('الرجاء اختيار طريقة الدفع المستلمة');
+                if (saleMethodSelect) saleMethodSelect.focus();
+                return;
+            }
+            // طلب USDT سعره بالدولار: مبيعته بطريقة USDT فقط (حتى لا يدخل الدولار في مجاميع الدينار)
+            const pendOrder = window.MizoOrder && window.MizoOrder.pending;
+            if (pendOrder && pendOrder.currency === 'USD' && method !== 'USDT') {
+                if (typeof showToast === 'function') showToast('هذا طلب USDT بالدولار — اختر طريقة الدفع «USDT»', 'error');
                 if (saleMethodSelect) saleMethodSelect.focus();
                 return;
             }
@@ -1799,6 +1945,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري التسجيل...';
                 }
 
+                // منع البيع خارج الخدمة (طلب المالك 2026-12-25): فحص مسبق برسالة واضحة (duty.js)؛
+                // الخادم يمنع أيضاً (firestore.rules و redeemCompanyCode) حتى للنسخ القديمة من الصفحة
+                if (typeof window.mzDutySaleCheck === 'function') {
+                    const dutyBlock = await window.mzDutySaleCheck(currentStaffId, method);
+                    if (dutyBlock) { const de = new Error(dutyBlock); de.mzDuty = true; throw de; }
+                }
+
                 // النقاط من جدول القوانين مباشرة، لا من الخانة. الخانة تُقرأ فقط لما يفتحها المندوب بزر «تعديل»،
                 // أو لباقة بلا نقاط محددة (يدعم الأعداد الصحيحة والكسور مثل 10.50)
                 const pointsInput = document.getElementById('salePoints');
@@ -1865,14 +2018,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     // المبيعة لازم تكون نفس منتج وباقة الطلب (القوانين تتأكد من الثلاثة)
                     if (saleData.product !== orderAtStart.productName || !orderAtStart.planKey) {
-                        throw new Error('المنتج في النموذج مش نفس منتج الطلب — ألغِ الربط وجيبه من جديد');
+                        throw new Error('المنتج في النموذج يختلف عن منتج الطلب — ألغِ الربط ثم اجلب الطلب من جديد');
                     }
                     saleData.orderRef = orderAtStart.ref;
                     saleData.orderProductId = String(orderAtStart.productId || '');
                     saleData.orderPlanKey = String(orderAtStart.planKey);
                 }
                 if (codeSale) {
-                    if (method !== codeSale.info.method) throw new Error('طريقة الدفع لازم تكون ' + codeSale.info.method + ' لمبيعة الكود');
+                    if (method !== codeSale.info.method) throw new Error('يجب أن تكون طريقة الدفع ' + codeSale.info.method + ' في مبيعة الكود');
                     const r = await window.MizoCodes.redeem({
                         price: saleData.price,
                         commission: saleData.commission,
@@ -1905,7 +2058,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         // القوانين رفضت قفل الطلب: مندوب ثاني سجّله قبل، أو المدير بدّل حالته. المبيعة ما تسجلتش
                         if (orderAtStart && txErr && txErr.code === 'permission-denied') {
                             if (window.MizoOrder) window.MizoOrder.clear(true);
-                            throw new Error('الطلب ' + orderAtStart.ref + ' تسجّل قبل أو تبدلت حالته — جيبه من جديد. المبيعة ما تسجلتش');
+                            throw new Error('الطلب ' + orderAtStart.ref + ' مسجّل من قبل أو تغيّرت حالته — اجلبه من جديد. لم تُسجَّل المبيعة');
                         }
                         throw txErr;
                     }
@@ -1929,7 +2082,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 if (typeof showToast === 'function') {
-                    showToast(repeated ? 'المبيعة هذي متسجلة من قبل (ما تكررتش)' :
+                    showToast(repeated ? 'هذه المبيعة مسجّلة من قبل (لم تتكرر)' :
                         (saleData.companyCode ? 'تم تسجيل المبيعة وحرق الكود بنجاح' : 'تم تسجيل المبيعة بنجاح'), 'success');
                 }
                 pendingSale = null;
@@ -1944,7 +2097,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
             } catch (err) {
                 console.error('Error recording sale:', err);
-                if (typeof showToast === 'function') showToast('حدث خطأ أثناء تسجيل المبيعة: ' + (err.message || ''), 'error');
+                const errCode = String((err && err.code) || '').replace('functions/', '');
+                const errMsg = (err && err.mzDuty) || errCode === 'failed-precondition' ? (err.message || '')
+                    : errCode === 'permission-denied'
+                        ? 'تعذّر تسجيل المبيعة: لا تملك الصلاحية الآن. إن كان «منع البيع خارج الخدمة» مفعّلاً فاضغط «تسجيل دخول الخدمة» أولاً.'
+                        : 'حدث خطأ أثناء تسجيل المبيعة: ' + ((err && err.message) || '');
+                if (typeof showToast === 'function') showToast(errMsg, 'error');
             } finally {
                 saleInFlight = false;
                 if (window.MizoCodes && window.MizoCodes.setBusy) window.MizoCodes.setBusy(false);
@@ -2647,7 +2805,7 @@ window.deleteTransaction = async function (transactionId) {
             }
 
             // قبل آخر إقفال: السيرفر يطرحها من الرصيد المحفوظ (functions/ledger.js)
-            if (typeof showToast === 'function') showToast(closed ? 'تم إلغاء العملية. الرصيد يتعدّل وحده خلال ثواني' : 'تم إلغاء العملية بنجاح', 'success', closed ? 6000 : undefined);
+            if (typeof showToast === 'function') showToast(closed ? 'تم إلغاء العملية. سيُعدَّل الرصيد تلقائياً خلال ثوانٍ' : 'تم إلغاء العملية بنجاح', 'success', closed ? 6000 : undefined);
         } catch (error) {
             console.error("Error deleting transaction: ", error);
             if (typeof showToast === 'function') showToast('حدث خطأ أثناء إلغاء العملية', 'error');

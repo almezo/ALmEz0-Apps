@@ -22,7 +22,7 @@
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4124.0">
+    <link rel="stylesheet" href="style.css?v=4125.0">
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
@@ -45,45 +45,66 @@
         </div>
     </header>
 
-    <main class="container staff-dashboard" id="staffMainContent">
+    <main class="container staff-dashboard mzs-page" id="staffMainContent">
         <h2 class="page-title"><i class="fas fa-chart-bar"></i> لوحة إدارة المبيعات</h2>
- 
+
         <!-- شريط اختيار المندوب للمدير فقط (يظهر فقط عند دخول المدير لمعاينة أي مندوب) -->
         <div id="adminStaffSelectorContainer" class="admin-staff-selector-banner">
             <div class="admin-staff-selector-info">
                 <span class="admin-staff-badge">
                     <i class="fas fa-user-shield"></i> وضع المدير
                 </span>
-                <span class="admin-staff-selector-title">معاينة لوحة ومطاليب المندوب:</span>
+                <span class="admin-staff-selector-title">معاينة لوحة المندوب وأرصدته:</span>
             </div>
             <div class="admin-staff-selector-controls">
-                <select id="adminStaffSelect" class="admin-staff-select-input" title="معاينة لوحة ومطاليب المندوب" aria-label="معاينة لوحة ومطاليب المندوب">
+                <select id="adminStaffSelect" class="admin-staff-select-input" title="معاينة لوحة المندوب وأرصدته" aria-label="معاينة لوحة المندوب وأرصدته">
                     <option value="">جاري تحميل المناديب...</option>
                 </select>
             </div>
         </div>
 
-        <!-- طلبات الدفع من الموقع (staff-pay.js): الزبون ضغط «دفعت» → المندوب يتأكد ويسجّل المبيعة -->
-        <section id="payorders" class="pay-inbox" hidden aria-live="polite"></section>
+        <!-- أقسام الصفحة (panel-sections.js، طلب المالك 2026-12-25): كل قسم وحده، والمفتوح يبقى بعد تحديث الصفحة -->
+        <div class="mzs-anchor"></div>
+        <nav class="mzs-nav mzs-nav-staff" aria-label="أقسام لوحة المبيعات">
+            <button type="button" class="mzs-tab" data-sec="sale"><i class="fas fa-cart-plus" aria-hidden="true"></i><span class="mzs-l">تسجيل مبيعة</span><span class="mzs-s">تسجيل مبيعة</span></button>
+            <button type="button" class="mzs-tab" data-sec="withdraw"><i class="fas fa-hand-holding-usd" aria-hidden="true"></i><span class="mzs-l">السحب</span><span class="mzs-s">السحب</span></button>
+            <button type="button" class="mzs-tab" data-sec="log"><i class="fas fa-history" aria-hidden="true"></i><span class="mzs-l">سجل العمليات والأرصدة</span><span class="mzs-s">السجل والأرصدة</span></button>
+            <button type="button" class="mzs-tab" data-sec="stock"><i class="fas fa-cubes" aria-hidden="true"></i><span class="mzs-l">المخزن</span><span class="mzs-s">المخزن</span></button>
+        </nav>
 
-        <div class="staff-forms-layout">
-            <!-- تسجيل بيعة -->
+        <!-- 1. البيع. رابط الإشعار القديم staff.html#payorders يفتح هذا القسم (data-alias) -->
+        <section class="mzs-sec" data-sec="sale" data-alias="payorders" aria-label="تسجيل مبيعة">
+            <!-- طلبات الدفع من الموقع (staff-pay.js): الزبون ضغط «دفعت» → المندوب يتأكد ويسجّل المبيعة.
+                 يظهر عند وجود طلب ويختفي عند عدمه (طلب المالك 2026-12-25) -->
+            <div id="payorders" class="pay-inbox" hidden aria-live="polite"></div>
+
             <div class="main-category-card staff-card right-text form-card">
                 <h3 class="staff-form-title"><i class="fas fa-cart-plus"></i> تسجيل مبيعة جديدة</h3>
 
+                <!-- زرّا «بيع بكود الشركة» و«رقم طلب الموقع» بجانب بعض (طلب المالك 2026-12-25)؛ المفتوح منهما يأخذ السطر كاملاً (staff.js syncSaleModeRow) -->
+                <div class="sale-mode-row" id="saleModeRow">
                 <!-- التحقق من أكواد الشركات وبيعها (company-codes.js) -->
                 <div id="ccStaff"></div>
 
                 <!-- رقم طلب الموقع (MZ-XXXXXX): يعبّي المنتج والمدة والسعر، والمبيعة تقفل الطلب معاها -->
+                <!-- زر يُفتح مثل «بيع بكود الشركة» (طلب المالك 2026-12-25)؛ بطاقة الطلب المربوط خارج الجزء المطوي فتبقى ظاهرة -->
                 <div class="staff-form-group is-off" id="saleOrderGroup">
-                    <label for="saleOrderRef"><i class="fas fa-receipt"></i> رقم طلب الموقع (لو الزبون بعته)</label>
-                    <div class="sale-points-row">
-                        <input type="text" id="saleOrderRef" class="staff-input" placeholder="مثال: MZ-7K4P9X" dir="ltr"
-                            maxlength="14" autocomplete="off" spellcheck="false">
-                        <button type="button" id="saleOrderFetch" class="sale-points-toggle"><i class="fas fa-search"></i> <span>جيب الطلب</span></button>
+                    <div class="sale-order-box">
+                        <button type="button" class="sale-order-head" id="saleOrderHead" aria-expanded="false" aria-controls="saleOrderBody">
+                            <span><i class="fas fa-receipt"></i> رقم طلب الموقع</span><i class="fas fa-chevron-down" id="saleOrderChev"></i>
+                        </button>
+                        <div class="sale-order-body" id="saleOrderBody" hidden>
+                            <label for="saleOrderRef" class="sale-order-label">اكتب رقم الطلب الذي أرسله الزبون</label>
+                            <div class="sale-points-row">
+                                <input type="text" id="saleOrderRef" class="staff-input" placeholder="مثال: MZ-7K4P9X" dir="ltr"
+                                    maxlength="14" autocomplete="off" spellcheck="false">
+                                <button type="button" id="saleOrderFetch" class="sale-points-toggle"><i class="fas fa-search"></i> <span>اجلب الطلب</span></button>
+                            </div>
+                        </div>
                     </div>
-                    <div id="saleOrderCard" class="sale-order-card" hidden></div>
                 </div>
+                </div>
+                <div id="saleOrderCard" class="sale-order-card" hidden></div>
 
                 <div class="staff-form-group">
                     <label for="saleProductCategory"><i class="fas fa-tags"></i> نوع المنتج</label>
@@ -95,20 +116,21 @@
                     </select>
                 </div>
                 <div class="staff-form-group hidden-group" id="saleProductItemContainer">
-                    <label id="saleProductItemLabel">اسم المنتج</label>
+                    <label for="saleProductItem" id="saleProductItemLabel">اسم المنتج</label>
                     <select id="saleProductItem" class="staff-input staff-product-select" title="اسم المنتج">
                         <option value="" selected>اختر نوع المنتج أولاً...</option>
                     </select>
                 </div>
 
                 <div class="staff-form-group">
-                    <label>المدة / الباقة</label>
+                    <label for="saleDuration">المدة / الباقة</label>
                     <select id="saleDuration" class="staff-input staff-product-select" title="المدة الباقة">
                         <option value="" selected>اختر المنتج أولاً...</option>
                     </select>
                 </div>
 
-                <div class="staff-form-group">
+                <!-- يظهر بعد اختيار المدة / الباقة (طلب المالك 2026-12-25، staff.js updateSalePoints) -->
+                <div class="staff-form-group hidden-group" id="salePointsGroup">
                     <label for="salePoints">عدد النقاط المسحوبة من المخزن</label>
                     <div class="sale-points-row">
                         <input type="number" id="salePoints" class="staff-input sale-points-auto" readonly
@@ -118,11 +140,12 @@
                             <i class="fas fa-pen"></i> <span>تعديل</span>
                         </button>
                     </div>
-                    <small id="salePointsHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> النقاط تنكتب وحدها حسب المنتج والمدة</small>
+                    <small id="salePointsHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> تُكتب النقاط تلقائياً حسب المنتج والمدة</small>
                 </div>
 
-                <div class="staff-form-group">
-                    <label for="salePrice">سعر البيع الفعلي (د.ل)</label>
+                <!-- يظهر مع صندوق النقاط بعد اختيار المنتج والمدة (طلب المالك 2026-12-25، staff.js updateSalePrice). ظاهر دائماً لابراهيم: يسجّل قيمة من دون منتج -->
+                <div class="staff-form-group hidden-group" id="salePriceGroup">
+                    <label for="salePrice" id="salePriceLabel">سعر البيع الفعلي (د.ل)</label>
                     <div class="sale-points-row">
                         <input type="number" id="salePrice" min="0" step="0.25" placeholder="أدخل السعر..."
                             class="staff-input sale-points-auto" aria-describedby="salePriceHint">
@@ -130,11 +153,11 @@
                             <i class="fas fa-pen"></i> <span>تعديل</span>
                         </button>
                     </div>
-                    <small id="salePriceHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> السعر ينكتب وحده من أسعار الموقع حسب المنتج والمدة</small>
+                    <small id="salePriceHint" class="sale-points-hint" aria-live="polite"><i class="fas fa-magic"></i> يُكتب السعر تلقائياً من أسعار الموقع حسب المنتج والمدة</small>
                 </div>
 
                 <div class="staff-form-group">
-                    <label>طريقة الدفع المستلمة</label>
+                    <label for="saleMethod">طريقة الدفع المستلمة</label>
                     <select id="saleMethod" class="staff-input" title="طريقة الدفع المستلمة">
                         <option value="" selected>اختر طريقة الدفع...</option>
                         <option value="ليبيانا">ليبيانا</option>
@@ -153,8 +176,8 @@
                 </div>
 
                 <div class="staff-form-group last hidden-group" id="saleRecipientContainer">
-                    <label for="saleRecipient">أختر لمن الرصيد</label>
-                    <select id="saleRecipient" class="staff-input" title="أختر لمن الرصيد">
+                    <label for="saleRecipient">اختر لمن الرصيد</label>
+                    <select id="saleRecipient" class="staff-input" title="اختر لمن الرصيد">
                         <option value="" selected>اختر لمن الرصيد...</option>
                     </select>
                 </div>
@@ -203,22 +226,22 @@
                 <button id="btnRecordSale" class="btn-primary staff-submit-btn"><i class="fas fa-save"></i> تسجيل
                     المبيعة</button>
             </div>
+        </section>
 
-            <!-- فورم تسجيل سحب -->
+        <!-- 2. السحب -->
+        <section class="mzs-sec" data-sec="withdraw" aria-label="السحب">
             <div class="form-card staff-card">
                 <h3 class="staff-form-title"><i class="fas fa-hand-holding-usd"></i> تسجيل سحب أو تحويل رصيد</h3>
                 <div class="staff-form-grid staff-form-grid-flex">
-
-
                     <div class="staff-form-group">
-                        <label id="withdrawalAmountLabel">القيمة المسحوبة (د.ل)</label>
+                        <label for="withdrawalAmount" id="withdrawalAmountLabel">القيمة المسحوبة (د.ل)</label>
                         <input type="number" id="withdrawalAmount" min="0" step="0.25" placeholder="أدخل القيمة..."
                             class="staff-input">
                         <span id="cashCalcText" class="cash-calc-text hidden-group">(الكاش الفعلي المحسوب: 0 د.ل)</span>
                     </div>
 
                     <div class="staff-form-group">
-                        <label>المحفظة المسحوب منها</label>
+                        <label for="withdrawalWallet">المحفظة المسحوب منها</label>
                         <select id="withdrawalWallet" class="staff-input" title="المحفظة المسحوب منها">
                             <option value="" selected>اختر المحفظة...</option>
                             <option value="ليبيانا">ليبيانا</option>
@@ -228,14 +251,14 @@
                     </div>
 
                     <div class="staff-form-group" id="debtorGroup">
-                        <label id="debtorGroupLabel">سحب رصيد من</label>
+                        <label for="debtorName" id="debtorGroupLabel">سحب رصيد من</label>
                         <select id="debtorName" class="staff-input" title="سحب رصيد من">
                             <option value="" selected>اختر الشخص المسحوب منه الرصيد...</option>
                         </select>
                     </div>
 
                     <div class="staff-form-group last" id="withdrawalReasonGroup">
-                        <label id="withdrawalReasonLabel">السبب</label>
+                        <label for="withdrawalReason" id="withdrawalReasonLabel">السبب</label>
                         <input type="text" id="withdrawalReason" class="staff-input"
                             placeholder="أدخل سبب السحب (إجباري)..." required>
                     </div>
@@ -244,133 +267,136 @@
                             class="fas fa-minus-circle"></i> تسجيل السحب</button>
                 </div>
             </div>
-        </div> <!-- إغلاق staff-forms-layout -->
+        </section>
 
-        <!-- صندوق المخزون المتاح للمناديب -->
-        <h3 class="page-title table-section-title"><i class="fas fa-cubes"></i> الكميات المتوفرة في المخزن للبيع</h3>
-        <div class="main-category-card staff-card right-text mb-20">
-            <div id="staffInventoryGrid">
-                <div class="inventory-loading">جاري تحميل المخزون...</div>
-            </div>
-        </div>
+        <!-- 3. سجل العمليات، ثم إجمالي الأرباح، ثم الأرصدة (طلب المالك 2026-12-25: معاً في قسم واحد بهذا الترتيب) -->
+        <section class="mzs-sec" data-sec="log" data-alias="balance" aria-label="سجل العمليات والأرصدة">
+            <!-- السجل: التصفية ثم الجدول -->
+            <div class="history-search-container">
+                <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
+                <div class="history-search-flex">
 
-        <!-- تصفية سجل المبيعات والعمليات -->
-        <div class="history-search-container">
-            <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
-            <div class="history-search-flex">
+                    <div class="history-search-group">
+                        <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
+                        <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
+                            class="history-search-input">
+                    </div>
 
-                <div class="history-search-group">
-                    <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
-                    <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                        class="history-search-input">
+                    <div class="history-search-group">
+                        <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
+                        <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
+                            class="history-search-input">
+                    </div>
+
+                    <div class="history-search-btn-group">
+                        <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
+                                class="fas fa-search"></i> بحث</button>
+                        <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
+                            onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
+                            اليوم الحالي</button>
+                    </div>
                 </div>
-
-                <div class="history-search-group">
-                    <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
-                    <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                        class="history-search-input">
-                </div>
-
-                <div class="history-search-btn-group">
-                    <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
-                            class="fas fa-search"></i> بحث</button>
-                    <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
-                        onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
-                        اليوم الحالي</button>
-                </div>
-            </div>
-            <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
-        </div>
-
-        <!-- سجل العمليات -->
-        <div class="sales-log-header-container">
-            <h3 class="page-title table-section-title" id="salesLogTitle"><i class="fas fa-history"></i> سجل عمليات
-                المندوب</h3>
-            <button id="btnDownloadLogImage" class="btn-download-log" title="تنزيل سجل العمليات كصورة">
-                <i class="fas fa-camera"></i> تنزيل السجل كصورة
-            </button>
-        </div>
-        <div class="table-responsive table-scrollable">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>الوقت</th>
-                        <th>نوع العملية</th>
-                        <th>المنتج / السبب</th>
-                        <th>القيمة (د.ل)</th>
-                        <th>المحفظة</th>
-                        <th>الإجراءات</th>
-                    </tr>
-                </thead>
-                <tbody id="staffHistoryTableBody">
-                    <tr>
-                        <td colspan="6" class="table-empty-message">لا توجد عمليات مسجلة في هذا اليوم</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-
-        <!-- إجمالي أرباح المبيعات لليوم -->
-        <div id="staffProfitCard" class="main-category-card staff-card profit-card-container mb-20">
-            <h3 class="profit-title"><i class="fas fa-hand-holding-usd"></i> إجمالي أرباح المبيعات لليوم</h3>
-            <div class="profit-amount" id="staffTodayProfit">0.00 <span class="profit-currency">د.ل</span></div>
-        </div>
-
-        <!-- إحصائيات الأرصدة المطلوبة -->
-        <h3 class="page-title table-section-title"><i class="fas fa-wallet"></i> الأرصدة المطلوبة</h3>
-
-        <div class="main-category-card staff-card right-text mb-20 staff-profile-card">
-            <div class="staff-profile-card-inner">
-                <div class="staff-profile-header">
-                    <h3 class="staff-form-title staff-profile-title" id="staffCardName"><i class="fas fa-user-tie"></i>
-                        جاري التحميل...</h3>
-                </div>
-                <p class="staff-profile-phone-text">رقم الهاتف: <span id="staffCardPhone"
-                        class="staff-profile-phone-number">---</span></p>
+                <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
             </div>
 
-            <div class="staff-balances-container">
-                <div class="balance-card balance-card-libyana">
-                    <h4 class="balance-card-title">مطلوب ليبيانا</h4>
-                    <div class="balance-card-amount balance-val-libyana" id="libyanaBalance">
-                        <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+            <div class="sales-log-header-container">
+                <h3 class="page-title table-section-title" id="salesLogTitle"><i class="fas fa-history"></i> سجل عمليات
+                    المندوب</h3>
+                <button id="btnDownloadLogImage" class="btn-download-log" title="تنزيل سجل العمليات كصورة">
+                    <i class="fas fa-camera"></i> تنزيل السجل كصورة
+                </button>
+            </div>
+            <div class="table-responsive table-scrollable">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>الوقت</th>
+                            <th>نوع العملية</th>
+                            <th>المنتج / السبب</th>
+                            <th>القيمة (د.ل)</th>
+                            <th>المحفظة</th>
+                            <th>الإجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="staffHistoryTableBody">
+                        <tr>
+                            <td colspan="6" class="table-empty-message">لا توجد عمليات مسجلة في هذا اليوم</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- إجمالي أرباح المبيعات لليوم أو للفترة: تحت السجل وفوق الأرصدة (طلب المالك 2026-12-25) -->
+            <div id="staffProfitCard" class="main-category-card staff-card profit-card-container">
+                <h3 class="profit-title"><i class="fas fa-hand-holding-usd"></i> إجمالي أرباح المبيعات لليوم</h3>
+                <div class="profit-amount" id="staffTodayProfit">0.00 <span class="profit-currency">د.ل</span></div>
+            </div>
+
+            <!-- الأرصدة -->
+            <div class="main-category-card staff-card right-text staff-profile-card">
+                <h3 class="staff-form-title"><i class="fas fa-wallet"></i> الأرصدة المطلوبة</h3>
+                <div class="staff-profile-card-inner">
+                    <div class="staff-profile-header">
+                        <h4 class="staff-form-title staff-profile-title" id="staffCardName"><i class="fas fa-user-tie"></i>
+                            جاري التحميل...</h4>
                     </div>
+                    <p class="staff-profile-phone-text">رقم الهاتف: <span id="staffCardPhone"
+                            class="staff-profile-phone-number">---</span></p>
                 </div>
-                <div class="balance-card balance-card-almadar">
-                    <h4 class="balance-card-title">مطلوب المدار</h4>
-                    <div class="balance-card-amount balance-val-almadar" id="almadarBalance">
-                        <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+
+                <div class="staff-balances-container">
+                    <div class="balance-card balance-card-libyana">
+                        <h4 class="balance-card-title">مطلوب ليبيانا</h4>
+                        <div class="balance-card-amount balance-val-libyana" id="libyanaBalance">
+                            <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+                        </div>
                     </div>
-                </div>
-                <div class="balance-card balance-card-cash">
-                    <h4 class="balance-card-title">مطلوب كاش</h4>
-                    <div class="balance-card-amount balance-val-cash" id="cashBalance">
-                        <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+                    <div class="balance-card balance-card-almadar">
+                        <h4 class="balance-card-title">مطلوب المدار</h4>
+                        <div class="balance-card-amount balance-val-almadar" id="almadarBalance">
+                            <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+                        </div>
                     </div>
-                </div>
-                <div class="balance-card balance-card-profit">
-                    <h4 class="balance-card-title" id="profitCardTitle">ربح الأسبوع</h4>
-                    <div class="balance-card-amount balance-val-profit" id="profitBalance">
-                        <span class="balance-val-amount card-profit-amount">0.00</span> <span
-                            class="balance-val-currency">د.ل</span>
+                    <div class="balance-card balance-card-cash">
+                        <h4 class="balance-card-title">مطلوب كاش</h4>
+                        <div class="balance-card-amount balance-val-cash" id="cashBalance">
+                            <span class="balance-val-amount">0.00</span> <span class="balance-val-currency">د.ل</span>
+                        </div>
                     </div>
-                </div>
-                <div class="balance-card balance-card-dues">
-                    <h4 class="balance-card-title" id="duesCardTitle">مستحقات</h4>
-                    <div class="balance-card-amount balance-val-dues" id="duesBalance">
-                        <span class="balance-val-amount card-dues-amount">0.00</span> <span
-                            class="balance-val-currency">د.ل</span>
+                    <div class="balance-card balance-card-profit">
+                        <h4 class="balance-card-title" id="profitCardTitle">ربح الأسبوع</h4>
+                        <div class="balance-card-amount balance-val-profit" id="profitBalance">
+                            <span class="balance-val-amount card-profit-amount">0.00</span> <span
+                                class="balance-val-currency">د.ل</span>
+                        </div>
                     </div>
-                </div>
-                <div class="balance-card balance-card-net">
-                    <h4 class="balance-card-title" id="netCardTitle">الصافي</h4>
-                    <div class="balance-card-amount balance-val-net" id="netBalance">
-                        <span class="balance-val-amount card-net-amount">0.00</span> <span
-                            class="balance-val-currency">د.ل</span>
+                    <div class="balance-card balance-card-dues">
+                        <h4 class="balance-card-title" id="duesCardTitle">مستحقات</h4>
+                        <div class="balance-card-amount balance-val-dues" id="duesBalance">
+                            <span class="balance-val-amount card-dues-amount">0.00</span> <span
+                                class="balance-val-currency">د.ل</span>
+                        </div>
+                    </div>
+                    <div class="balance-card balance-card-net">
+                        <h4 class="balance-card-title" id="netCardTitle">الصافي</h4>
+                        <div class="balance-card-amount balance-val-net" id="netBalance">
+                            <span class="balance-val-amount card-net-amount">0.00</span> <span
+                                class="balance-val-currency">د.ل</span>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
+        </section>
+
+        <!-- 4. المخزن -->
+        <section class="mzs-sec" data-sec="stock" aria-label="المخزن">
+            <div class="main-category-card staff-card right-text">
+                <h3 class="staff-form-title"><i class="fas fa-cubes"></i> الكميات المتوفرة في المخزن للبيع</h3>
+                <div id="staffInventoryGrid">
+                    <div class="inventory-loading">جاري تحميل المخزون...</div>
+                </div>
+            </div>
+        </section>
     </main>
 
     <footer>
@@ -391,12 +417,13 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
-    <script src="firebase-config.js?v=4115.0"></script>
+    <script src="panel-sections.js?v=4125.0"></script>
+    <script src="firebase-config.js?v=4125.0"></script>
     <script src="validation.js?v=4079.0"></script>
-    <script src="ui.js?v=4124.0"></script>
-    <script src="staff.js?v=4124.0"></script>
-    <script src="staff-pay.js?v=4124.0"></script>
-    <script src="company-codes.js?v=1.3"></script>
+    <script src="ui.js?v=4125.0"></script>
+    <script src="staff.js?v=4125.0"></script>
+    <script src="staff-pay.js?v=4125.0"></script>
+    <script src="company-codes.js?v=1.4"></script>
 </body>
 
 </html>

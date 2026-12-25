@@ -11,6 +11,8 @@ service cloud.firestore {
     match /studioJobs/{id} { allow read: if isStudioOwner(); }
     // منتجات محذوفة من الاستوديو (نسخة كاملة للاسترجاع)، يكتبها السيرفر بس
     match /studioTrash/{id} { allow read: if isStudioOwner(); }
+    // سجل تعديلات الاستوديو والتراجع عنها، يكتبه السيرفر بس (studioSave)
+    match /studioLog/{id} { allow read: if isStudioOwner(); }
     // العروض والتخفيضات: الاستوديو يقراها للمالك، والكتابة من السيرفر بس (studioOffer / studioSchedule)
     match /offers/{id} { allow read: if isStudioOwner(); }
     function isAdmin() {
@@ -135,7 +137,8 @@ service cloud.firestore {
           (request.resource.data.orderRef is string && request.resource.data.orderRef.matches('^MZ-[A-Z0-9]{6}$') &&
            !('companyCode' in request.resource.data) && !('companyCodeId' in request.resource.data) &&
            saleLocksOrder(request.resource.data.orderRef, transactionId))) &&
-        (isAdmin() || validStaffTxAmounts(request.resource.data));
+        (isAdmin() || validStaffTxAmounts(request.resource.data)) &&
+        saleOnDutyOk(request.resource.data);
       // السماح للمدير بالحذف وللمندوب بحذف عملياته
       allow delete: if request.auth != null && (isAdmin() || request.auth.uid == resource.data.staffId);
       // السماح للمدير فقط بتعديل عملية موجودة (تصحيح سعر/منتج/طريقة دفع بالخطأ)
@@ -258,7 +261,7 @@ service cloud.firestore {
     // طلبات الشراء من الموقع (رقم الطلب): ينشئها السيرفر وحده (createOrder) بسعر يحسبه هو.
     // المناديب ما يقروش القائمة: يبحثوا برقم الطلب من السيرفر (lookupOrderByRef، بيانات الزبون مخفية جزئياً).
     // الدفع اليدوي والمناوبات (functions/payments.js): الكتابة كلها من السيرفر.
-    // الأرقام والمناوبات للمدير؛ المناوب الحالي ونسخة الطلبات للمناديب؛ الرقم السري لا يُقرأ أبداً.
+    // الأرقام والمناوبات للمدير؛ من في الخدمة ونسخة الطلبات للمناديب؛ الرقم السري لا يُقرأ أبداً.
     match /pay_config/{id} {
       allow read: if isAdmin();
       allow write: if false;
@@ -293,6 +296,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /duty_alerts/{id} {
+      allow read, write: if false;
+    }
+    // طلب حُذف لأنه لم يُدفع خلال 5 دقائق: نسخة يوم واحد للسيرفر وحده (functions/payments.js)
+    match /orders_lapsed/{ref} {
       allow read, write: if false;
     }
 
@@ -342,9 +349,27 @@ service cloud.firestore {
         sale.get('product', '') == resource.data.productName &&
         (sale.get('category', '') == resource.data.get('category', '') ||
           (resource.data.get('category', '') == 'smart' && sale.get('category', '') == 'smartApps')) &&
-        !('companyCode' in sale) && !('companyCodeId' in sale);
+        !('companyCode' in sale) && !('companyCodeId' in sale) &&
+        // طلب USDT سعره بالدولار: مبيعته لازم تكون بطريقة USDT (حتى لا يدخل الدولار في مجاميع الدينار)
+        (resource.data.get('currency', 'LYD') != 'USD' || sale.get('method', '') == 'USDT');
     }
     // إنشاء مبيعة برقم طلب: الطلب كان بلا مبيعة قبل الكتابة هذي، وبعدها مقفول عليها وباسم نفس المندوب
+    // منع البيع خارج الخدمة (طلب المالك 2026-12-25): لما يفعّل المدير «منع البيع خارج الخدمة» في
+    // «المناوبات والدفع» (pay_config/current.saleNeedsDuty)، المبيعة لا تُسجَّل إلا ممن هو في الخدمة
+    // (duty/current.on: أكثر من مندوب معاً). المدير والمشرف مستثنيان، وباقي أنواع العمليات لا تتأثر.
+    // نفس الفحص في functions/codes.js (redeemCompanyCode) لمبيعات أكواد الشركات.
+    function saleOnDutyOk(d) {
+      let cfgPath = /databases/$(database)/documents/pay_config/current;
+      let dutyPath = /databases/$(database)/documents/duty/current;
+      return d.type != 'sale' || isAdmin() || !exists(cfgPath) ||
+        get(cfgPath).data.get('saleNeedsDuty', false) != true ||
+        get(cfgPath).data.get('supervisorUid', '') == request.auth.uid ||
+        // مستلم USDT (المندوب إبراهيم): مبيعات USDT له في أي وقت
+        (d.get('method', '') == 'USDT' && get(cfgPath).data.get('usdtUid', '') == request.auth.uid) ||
+        (exists(dutyPath) && (get(dutyPath).data.get('uid', '') == request.auth.uid ||
+          request.auth.uid in get(dutyPath).data.get('on', {})));
+    }
+
     function saleLocksOrder(ref, transactionId) {
       let orderPath = /databases/$(database)/documents/orders/$(ref);
       let after = getAfter(orderPath).data;
@@ -367,6 +392,15 @@ service cloud.firestore {
       allow write: if isStudioOwner() &&
         request.resource.data.keys().hasOnly(['deltas', 'updatedAt', 'updatedBy']) &&
         request.resource.data.deltas is map;
+    }
+
+    // أسعار الدفع بـ USDT بالدولار (functions/usd.js): عامة للقراءة، والمالك وحده يكتبها
+    match /usd_pricing/{docId} {
+      allow read: if true;
+      allow write: if isStudioOwner() && docId == 'current' &&
+        request.resource.data.keys().hasOnly(['groups', 'products', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.groups is map && request.resource.data.products is map &&
+        request.resource.data.updatedBy == request.auth.uid;
     }
 
     // مركز قوانين وعمولات المناديب والمبيعات

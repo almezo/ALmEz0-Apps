@@ -186,6 +186,21 @@ if (!gotTheLock) {
             }
         });
 
+        // صفحة فيها تعديل لم يُحفظ (الاستوديو): بلا هذا السؤال يرفض إلكترون إغلاق النافذة بصمت
+        mainWindow.webContents.on('will-prevent-unload', (event) => {
+            const answer = require('electron').dialog.showMessageBoxSync(mainWindow, {
+                type: 'question',
+                title: localizedAppName,
+                message: 'لديك تعديل لم يُحفظ بعد',
+                detail: 'إن خرجت الآن فلن يصل هذا التعديل إلى الموقع.',
+                buttons: ['البقاء في الصفحة', 'الخروج بلا حفظ'],
+                defaultId: 0,
+                cancelId: 0,
+                noLink: true
+            });
+            if (answer === 1) event.preventDefault(); // preventDefault هنا = اسمح بالخروج
+        });
+
         // كل صفحات البرنامج بملء الشاشة، لا المشغل وحده
         mainWindow.webContents.on('did-finish-load', () => {
             try {
