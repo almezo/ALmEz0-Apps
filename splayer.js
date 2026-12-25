@@ -9397,7 +9397,7 @@ window.MizoWatchMode = (function () {
             b.title = weak ? 'وضع المشاهدة: إنترنت ضعيف لهذه المشاهدة (اضغط للعودة إلى العادي)' : 'وضع المشاهدة: عادي (اضغط لتفعيل وضع الإنترنت الضعيف لهذه المشاهدة)';
             b.classList.toggle('active', weak);
             const t = b.querySelector('.mz-watch-label');
-            if (t) t.textContent = weak ? ' نت ضعيف' : '';
+            if (t) t.textContent = weak ? ' إنترنت ضعيف' : '';
         });
     }
 
@@ -10483,6 +10483,8 @@ window.MizoMoments = (function () {
 
 window.MizoFeedback = (function () {
     const MODAL_ID = 'mzFeedbackModal';
+    const SERVERS = [['001', 'سيرفر اكس', 'X Server'], ['002', 'سيرفر نوفا', 'Nova Server'], ['003', 'سيرفر مارفل', 'Marvel Server'],
+        ['004', 'سيرفر مافين', 'Maven Server'], ['005', 'سيرفر ميجا', 'Mega Server'], ['006', 'سيرفر نينجا', 'Ninja Server'], ['007', 'سيرفر MH', 'MH Server']];
     const OPENS_KEY = 'mz_fb_btn_opens';
     const WHEN = [['الآن', 'Right now'], ['اليوم', 'Today'], ['منذ أيام', 'For a few days'], ['دائماً', 'Always']];
     const CATS = [
@@ -10491,7 +10493,7 @@ window.MizoFeedback = (function () {
             subAr: 'شيء لا يعمل كما يجب', subEn: "Something isn't working right",
             area: { ar: 'أين حدثت المشكلة؟', en: 'Where did it happen?', opts: [['البث المباشر', 'Live TV'], ['الأفلام', 'Movies'], ['المسلسلات', 'Series'], ['التحميلات', 'Downloads'], ['تسجيل الدخول', 'Login'], ['المشغل عموماً', 'The player in general']] },
             issues: { ar: 'ماذا حدث؟ (اختر ما ينطبق)', en: 'What happened? (pick all that apply)', opts: [['التشغيل يتقطع', 'Playback stutters'], ['لا يعمل نهائيًا', "Doesn't play at all"], ['صورة بدون صوت', 'Picture, no sound'], ['صوت بدون صورة', 'Sound, no picture'], ['الترجمة لا تظهر', 'Subtitles missing'], ['بطء في فتح الصفحات', 'Pages load slowly'], ['البرنامج يغلق وحده', 'App closes by itself'], ['البحث لا يجد شيئاً', 'Search finds nothing'], ['شيء آخر', 'Something else']] },
-            when: true, diag: true,
+            when: true, diag: true, server: true,
             phAr: 'اشرح لنا ماذا حدث بالضبط… مثال: عند فتح قناة beIN 1 تتوقف الصورة بعد دقيقة',
             phEn: 'Tell us exactly what happened… e.g. beIN 1 freezes after a minute'
         },
@@ -10501,7 +10503,7 @@ window.MizoFeedback = (function () {
             ctype: { ar: 'ما نوعه؟', en: 'What is it?', opts: [['live', 'قناة مباشرة', 'Live channel'], ['movie', 'فيلم', 'Movie'], ['series', 'مسلسل', 'Series']] },
             name: { ar: 'الاسم', en: 'Name', phAr: 'اسم القناة أو الفيلم أو المسلسل', phEn: 'Channel, movie or series name' },
             issues: { ar: 'ما المشكلة؟', en: "What's wrong?", opts: [['لا تفتح', "Won't open"], ['تقطيع مستمر', 'Keeps buffering'], ['جودة ضعيفة', 'Poor quality'], ['الصوت متأخر عن الصورة', 'Audio out of sync'], ['بدون صوت', 'No sound'], ['ترجمة خاطئة', 'Wrong subtitles'], ['حلقة ناقصة أو خطأ', 'Missing or wrong episode']] },
-            when: true, diag: true,
+            when: true, diag: true, server: true,
             phAr: 'أي تفاصيل إضافية… مثال: المشكلة تحدث في المساء فقط',
             phEn: 'Any extra details… e.g. it only happens in the evening'
         },
@@ -10511,6 +10513,7 @@ window.MizoFeedback = (function () {
             ctype: { ar: 'ماذا تطلب؟', en: 'What are you requesting?', opts: [['movie', 'فيلم', 'Movie'], ['series', 'مسلسل', 'Series'], ['live', 'قناة', 'Channel'], ['league', 'دوري أو بطولة', 'League / tournament']] },
             name: { ar: 'الاسم', en: 'Name', phAr: 'مثال: Interstellar أو مسلسل الحشاشين', phEn: 'e.g. Interstellar', required: true, year: true },
             issues: { ar: 'تفضيلات (اختياري)', en: 'Preferences (optional)', opts: [['مترجم عربي', 'Arabic subtitles'], ['مدبلج عربي', 'Arabic dub'], ['جودة 4K', '4K quality'], ['كل المواسم', 'All seasons']] },
+            server: true,
             phAr: 'ملاحظة إضافية (اختياري)…', phEn: 'Anything else? (optional)…'
         },
         {
@@ -10549,6 +10552,41 @@ window.MizoFeedback = (function () {
     function esc(v) { return typeof mzEsc === 'function' ? mzEsc(v) : String(v == null ? '' : v).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
     function cat(key) { return CATS.find((c) => c.key === key) || null; }
 
+    /** السيرفر النشط: كوده، أو اسمه المحفوظ إن كان بلا كود معروف */
+    function activeServer() {
+        let code = '', name = '';
+        try {
+            if (state && state.username) code = String(state.serverCode || '');
+            name = (JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}')).name || '';
+        } catch (e) { }
+        const known = SERVERS.find((s) => s[0] === code) || SERVERS.find((s) => s[1] === name);
+        return known || (name ? ['', name, name] : null);
+    }
+
+    /** سيرفرات العميل من حساباته المحفوظة بلا تكرار، والنشط أولاً */
+    function myServers() {
+        const out = [];
+        const add = (s) => { if (s && !out.some((x) => x[1] === s[1])) out.push(s); };
+        add(activeServer());
+        try { getSavedAccounts().forEach((a) => add(SERVERS.find((s) => s[0] === String((a && a.serverCode) || '')))); } catch (e) { }
+        return out;
+    }
+
+    /** السيرفر الذي يخص الرسالة: ما اختاره العميل، وإلا النشط. يُرسل مع كل رسالة بأي نوع (طلب المالك 2026-12-25) */
+    function serverFor(code) {
+        const s = (code && SERVERS.find((x) => x[0] === code)) || activeServer();
+        return s ? { server: s[1], serverCode: s[0] } : {};
+    }
+
+    function serverSection() {
+        const mine = myServers();
+        if (mine.length === 1) {
+            return section(t('سيرفرك', 'Your server'), '<div class="mzfb-srv">📡 <b>' + esc(t(mine[0][1], mine[0][2])) + '</b></div>');
+        }
+        // أكثر من سيرفر: النشط محدد وله أن يغيّره. بلا حساب محفوظ: يختار من السبعة
+        return section(t('على أي سيرفر؟', 'On which server?') + (mine.length ? '' : ' *'), chipsHtml('server', mine.length ? mine : SERVERS, false));
+    }
+
     function diag() {
         const d = {};
         try {
@@ -10563,10 +10601,6 @@ window.MizoFeedback = (function () {
             d.lang = en() ? 'en' : 'ar';
             if (navigator.connection && navigator.connection.effectiveType) d.net = navigator.connection.effectiveType;
             if (typeof state !== 'undefined' && state && state.username) d.username = state.username;
-            try {
-                const srv = JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}');
-                if (srv.name) d.server = srv.name;
-            } catch (e) { }
             if (typeof currentStreamInfo !== 'undefined' && currentStreamInfo && currentStreamInfo.name) {
                 d.lastContent = (currentStreamInfo.type || '') + ': ' + currentStreamInfo.name;
             } else if (window.mzLastChannel && window.mzLastChannel.name) {
@@ -10703,6 +10737,7 @@ window.MizoFeedback = (function () {
                 '<div class="mzfb-row"><input type="text" class="mzfb-input" id="mzfbName" maxlength="120" placeholder="' + esc(t(c.name.phAr, c.name.phEn)) + '">' +
                 (c.name.year ? '<input type="text" inputmode="numeric" class="mzfb-input mzfb-year" id="mzfbYear" maxlength="4" placeholder="' + esc(t('السنة', 'Year')) + '">' : '') + '</div>');
         }
+        if (c.server) h += serverSection();
         if (c.area) h += section(t(c.area.ar, c.area.en), chipsHtml('area', c.area.opts, false));
         if (c.issues) h += section(t(c.issues.ar, c.issues.en), chipsHtml('issues', c.issues.opts, true));
         if (c.liked) h += section(t(c.liked.ar, c.liked.en), chipsHtml('liked', c.liked.opts, true));
@@ -10712,10 +10747,11 @@ window.MizoFeedback = (function () {
             '<div class="mzfb-count" aria-hidden="true">\u20660 / 1500\u2069</div>');
         h += '<label class="mzfb-check"><input type="checkbox" id="mzfbContact"> <span>' + esc(t('أريد أن يتواصل معي فريق الدعم', 'I want the support team to contact me')) + '</span></label>';
         if (c.diag) {
-            h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع', 'Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
+            h += '<label class="mzfb-check"><input type="checkbox" id="mzfbDiag" checked> <span>' + esc(t('أرفق معلومات جهازي تلقائياً (نوع الجهاز، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع', 'Attach my device info automatically (device model, last watched, last speed test) — helps us fix it faster')) + '</span></label>';
         }
         h += '<div class="mzfb-err" id="mzfbErr"></div>' +
-            '<button type="button" class="mzfb-send" data-act="send"><span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤') + '</button>';
+            '<button type="button" class="mzfb-send" data-act="send"><span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤') + '</button>' +
+            '<div class="mzfb-foot">' + esc(t('يصل مع رسالتك اسم سيرفرك ونسخة البرنامج.', 'Your server name and app version are sent with your message.')) + '</div>';
         return shell(h);
     }
 
@@ -10750,13 +10786,15 @@ window.MizoFeedback = (function () {
         d.name = v('#mzfbName'); d.year = v('#mzfbYear'); d.text = v('#mzfbText');
         const ck = (sel) => { const el = m.querySelector(sel); return el ? el.checked : null; };
         d.contact = ck('#mzfbContact'); d.diag = ck('#mzfbDiag');
-        const empty = !Object.keys(d.chips).length && !d.rating && !d.name.trim() && !d.year.trim() && !d.text.trim() && !d.contact;
+        // السيرفر محدد مسبقاً: وحده لا يُعدّ كتابة
+        const empty = !Object.keys(d.chips).some((g) => g !== 'server') && !d.rating && !d.name.trim() && !d.year.trim() && !d.text.trim() && !d.contact;
         if (empty) delete drafts[st.cat]; else drafts[st.cat] = d;
     }
 
     function restoreDraft(m, key) {
         const d = drafts[key];
         if (!d || Date.now() - d.at > DRAFT_MS) { delete drafts[key]; return; }
+        if (d.chips.server) m.querySelectorAll('.mzfb-chips[data-group="server"] .mzfb-chip.on').forEach((b) => b.classList.remove('on'));
         Object.keys(d.chips).forEach((g) => d.chips[g].forEach((val) => {
             const chip = Array.from(m.querySelectorAll('.mzfb-chips[data-group="' + g + '"] .mzfb-chip')).find((b) => b.getAttribute('data-val') === val);
             if (chip) chip.classList.add('on');
@@ -10785,6 +10823,9 @@ window.MizoFeedback = (function () {
         st.rating = 0;
         paint(renderForm(c));
         const m = document.getElementById(MODAL_ID);
+        // أكثر من سيرفر محفوظ: النشط (الأول) محدد
+        const srvChip = m && myServers().length ? m.querySelector('.mzfb-chips[data-group="server"] .mzfb-chip') : null;
+        if (srvChip) srvChip.classList.add('on');
         if (m && !prefill) restoreDraft(m, key);
         if (prefill && m) {
             if (prefill.contentType) {
@@ -10827,6 +10868,7 @@ window.MizoFeedback = (function () {
         const ctype = picked(m, 'ctype')[0];
         const area = picked(m, 'area')[0];
         const when = picked(m, 'when')[0];
+        const srv = picked(m, 'server')[0];
         const nameEl = m.querySelector('#mzfbName');
         const yearEl = m.querySelector('#mzfbYear');
         const textEl = m.querySelector('#mzfbText');
@@ -10844,10 +10886,15 @@ window.MizoFeedback = (function () {
             disliked: picked(m, 'disliked').map((x) => x.ar),
             text: textEl ? textEl.value.trim() : '',
             wantsContact: !!(m.querySelector('#mzfbContact') || {}).checked,
-            diag: (!diagEl || diagEl.checked) ? diag() : { app: diag().app, platform: diag().platform }
+            diag: Object.assign((!diagEl || diagEl.checked) ? diag() : { app: diag().app, platform: diag().platform }, serverFor(srv ? srv.val : ''))
         };
         if (c.stars && !payload.rating) return fail(t('اختر عدد النجوم أولاً ⭐', 'Pick a star rating first ⭐'));
         if (c.name && c.name.required && !payload.contentName) { if (nameEl) nameEl.focus(); return fail(t('اكتب اسم ما تريد طلبه', 'Type the name of what you want')); }
+        if (c.server && !payload.diag.server) {
+            const first = m.querySelector('.mzfb-chips[data-group="server"] .mzfb-chip');
+            if (first) first.focus();
+            return fail(t('اختر سيرفرك أولاً', 'Pick your server first'));
+        }
         const meaningful = payload.text.length >= 3 || payload.issues.length || payload.rating || payload.contentName || payload.liked.length || payload.disliked.length;
         if (!meaningful) { if (textEl) textEl.focus(); return fail(t('اختر خياراً أو اكتب رسالتك أولاً', 'Pick an option or write your message first')); }
         if (typeof functions === 'undefined' || !functions) return fail(t('تعذّر الاتصال، تحقق من الإنترنت', 'Connection failed, check your internet'));

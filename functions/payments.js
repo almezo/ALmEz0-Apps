@@ -6,6 +6,11 @@
  *   والمندوب يتأكد بعينه ثم يؤكد في النظام.
  * - أكثر من مندوب في الخدمة في الوقت نفسه (duty/current.on، طلب المالك 2026-12-25)، وتظهر للعميل أرقامهم كلها.
  *   البدء بالرقم السري (PIN) يُتحقق منه هنا فقط.
+ * - المشرف لا يسجّل دخول الخدمة (طلب المالك 2026-12-25): يتابع المناديب، ويذكّر من لم يبدأ، ويوقف من نسي. وتظهر
+ *   أرقامه للعميل كلما لم يكن أحد في الخدمة، ليلاً ونهاراً (standby)، وتختفي بمجرد أن يبدأ أي مندوب.
+ * - مواعيد المناوبات (dutyTick، طلب المالك 2026-12-25): تذكير لمن لم يعمل اليوم في بداية كل مناوبة، ويتكرر كل نصف
+ *   ساعة حتى يبدأ أحدهم. ومن انتهت مناوبته ولم يوقف خدمته تتوقف وحدها بعد نصف ساعة. الأوقات من لوحة المدير.
+ * - سجل الخدمة ليوم العمل الحالي وحده.
  * - الطلب يحفظ كل رقم ظهر للعميل (payTo.list / payTo.old)، وعند «دفعت» يصير payTo.uid صاحب الرقم الذي
  *   حوّل إليه العميل: الفلوس في هاتف ذلك المندوب.
  * - مهلة الدفع 5 دقائق (payBy، طلب المالك 2026-12-25): طلب لم يُدفع خلالها يُحذف من حساب العميل ومن لوحة
@@ -16,7 +21,7 @@
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const { PAY_WINDOW_MS, LAPSED, OUTBOX, USAGE, orderLapsed, adminAlertText } = require("./orders");
@@ -27,7 +32,7 @@ const DUTY = "duty";                    // current: من في الخدمة ال�
 const DUTY_LOG = "duty_log";            // سجل الحضور (المدير يقرأ)
 const NUM_OFF = "pay_numbers_off";      // {uid}: أرقام موقّفة مؤقتاً (حد التحويل اليومي)
 const FEED = "staff_order_feed";        // {ref}: نسخة آمنة من الطلبات اللي فيها شغل للمناديب
-const SALE_DUTY = "sale_duty";          // {saleId}: هل المبيعة انسجلت وصاحبها في الخدمة
+const SALE_DUTY = "sale_duty";          // بقايا قسم «مبيعات خارج الخدمة» الذي ألغاه المالك (2.3.7): watchTick يمسحها
 const TXN = "pay_txn";                  // {method_txn}: رقم عملية مستعمل (يمنع تكراره)
 const FLAGS = "pay_flags";              // {uid}: عميل رفع إثباتاً مزوّراً
 const ALERTS = "duty_alerts";           // مفاتيح منع تكرار التنبيهات
@@ -38,13 +43,19 @@ const CLAIM_MS = 15 * 60 * 1000;        // «ماسكه» يتحرر بعدها
 const ESC_SUP_MS = 10 * 60 * 1000;      // «دفعت» بلا ماسك → المشرف
 const ESC_ADMIN_MS = 20 * 60 * 1000;    // → المدير
 const NOSTAFF_ADMIN_MS = 10 * 60 * 1000;
-const SHIFT_LATE_MS = 15 * 60 * 1000;
-const AUTO_OFF_GRACE_MIN = 15;          // خروج تلقائي بعد نهاية الساعات بربع ساعة
+// مواعيد المناوبات (طلب المالك 2026-12-25)
+const REMIND_EVERY_MS = 30 * 60 * 1000; // تذكير المناديب: في بداية المناوبة، ثم كل نصف ساعة حتى يبدأ أحدهم
+const REMIND_LATE_MS = 5 * 60 * 1000;   // تذكير فات موعده بأكثر من ذلك ينتظر نصف الساعة التالية
+const SHIFT_GRACE_MS = 30 * 60 * 1000;  // انتهت مناوبته ولم يوقف خدمته: تتوقف وحدها بعد نصف ساعة
+const EARLY_MS = 60 * 60 * 1000;        // من بدأ قبل المناوبة بساعة أو أقل فخدمته لها
+const SERVED_MS = 60 * 60 * 1000;       // «عمل اليوم» = ساعة على الأقل (ضغطة خاطئة أو دقائق لا تُحسب)
+const MAX_DUTY_MS = 14 * 3600 * 1000;   // نسي أكيد، مهما كانت المواعيد
 const PAY_HOLD_MS = 24 * 3600 * 1000;   // طلب ينتظر مندوباً، أو يُكمل صاحبه الدفع في الواتساب
 const LAPSED_KEEP_MS = 24 * 3600 * 1000;
 const PIN_MAX_FAILS = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const MARK_PAID_MAX = 6;                // محاولات «دفعت» للطلب الواحد
+const REMIND_GAP_MS = 5 * 60 * 1000;    // تذكير المشرف للمندوب نفسه: مرة كل 5 دقائق
 
 const MANAGER_METHODS = ["sadad", "onepay", "lypay", "usdt"];
 const NETS = { libyana: "ليبيانا", madar: "المدار" };
@@ -96,9 +107,75 @@ function inRange(min, start, end) {
     if (start === null || end === null || start === end) return false;
     return start < end ? (min >= start && min < end) : (min >= start || min < end);
 }
-function inHours(cfg, ms) {
-    const h = (cfg && cfg.hours) || {};
-    return inRange(libyaMinutes(ms), hm(h.start), hm(h.end));
+/**
+ * المناوبات بالدقائق [{ a: البداية, b: النهاية }]، من أول مناوبة في يوم العمل: التي قبلها أطول فراغ (الليل). بلا فراغ:
+ * أول ما كتبه المدير. إعدادات بلا مناوبات: ساعات العمل كلها مناوبة واحدة.
+ */
+function shiftTimes(cfg) {
+    const read = (s) => ({ a: hm(s && s.start), b: hm(s && s.end) });
+    const ok = (s) => s.a !== null && s.b !== null && s.a !== s.b;
+    let list = ((cfg && cfg.shifts) || []).map(read).filter(ok);
+    if (!list.length) list = [read(cfg && cfg.hours)].filter(ok);
+    if (!list.length) return [];
+    const busy = {};
+    list.forEach((s) => { for (let m = s.a; m !== s.b; m = (m + 1) % 1440) busy[m] = true; });
+    const gap = (s) => { let n = 0; while (n < 1440 && !busy[(s.a - 1 - n + 2880) % 1440]) n++; return n; };
+    const first = list.reduce((best, s) => (gap(s) > gap(best) ? s : best), list[0]);
+    const from = (s) => (s.a - first.a + 1440) % 1440;
+    return list.sort((x, y) => from(x) - from(y));
+}
+function inHours(cfg, ms) { return shiftTimes(cfg).some((s) => inRange(libyaMinutes(ms), s.a, s.b)); }
+/** «09:00» و«02:00»: من أول مناوبة إلى نهاية آخرها (تتساويان إن غطّت المناوبات اليوم كله). null = لا مواعيد */
+function dayHours(cfg) {
+    const list = shiftTimes(cfg);
+    if (!list.length) return null;
+    const a = list[0].a, two = (n) => String(n).padStart(2, "0"), text = (m) => two(Math.floor(m / 60)) + ":" + two(m % 60);
+    const len = Math.max(...list.map((s) => (s.b - a + 1440) % 1440 || 1440));
+    return { start: text(a), end: text((a + len) % 1440) };
+}
+/** 900 ← «3:00 مساءً» (كما تعرضها لوحة المدير) */
+function hourText(min) {
+    const h = Math.floor(min / 60);
+    return (h % 12 || 12) + ":" + String(min % 60).padStart(2, "0") + " " + (h < 5 ? "ليلاً" : h < 12 ? "صباحاً" : h === 12 ? "ظهراً" : "مساءً");
+}
+/** المناوبات الفعلية أمس واليوم وغداً، بالترتيب: [{ a, from, to }] (ms) */
+function shiftRuns(cfg, ms) {
+    const midnight = Math.floor((ms + LIBYA_OFFSET_MS) / 86400000) * 86400000 - LIBYA_OFFSET_MS;
+    const out = [];
+    [-1, 0, 1].forEach((d) => shiftTimes(cfg).forEach((s) => {
+        const from = midnight + d * 86400000 + s.a * 60000;
+        out.push({ a: s.a, from: from, to: from + ((s.b - s.a + 1440) % 1440) * 60000 });
+    }));
+    return out.sort((x, y) => x.from - y.from);
+}
+/** المناوبة الجارية (آخر ما بدأ منها)، أو null خارج المناوبات */
+function currentShift(cfg, ms) { return shiftRuns(cfg, ms).filter((r) => r.from <= ms && ms < r.to).pop() || null; }
+/**
+ * متى تتوقف وحدها خدمة من بدأ في since: بعد نصف ساعة من نهاية مناوبته (إسلام بدأ 9:00 ← 3:30). ومن بدأ خارج المناوبات:
+ * بعد نصف ساعة من بداية المناوبة التالية.
+ */
+function autoOffAt(cfg, since) {
+    const runs = shiftRuns(cfg, since);
+    const mine = runs.filter((r) => r.from <= since + EARLY_MS && r.to > since).pop();
+    const next = runs.find((r) => r.from > since + EARLY_MS);
+    return Math.min(since + MAX_DUTY_MS, mine ? mine.to + SHIFT_GRACE_MS : next ? next.from + SHIFT_GRACE_MS : Infinity);
+}
+/** مدة خدمته بين وقتين (ms)، من سجل الخدمة. خدمة لم تنته تُحسب إلى آخر المدة */
+function servedMs(log, uid, from, to) {
+    return log.filter((x) => x.uid === uid).reduce((n, x) => n + Math.max(0, Math.min(x.end || to, to) - Math.max(x.start || 0, from)), 0);
+}
+/**
+ * من يصله التذكير (طلب المالك): الصباح للثلاثة، والعصر لمن لم يعمل صباحاً، والليل لمن بقي. إن عملوا جميعاً: من لم يعمل في
+ * المناوبة السابقة، وإلا فالجميع. المشرف ومن في الخدمة الآن لا يُذكَّرون.
+ */
+function remindList(cfg, onDuty, log, run, now) {
+    const free = (cfg.staff || []).filter((s) => s.uid !== cfg.supervisorUid && !onDuty.some((x) => x.uid === s.uid));
+    const rested = (from, to) => free.filter((s) => servedMs(log, s.uid, from, to) < SERVED_MS);
+    const today = rested(workDayStart(cfg, now) - EARLY_MS, now);
+    if (today.length) return today;
+    const prev = shiftRuns(cfg, now).filter((r) => r.from < run.from).pop();
+    const list = prev ? rested(prev.from, Math.min(prev.to, run.from)) : [];
+    return list.length ? list : free;
 }
 function line(v, max) { return String(v == null ? "" : v).replace(/[\r\n\t]+/g, " ").trim().slice(0, max); }
 function latin(v) {
@@ -142,8 +219,6 @@ function safeEq(a, b) {
 function normalizeConfig(raw) {
     const r = raw || {};
     const bad = (m) => { throw new HttpsError("invalid-argument", m); };
-    const start = hm(r.hours && r.hours.start), end = hm(r.hours && r.hours.end);
-    if (start === null || end === null || start === end) bad("ساعات العمل غير صحيحة");
     const staff = [];
     const seen = {};
     (Array.isArray(r.staff) ? r.staff : []).slice(0, 12).forEach((s) => {
@@ -183,17 +258,24 @@ function normalizeConfig(raw) {
     (Array.isArray(r.shifts) ? r.shifts : []).slice(0, 8).forEach((s) => {
         const a = hm(s && s.start), b = hm(s && s.end);
         if (a === null || b === null || a === b) bad("وقت مناوبة غير صحيح");
-        const uids = (Array.isArray(s.uids) ? s.uids : []).map(String).filter((u) => seen[u]).slice(0, 6);
-        shifts.push({ start: String(s.start).trim(), end: String(s.end).trim(), uids: uids });
+        // بلا أسماء: يُذكَّر من لم يعمل اليوم، أياً كان (طلب المالك 2026-12-25). uids فارغة للوحات الأقدم
+        shifts.push({ start: String(s.start).trim(), end: String(s.end).trim(), uids: [] });
     });
+    // ساعات العمل تتبع المناوبات، فيغيّر المدير الأوقات في مكان واحد (رمضان مثلاً)
+    const hours = dayHours({ shifts: shifts, hours: r.hours });
+    if (!hours) bad("أوقات المناوبات غير صحيحة");
     return {
-        hours: { start: String(r.hours.start).trim(), end: String(r.hours.end).trim() },
+        hours: hours,
+        // تذكير المناديب في مواعيد المناوبات: يعمل ما لم يوقفه المدير
+        remind: r.remind !== false,
         supervisorUid: supervisorUid,
         // مستلم طلبات USDT (المندوب إبراهيم، طلب المالك 2026-12-25): تصله طلبات USDT مباشرة، ويسجّل مبيعاتها في أي وقت
         usdtUid: usdtUid,
         staff: staff,
         manager: manager,
         shifts: shifts,
+        // اختار المالك المشرف (أو «بلا مشرف») من الصفحة الجديدة: لا يُعيَّن إبراهيم تلقائياً بعدها (ensureSupervisor)
+        supervisorSet: r.supervisorSet === true,
         // منع البيع خارج الخدمة (طلب المالك 2026-12-25): المندوب لا يسجّل مبيعة إلا وهو في الخدمة.
         // المدير والمشرف مستثنيان. تقرؤه firestore.rules (transactions) و codes.js (redeemCompanyCode).
         saleNeedsDuty: r.saleNeedsDuty === true
@@ -217,6 +299,31 @@ function dutyDoc(list, rot, extra) {
     list.forEach((x) => { on[x.uid] = { name: x.name || "", since: x.since || 0, logId: x.logId || "" }; });
     const first = dutyList({ on: on })[0] || { uid: "", since: 0, logId: "" };
     return Object.assign({ on: on, uid: first.uid, name: dutyNames(dutyList({ on: on })), since: first.since, logId: first.logId, rot: rot || {} }, extra || {});
+}
+/** من في الخدمة بلا المشرف: لا يسجّل دخوله، ودخول قديم له لا يُحسب */
+function onShift(cfg, duty) {
+    const sup = (cfg && cfg.supervisorUid) || "";
+    return dutyList(duty).filter((x) => x.uid !== sup);
+}
+/**
+ * من يدفع له العميل الآن: من في الخدمة. وإن لم يكن فيها أحد فالمشرف (standby)، ليلاً ونهاراً وخارج ساعات العمل أيضاً،
+ * حتى يبدأ أحد المناديب (طلب المالك 2026-12-25).
+ */
+function serving(cfg, duty) {
+    const list = onShift(cfg, duty);
+    const sup = list.length ? null : ((cfg && cfg.staff) || []).find((s) => s.uid === cfg.supervisorUid);
+    return sup ? { list: [{ uid: sup.uid, name: sup.name || "", since: 0, logId: "" }], standby: true } : { list: list, standby: false };
+}
+/** بداية يوم العمل الحالي (ms): آخر مرة حلّت فيها ساعة البدء. من أوقف خدمته 01:30 ليلاً أوقفها في يوم العمل نفسه. */
+function workDayStart(cfg, ms) {
+    const first = shiftTimes(cfg)[0];
+    return Math.floor(ms / 60000) * 60000 - ((libyaMinutes(ms) - (first ? first.a : 0) + 1440) % 1440) * 60000;
+}
+/** إبراهيم هو المشرف (طلب المالك 2026-12-25) ما لم يختر المالك مشرفاً آخر أو «بلا مشرف». null = لا يلزم شيء */
+function defaultSupervisor(cfg) {
+    if (!cfg || cfg.supervisorUid || cfg.supervisorSet === true) return null;
+    const ibr = (cfg.staff || []).filter((s) => /[اإأ]براهيم/.test(s.name || ""));
+    return ibr.length === 1 ? ibr[0] : null;
 }
 /** أرقام كل من في الخدمة (بلا الموقوفة لليوم): ليبيانا ثم المدار، ويتبدّل أول رقم بين الطلبات حتى يتوزّع التحويل */
 function payNumbers(cfg, onDuty, offMaps, rot, now) {
@@ -243,12 +350,26 @@ function payList(p) {
     return Object.keys(NETS).filter((n) => p[n]).map((n) => ({ uid: p.uid || "", name: p.name || "", net: n, number: p[n] }));
 }
 function sameNumber(a, b) { return a.net === b.net && a.number === b.number; }
-/** من يعنيه دفع الطلب: صاحب الرقم (أو كل من في الخدمة للكروت وطرق المدير)، ومن يتحقق منه الآن، والمشرف */
+/** اسم المندوب كما تعرضه لوحة المدير (ledger.js: staffNameOf) */
+function staffFirstName(c) {
+    return String(c.firstName || "").trim() || String(c.name || "").trim().split(" ")[0] || String(c.phone || "");
+}
+/** اسمان يختلطان في الديون والأرصدة: أحدهما داخل الآخر، بلا فرق بين «أ» و«ا» و«إ» */
+function sameFirstName(a, b) {
+    const n = (v) => String(v || "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+    const x = n(a), y = n(b);
+    return !!x && !!y && (x.indexOf(y) !== -1 || y.indexOf(x) !== -1);
+}
+/**
+ * من يعنيه دفع الطلب: صاحب الرقم (أو كل من في الخدمة للكروت وطرق المدير)، ومن يتحقق منه الآن، والمشرف.
+ * من أُلغيت صلاحيته بعد أن ظهر رقمه للعميل لا يصله شيء عن العملاء (خرج من قائمة المناديب).
+ */
 function payTargets(o, cfg) {
     const t = (o && o.payTo) || {}, p = (o && o.pay) || {};
+    const known = (u) => !cfg || !Array.isArray(cfg.staff) || cfg.staff.some((s) => s.uid === u);
     const out = [];
     (Array.isArray(t.uids) && t.uids.length ? t.uids : [t.uid]).concat([p.claimBy, cfg && cfg.supervisorUid])
-        .forEach((u) => { if (u && out.indexOf(u) === -1) out.push(u); });
+        .forEach((u) => { if (u && out.indexOf(u) === -1 && known(u)) out.push(u); });
     return out;
 }
 
@@ -302,18 +423,20 @@ module.exports = function (deps) {
 
     /** تنبيه شخصي: صندوق الإشعارات + Push فوري (pushBroadcastNotification في notifications.js) */
     async function notify(uid, title, message, kind, actionUrl) {
-        if (!uid) return;
+        if (!uid) return "";
         if (deps.notifyOverride) return deps.notifyOverride(uid, title, message, kind); // اختبارات المحاكي
         const now = nowMs();
         try {
-            await db().collection("broadcast_notifications").add({
+            const ref = await db().collection("broadcast_notifications").add({
                 type: "general", title: line(title, 120), message: String(message || "").slice(0, 400),
                 actionUrl: actionUrl || "", image: "", timestamp: now, createdAt: FieldValue.serverTimestamp(),
                 senderUid: "system", active: true, pending: false, scheduledFor: 0,
                 targetUid: uid, kind: kind || "pay_alert"
             });
+            return ref.id;
         } catch (e) {
             logger.warn("pay notify failed", { kind: kind, err: String((e && e.message) || e).slice(0, 120) });
+            return "";
         }
     }
     /** تنبيه مرة واحدة لكل مفتاح (منع التكرار بين الدوال والمجدول) */
@@ -362,8 +485,11 @@ module.exports = function (deps) {
         await db().runTransaction(async (tx) => {
             const cur = await tx.get(cfgRef);
             if (loadedAt !== undefined && cur.exists && ((cur.data() || {}).updatedAt || 0) !== loadedAt) throw new HttpsError("failed-precondition", "stale");
+            // لوحة أقدم لا تعرف مفتاح التذكير: يبقى كما اختاره المدير
+            if (cur.exists && (request.data.config || {}).remind === undefined) cfg.remind = (cur.data() || {}).remind !== false;
             tx.set(cfgRef, Object.assign({}, cfg, { updatedAt: nowMs(), updatedBy: who.uid }));
         });
+        await dropSupervisor(cfg).catch(() => { });             // وإلا فالمراقب خلال 5 دقائق
         return { ok: true };
     });
 
@@ -433,10 +559,94 @@ module.exports = function (deps) {
 
     // ------------------------------------------------------------------ الخدمة (المناوبة)
 
+    /** من يتابع دخول المناديب وخروجهم: المشرف، وإن لم يُحدَّد مشرف فالمندوب إبراهيم (طلب المالك 2026-12-25) */
+    function dutyWatcher(cfg) {
+        if (!cfg) return "";
+        if (cfg.supervisorUid) return cfg.supervisorUid;
+        const ibr = (cfg.staff || []).find((s) => /[اإأ]براهيم/.test(s.name || ""));
+        return ibr ? ibr.uid : "";
+    }
+    /** سطر واحد بلا شرح ولا رابط: «اسلام بدأ الخدمة» أو «اسلام أوقف الخدمة». لا يصل المتابِع شيء عن نفسه. */
+    async function tellWatcher(cfg, uid, title) {
+        const w = dutyWatcher(cfg);
+        if (w && w !== uid) await notify(w, title, "", "duty", "");
+    }
+
     /** يُخرج مندوباً من الخدمة ويُبقي زملاءه (list = dutyList لنفس المستند) */
     function leaveDutyTx(tx, dutyRef, cur, list, person, reason, now) {
         if (person.logId) tx.set(db().collection(DUTY_LOG).doc(person.logId), { end: now, endReason: reason }, { merge: true });
         tx.set(dutyRef, dutyDoc(list.filter((x) => x.uid !== person.uid), cur.rot, { lastUid: person.uid, lastName: person.name, lastEnd: now }));
+    }
+
+    /** المشرف لا يسجّل دخوله: دخول سابق له (قبل بيتا 2.3.7، أو قبل أن يصير مشرفاً) ينتهي وحده */
+    async function dropSupervisor(cfg) {
+        const sup = cfg && cfg.supervisorUid;
+        if (!sup) return false;
+        const dutyRef = db().collection(DUTY).doc("current");
+        return db().runTransaction(async (tx) => {
+            const s = await tx.get(dutyRef);
+            const cur = s.exists ? s.data() || {} : {};
+            const list = dutyList(cur);
+            const person = list.find((x) => x.uid === sup);
+            if (!person) return false;
+            leaveDutyTx(tx, dutyRef, cur, list, person, "auto", nowMs());
+            return true;
+        });
+    }
+
+    /** يكتب إبراهيم مشرفاً في الإعدادات مرة واحدة (defaultSupervisor)، ويعيد الإعدادات كما صارت */
+    async function ensureSupervisor(cfg) {
+        if (!defaultSupervisor(cfg)) return cfg;
+        const cfgRef = db().collection(CONFIG).doc("current");
+        await db().runTransaction(async (tx) => {
+            const s = await tx.get(cfgRef);
+            const c = s.exists ? s.data() || {} : null;
+            const pick = defaultSupervisor(c);
+            // updatedAt كما هو: لوحة مفتوحة عند المالك تحفظ بلا «تغيّرت الإعدادات»
+            if (pick) tx.update(cfgRef, { supervisorUid: pick.uid, supervisorSet: true });
+        });
+        return readConfig();
+    }
+
+    /** لا أحد في الخدمة: اسم المشرف الذي تظهر أرقامه للعملاء الآن (تعرضه نافذة المندوب)، أو "" إن لم يكن له رقم ظاهر */
+    async function coverNameOf(cfg, duty, now) {
+        const c = serving(cfg, duty), sup = c.standby ? c.list[0] : null;
+        if (!sup) return "";
+        const s = await db().collection(NUM_OFF).doc(sup.uid).get();
+        const off = s.exists ? (s.data() || {}).off || {} : {};
+        return payNumbers(cfg, c.list, { [sup.uid]: off }, {}, now).length ? sup.name : "";
+    }
+
+    /** ما يراه المشرف في «متابعة الخدمة»: حال كل مندوب اليوم، والدفع الذي ينتظر التحقق، وهل تظهر أرقامه للعملاء الآن */
+    async function supervisorView(cfg, me, list, off, now) {
+        const fs = db();
+        const who = (x) => ({ uid: x.uid, name: x.name });
+        const inCfg = cfg.staff.filter((s) => s.uid !== me.uid);
+        // من أزاله المالك من القائمة وهو في الخدمة: يظهر ليستطيع المشرف إيقافه
+        const team = inCfg.map(who).concat(list.filter((x) => !inCfg.some((s) => s.uid === x.uid)).map(who));
+        const dayStart = workDayStart(cfg, now);
+        const [logs, feed, reminds] = await Promise.all([
+            fs.collection(DUTY_LOG).where("day", "in", [libyaDay(now), libyaDay(now - 86400000)]).get(),
+            fs.collection(FEED).where("pay.state", "==", "verifying").limit(50).get(),
+            Promise.all(team.map((s) => fs.collection(ALERTS).doc("remind_" + s.uid).get()))
+        ]);
+        const lastEnd = {};
+        logs.docs.forEach((d) => {
+            const x = d.data() || {};
+            if (x.end >= dayStart && x.end > (lastEnd[x.uid] || 0)) lastEnd[x.uid] = x.end;
+        });
+        const paidAt = feed.docs.map((d) => ((d.data() || {}).pay || {}).at || now);
+        const hasNumber = payNumbers(cfg, [who(me)], { [me.uid]: off }, {}, now).length > 0;
+        return {
+            team: team.map((s, i) => {
+                const on = list.find((x) => x.uid === s.uid);
+                const at = reminds[i].exists ? (reminds[i].data() || {}).at || 0 : 0;
+                return { uid: s.uid, name: s.name, since: on ? on.since : 0, lastEnd: on ? 0 : lastEnd[s.uid] || 0, remindedAt: at > now - REMIND_GAP_MS ? at : 0 };
+            }),
+            waiting: { n: paidAt.length, at: paidAt.length ? Math.min(...paidAt) : 0 },
+            live: hasNumber && !list.length,
+            hours: dayHours(cfg) || {}
+        };
     }
 
     /**
@@ -452,10 +662,15 @@ module.exports = function (deps) {
     const staffDuty = onCall(async (request) => {
         const who = await whoIs(request);
         const action = String((request.data && request.data.action) || "");
-        if (["start", "stop", "status"].indexOf(action) === -1) throw new HttpsError("invalid-argument", "bad-action");
+        if (["start", "stop", "status", "remind"].indexOf(action) === -1) throw new HttpsError("invalid-argument", "bad-action");
         if (!who.isStaff && !who.isAdmin) throw new HttpsError("permission-denied", "هذه العملية للمناديب فقط.");
-        const cfg = await readConfig();
+        const saved = await readConfig();
+        const cfg = await ensureSupervisor(saved).catch((e) => {
+            logger.warn("default supervisor", { err: String((e && e.message) || e).slice(0, 120) });
+            return saved;
+        });
         const me = staffEntry(cfg, who.uid);
+        const isSup = !!me && cfg.supervisorUid === who.uid;
         const dutyRef = db().collection(DUTY).doc("current");
         const now = nowMs();
 
@@ -463,31 +678,56 @@ module.exports = function (deps) {
             const [cur, pinSnap, offSnap] = await Promise.all([
                 dutyRef.get(), db().collection(PINS).doc(who.uid).get(), db().collection(NUM_OFF).doc(who.uid).get()
             ]);
-            const list = dutyList(cur.exists ? cur.data() : null);
+            const duty = cur.exists ? cur.data() : null;
+            const list = onShift(cfg, duty);
+            if (isSup && dutyList(duty).length > list.length) await dropSupervisor(cfg).catch(() => { });
             const mine = list.find((x) => x.uid === who.uid) || null;
             const open = me && mine ? await openOnNumbersOf(who.uid, list.length > 1) : 0;
             const off = offSnap.exists ? (offSnap.data() || {}).off || {} : {};
             const pub = (x) => ({ uid: x.uid, name: x.name, since: x.since });
             return {
                 enabled: !!cfg, canServe: !!me, hasPin: pinSnap.exists,
-                isSupervisor: !!cfg && cfg.supervisorUid === who.uid,
+                isSupervisor: isSup,
                 saleNeedsDuty: !!(cfg && cfg.saleNeedsDuty),
-                saleExempt: !!who.isAdmin || (!!cfg && cfg.supervisorUid === who.uid),
+                saleExempt: !!who.isAdmin || isSup,
                 usdtExempt: !!cfg && !!cfg.usdtUid && cfg.usdtUid === who.uid,
                 onList: list.map(pub),
                 // للنسخ القديمة من الصفحة (مناوب واحد): أنا إن كنت في الخدمة، وإلا أقدم مناوب
                 onDuty: list.length ? pub(mine || list[0]) : null,
                 inHours: inHours(cfg, now),
+                coverName: await coverNameOf(cfg, duty, now),
                 myNumbers: me ? {
                     libyana: me.libyana.map((n) => ({ n: n, off: (off[n] || 0) > now })),
                     madar: me.madar.map((n) => ({ n: n, off: (off[n] || 0) > now }))
                 } : null,
-                openOnMine: open
+                openOnMine: open,
+                now: now,
+                supervisor: isSup ? await supervisorView(cfg, me, list, off, now) : null
             };
+        }
+
+        // المشرف يذكّر مندوباً لم يبدأ (زر «تذكير»): سطر واحد، ومرة كل 5 دقائق للمندوب نفسه
+        if (action === "remind") {
+            if (!isSup) throw new HttpsError("permission-denied", "هذه العملية للمشرف فقط.");
+            const person = staffEntry(cfg, String((request.data && request.data.uid) || ""));
+            if (!person || person.uid === who.uid) throw new HttpsError("invalid-argument", "bad-uid");
+            const cur = await dutyRef.get();
+            if (onShift(cfg, cur.exists ? cur.data() : null).some((x) => x.uid === person.uid)) return { ok: true, on: true };
+            const ref = db().collection(ALERTS).doc("remind_" + person.uid);
+            const res = await db().runTransaction(async (tx) => {
+                const s = await tx.get(ref);
+                const at = s.exists ? (s.data() || {}).at || 0 : 0;
+                if (at > now - REMIND_GAP_MS) return { sent: false, at: at };
+                tx.set(ref, { at: now, purgeAt: now + 86400000 });
+                return { sent: true, at: now };
+            });
+            if (res.sent) await notify(person.uid, "🔔 المشرف يطلب منك بدء الخدمة", "", "duty", "staff.html");
+            return { ok: true, sent: res.sent, at: res.at };
         }
 
         if (action === "start") {
             if (!me) throw new HttpsError("failed-precondition", "not-in-list");
+            if (isSup) throw new HttpsError("permission-denied", "supervisor");     // يتابع ولا يسجّل دخوله
             await checkPin(who.uid, latin(request.data && request.data.pin), me.name);
             // يدخل مع زملائه (طلب المالك 2026-12-25): لا أحد يخرج بدخول غيره
             const res = await db().runTransaction(async (tx) => {
@@ -503,17 +743,20 @@ module.exports = function (deps) {
             });
             if (!res.same) {
                 // تبديل المناوبة: من انتهى وقته ونسي الخروج تبقى أرقامه ظاهرة للعملاء، فنذكّره لحظة دخول زميله
+                await tellWatcher(cfg, who.uid, "✅ " + me.name + " بدأ الخدمة");
+                const watcher = dutyWatcher(cfg);               // يكفيه السطر أعلاه، بلا جملة التذكير (طلب المالك)
                 for (const x of res.others) {
+                    if (x.uid === watcher) continue;
                     await notify(x.uid, "👥 بدأ «" + me.name + "» الخدمة معك",
                         "تظهر للعملاء أرقام كل من في الخدمة. إن انتهت مناوبتك فاضغط «إيقاف الخدمة» حتى لا يحوّل العملاء إلى رقمك.", "duty", "staff.html");
                 }
                 await afterDutyStart(who.uid, me.name);
             }
-            return { ok: true, same: !!res.same, prevName: "", others: res.others.map((x) => x.name) };
+            return { ok: true, same: !!res.same, prevName: "", others: res.others.filter((x) => x.uid !== cfg.supervisorUid).map((x) => x.name) };
         }
 
-        // stop: نفسه، أو من يختاره المدير (uid). لوحة قديمة لا ترسل uid: أقدم مناوب كما تعرضه هي
-        const wantUid = who.isAdmin ? String((request.data && request.data.uid) || "") : "";
+        // stop: نفسه، أو من يختاره المدير أو المشرف (uid). لوحة قديمة لا ترسل uid: أقدم مناوب كما تعرضه هي
+        const wantUid = who.isAdmin || isSup ? String((request.data && request.data.uid) || "") : "";
         const res = await db().runTransaction(async (tx) => {
             const s = await tx.get(dutyRef);
             const cur = s.exists ? s.data() || {} : {};
@@ -521,19 +764,28 @@ module.exports = function (deps) {
             if (!list.length) return { none: true };
             const person = list.find((x) => x.uid === (wantUid || who.uid)) || (who.isAdmin && !wantUid ? list[0] : null);
             if (!person) {
-                if (who.isAdmin) return { none: true };
+                if (who.isAdmin || wantUid) return { none: true };
                 throw new HttpsError("failed-precondition", "not-on-duty");
             }
-            leaveDutyTx(tx, dutyRef, cur, list, person, person.uid === who.uid ? "manual" : "admin", now);
-            return { ok: true };
+            const by = person.uid === who.uid ? "manual" : isSup ? "supervisor" : "admin";
+            leaveDutyTx(tx, dutyRef, cur, list, person, by, now);
+            return { ok: true, left: person, by: by };
         });
+        if (res.left) {
+            const x = res.left;
+            if (res.by === "manual") await tellWatcher(cfg, x.uid, "🔴 " + x.name + " أوقف الخدمة");
+            else await notify(x.uid, res.by === "supervisor" ? "🔴 أوقف المشرف خدمتك" : "🔴 أوقف المدير خدمتك", "", "duty", "staff.html");
+            if (res.by === "admin") await tellWatcher(cfg, x.uid, "🔴 أوقف المدير خدمة " + x.name);
+        }
         return { ok: true, none: !!res.none };
     });
 
     /** مندوب بدأ: تنبيهات «لا يوجد مندوب» تنتهي، والعملاء اللي استنوا يعرفوا */
     async function afterDutyStart(uid, name) {
         const fs = db();
-        await fs.collection(ALERTS).doc("nostaff").delete().catch(() => { });
+        const day = libyaDay(nowMs());
+        await Promise.all(["nostaff", "standby_" + day, "standby_n_" + day].map((k) => fs.collection(ALERTS).doc(k).delete().catch(() => { })));
+        await forgetReminders().catch(() => { });               // بدأ أحدهم: يختفي التذكير من صناديق زملائه
         const since = nowMs() - PAY_HOLD_MS;
         const w = await fs.collection(ORDERS).where("waiting.open", "==", true).limit(100).get();
         for (const d of w.docs) {
@@ -601,6 +853,104 @@ module.exports = function (deps) {
         await db().collection(NUM_OFF).doc(who.uid).set({ off: { [n]: off ? nextLibyaMidnight(nowMs()) : 0 } }, { merge: true });
         return { ok: true };
     });
+
+    // ------------------------------------------------------------------ إدارة الموظفين (admin-staff.js)
+
+    /**
+     * يُخرج شخصاً من كل ما يخص المناديب: خدمته الآن، وأرقامه، وصفة المشرف ومستلم USDT.
+     * keepNumbers: حسابه موقوف (حظر) لا ملغى الصلاحية، فتبقى أرقامه محفوظة إن رُفع الإيقاف.
+     * قراءات ثم كتابات في معاملة المستدعي؛ يعيد ما تغيّر فعلاً.
+     */
+    async function readForDrop(tx) {
+        const dutyRef = db().collection(DUTY).doc("current"), cfgRef = db().collection(CONFIG).doc("current");
+        const [d, c] = [await tx.get(dutyRef), await tx.get(cfgRef)];
+        return { dutyRef, cfgRef, duty: d.exists ? d.data() || {} : {}, cfg: c.exists ? c.data() || {} : null };
+    }
+    function dropStaffTx(tx, x, uid, by, keepNumbers) {
+        const now = nowMs();
+        const out = { offDuty: false, supervisor: false, usdt: false, numbers: false };
+        const list = dutyList(x.duty);
+        const person = list.find((y) => y.uid === uid);
+        if (person) {
+            leaveDutyTx(tx, x.dutyRef, x.duty, list, person, "removed", now);
+            out.offDuty = true;
+        }
+        const c = x.cfg;
+        if (c) {
+            const patch = {};
+            if (c.supervisorUid === uid) { patch.supervisorUid = ""; patch.supervisorSet = true; out.supervisor = true; }
+            if (c.usdtUid === uid) { patch.usdtUid = ""; out.usdt = true; }
+            if (!keepNumbers) {
+                if ((c.staff || []).some((s) => s.uid === uid)) { patch.staff = c.staff.filter((s) => s.uid !== uid); out.numbers = true; }
+            }
+            // updatedAt جديد: لوحة مفتوحة بنسخة أقدم لا تُرجعه بالخطأ (payConfigSave يرفضها ويعيد القراءة)
+            if (Object.keys(patch).length) tx.update(x.cfgRef, Object.assign(patch, { updatedAt: now, updatedBy: by }));
+        }
+        if (!keepNumbers) {
+            tx.delete(db().collection(PINS).doc(uid));
+            tx.set(db().collection(CONFIG).doc("pins"), { [uid]: FieldValue.delete() }, { merge: true });
+            tx.delete(db().collection(NUM_OFF).doc(uid));
+        }
+        return out;
+    }
+
+    /**
+     * ترقية حساب إلى مندوب، أو إلغاء صلاحيته من القائمة (طلب المالك 2026-12-25). الإلغاء يشمل كل شيء دفعة واحدة:
+     * الدور، وخدمته الجارية، وأرقامه التي يدفع إليها العملاء، ورقمه السري. أرصدته ومبيعاته القديمة لا تُمس.
+     */
+    const adminStaffRole = onCall(async (request) => {
+        const who = await whoIs(request);
+        if (!who.isAdmin) throw new HttpsError("permission-denied", "هذه العملية للمدير فقط.");
+        const d = request.data || {};
+        const uid = String(d.uid || ""), role = String(d.role || "");
+        if (!/^[A-Za-z0-9]{6,64}$/.test(uid)) throw new HttpsError("invalid-argument", "bad-uid");
+        if (role !== "staff" && role !== "customer") throw new HttpsError("invalid-argument", "bad-role");
+        const fs = db();
+        const ref = fs.collection("customers").doc(uid);
+        const newName = line(d.firstName, 40);
+        return fs.runTransaction(async (tx) => {
+            const s = await tx.get(ref);
+            const adm = uid === AI_ADMIN_UID ? { exists: true } : await tx.get(fs.collection("admins").doc(uid));
+            const ban = await tx.get(fs.collection("banned_accounts").doc(uid));
+            if (!s.exists) throw new HttpsError("not-found", "no-account");
+            if (adm.exists) throw new HttpsError("failed-precondition", "is-admin");
+            const c = s.data() || {};
+            const name = line(c.firstName || String(c.name || "").split(" ")[0], 40);
+            if (role === "staff") {
+                if (ban.exists) throw new HttpsError("failed-precondition", "banned");
+                const patch = {};
+                if (c.role !== "staff") patch.role = "staff";
+                // الديون والأرصدة تُنسب بالاسم الأول، فلا يصح أن يتشابه اسمان
+                if (newName.length >= 2 && newName !== c.firstName) patch.firstName = newName;
+                const finalName = patch.firstName || name;
+                const team = await tx.get(fs.collection("customers").where("role", "==", "staff"));
+                const clash = team.docs.find((x) => x.id !== uid && sameFirstName(staffFirstName(x.data() || {}), finalName));
+                if (clash && patch.role) throw new HttpsError("already-exists", "name-taken", { name: staffFirstName(clash.data() || {}) });
+                if (Object.keys(patch).length) tx.update(ref, patch);
+                return { ok: true, name: finalName, same: !patch.role };
+            }
+            const x = await readForDrop(tx);
+            const was = c.role === "staff";
+            const out = dropStaffTx(tx, x, uid, who.uid, false);
+            // wasStaff: إقفال الحساب وإلغاء عملية قديمة يعرفان أن له أرصدة محفوظة (ledger.js)
+            if (was || c.role !== "customer") tx.update(ref, Object.assign({ role: "customer" }, was ? { wasStaff: true } : {}));
+            return Object.assign({ ok: true, name: name, same: !was }, out);
+        });
+    });
+
+    /** تغيّر الدور أو أُوقف الحساب من مكان آخر (نسخة قديمة، أو مركز العملاء): لا يبقى في الخدمة ولا يظهر رقمه */
+    async function dropLostStaff(cfg, duty) {
+        const uids = dutyList(duty).map((x) => x.uid).concat([cfg.supervisorUid, cfg.usdtUid]).filter((u, i, a) => u && a.indexOf(u) === i);
+        let n = 0;
+        for (const uid of uids) {
+            const [c, ban] = await Promise.all([db().collection("customers").doc(uid).get(), db().collection("banned_accounts").doc(uid).get()]);
+            const staff = c.exists && (c.data() || {}).role === "staff";
+            if (staff && !ban.exists) continue;
+            await db().runTransaction(async (tx) => { dropStaffTx(tx, await readForDrop(tx), uid, "system", staff); });
+            n++;
+        }
+        return n;
+    }
 
     // ------------------------------------------------------------------ العميل: صندوق الدفع
 
@@ -725,7 +1075,10 @@ module.exports = function (deps) {
                 return { unavailable: reason, cfg: cfg };
             };
             const duty = dSnap.exists ? dSnap.data() || {} : {};
-            const onDuty = dutyList(duty);
+            // من في الخدمة، وإن لم يكن أحد فالمشرف (standby)
+            const serve = serving(cfg, duty);
+            const onDuty = serve.list;
+            const mark = serve.standby ? { standby: true } : {};
             const open = inHours(cfg, now);
             // USDT يذهب لمستلمه (المندوب إبراهيم) مباشرة، ولو لم يكن أحد في الخدمة
             const usdtTo = o.method === "usdt" && cfg && cfg.usdtUid ? staffEntry(cfg, cfg.usdtUid) : null;
@@ -735,18 +1088,19 @@ module.exports = function (deps) {
                 tx.update(docRef, Object.assign({ payTo: payTo, pay: { state: "none" }, waiting: FieldValue.delete() }, clock));
                 return { payTo: payTo, payBy: payBy };
             }
-            if (!cfg || !onDuty.length) {
+            const noStaff = () => {
                 if (prev) return keep;                          // لا أحد الآن: تبقى الأرقام التي ظهرت له
                 return cannotPay(open ? "no-staff" : "closed", open ? "🚨 لا مندوب في الخدمة، والعميل ينتظر ليدفع." : "🌙 خارج أوقات العمل، والعميل ينتظر ليدفع.",
                     { waiting: { open: true, reason: open ? "no-staff" : "closed", at: now } });
-            }
+            };
+            if (!cfg || !onDuty.length) return noStaff();
             const uids = onDuty.map((x) => x.uid);
             if (MANAGER_METHODS.indexOf(o.method) !== -1) {
                 const number = ((cfg.manager || {})[o.method] || "").trim();
                 if (o.method === "usdt" ? !usdtReady(cfg) : !number) return cannotPay("no-number", "⚠️ لا يوجد رقم متاح لهذه الطريقة، والعميل ينتظر.");
-                const payTo = { kind: "manager", uid: uids[0], uids: uids, name: onDuty[0].name, number: number, at: now };
+                const payTo = Object.assign({ kind: "manager", uid: uids[0], uids: uids, name: onDuty[0].name, number: number, at: now }, mark);
                 tx.update(docRef, Object.assign({ payTo: payTo, pay: { state: "none" }, waiting: FieldValue.delete() }, clock));
-                return { payTo: payTo, payBy: payBy };
+                return { payTo: payTo, payBy: payBy, standby: serve.standby, open: open };
             }
             // رصيد وكروت: أرقام كل من في الخدمة (طلب المالك 2026-12-25)
             const offSnaps = await Promise.all(uids.map((u) => tx.get(fs.collection(NUM_OFF).doc(u))));
@@ -754,37 +1108,48 @@ module.exports = function (deps) {
             offSnaps.forEach((s, i) => { offMaps[uids[i]] = s.exists ? (s.data() || {}).off || {} : {}; });
             const rot = duty.rot || {};
             const list = payNumbers(cfg, onDuty, offMaps, rot, now);
-            if (!list.length) return prev ? keep : cannotPay("no-number", "⚠️ لا يوجد رقم متاح لهذه الطريقة، والعميل ينتظر.");
+            // المشرف بلا رقم = لا أحد في الخدمة. أما مناوب بلا رقم فخطأ في الإعدادات
+            if (!list.length) return serve.standby ? noStaff() : prev ? keep : cannotPay("no-number", "⚠️ لا يوجد رقم متاح لهذه الطريقة، والعميل ينتظر.");
             const seen = payList(prev);
             if (prev && seen.length === list.length && list.every((x) => seen.some((y) => sameNumber(x, y)))) return keep;
             const firstOf = (net) => (list.find((x) => x.net === net) || {}).number || null;
-            const payTo = {
+            const payTo = Object.assign({
                 kind: "staff", uid: list[0].uid, uids: uids, name: list[0].name, list: list,
                 old: seen.concat((prev && prev.old) || []).filter((x, i, a) => !list.some((y) => sameNumber(x, y)) && a.findIndex((y) => sameNumber(x, y)) === i).slice(0, 20),
                 libyana: firstOf("libyana"), madar: firstOf("madar"), at: (prev && prev.at) || now
-            };
+            }, mark);
             if (prev) {
                 tx.update(docRef, { payTo: payTo });
-                return { payTo: payTo, pay: cur.pay, status: cur.status, payBy: payBy };
+                return { payTo: payTo, pay: cur.pay, status: cur.status, payBy: payBy, standby: serve.standby, open: open };
             }
-            tx.update(dutyRef, { rot: { libyana: (Number(rot.libyana) || 0) + 1, madar: (Number(rot.madar) || 0) + 1 } });
+            // merge لا update: قد لا يكون المستند موجوداً بعد (لم يبدأ أحد الخدمة قط، وأرقام المشرف تظهر)
+            tx.set(dutyRef, { rot: { libyana: (Number(rot.libyana) || 0) + 1, madar: (Number(rot.madar) || 0) + 1 } }, { merge: true });
             tx.update(docRef, Object.assign({ payTo: payTo, pay: { state: "none" }, waiting: FieldValue.delete() }, clock));
-            return { payTo: payTo, payBy: payBy };
+            return { payTo: payTo, payBy: payBy, standby: serve.standby, open: open };
         });
 
+        // ظهرت للعميل أرقام المشرف: سطر واحد للمشرف في كل فترة بلا مناوب (يتصفّر حين يبدأ أحد الخدمة)
+        if (out.standby) {
+            await notifyOnce("standby_" + (out.open ? "" : "n_") + libyaDay(now), out.payTo.uid,
+                out.open ? "🚨 لا أحد في الخدمة، وعميل يريد الدفع الآن" : "🌙 عميل يريد الدفع الآن، وتظهر له أرقامك", "", "pay_alert", "staff.html").catch(() => { });
+        }
         if (out.unavailable) {
             const sup = out.cfg && out.cfg.supervisorUid;
             const day = libyaDay(now);
             if (out.unavailable === "no-number") {
                 await notifyOnce("nonumber_" + day + "_" + (o.method || ""), AI_ADMIN_UID, "⚠️ لا توجد أرقام دفع",
                     "عميل حاول الدفع بطريقة «" + (o.methodLabel || o.method) + "» ولا يوجد رقم متاح لها. راجع قسم «المناوبات والدفع» في لوحة المدير.", "pay_alert", "admin-dashboard.html#duty");
+            } else if (out.unavailable === "closed") {
+                // مفتاح وحده: طلب آخر الليل لا يمنع تنبيه النهار، ولا يصل بسببه إلى المدير «لا يوجد مندوب منذ 10 دقائق»
+                await notifyOnce("closed_" + day, sup || AI_ADMIN_UID, "🌙 عميل يطلب خارج أوقات العمل",
+                    "الطلب " + o.ref + " (" + (o.productName || "") + ") ينتظر مندوباً.", "pay_alert", "staff.html");
             } else {
                 // تنبيه واحد للمشرف لكل فترة بلا مناوب (يتصفّر أول ما يبدأ أحد الخدمة)
-                const first = await notifyOnce("nostaff", sup || AI_ADMIN_UID, out.unavailable === "closed" ? "🌙 عميل يطلب خارج أوقات العمل" : "🚨 لا يوجد مندوب في الخدمة",
-                    "الطلب " + o.ref + " (" + (o.productName || "") + ") ينتظر مندوباً. ابدأ الخدمة أو تواصل مع المندوب.", "pay_alert", "staff.html");
+                const first = await notifyOnce("nostaff", sup || AI_ADMIN_UID, "🚨 لا يوجد مندوب في الخدمة",
+                    "الطلب " + o.ref + " (" + (o.productName || "") + ") ينتظر مندوباً. ذكّر أحد المناديب ليبدأ الخدمة.", "pay_alert", "staff.html");
                 if (first) await db().collection(ALERTS).doc("nostaff").set({ since: now, sup: sup || "" }, { merge: true });
             }
-            const h = (out.cfg && out.cfg.hours) || {};
+            const h = dayHours(out.cfg) || {};
             return Object.assign(base, { available: false, reason: out.unavailable, payBy: 0, hours: { start: h.start || "", end: h.end || "" } });
         }
         return withBank(Object.assign(base, { available: true, payTo: publicPayTo(out.payTo), pay: publicPay(out.pay), status: out.status || "new", payBy: out.payBy || 0 }), o.method);
@@ -836,8 +1201,9 @@ module.exports = function (deps) {
         }
         const now = nowMs();
         const fs = db();
-        const [flagSnap, dutySnap] = await Promise.all([fs.collection(FLAGS).doc(uid).get(), fs.collection(DUTY).doc("current").get()]);
-        const onNow = dutyList(dutySnap.exists ? dutySnap.data() : null).map((x) => x.uid);
+        const [flagSnap, dutySnap, cfg] = await Promise.all([fs.collection(FLAGS).doc(uid).get(), fs.collection(DUTY).doc("current").get(), readConfig()]);
+        const serve = serving(cfg, dutySnap.exists ? dutySnap.data() : null);
+        const onNow = serve.list.map((x) => x.uid);
         const paid = await fs.runTransaction(async (tx) => {
             // دفع ثم ضغط «دفعت» بعد انتهاء المهلة: يعود طلبه «قيد التحقق» (المبلغ وصل فعلاً أو يتحقق منه المندوب)
             const x = await readOrderTx(tx, docRef);
@@ -859,6 +1225,7 @@ module.exports = function (deps) {
             } else if (!payTo.direct) {
                 const uids = onNow.length ? onNow : (payTo.uids || [payTo.uid]).filter(Boolean);
                 payTo = Object.assign({}, payTo, { uid: uids[0] || "", uids: uids });
+                if (onNow.length) { if (serve.standby) payTo.standby = true; else delete payTo.standby; }
             }
             if (txn) {
                 const tRef = txnRef(o.method, txn);
@@ -879,7 +1246,6 @@ module.exports = function (deps) {
         if (paid.same) return { ok: true };
 
         // تنبيه فوري: صاحب الرقم (أو كل من في الخدمة في الكروت وطرق المدير) + المشرف
-        const cfg = await readConfig();
         const what = isManager ? (o.methodLabel || o.method) + (USDT_NETS[kind] ? " — " + USDT_NETS[kind] : "") : (NETS[net] + " — " + (kind === "cards" ? "كروت" : "تحويل رصيد"));
         const msg = "📦 " + (o.productName || "") + " — " + (o.duration || "") + "\n💵 " + money(o) +
             "\n💳 " + what + (sender ? (isManager ? " — " + (SENDER_LABEL[o.method] || "المرسل") + " " : " من الرقم ") + maskTail(sender) : "") + (txn ? " — رقم العملية " + maskTail(txn) : "") +
@@ -1016,22 +1382,97 @@ module.exports = function (deps) {
         else await feedRef.delete().catch(() => { });
     });
 
-    // ------------------------------------------------------------------ مبيعة خارج الخدمة (للمدير، بدون لمس المبيعة)
+    // ------------------------------------------------------------------ مواعيد المناوبات: التذكير والخروج التلقائي
 
-    const saleDutyMark = onDocumentCreated({ document: "transactions/{id}" }, async (event) => {
-        const t = event.data ? event.data.data() : null;
-        if (!t || t.type !== "sale" || !t.staffId) return;
-        const fs = db();
-        const [dSnap, cfg] = await Promise.all([fs.collection(DUTY).doc("current").get(), readConfig()]);
-        if (!cfg) return;                                       // النظام لسه ما تفعّلش
-        const list = dutyList(dSnap.exists ? dSnap.data() : null);
-        const onDuty = list.some((x) => x.uid === t.staffId);
-        const exempt = cfg.supervisorUid === t.staffId || (t.method === "USDT" && !!cfg.usdtUid && cfg.usdtUid === t.staffId);
-        await fs.collection(SALE_DUTY).doc(event.params.id).set({
-            staffId: t.staffId, onDuty: onDuty, exempt: exempt, dutyUid: list.length ? list[0].uid : "", dutyName: dutyNames(list),
-            at: nowMs(), day: libyaDay(nowMs())
+    const remindRef = () => db().collection(ALERTS).doc("duty_remind");       // { key: المناوبة ونصف الساعة، ids: { uid: إشعاره } }
+
+    /** يحذف آخر تذكير من صناديق الإشعارات: بدأ أحدهم، أو جاء تذكير أحدث، أو انتهت المناوبة. last: قراءة سابقة إن وُجدت */
+    async function forgetReminders(last) {
+        const s = last ? null : await remindRef().get();
+        const ids = Object.values(((last || (s.exists && s.data())) || {}).ids || {}).filter(Boolean);
+        if (!ids.length) return;
+        const b = db().batch();
+        ids.forEach((id) => b.delete(db().collection("broadcast_notifications").doc(id)));
+        b.update(remindRef(), { ids: {} });
+        await b.commit();
+    }
+
+    /** من انتهت مناوبته قبل نصف ساعة ولم يوقف خدمته يخرج وحده، ولو بدأ زميله. يعيد من بقي في الخدمة ومن خرج */
+    async function autoOffTick(cfg, list, now) {
+        const stay = [], ended = [];
+        for (const x of list) {
+            const gone = !!x.since && autoOffAt(cfg, x.since) <= now && await db().runTransaction(async (tx) => {
+                const ref = db().collection(DUTY).doc("current");
+                const s = await tx.get(ref);
+                const cur = s.exists ? s.data() || {} : {};
+                const all = dutyList(cur);
+                const person = all.find((y) => y.uid === x.uid && y.since === x.since);
+                if (!person) return false;                      // أوقفها هو، أو بدأ من جديد، في هذه اللحظة
+                leaveDutyTx(tx, ref, cur, all, person, "auto", now);
+                return true;
+            });
+            (gone ? ended : stay).push(x);
+        }
+        for (const x of ended) await notify(x.uid, "⏹️ انتهت مناوبتك، وتوقفت خدمتك", "إن كنت ستكمل العمل فابدأ الخدمة من جديد.", "duty", "staff.html");
+        const w = dutyWatcher(cfg);
+        if (ended.length && w && !ended.some((x) => x.uid === w)) {
+            await notify(w, "⏹️ توقفت خدمة " + dutyNames(ended) + " تلقائياً" + (!stay.length && inHours(cfg, now) ? "، ولا أحد في الخدمة الآن" : ""), "", "duty", "");
+        }
+        return { stay: stay, ended: ended };
+    }
+
+    /**
+     * تذكير المناديب (طلب المالك 2026-12-25): في بداية كل مناوبة، ثم كل نصف ساعة حتى يبدأ أحدهم. من بقي في الخدمة من
+     * المناوبة السابقة لا يوقف التذكير. ومن عمل في هذه المناوبة ثم أوقف: لا يُطلب من غيره أن يكملها.
+     */
+    async function remindTick(cfg, list, now, supKnows) {
+        const s = await remindRef().get();
+        const last = s.exists ? s.data() || {} : {};
+        const run = currentShift(cfg, now);
+        if (!run || cfg.remind === false || list.some((x) => x.since >= run.from - EARLY_MS)) { await forgetReminders(last); return 0; }
+        const slot = Math.floor((now - run.from) / REMIND_EVERY_MS), key = run.from + "_" + slot;
+        if (last.key === key || (now - run.from) % REMIND_EVERY_MS >= REMIND_LATE_MS) return 0;
+        const snap = await db().collection(DUTY_LOG).where("start", ">=", workDayStart(cfg, now) - EARLY_MS - MAX_DUTY_MS).get();
+        // خدمة بلا نهاية تُحسب لمن هو في الخدمة الآن فقط
+        const log = snap.docs.filter((d) => (d.data() || {}).end || list.some((x) => x.logId === d.id)).map((d) => d.data());
+        const own = log.filter((x) => x.start >= run.from - EARLY_MS);
+        if ((cfg.staff || []).some((x) => x.uid !== cfg.supervisorUid && servedMs(own, x.uid, 0, now) >= SERVED_MS)) { await forgetReminders(last); return 0; }
+        // حجز نصف الساعة هذه: تشغيلان في اللحظة نفسها لا يرسلان مرتين
+        const mine = await db().runTransaction(async (tx) => {
+            const c = await tx.get(remindRef());
+            if (c.exists && (c.data() || {}).key === key) return false;
+            tx.set(remindRef(), { key: key, purgeAt: now + 86400000 }, { merge: true });
+            return true;
         });
-    });
+        if (!mine) return 0;
+        await forgetReminders(last);
+        const who = remindList(cfg, list, log, run, now), hour = hourText(run.a), ids = {};
+        for (const x of who) {
+            const id = await notify(x.uid, slot ? "⏰ لم يبدأ أحد مناوبة " + hour : "⏰ حان موعد الخدمة: " + hour,
+                "إن كانت هذه مناوبتك فابدأ الخدمة الآن.", "duty_remind", "staff.html");
+            if (id) ids[x.uid] = id;
+        }
+        if (Object.keys(ids).length) await remindRef().update({ ids: ids });
+        // بعد أول نصف ساعة: سطر واحد للمشرف في كل مناوبة (ويغني عنه سطر «توقفت خدمة … ولا أحد في الخدمة الآن»)
+        if (slot && who.length) {
+            const lateKey = "late_" + run.from;
+            if (supKnows) await db().collection(ALERTS).doc(lateKey).set({ at: now, purgeAt: now + 86400000 });
+            else await notifyOnce(lateKey, cfg.supervisorUid || AI_ADMIN_UID, "⏰ لم يبدأ أحد مناوبة " + hour, "", "duty", "staff.html");
+        }
+        return who.length;
+    }
+
+    /** كل دقيقة، فتصل التذكيرات ويخرج المندوب في الدقيقة نفسها التي حددها المدير */
+    async function dutyTick() {
+        const now = nowMs();
+        const saved = await readConfig();
+        if (!saved) return { skipped: true };
+        const cfg = await ensureSupervisor(saved).catch(() => saved);
+        const d = await db().collection(DUTY).doc("current").get();
+        const r = await autoOffTick(cfg, onShift(cfg, d.exists ? d.data() : null), now);
+        const reminded = await remindTick(cfg, r.stay, now, r.ended.length > 0 && !r.stay.length);
+        return { autoOff: r.ended.length, reminded: reminded };
+    }
 
     // ------------------------------------------------------------------ المراقب
 
@@ -1070,13 +1511,31 @@ module.exports = function (deps) {
         return gone;
     }
 
+    async function wipe(query, keepIf) {
+        const old = (await query.limit(200).get()).docs.filter(keepIf || (() => true));
+        if (!old.length) return;
+        const b = db().batch();
+        old.forEach((x) => b.delete(x.ref));
+        await b.commit();
+    }
+
     async function watchTick() {
         const fs = db();
         const now = nowMs();
-        const cfg = await readConfig();
-        if (!cfg) return { skipped: true };
+        const saved = await readConfig();
+        if (!saved) return { skipped: true };
+        const stats = { released: 0, escSup: 0, escAdmin: 0, expired: 0 };
+
+        // 0) من فقد صلاحيته أو أُوقف حسابه لا يبقى في الخدمة، وإبراهيم مشرف ما لم يختر المالك غيره
+        const first = await fs.collection(DUTY).doc("current").get();
+        const lost = await dropLostStaff(saved, first.exists ? first.data() : null).catch((e) => {
+            logger.warn("lost staff", { err: String((e && e.message) || e).slice(0, 120) });
+            return 0;
+        });
+        if (lost) stats.lost = lost;
+        const base = lost ? await readConfig() : saved;
+        const cfg = await ensureSupervisor(base).catch(() => base);
         const sup = cfg.supervisorUid || "";
-        const stats = { released: 0, escSup: 0, escAdmin: 0, expired: 0, autoOff: 0 };
 
         // 1) «دفعت» بلا ماسك: المشرف بعد 10 د والمدير بعد 20 د؛ ماسك قديم يتحرر
         const feed = await fs.collection(FEED).where("pay.state", "==", "verifying").limit(200).get();
@@ -1099,52 +1558,16 @@ module.exports = function (deps) {
 
         // 2) لا مناوب داخل الساعات: المدير بعد 10 د من تنبيه المشرف
         const dSnap = await fs.collection(DUTY).doc("current").get();
-        const onDuty = dutyList(dSnap.exists ? dSnap.data() : null);
+        const duty = dSnap.exists ? dSnap.data() : null;
+        const onDuty = onShift(cfg, duty);
+        if (dutyList(duty).length > onDuty.length) await dropSupervisor(cfg).catch(() => { });
         const ns = await fs.collection(ALERTS).doc("nostaff").get();
-        if (!onDuty.length && ns.exists && (ns.data() || {}).since && now - ns.data().since >= NOSTAFF_ADMIN_MS) {
+        if (!onDuty.length && inHours(cfg, now) && ns.exists && (ns.data() || {}).since && now - ns.data().since >= NOSTAFF_ADMIN_MS) {
             await notifyOnce("nostaff_admin_" + ns.data().since, AI_ADMIN_UID, "🚨 لا يوجد مندوب منذ 10 دقائق",
                 "عملاء ينتظرون الدفع ولا أحد في الخدمة.", "pay_alert", "admin-dashboard.html#duty");
         }
 
-        // 3) مناوب ما بدأش مناوبته بعد ربع ساعة من موعدها (حسب الجدول)
-        const nowMin = libyaMinutes(now);
-        for (let i = 0; i < (cfg.shifts || []).length; i++) {
-            const sh = cfg.shifts[i];
-            const st = hm(sh.start);
-            if (st === null || !(sh.uids || []).length) continue;
-            const late = (nowMin - st + 1440) % 1440;
-            if (late * 60000 < SHIFT_LATE_MS || late * 60000 > SHIFT_LATE_MS + 30 * 60000) continue;
-            if (onDuty.length) continue;                        // فيه مناوب (هو أو بديله)
-            const names = sh.uids.map((u) => (staffEntry(cfg, u) || {}).name || "").filter(Boolean).join(" أو ");
-            await notifyOnce("late_" + libyaDay(now) + "_" + i, sup || AI_ADMIN_UID, "⏰ المناوبة لم تبدأ",
-                "مناوبة " + sh.start + " (" + names + ") لم يبدأها أحد بعد ربع ساعة.", "pay_alert", "staff.html");
-        }
-
-        // 4) خروج تلقائي (كل مندوب وحده): بعد نهاية الساعات بربع ساعة لمن بدأ داخل الساعات ونسي. اللي بدأ
-        //    عمداً بعد النهاية (مثلاً 3 الصبح) يبقى، إلا لو طوّل أكثر من 14 ساعة (نسي أكيد).
-        const endMin = hm(cfg.hours && cfg.hours.end), startMin = hm(cfg.hours && cfg.hours.start);
-        for (const x of onDuty) {
-            if (!x.since || endMin === null) continue;
-            const pastEnd = (nowMin - endMin + 1440) % 1440;
-            const forgotAfterHours = !inHours(cfg, now) && pastEnd >= AUTO_OFF_GRACE_MIN && inRange(libyaMinutes(x.since), startMin, endMin);
-            const tooLong = now - x.since > 14 * 3600 * 1000;
-            if (!forgotAfterHours && !tooLong) continue;
-            const ended = await fs.runTransaction(async (tx) => {
-                const s = await tx.get(fs.collection(DUTY).doc("current"));
-                const cur = s.data() || {};
-                const list = dutyList(cur);
-                const person = list.find((y) => y.uid === x.uid && y.since === x.since);
-                if (!person) return false;
-                leaveDutyTx(tx, s.ref, cur, list, person, "auto", now);
-                return true;
-            });
-            if (ended) {
-                await notify(x.uid, "🌙 تم إيقاف خدمتك تلقائياً", "انتهت ساعات العمل ولم تضغط «إيقاف الخدمة».", "duty", "staff.html");
-                stats.autoOff++;
-            }
-        }
-
-        // 5) طلب من صفحة قديمة (بلا مهلة 5 دقائق) لم يُدفع خلال 24 ساعة: تنتهي مهلته الآن ويحذفه lapseTick
+        // 3) طلب من صفحة قديمة (بلا مهلة 5 دقائق) لم يُدفع خلال 24 ساعة: تنتهي مهلته الآن ويحذفه lapseTick
         for (const st of ["none", "expired"]) {
             const stale = await fs.collection(ORDERS).where("status", "==", "new").where("pay.state", "==", st).limit(200).get();
             for (const d of stale.docs) {
@@ -1155,11 +1578,13 @@ module.exports = function (deps) {
             }
         }
 
-        // 6) تنظيف مفاتيح التنبيهات القديمة، والنسخ المخفية بعد يوم
-        for (const coll of [ALERTS, LAPSED]) {
-            const old = await fs.collection(coll).where("purgeAt", "<=", now).limit(200).get();
-            if (!old.empty) { const b = fs.batch(); old.docs.forEach((x) => b.delete(x.ref)); await b.commit(); }
-        }
+        // 4) سجل الخدمة يومي (طلب المالك 2026-12-25): مع بداية يوم العمل يُمسح ما قبله، إلا خدمة لم تنته بعد
+        const running = dutyList(duty).map((x) => x.logId);
+        await wipe(fs.collection(DUTY_LOG).where("start", "<", workDayStart(cfg, now) - EARLY_MS), (x) => running.indexOf(x.id) === -1);
+
+        // 5) تنظيف مفاتيح التنبيهات القديمة، والنسخ المخفية بعد يوم، وبقايا القسم الملغى
+        for (const coll of [ALERTS, LAPSED]) await wipe(fs.collection(coll).where("purgeAt", "<=", now));
+        await wipe(fs.collection(SALE_DUTY));
         return stats;
     }
 
@@ -1265,19 +1690,20 @@ module.exports = function (deps) {
         return { ok: true, deleted: !!res.deleted, hidden: !!res.hidden, cancelled: !!res.cancelled };
     });
 
-    // كل دقيقة لمهلة الدفع، وبقية المراقبة كل 5 دقائق كما كانت
+    // كل دقيقة: مهلة الدفع ومواعيد المناوبات. وبقية المراقبة كل 5 دقائق
     const payWatch = onSchedule({ schedule: "every 1 minutes", timeZone: "Africa/Tripoli", timeoutSeconds: 120 }, async (event) => {
         const lapsed = await lapseTick();
+        const duty = await dutyTick().catch((e) => ({ dutyError: String((e && e.message) || e).slice(0, 160) }));
         const minute = Math.floor((Date.parse((event && event.scheduleTime) || "") || Date.now()) / 60000);
-        if (minute % 5 === 0) logger.info("payWatch", Object.assign({ lapsed: lapsed }, await watchTick()));
-        else if (lapsed) logger.info("payWatch", { lapsed: lapsed });
+        if (minute % 5 === 0) logger.info("payWatch", Object.assign({ lapsed: lapsed }, duty, await watchTick()));
+        else if (lapsed || duty.autoOff || duty.reminded || duty.dutyError) logger.info("payWatch", Object.assign({ lapsed: lapsed }, duty));
     });
 
     return {
         functions: {
-            payConfigSave, adminSetStaffPin, staffChangePin, staffDuty, staffSetNumber, staffNumberOff,
-            orderPayInfo, orderMarkPaid, orderStaffAction, orderRemove, payFeedSync, saleDutyMark, payWatch
+            payConfigSave, adminSetStaffPin, staffChangePin, staffDuty, staffSetNumber, staffNumberOff, adminStaffRole,
+            orderPayInfo, orderMarkPaid, orderStaffAction, orderRemove, payFeedSync, payWatch
         },
-        _test: { senderFor, money, DEFAULT_WALLETS, DEFAULT_BANK, lapseTick, libyaMinutes, nextLibyaMidnight, hm, inRange, inHours, libyanMobile, normalizeConfig, dutyList, dutyDoc, payNumbers, payList, hashPin, watchTick, feedDoc, REJECT_REASONS, CONFIRM_HOW }
+        _test: { senderFor, money, DEFAULT_WALLETS, DEFAULT_BANK, lapseTick, libyaMinutes, nextLibyaMidnight, hm, inRange, inHours, libyanMobile, normalizeConfig, dutyList, dutyDoc, onShift, serving, workDayStart, defaultSupervisor, sameFirstName, payNumbers, payList, hashPin, watchTick, dutyTick, shiftTimes, dayHours, hourText, currentShift, autoOffAt, remindList, feedDoc, REJECT_REASONS, CONFIRM_HOW }
     };
 };

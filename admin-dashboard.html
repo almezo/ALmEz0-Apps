@@ -19,11 +19,8 @@
     <title>AlMeZ0 Servers - تقارير المبيعات</title>
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <!-- CSS -->
-    <link rel="stylesheet" href="style.css?v=4125.0">
+    <link rel="stylesheet" href="style.css?v=4126.0">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Flatpickr CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
 
     <style>
         /* =============================================
@@ -271,21 +268,6 @@
                 text-align: center !important;
             }
 
-            .history-search-flex {
-                display: flex !important;
-                flex-direction: column !important;
-                align-items: stretch !important;
-                gap: 10px !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
-            .history-search-group {
-                width: 100% !important;
-                min-width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
             .history-search-label {
                 font-size: 0.84rem !important;
                 margin-bottom: 4px !important;
@@ -298,55 +280,10 @@
                 box-sizing: border-box !important;
             }
 
-            .history-search-btn-group {
-                display: flex !important;
-                flex-direction: column !important;
-                width: 100% !important;
-                min-width: 100% !important;
-                gap: 8px !important;
-                box-sizing: border-box !important;
-            }
-
-            .history-search-btn,
-            .history-reset-btn,
-            .history-search-btn-group .btn-product-summary.period-summary-btn,
-            .company-summary-btn-stack .btn-product-summary.company-summary-btn {
-                width: 100% !important;
-                min-width: 100% !important;
-                height: 42px !important;
-                justify-content: center !important;
-                font-size: 0.84rem !important;
-                box-sizing: border-box !important;
-            }
-
             .history-search-note {
                 font-size: 0.74rem !important;
                 text-align: center !important;
                 line-height: 1.4 !important;
-            }
-
-            /* صندوق تتبع إجمالي أرباح المناديب */
-            .profits-tracking-container {
-                flex-direction: column !important;
-                align-items: center !important;
-                text-align: center !important;
-                gap: 8px !important;
-                padding: 14px 10px !important;
-                margin-top: 15px !important;
-                margin-bottom: 15px !important;
-                border-radius: 12px !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
-            .profits-tracking-title {
-                font-size: 0.92rem !important;
-                text-align: center !important;
-                margin: 0 !important;
-            }
-
-            .profits-tracking-value {
-                font-size: 1.35rem !important;
             }
 
             /* شبكة إحصائيات فواتير شركات التوزيع */
@@ -1416,12 +1353,12 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <!-- Config & Screen Intelligence -->
-    <script src="firebase-config.js?v=4125.0"></script>
+    <script src="firebase-config.js?v=4126.0"></script>
     <script src="screen-adapter.js?v=4070.0"></script>
-    <script src="app-bridge.js?v=4125.0"></script>
+    <script src="app-bridge.js?v=4126.0"></script>
 </head>
 
-<body>
+<body class="work-page">
     <header>
         <div class="container header-flex">
             <a href="index.html" class="logo">
@@ -1454,10 +1391,10 @@
             <div class="mzs-head">
                 <h3 class="mzs-title"><i class="fas fa-users"></i> أرصدة المناديب</h3>
                 <div class="admin-top-action-buttons mzs-actions">
-                    <button type="button" onclick="openStaffManagementModal()" class="custom-staff-btn" title="إدارة الموظفين والمناديب">
+                    <button type="button" onclick="openStaffManagementModal()" class="custom-staff-btn" title="المناديب وصلاحياتهم: إضافة مندوب أو إلغاء صلاحيته">
                         <i class="fas fa-users-cog"></i> إدارة الموظفين
                     </button>
-                    <button type="button" id="btnStaffRules" onclick="openStaffRulesModal()" class="custom-staff-btn btn-staff-rules" title="مركز التحكم في قوانين وعمولات ونسب المناديب">
+                    <button type="button" id="btnStaffRules" onclick="openStaffRulesModal()" class="custom-staff-btn btn-staff-rules" title="العمولات والنقاط، وقسمة أرباح الأسبوع، والديون">
                         <i class="fas fa-sliders-h"></i> قوانين ونسب المناديب
                     </button>
                     <button type="button" id="btnCloseLedger" onclick="closeLedgerNow()" class="custom-staff-btn btn-close-ledger" title="إقفال الحساب مع كل المناديب: الأرصدة تبقى كما هي والصفحات تصبح أخف">
@@ -1471,41 +1408,20 @@
             </div>
 
             <!-- إجمالي الأرباح، ثم التصفية، ثم عنوان «سجل المبيعات» فوق الأيام مباشرة (طلب المالك 2026-12-25) -->
-            <div class="history-search-container profits-tracking-container">
-                <h3 class="profits-tracking-title"><i class="fas fa-hand-holding-usd profits-tracking-icon"></i> إجمالي
-                    أرباح المناديب للفترة المعروضة:</h3>
-                <span id="totalProfitsValue" class="profits-tracking-value">0.00 د.ل</span>
+            <!-- بشكل صندوق «إجمالي أرباح المبيعات لليوم» في صفحة المندوب نفسه -->
+            <div id="masterProfitCard" class="main-category-card staff-card profit-card-container">
+                <h3 class="profit-title"><i class="fas fa-hand-holding-usd"></i> إجمالي أرباح المناديب للفترة المعروضة</h3>
+                <div class="profit-amount"><span id="totalProfitsValue">0.00</span> <span class="profit-currency">د.ل</span></div>
             </div>
 
-            <div class="history-search-container">
-                <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
-                <div class="history-search-flex">
-
-                    <div class="history-search-group">
-                        <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
-                        <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                            class="history-search-input" autocomplete="off">
-                    </div>
-
-                    <div class="history-search-group">
-                        <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
-                        <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                            class="history-search-input" autocomplete="off">
-                    </div>
-
-                    <div class="history-search-btn-group">
-                        <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
-                                class="fas fa-search"></i> بحث</button>
-                        <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
-                            onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
-                            الأسبوع الحالي</button>
-                        <button type="button" id="btnPeriodProductSummary" class="btn-product-summary period-summary-btn" onclick="openPeriodProductSalesSummary()" title="عرض تفاصيل إجمالي مبيعات المنتجات في الفترة المحددة">
-                            <i class="fas fa-chart-pie"></i> إجمالي مبيعات المنتجات للفترة
-                            <span class="summary-btn-badge" id="periodSalesBadge">0</span>
-                        </button>
-                    </div>
-                </div>
-                <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
+            <!-- الفترة: اختيارات جاهزة وسهمان وتقويم (date-range.js) -->
+            <div class="history-search-container mzd-box">
+                <h3 class="history-search-title"><i class="fas fa-filter"></i> تصفية سجل المبيعات والعمليات</h3>
+                <div id="historyPeriod"></div>
+                <button type="button" id="btnPeriodProductSummary" class="btn-product-summary period-summary-btn" onclick="openPeriodProductSalesSummary()" title="عرض تفاصيل إجمالي مبيعات المنتجات في الفترة المحددة">
+                    <i class="fas fa-chart-pie"></i> إجمالي مبيعات المنتجات للفترة
+                    <span class="summary-btn-badge" id="periodSalesBadge">0</span>
+                </button>
             </div>
 
             <div class="mzs-head mzs-head-2">
@@ -1529,9 +1445,9 @@
 
             <!-- تصفح وفواتير مبيعات شركات التوزيع -->
             <div class="history-search-container company-sales-section">
-                <h3 class="history-search-title"><i class="fas fa-file-invoice-dollar"></i> مبيعات وفواتير شركات التوزيع</h3>
-                <div class="history-search-flex">
-                    <div class="history-search-group">
+                <div class="mzd-box">
+                    <h3 class="history-search-title"><i class="fas fa-file-invoice-dollar"></i> مبيعات وفواتير شركات التوزيع</h3>
+                    <div class="mzd-company">
                         <label for="companyFilterSelect" class="history-search-label">الشركة:</label>
                         <select id="companyFilterSelect" class="history-search-input" onchange="searchCompanySales()" autocomplete="off">
                             <option value="all">جميع الشركات</option>
@@ -1541,33 +1457,13 @@
                             <option value="bn">Bn+</option>
                         </select>
                     </div>
-
-                    <div class="history-search-group">
-                        <label for="companyStartDate" class="history-search-label">من تاريخ:</label>
-                        <input type="text" id="companyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                            class="history-search-input" autocomplete="off">
-                    </div>
-
-                    <div class="history-search-group">
-                        <label for="companyEndDate" class="history-search-label">إلى تاريخ:</label>
-                        <input type="text" id="companyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                            class="history-search-input" autocomplete="off">
-                    </div>
-
-                    <div class="company-summary-btn-stack">
-                        <button type="button" id="btnCompanyProductSummary" class="btn-product-summary period-summary-btn company-summary-btn" onclick="openCompanyProductSalesSummary()" title="عرض مبيعات كل منتج لكل شركة على حدة في الفترة المحددة">
-                            <i class="fas fa-chart-pie"></i> إجمالي مبيعات الشركات للفترة
-                            <span class="summary-btn-badge" id="companySalesBadge">0</span>
-                        </button>
-                        <div class="history-search-btn-group">
-                            <button type="button" class="btn-primary history-search-btn" onclick="searchCompanySales()"><i
-                                    class="fas fa-search"></i> عرض المبيعات</button>
-                            <button type="button" class="history-reset-btn" onclick="resetCompanySalesToCurrentMonth()" title="عرض شهر كامل"><i
-                                    class="fas fa-calendar-check"></i> الشهر الحالي</button>
-                        </div>
-                    </div>
+                    <div id="companyPeriod"></div>
+                    <button type="button" id="btnCompanyProductSummary" class="btn-product-summary period-summary-btn" onclick="openCompanyProductSalesSummary()" title="عرض مبيعات كل منتج لكل شركة على حدة في الفترة المحددة">
+                        <i class="fas fa-chart-pie"></i> إجمالي مبيعات الشركات للفترة
+                        <span class="summary-btn-badge" id="companySalesBadge">0</span>
+                    </button>
                 </div>
-                <p class="history-search-note">* العرض الافتراضي لمدة شهر كامل، ويمكنك تخصيص الفترة (من - إلى) لأي شركة وتنزيل فاتورة مبيعاتها كصورة رسمية عالية الدقة.</p>
+                <p class="history-search-note">* اختر شركة واحدة لتظهر فاتورة مبيعاتها في هذه الفترة، ويمكنك تنزيلها كصورة رسمية عالية الدقة.</p>
                 <div id="companyMonthlyHistoryContainer"></div>
             </div>
 
@@ -1755,6 +1651,12 @@
                         placeholder="0" class="edit-balances-modal-input">
                     <p class="history-search-note note-mt-8" id="editSaleInvNote"></p>
                 </div>
+
+                <label class="edit-sale-adjust" id="editSaleAdjustRow" hidden>
+                    <input type="checkbox" id="editSaleAdjust" checked>
+                    <span><b>عدّل الرصيد المحفوظ بالفرق</b>
+                        <small>هذه العملية قبل آخر إقفال للحساب. أزل العلامة إن كنت قد صحّحت الرصيد بيدك.</small></span>
+                </label>
 
                 <button class="edit-balances-modal-save" onmouseover="this.classList.add('hover')"
                     onmouseout="this.classList.remove('hover')" onclick="saveEditedSale()"><i
@@ -1957,324 +1859,115 @@
         </div>
     </div>
 
-    <!-- Staff Rules & Commissions Management Modal -->
-    <div id="staffRulesModal" class="modal">
-        <div class="modal-content staff-rules-modal-content">
+    <!-- قوانين ونسب المناديب: تبويبان، المنتجات (العمولة والنقاط معاً) والمناديب (الأرباح والأسبوع والديون) — طلب المالك 2026-12-25 -->
+    <div id="staffRulesModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="staffRulesTitle">
+        <div class="modal-content staff-rules-modal-content mzo-modal">
             <div class="modal-header staff-rules-modal-header">
-                <h2 class="staff-rules-modal-title">
-                    <i class="fas fa-sliders-h icon-sky"></i>
-                    مركز التحكم في قوانين وعمولات المناديب والمبيعات
-                </h2>
-                <span class="close-modal edit-balances-modal-close" onclick="closeStaffRulesModal()">&times;</span>
+                <h2 class="staff-rules-modal-title" id="staffRulesTitle"><i class="fas fa-sliders-h icon-sky"></i> قوانين ونسب المناديب</h2>
+                <button type="button" class="mzst-x" onclick="closeStaffRulesModal()" aria-label="إغلاق">&times;</button>
+            </div>
+            <div class="mza-tabs">
+                <button type="button" class="mza-tab active" data-rules-tab="tabProducts" onclick="switchStaffRulesTab('tabProducts')"><i class="fas fa-tags"></i><span>المنتجات: العمولات والنقاط</span></button>
+                <button type="button" class="mza-tab" data-rules-tab="tabStaffRules" onclick="switchStaffRulesTab('tabStaffRules')"><i class="fas fa-users"></i><span>المناديب: الأرباح والأسبوع والديون</span></button>
             </div>
 
-            <!-- شريط التبويبات -->
-            <div class="staff-rules-tabs-nav">
-                <button type="button" class="staff-rules-tab-btn active" onclick="switchStaffRulesTab('tabCommissions')">
-                    <i class="fas fa-coins"></i> عمولات المنتجات
-                </button>
-                <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabProfitSharing')">
-                    <i class="fas fa-users-cog"></i> توزيع الأرباح
-                </button>
-                <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabPoints')">
-                    <i class="fas fa-coins"></i> نقاط المبيعات
-                </button>
-                <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabTransfers')">
-                    <i class="fas fa-exchange-alt"></i> التحويلات والديون
-                </button>
-                <button type="button" class="staff-rules-tab-btn" onclick="switchStaffRulesTab('tabWeekCycle')">
-                    <i class="fas fa-calendar-week"></i> دورة الأسبوع
-                </button>
-            </div>
-
-            <div class="modal-body staff-rules-body">
-                <!-- تبويب 1: عمولات المنتجات -->
-                <div id="tabCommissions" class="staff-rules-tab-pane active">
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-tv icon-sky"></i> اشتراكات سيرفرات IPTV (د.ل)</h4>
-                        <div class="rules-fields-grid-3">
-                            <div class="rules-field-group">
-                                <label for="rule_comm_iptv_3m" class="rules-field-label">باقة 3 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_iptv_3m" class="rules-field-input" placeholder="0" title="عمولة باقة 3 أشهر" aria-label="عمولة باقة 3 أشهر">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_comm_iptv_6m" class="rules-field-label">باقة 6 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_iptv_6m" class="rules-field-input" placeholder="0" title="عمولة باقة 6 أشهر" aria-label="عمولة باقة 6 أشهر">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_comm_iptv_12m" class="rules-field-label">باقة 12 شهر (سنة):</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_iptv_12m" class="rules-field-input" placeholder="0" title="عمولة باقة 12 شهر (سنة)" aria-label="عمولة باقة 12 شهر (سنة)">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                        </div>
+            <div class="modal-body staff-rules-body mzr-body">
+                <!-- 1. المنتجات: عمولة كل مدة ونقاطها في سطر واحد -->
+                <div id="tabProducts" class="staff-rules-tab-pane active">
+                    <p class="mzr-intro"><b>العمولة</b> تُضاف إلى أرباح الأسبوع مع كل مبيعة. و<b>النقاط</b> تُخصم من المخزن، وتُكتب للمندوب تلقائياً عند البيع. ما تغيّره هنا يخص المبيعات الجديدة فقط.</p>
+                    <div class="mzr-cols">
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-tv"></i> سيرفرات IPTV</h4></div></div>
+                            <table class="mzr-table">
+                                <thead><tr><th>المدة</th><th>العمولة</th><th>النقاط</th></tr></thead>
+                                <tbody>
+                                    <tr><th scope="row">3 أشهر</th><td><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_iptv_3m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة سيرفر 3 أشهر"><small>د.ل</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_iptv_3m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="نقاط سيرفر 3 أشهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">6 أشهر</th><td><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_iptv_6m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة سيرفر 6 أشهر"><small>د.ل</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_iptv_6m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="نقاط سيرفر 6 أشهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">12 شهر</th><td><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_iptv_12m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة سيرفر 12 شهر"><small>د.ل</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_iptv_12m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="نقاط سيرفر 12 شهر"><small>نقطة</small></span></td></tr>
+                                </tbody>
+                            </table>
+                        </section>
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-mobile-alt"></i> برامج الشاشات</h4></div></div>
+                            <table class="mzr-table">
+                                <thead><tr><th>المدة</th><th>العمولة</th><th>النقاط</th></tr></thead>
+                                <tbody>
+                                    <tr><th scope="row">12 شهر</th><td><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_smart_12m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة برنامج 12 شهر"><small>د.ل</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_smart_12m" class="staff-input" inputmode="decimal" placeholder="0" aria-label="نقاط برنامج 12 شهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">مدى الحياة</th><td><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_smart_life" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة برنامج مدى الحياة"><small>د.ل</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_smart_life" class="staff-input" inputmode="decimal" placeholder="0" aria-label="نقاط برنامج مدى الحياة"><small>نقطة</small></span></td></tr>
+                                </tbody>
+                            </table>
+                        </section>
                     </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-mobile-alt icon-purple"></i> تفعيلات تطبيقات الشاشات (Smart Apps)</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_comm_smart_12m" class="rules-field-label">تفعيل سنة (12 شهر):</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_smart_12m" class="rules-field-input" placeholder="0" title="عمولة تفعيل سنة (12 شهر)" aria-label="عمولة تفعيل سنة (12 شهر)">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_comm_smart_life" class="rules-field-label">تفعيل مدى الحياة (Lifetime):</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_smart_life" class="rules-field-input" placeholder="0" title="عمولة تفعيل مدى الحياة (Lifetime)" aria-label="عمولة تفعيل مدى الحياة (Lifetime)">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-crown icon-amber"></i> سيرفرات الـ VIP</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_comm_vip_default" class="rules-field-label">العمولة الافتراضية للاشتراك:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.5" min="0" id="rule_comm_vip_default" class="rules-field-input" placeholder="0" title="العمولة الافتراضية لاشتراك VIP" aria-label="العمولة الافتراضية لاشتراك VIP">
-                                    <span class="rules-field-unit">د.ل</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="rules-note-box">
-                            <i class="fas fa-info-circle"></i>
-                            <span>أي بيعة جديدة للمندوب ستعتمد فوراً على هذه المبالغ لحساب أرباح البيعة، وإجمالي أرباح الأسبوع لجميع المناديب.</span>
-                        </div>
-                    </div>
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-crown"></i> باقات VIP</h4></div></div>
+                            <div class="mzr-line"><label for="rule_comm_vip_default">عمولة كل اشتراك VIP، لكل المدد</label><span class="mzr-in"><input type="number" step="0.5" min="0" id="rule_comm_vip_default" class="staff-input" inputmode="decimal" placeholder="0" aria-label="عمولة اشتراك VIP"><small>د.ل</small></span></div>
+                            <table class="mzr-table">
+                                <thead><tr><th>المدة</th><th>نقاط VIP 1</th><th>نقاط VIP 2</th></tr></thead>
+                                <tbody>
+                                    <tr><th scope="row">شهر</th><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip1_1m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 1 شهر"><small>نقطة</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip2_1m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 2 شهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">3 أشهر</th><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip1_3m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 1 3 أشهر"><small>نقطة</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip2_3m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 2 3 أشهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">6 أشهر</th><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip1_6m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 1 6 أشهر"><small>نقطة</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip2_6m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 2 6 أشهر"><small>نقطة</small></span></td></tr>
+                                    <tr><th scope="row">12 شهر</th><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip1_12m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 1 12 شهر"><small>نقطة</small></span></td><td><span class="mzr-in"><input type="number" step="0.25" min="0" id="rule_pts_vip2_12m" class="staff-input" inputmode="decimal" placeholder="لا تُباع" aria-label="نقاط VIP 2 12 شهر"><small>نقطة</small></span></td></tr>
+                                </tbody>
+                            </table>
+                            <p class="mza-foot">اترك الخانة فارغة للمدة التي لا تُباع، فلا تظهر للمندوب.</p>
+                        </section>
                 </div>
 
-                <!-- تبويب النقاط: تُكتب وحدها في صفحة المندوب -->
-                <div id="tabPoints" class="staff-rules-tab-pane">
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-tv icon-sky"></i> سيرفرات IPTV</h4>
-                        <div class="rules-fields-grid-3">
-                            <div class="rules-field-group">
-                                <label for="rule_pts_iptv_3m" class="rules-field-label">3 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_3m" class="rules-field-input" placeholder="0">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_iptv_6m" class="rules-field-label">6 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_6m" class="rules-field-input" placeholder="0">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_iptv_12m" class="rules-field-label">سنة:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_iptv_12m" class="rules-field-input" placeholder="0">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-mobile-alt icon-purple"></i> برامج المشغلات (IBO و BOB وغيرها)</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_pts_smart_12m" class="rules-field-label">سنة:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_smart_12m" class="rules-field-input" placeholder="0">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_smart_life" class="rules-field-label">مدى الحياة:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_smart_life" class="rules-field-input" placeholder="0">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-crown icon-amber"></i> باقة VIP 1</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip1_1m" class="rules-field-label">شهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_1m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip1_3m" class="rules-field-label">3 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_3m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip1_6m" class="rules-field-label">6 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_6m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip1_12m" class="rules-field-label">سنة:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip1_12m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-crown icon-amber"></i> باقة VIP 2</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip2_1m" class="rules-field-label">شهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_1m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip2_3m" class="rules-field-label">3 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_3m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip2_6m" class="rules-field-label">6 أشهر:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_6m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_pts_vip2_12m" class="rules-field-label">سنة:</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.25" min="0" id="rule_pts_vip2_12m" class="rules-field-input" placeholder="لا تُباع">
-                                    <span class="rules-field-unit">نقطة</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-note-box">
-                        <i class="fas fa-info-circle"></i>
-                        <span>تُكتب هذه النقاط تلقائياً للمندوب عندما يختار المنتج والمدة، وتكون الخانة مقفلة. إن كان هناك تخفيض فإنه يضغط «تعديل» ويغيّرها لتلك المبيعة فقط، ويظهر لك ذلك في سجل النشاط. في VIP اترك الخانة فارغة للمدة التي لا تُباع، فلا تظهر للمندوب. المبيعات القديمة لا تتغيّر.</span>
-                    </div>
-                </div>
-
-                <!-- تبويب 2: توزيع الأرباح بين المناديب -->
-                <div id="tabProfitSharing" class="staff-rules-tab-pane">
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-balance-scale icon-green"></i> طريقة توزيع أرباح الأسبوع</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_profit_mode" class="rules-field-label">نمط التوزيع:</label>
-                                <select id="rule_profit_mode" class="rules-field-input" title="نمط توزيع الأرباح" aria-label="نمط توزيع الأرباح" onchange="toggleProfitSharingModeUI(this.value)">
-                                    <option value="equal">تقسيم بالتساوي على الشركاء المحددين</option>
-                                    <option value="custom">نسب مئوية مخصصة لكل مندوب</option>
+                <!-- 2. المناديب: قسمة أرباح الأسبوع، ومتى يبدأ الأسبوع، ومعامل الديون -->
+                <div id="tabStaffRules" class="staff-rules-tab-pane">
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-chart-pie"></i> قسمة أرباح الأسبوع</h4><p class="mza-hint">اختر من يأخذ نصيباً من أرباح المبيعات كل أسبوع.</p></div></div>
+                            <label class="mza-field">طريقة القسمة
+                                <select id="rule_profit_mode" class="staff-input" onchange="toggleProfitSharingModeUI(this.value)">
+                                    <option value="equal">بالتساوي بين من تختارهم</option>
+                                    <option value="custom">نسبة مئوية لكل مندوب</option>
                                 </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-user-check icon-sky"></i> المناديب المشتركون في أرباح الأسبوع</h4>
-                        <p class="rules-staff-desc">حدد المناديب الذين يدخلون في قسمة أرباح مبيعات الشركة:</p>
-                        <div id="rulesEligibleStaffContainer">
-                            <!-- سيتم توليده ديناميكياً من المناديب المسجلين -->
-                        </div>
-                    </div>
-
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-user-slash icon-red"></i> المندوب المستثنى تماماً من الأرباح</h4>
-                        <div class="rules-field-group">
-                            <label for="rule_excluded_staff" class="rules-field-label">المندوب المستثنى (له محافظ مصرفي/سداد/USDT):</label>
-                            <input type="text" id="rule_excluded_staff" class="rules-field-input rule-input-padded" placeholder="مثال: ابراهيم" title="المندوب المستثنى من الأرباح" aria-label="المندوب المستثنى من الأرباح">
-                        </div>
-                        <div class="rules-note-box">
-                            <i class="fas fa-info-circle"></i>
-                            <span>المندوب المستثنى لا يدخل في قسمة أرباح الأسبوع، وتتحول بطاقته لعرض أرصدة الحساب المصرفي وسداد وUSDT تلقائياً.</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- تبويب 3: التحويلات والديون -->
-                <div id="tabTransfers" class="staff-rules-tab-pane">
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-percentage icon-amber"></i> معامل تحويل رصيد الكروت إلى كاش</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_transfer_factor" class="rules-field-label">معامل التحويل (الحالي 0.75):</label>
-                                <div class="rules-field-input-wrap">
-                                    <input type="number" step="0.01" min="0.1" max="1" id="rule_transfer_factor" class="rules-field-input" placeholder="0.75" title="معامل تحويل رصيد الكروت إلى كاش" aria-label="معامل تحويل رصيد الكروت إلى كاش">
-                                    <span class="rules-field-unit">معامل</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="rules-note-box">
-                            <i class="fas fa-info-circle"></i>
-                            <span>يحدد قيمة الكاش المقابل للرصيد عند سحب دين من مندوب آخر. (مثال: 0.75 تعني أن 100 رصيد كروت تعادل 75 كاش). يمكنك تغييره حسب سعر السوق.</span>
-                        </div>
-                    </div>
-                </div>
-
-
-
-                <!-- تبويب 5: دورة الأسبوع والترحيل -->
-                <div id="tabWeekCycle" class="staff-rules-tab-pane">
-                    <div class="rules-section-card">
-                        <h4 class="rules-section-title"><i class="fas fa-calendar-alt icon-sky"></i> إعدادات الأسبوع المالي</h4>
-                        <div class="rules-fields-grid-2">
-                            <div class="rules-field-group">
-                                <label for="rule_week_start_day" class="rules-field-label">يوم بداية الأسبوع:</label>
-                                <select id="rule_week_start_day" class="rules-field-input" title="يوم بداية أسبوع الحسابات" aria-label="يوم بداية أسبوع الحسابات">
-                                    <option value="6">السبت (الوضع الافتراضي في ليبيا)</option>
+                            </label>
+                            <div class="mzr-people" id="rulesEligibleStaffContainer"></div>
+                            <p class="mzr-sum" id="rulesPercentSum" hidden></p>
+                            <label class="mza-field mzr-excluded">مستثنى من الأرباح تماماً
+                                <input type="text" id="rule_excluded_staff" class="staff-input" placeholder="مثال: ابراهيم">
+                            </label>
+                            <p class="mza-foot">المستثنى لا يدخل في القسمة، وتعرض بطاقته أرصدة المصرف وسداد وUSDT.</p>
+                        </section>
+                    <div class="mzr-cols">
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-calendar-alt"></i> الأسبوع المالي</h4></div></div>
+                            <label class="mza-field">يوم بداية الأسبوع
+                                <select id="rule_week_start_day" class="staff-input">
+                                    <option value="6">السبت</option>
                                     <option value="0">الأحد</option>
                                     <option value="1">الإثنين</option>
                                     <option value="5">الجمعة</option>
                                 </select>
-                            </div>
-                            <div class="rules-field-group">
-                                <label for="rule_auto_rollover" class="rules-field-label">الترحيل التلقائي للأرباح غير المدفوعة:</label>
-                                <select id="rule_auto_rollover" class="rules-field-input" title="الترحيل التلقائي للأرباح غير المدفوعة" aria-label="الترحيل التلقائي للأرباح غير المدفوعة">
-                                    <option value="true">مفعل (ترحيل المتبقي لخانة مستحقات)</option>
-                                    <option value="false">معطل (عدم الترحيل التلقائي)</option>
+                            </label>
+                            <label class="mza-field">الأرباح التي لم تُدفع عند نهاية الأسبوع
+                                <select id="rule_auto_rollover" class="staff-input">
+                                    <option value="true">تُنقل تلقائياً إلى «مستحقات»</option>
+                                    <option value="false">لا تُنقل</option>
                                 </select>
-                            </div>
-                        </div>
-                        <div class="rules-note-box">
-                            <i class="fas fa-info-circle"></i>
-                            <span>عند انتهاء الأسبوع وحلول اليوم المحدد لبداية الأسبوع الجديد، يقوم النظام بتصفير ربح الأسبوع الحالي وترحيل أي رصيد غير مدفوع لخانة "مستحقات المندوب" تلقائياً.</span>
-                        </div>
+                            </label>
+                        </section>
+                        <section class="mza-box">
+                            <div class="mza-box-head"><div><h4 class="mza-box-title"><i class="fas fa-exchange-alt"></i> الديون بين المناديب</h4></div></div>
+                            <label class="mza-field" for="rule_transfer_factor">معامل تحويل رصيد الكروت إلى كاش</label>
+                            <input type="number" step="0.01" min="0.1" max="1" id="rule_transfer_factor" class="staff-input mzr-factor" inputmode="decimal" placeholder="0.75" oninput="showTransferExample()">
+                            <p class="mza-foot" id="rulesFactorExample"></p>
+                        </section>
                     </div>
                 </div>
             </div>
 
             <div class="staff-rules-footer">
                 <button type="button" class="btn-rules-restore" onclick="restoreDefaultStaffRules()">
-                    <i class="fas fa-undo"></i> استعادة الإعدادات الافتراضية
+                    <i class="fas fa-undo"></i> استعادة الافتراضي
                 </button>
                 <div class="staff-rules-save-feedback" id="staffRulesSaveFeedback">
-                    <i class="fas fa-check-circle"></i> تم حفظ التغييرات بنجاح وتطبيقها!
+                    <i class="fas fa-check-circle"></i> تم الحفظ
                 </div>
                 <button type="button" class="btn-rules-save" onclick="saveStaffRulesFromModal()">
-                    <i class="fas fa-save"></i> حفظ وتطبيق القوانين
+                    <i class="fas fa-save"></i> حفظ
                 </button>
             </div>
         </div>
@@ -2291,14 +1984,15 @@
     </footer>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="panel-sections.js?v=4125.0"></script>
-    <script src="ui.js?v=4125.0"></script>
-    <script src="admin-dashboard.js?v=4125.0"></script>
-    <script src="company-codes.js?v=1.4"></script>
-    <script src="admin-orders.js?v=4125.0"></script>
-    <script src="admin-pay.js?v=4125.0"></script>
+    <script src="date-range.js?v=1.0"></script>
+    <script src="ui.js?v=4126.0"></script>
+    <script src="admin-dashboard.js?v=4126.0"></script>
+    <script src="company-codes.js?v=1.5"></script>
+    <script src="admin-orders.js?v=4126.0"></script>
+    <script src="admin-pay.js?v=4126.0"></script>
+    <script src="admin-staff.js?v=1.0"></script>
     <script src="distributors.js?v=1.1"></script>
     <script src="admin-distributors.js?v=1.1"></script>
 </body>

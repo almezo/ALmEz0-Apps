@@ -4062,7 +4062,7 @@ input.search-input[placeholder*="المسلسلات"] {
 
 /* 7. تحسينات لونية عصرية للخلفية (إعطاء عمق أكبر) */
 body {
-    background-image: linear-gradient(to bottom, rgba(15, 18, 26, 0.85) 0%, rgba(5, 8, 12, 0.98) 100%), url('photo/background.jpeg') !important;
+    background-image: linear-gradient(to bottom, rgba(15, 18, 26, 0.85) 0%, rgba(5, 8, 12, 0.98) 100%), url('photo/bg-wide.webp') !important;
 }
 
 /* أنيميشن ظهور النافذة المنبثقة بشكل سينمائي */
@@ -9426,6 +9426,9 @@ body.in-live-fullscreen #mizoFeedbackBtn,
 .mzfb-input::placeholder, .mzfb-text::placeholder { color: #64748b; }
 .mzfb-count { margin-top: 4px; font-size: 11.5px; color: #64748b; text-align: end; }
 .mzfb-count.near { color: #f9a8d4; }
+.mzfb-srv { display: inline-block; padding: 8px 14px; border-radius: 999px; background: rgba(56, 189, 248, .10); border: 1px solid rgba(56, 189, 248, .38); color: #bae6fd; font-size: 13.5px; }
+.mzfb-srv b { color: #fff; }
+.mzfb-foot { margin-top: 8px; text-align: center; color: #94a3b8; font-size: 11.5px; line-height: 1.6; }
 .mzfb-check { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; font-size: 13px; color: #cbd5e1; line-height: 1.55; cursor: pointer; }
 .mzfb-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: #ec4899; flex: 0 0 auto; }
 .mzfb-err {

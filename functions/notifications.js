@@ -246,7 +246,8 @@ module.exports = function (deps) {
         return getMessaging().send({
             topic,
             data: pushData(id, d, ts),
-            android: { priority: "high", ttl: PUSH_TTL_MS }
+            // تذكير الخدمة يُعاد كل نصف ساعة: ما لم يصل خلالها لا يصل متأخراً
+            android: { priority: "high", ttl: d.kind === "duty_remind" ? HOUR_MS / 2 : PUSH_TTL_MS }
         });
     }
 
@@ -1724,7 +1725,7 @@ module.exports = function (deps) {
             const pool = (await poolRef.get()).data() || {};
             const items = Array.isArray(pool.items) ? pool.items : [];
             const it = items.find((x) => x.key === key);
-            if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            if (!it) throw new HttpsError("not-found", "العمل غير موجود في القائمة (ربما تجددت). حدّث الصفحة.");
             const mark = { kind: "removed", removed: true, title: it.name, by: "admin:" + request.auth.uid };
             await logAnnounced(key, mark);
             if (it.nameKey && it.kind !== "episode") await logAnnounced(it.nameKey, mark);
@@ -1741,13 +1742,13 @@ module.exports = function (deps) {
             Object.keys(plan.slots).forEach((x) => { if (plan.slots[x] && plan.slots[x].key === key) delete plan.slots[x]; });
             if (t) {
                 const slot = settings.schedule.find((x) => x.t === t);
-                if (!slot) throw new HttpsError("invalid-argument", "الخانة مش موجودة في جدول اليوم.");
+                if (!slot) throw new HttpsError("invalid-argument", "الخانة غير موجودة في جدول اليوم.");
                 const { s } = await loadState(now);
                 const doneE = s.slotsDone.find((e) => e.t === t);
-                if (doneE || libyaTimeToday(t, now) <= now) throw new HttpsError("failed-precondition", "وقت هذي الخانة فات أو تم إرسالها. اختار خانة جاية.");
+                if (doneE || libyaTimeToday(t, now) <= now) throw new HttpsError("failed-precondition", "فات وقت هذه الخانة أو أُرسلت. اختر خانة قادمة.");
                 const pool = (await db().collection("notif_auto").doc("pool").get()).data() || {};
                 const it = (pool.items || []).find((x) => x.key === key);
-                if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+                if (!it) throw new HttpsError("not-found", "العمل غير موجود في القائمة (ربما تجددت). حدّث الصفحة.");
                 plan.slots[t] = { key, item: slimItem(it), by: request.auth.uid, at: now };
             }
             await plan.ref.set({ day: plan.today, slots: plan.slots });
@@ -1771,7 +1772,7 @@ module.exports = function (deps) {
             const pool = (await poolRef.get()).data() || {};
             const items = Array.isArray(pool.items) ? pool.items : [];
             const it = items.find((x) => x.key === key);
-            if (!it) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            if (!it) throw new HttpsError("not-found", "العمل غير موجود في القائمة (ربما تجددت). حدّث الصفحة.");
             if (title) it.customTitle = title; else delete it.customTitle;
             if (message.trim()) it.customMessage = message; else delete it.customMessage;
             await poolRef.set({ items }, { merge: true });
@@ -1829,7 +1830,7 @@ module.exports = function (deps) {
             const poolRef = db().collection("notif_auto").doc("pool");
             const pool = (await poolRef.get()).data() || {};
             const items = Array.isArray(pool.items) ? pool.items : [];
-            if (only && !items.some((x) => x.key === only)) throw new HttpsError("not-found", "العمل مش موجود في القائمة (يمكن تجددت). حدّث الصفحة.");
+            if (only && !items.some((x) => x.key === only)) throw new HttpsError("not-found", "العمل غير موجود في القائمة (ربما تجددت). حدّث الصفحة.");
             const prep = await prepareNext(now, items, only ? { only } : { avoidKind: s.lastKind || "", avoidGenre: s.lastGenre || "", flex: true });
             await poolRef.set({ items }, { merge: true });
             if (prep.error) return prep;

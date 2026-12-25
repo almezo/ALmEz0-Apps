@@ -190,6 +190,21 @@ const step = (n) => passed.push(n);
     r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: 'usdt', key: key(38), shownPrice: 5 });
     assert.ok(r.ok && r.data.order.priceNum === 5, JSON.stringify(r));
     await adb.doc('products/x').update({ plans: [{ duration: '3 أشهر', price: '50 د.ل' }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }] });
+    // تخفيض وأشهر مجانية من عرضين على باقة واحدة (طلب المالك 2026-12-25): الطلب يأخذ السعر المخفض ومعه الأشهر، وما انتهى
+    // وقته لا يُحسب ولو لم يفحصه الخادم بعد
+    const later = Date.now() + 86400000, past = Date.now() - 1000;
+    let mixKey = 41;
+    for (const [cutEnd, giftEnd, method, price, months] of [[later, later + 5000, 'cards', 40, 2], [later, later, 'usdt', 5, 2], [past, later, 'cards', 50, 2], [later, past, 'cards', 40, 0]]) {
+        await adb.doc('products/x').update({ plans: [{ duration: '3 أشهر', price: '40 د.ل', originalPrice: '50 د.ل', offerId: 'of1', offerEnd: cutEnd, bonusMonths: 2, bonusId: 'of2', bonusEnd: giftEnd }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }] });
+        await usdGap();
+        r = await call(F.createOrder, users.uc, { productId: 'x', duration: '3 أشهر', method: method, key: key(mixKey++), shownPrice: price });
+        assert.ok(r.ok && r.data.order && r.data.order.priceNum === price && (r.data.order.bonusMonths || 0) === months, JSON.stringify([method, price, months, r]));
+        assert.equal((await adb.doc('orders/' + r.data.order.ref).get()).data().bonusMonths || 0, months);
+        const seen = await call(F.lookupOrderByRef, users.admin, { ref: r.data.order.ref }); // المندوب والمدير يريان الأشهر المجانية
+        assert.ok(seen.ok && seen.data.bonusMonths === months, JSON.stringify(seen));
+    }
+    await adb.doc('products/x').update({ plans: [{ duration: '3 أشهر', price: '50 د.ل' }, { duration: '12 شهر (سنة)', price: '140 د.ل' }, { duration: 'تجربة خاصة', price: 'حسب الاتفاق' }] });
+    step('تخفيض وأشهر مجانية معًا: السعر والأشهر في الطلب، وكل جزء ينتهي في وقته');
     // صناديق التنبيه لطلبات الدولار: ما تدخلش في عدّ الإرسال تحت
     for (const d of (await adb.collection('orders').where('uid', '==', users.uc).get()).docs) await adb.doc('wa_outbox/' + d.id).delete();
     step('USDT بالدولار: جدول المالك (افتراضي/محفوظ/استثناء 0)، غير متاح = no-usd، التخفيض بالنسبة لا يغيّره، والتنبيه بـ $');

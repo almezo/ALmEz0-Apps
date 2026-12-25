@@ -214,6 +214,38 @@ const step = (n) => { passed.push(n); };
     assert.deepEqual(await onNow(), []);
     step('الخدمة: أكثر من مندوب معاً (تذكير لا إخراج)، كلٌ يوقف نفسه، والمدير يوقف من يختاره، والمستند القديم يُقرأ');
 
+    // المشرف (إبراهيم): سطر واحد عن كل من بدأ أو أوقف، بلا جملة التذكير، ولا شيء عن نفسه (طلب المالك 2026-12-25)
+    const got = (uid) => notesFor(uid).map((n) => n.title + '|' + n.message + '|' + n.kind);
+    const go = async (uid, action, pin, extra) => { notes.length = 0; const x = await call(F.staffDuty, uid, Object.assign({ action, pin }, extra)); assert.ok(x.ok, JSON.stringify(x)); return x; };
+    await go(U.islam, 'start', '5555');
+    assert.deepEqual(got(U.ibr), ['✅ إسلام بدأ الخدمة||duty']); assert.equal(notes.length, 1, 'خارج الخدمة: يصله أيضاً');
+    r = await go(U.islam, 'start', '5555');
+    assert.equal(r.data.same, true); assert.equal(notes.length, 0, 'ضغطة مكررة: لا إشعار');
+    notes.length = 0;
+    r = await call(F.staffDuty, U.ibr, { action: 'start', pin: '4321' });
+    assert.equal(r.code, 'permission-denied'); assert.equal(r.msg, 'supervisor'); assert.equal(notes.length, 0);
+    assert.deepEqual(await onNow(), [U.islam], 'المشرف لا يسجّل دخول الخدمة');
+    await go(U.ayoub, 'start', '4321');
+    assert.deepEqual(got(U.ibr), ['✅ أيوب بدأ الخدمة||duty'], 'السطر وحده بلا التذكير');
+    assert.ok(notesFor(U.islam).length === 1 && notesFor(U.islam)[0].message.includes('إيقاف الخدمة')); assert.equal(notes.length, 2);
+    await go(U.islam, 'stop');
+    assert.deepEqual(got(U.ibr), ['🔴 إسلام أوقف الخدمة||duty']); assert.equal(notes.length, 1);
+    await go(U.admin, 'stop', '', { uid: U.ayoub });
+    assert.deepEqual(got(U.ibr), ['🔴 أوقف المدير خدمة أيوب||duty']); assert.deepEqual(got(U.ayoub), ['🔴 أوقف المدير خدمتك||duty']); assert.equal(notes.length, 2);
+    r = await go(U.admin, 'stop', '', { uid: U.ayoub });
+    assert.ok(r.data.none); assert.equal(notes.length, 0, 'خرج من قبل: لا إشعار');
+    // بلا مشرف محدد: المندوب إبراهيم. مشرف آخر: هو. لا مشرف ولا إبراهيم: لا أحد
+    const withCfg = async (c) => assert.ok((await call(F.payConfigSave, 'OWNER_UID', { config: Object.assign({}, cfg, c) })).ok);
+    await withCfg({ supervisorUid: '' });
+    await go(U.osama, 'start', '4321'); assert.deepEqual(notes.map((n) => n.uid), [U.ibr]);
+    await withCfg({ supervisorUid: U.islam });
+    await go(U.osama, 'stop'); assert.deepEqual(notes.map((n) => n.uid), [U.islam]);
+    await withCfg({ supervisorUid: '', staff: cfg.staff.filter((x) => x.uid !== U.ibr) });
+    await go(U.osama, 'start', '4321'); await go(U.osama, 'stop'); assert.equal(notes.length, 0);
+    await withCfg({});
+    assert.deepEqual(await onNow(), []);
+    step('المشرف يعرف من بدأ الخدمة ومن أوقفها: سطر واحد بلا شرح');
+
     // ---------------------------------------------------------------- صندوق الدفع
     const key = (n) => ('k' + n).padEnd(20, 'z');
     async function newOrder(uid, method, n, shown) {
@@ -223,6 +255,8 @@ const step = (n) => { passed.push(n); };
         await adb.doc('orders/' + x.data.order.ref).update({ createdAt: NOW });
         return x.data.order.ref;
     }
+    const noSupNums = { staff: cfg.staff.map((x) => x.uid === U.ibr ? Object.assign({}, x, { libyana: [], madar: [] }) : x) };
+    await withCfg(noSupNums);
     await adb.doc('order_usage/' + U.cust).delete();
     const o1 = await newOrder(U.cust, 'cards', 1);
     notes.length = 0;
@@ -269,6 +303,7 @@ const step = (n) => { passed.push(n); };
     assert.deepEqual(r.data.payTo.list, [{ name: 'أيوب', net: 'libyana', number: '0912222222' }]);
     assert.deepEqual(r.data.payTo.old.map((x) => x.number), ['0911111111', '0911111112', '0921111111']);
     assert.equal((await adb.doc('orders/' + o1).get()).data().payTo.at, L(16, 30), 'مهلة الدفع من أول عرض للأرقام');
+    await withCfg({});
     step('صندوق الدفع: أرقام من في الخدمة كلها، تبديل الترتيب، رقم موقوف لا يظهر، والأرقام السابقة لا تضيع');
 
     await adb.doc('order_usage/' + U.cust2).delete();
@@ -465,9 +500,9 @@ const step = (n) => { passed.push(n); };
     assert.equal(s.escAdmin, 1);
     step('المراقب: «دفعت» بلا ماسك → المشرف 10 د ثم المدير 20 د (مرة وحدة)');
 
-    // خروج تلقائي: أيوب بدأ 17:00 ونسي → 02:20 يطلع؛ مندوب بدأ 03:00 عمداً يبقى
+    // خروج تلقائي (تفاصيل المواعيد في duty.test.cjs): أيوب بدأ عصراً ونسي يخرج؛ ومندوب بدأ 03:00 عمداً يبقى
     NOW = L(2, 20, 1);
-    s = await P._test.watchTick();
+    s = await T.dutyTick();
     assert.equal(s.autoOff, 1);
     assert.equal((await adb.doc('duty/current').get()).data().uid, '');
     const lastLog = (await adb.collection('duty_log').orderBy('start', 'desc').limit(1).get()).docs[0].data();
@@ -475,10 +510,10 @@ const step = (n) => { passed.push(n); };
     NOW = L(3, 0, 1);
     await call(F.staffDuty, U.osama, { action: 'start', pin: '4321' });
     NOW = L(4, 0, 1);
-    s = await P._test.watchTick();
+    s = await T.dutyTick();
     assert.equal(s.autoOff, 0, 'بدأ بعد الساعات عمداً');
     assert.equal((await adb.doc('duty/current').get()).data().uid, U.osama);
-    step('خروج تلقائي لمن نسي بعد 02:00، ومن بدأ عمداً بعدها يبقى');
+    step('خروج تلقائي لمن انتهت مناوبته، ومن بدأ ليلاً عمداً يبقى');
 
     // طلب من صفحة قديمة (بلا مهلة 5 دقائق) لم يُدفع 24 ساعة: يُحذف هو أيضاً. و«انتهت المهلة» القديمة كذلك
     assert.equal((await adb.doc('orders/' + o3).get()).data().payBy, undefined);
@@ -493,13 +528,14 @@ const step = (n) => { passed.push(n); };
     assert.ok((await adb.doc('orders/' + o5).get()).exists, '«دفعت» لا يُحذف');
     step('طلب من صفحة قديمة لم يُدفع خلال 24 ساعة يُحذف');
 
-    // مناوبة ما بدأتش: 09:16 بلا مناوب → المشرف
+    // 9:30 ولم يبدأ أحد: تذكير للثلاثة، وسطر واحد للمشرف
     await call(F.staffDuty, U.osama, { action: 'stop' });
     notes.length = 0;
-    NOW = L(9, 16, 2);
-    await P._test.watchTick();
-    assert.ok(notesFor(U.ibr).some((n) => n.title.includes('المناوبة لم تبدأ')));
-    step('مناوبة لم تبدأ بعد ربع ساعة → المشرف');
+    NOW = L(9, 30, 2);
+    await T.dutyTick();
+    assert.deepEqual(notes.filter((n) => n.kind === 'duty_remind').map((n) => n.uid).sort(), [U.islam, U.ayoub, U.osama].sort());
+    assert.deepEqual(notesFor(U.ibr).map((n) => n.title), ['⏰ لم يبدأ أحد مناوبة 9:00 صباحاً']);
+    step('مناوبة لم تبدأ بعد نصف ساعة: تذكير للثلاثة، وسطر للمشرف');
 
     // ---------------------------------------------------------------- أكثر من مندوب معاً: من الدفع إلى التنبيه
     NOW = L(9, 30, 2);
@@ -581,28 +617,6 @@ const step = (n) => { passed.push(n); };
     await adb.doc('orders/' + m4).update({ status: 'cancelled' });
     await call(F.staffDuty, U.ayoub, { action: 'stop' });
     step('أكثر من مندوب: أرقامهم كلها للعميل، التنبيه لصاحب الرقم المختار، الكروت وسداد لكل من في الخدمة، والطلب القديم يعمل');
-
-    // ---------------------------------------------------------------- مبيعة خارج الخدمة
-    NOW = L(10, 0, 2);
-    await call(F.staffDuty, U.islam, { action: 'start', pin: '5555' });
-    const mk = async (id, staffId) => {
-        await adb.doc('transactions/' + id).set({ type: 'sale', staffId, price: 10 });
-        await F.saleDutyMark.run({ data: await adb.doc('transactions/' + id).get(), params: { id } });
-        return (await adb.doc('sale_duty/' + id).get()).data();
-    };
-    assert.equal((await mk('t1', U.islam)).onDuty, true);
-    const off = await mk('t2', U.ayoub);
-    assert.equal(off.onDuty, false); assert.equal(off.exempt, false);
-    assert.equal((await mk('t3', U.ibr)).exempt, true);
-    assert.deepEqual(Object.keys((await adb.doc('transactions/t2').get()).data()).sort(), ['price', 'staffId', 'type'], 'المبيعة نفسها ما تتلمسش');
-    NOW = L(10, 1, 2);   // بعده بدقيقة: ترتيب الأسماء حسب وقت البدء (التساوي يُحسم بالمعرّف العشوائي)
-    await call(F.staffDuty, U.ayoub, { action: 'start', pin: '4321' });
-    const both = await mk('t4', U.ayoub);
-    assert.equal(both.onDuty, true); assert.equal(both.dutyName, 'إسلام وأيوب');
-    assert.equal((await mk('t5', U.islam)).onDuty, true, 'الاثنان يبيعان معاً');
-    assert.equal((await mk('t6', U.osama)).onDuty, false);
-    await call(F.staffDuty, U.ayoub, { action: 'stop' });
-    step('مبيعة خارج الخدمة تتعلّم في سجل منفصل (المشرف مستثنى، المبيعة ما تتلمسش، واثنان معاً في الخدمة)');
 
     // ---------------------------------------------------------------- الكروت لواتساب الصفحة + مسح/إلغاء الطلبات
     NOW = L(12, 0, 3);
@@ -721,15 +735,18 @@ const step = (n) => { passed.push(n); };
     // ---------------------------------------------------------------- خروج تلقائي لكل مندوب وحده
     NOW = L(23, 0, 3);
     await call(F.staffDuty, U.ayoub, { action: 'stop' }); await call(F.staffDuty, U.islam, { action: 'stop' });
-    await call(F.staffDuty, U.islam, { action: 'start', pin: '5555' }); await call(F.staffDuty, U.ayoub, { action: 'start', pin: '4321' });
-    NOW = L(3, 0, 4);
+    await call(F.staffDuty, U.islam, { action: 'start', pin: '5555' });
+    NOW = L(23, 1, 3);   // بعده بدقيقة: ترتيب الاسمين حسب وقت البدء (التساوي يُحسم بالمعرّف العشوائي)
+    await call(F.staffDuty, U.ayoub, { action: 'start', pin: '4321' });
+    NOW = L(2, 20, 4);
     await call(F.staffDuty, U.osama, { action: 'start', pin: '4321' });
     notes.length = 0;
-    NOW = L(3, 10, 4);
-    s = await P._test.watchTick();
+    NOW = L(2, 30, 4);
+    s = await T.dutyTick();
     assert.equal(s.autoOff, 2); assert.deepEqual(await onNow(), [U.osama], 'من بدأ عمداً بعد الإغلاق يبقى');
     assert.equal(notesFor(U.islam).length, 1); assert.equal(notesFor(U.ayoub).length, 1); assert.equal(notesFor(U.osama).length, 0);
-    step('خروج تلقائي بعد الإغلاق: كل مندوب وحده');
+    assert.deepEqual(got(U.ibr), ['⏹️ توقفت خدمة إسلام وأيوب تلقائياً||duty'], 'سطر واحد عنهما');
+    step('خروج تلقائي بعد نهاية المناوبة: من انتهى وقته وحده، وسطر واحد للمشرف');
 
     // ---------------------------------------------------------------- مهلة الدفع 5 دقائق (طلب المالك 2026-12-25)
     const MIN = 60000, H24 = 24 * 60 * MIN;
@@ -847,6 +864,7 @@ const step = (n) => { passed.push(n); };
     // لا مندوب: الطلب ينتظر يوماً، ودقائقه الخمس تبدأ حين تظهر الأرقام
     NOW = L(12, 0, 14);
     for (const x of await onNow()) await call(F.staffDuty, x, { action: 'stop' });
+    await withCfg(noSupNums);
     const e4 = await timed(U.cust, 'cards', 93);
     r = await call(F.orderPayInfo, U.cust, { ref: e4 });
     assert.equal(r.data.reason, 'no-staff'); assert.equal(r.data.payBy, 0, 'بلا عدّاد وهو ينتظر');
@@ -862,6 +880,7 @@ const step = (n) => { passed.push(n); };
     assert.ok(r.data.available); assert.equal(r.data.payBy, NOW + 5 * MIN, 'المهلة من لحظة ظهور الأرقام');
     NOW += 5 * MIN;
     assert.equal(await T.lapseTick(), 1);
+    await withCfg({});
     step('طلب ينتظر مندوباً لا يُحذف، ومهلته تبدأ حين تظهر له الأرقام');
 
     // العميل يحذف طلباً لم يُدفع (أو يرجع ليختار طريقة أخرى): بلا أثر، ويطلب من جديد فوراً
@@ -967,6 +986,260 @@ const step = (n) => { passed.push(n); };
         assert.equal(r.data.payTo.holder, 'ابراهيم المزوغي'); assert.equal(r.data.payTo.bank, 'مصرف الصحاري');
     }
     step('حفظ المالك لا يمحو رقماً غيّره المندوب، واسم الحساب والمصرف يظهران دائماً');
+
+    // ---------------------------------------------------------------- المشرف: يتابع ولا يسجّل دخوله (طلب المالك 2026-12-25)
+    const D = 40;
+    const clear = async (c) => { for (const d of (await adb.collection(c).get()).docs) await d.ref.delete(); };
+    const stopAll = async () => { for (const x of await onNow()) assert.ok((await call(F.staffDuty, U.admin, { action: 'stop', uid: x })).ok); };
+    const sup = async () => { const x = await call(F.staffDuty, U.ibr, { action: 'status' }); assert.ok(x.ok, JSON.stringify(x)); return x.data; };
+    const rowOf = (x, u) => x.supervisor.team.find((y) => y.uid === u);
+    const lastLogOf = async (u) => (await adb.collection('duty_log').where('uid', '==', u).get()).docs.map((d) => d.data()).sort((a, b) => b.start - a.start)[0];
+    // أدوات خالصة: من يُدفع له، وبداية يوم العمل
+    const pcS = { hours: { start: '09:00', end: '02:00' }, supervisorUid: 'S', staff: [{ uid: 'S', name: 'س' }, { uid: 'A', name: 'أ' }] };
+    const srv = (list, c) => { const x = T.serving(c || pcS, list ? T.dutyDoc(list.map((u) => ({ uid: u, name: u })), {}) : null); return x.list.map((y) => y.uid).join() + (x.standby ? '*' : ''); };
+    assert.equal(srv(['A']), 'A'); assert.equal(srv(['A', 'S']), 'A', 'دخول قديم للمشرف لا يُحسب');
+    assert.equal(srv([]), 'S*'); assert.equal(srv(null), 'S*'); assert.equal(srv(['S']), 'S*');
+    assert.equal(srv([], Object.assign({}, pcS, { supervisorUid: '' })), '', 'بلا مشرف: لا أحد'); assert.equal(T.serving(null, null).list.length, 0);
+    assert.equal(T.workDayStart(pcS, L(14, 30) + 1234), L(9, 0)); assert.equal(T.workDayStart(pcS, L(1, 30)), L(9, 0, -1)); assert.equal(T.workDayStart(pcS, L(9, 0)), L(9, 0));
+    assert.deepEqual(T.normalizeConfig(Object.assign({}, cfg, { shifts: [{ start: '09:00', end: '15:00', uids: [U.ibr, U.islam] }] })).shifts[0].uids, [], 'المناوبة مواعيد بلا أسماء');
+
+    NOW = L(9, 5, D);
+    await withCfg({}); await stopAll(); await clear('order_usage'); await clear('staff_order_feed');
+    NOW = L(11, 0, D); await go(U.ayoub, 'start', '4321');
+    NOW = L(11, 40, D); await go(U.ayoub, 'stop');
+    NOW = L(14, 22, D); await go(U.islam, 'start', '5555');
+    NOW = L(14, 30, D);
+    let v = await sup();
+    assert.equal(v.isSupervisor, true); assert.equal(v.saleExempt, true); assert.equal(v.now, NOW);
+    assert.deepEqual(v.supervisor.team.map((x) => x.name), ['إسلام', 'أيوب', 'أسامة'], 'المناديب بلا المشرف نفسه');
+    assert.deepEqual([rowOf(v, U.islam).since, rowOf(v, U.islam).lastEnd, rowOf(v, U.ayoub).since, rowOf(v, U.ayoub).lastEnd, rowOf(v, U.osama).since, rowOf(v, U.osama).lastEnd],
+        [L(14, 22, D), 0, 0, L(11, 40, D), 0, 0], 'في الخدمة منذ / أوقف / لم يبدأ اليوم');
+    assert.equal(v.supervisor.live, false); assert.deepEqual(v.supervisor.hours, cfg.hours); assert.deepEqual(v.supervisor.waiting, { n: 0, at: 0 });
+    for (const u of [U.islam, U.admin]) assert.equal((await call(F.staffDuty, u, { action: 'status' })).data.supervisor, null, 'للمشرف وحده');
+    NOW = L(1, 30, D + 1); assert.equal(rowOf(await sup(), U.ayoub).lastEnd, L(11, 40, D), 'بعد منتصف الليل: يوم العمل نفسه');
+    NOW = L(9, 0, D + 1); assert.equal(rowOf(await sup(), U.ayoub).lastEnd, 0, 'يوم عمل جديد');
+    // تذكير: سطر واحد، ومرة كل 5 دقائق، للمشرف وحده
+    NOW = L(14, 30, D);
+    const remind = (u, who) => { notes.length = 0; return call(F.staffDuty, who || U.ibr, { action: 'remind', uid: u }); };
+    r = await remind(U.osama);
+    assert.equal(r.data.sent, true); assert.deepEqual(got(U.osama), ['🔔 المشرف يطلب منك بدء الخدمة||duty']); assert.equal(notes.length, 1);
+    assert.equal(rowOf(await sup(), U.osama).remindedAt, NOW);
+    NOW += 5 * MIN - 1; r = await remind(U.osama); assert.equal(r.data.sent, false); assert.equal(notes.length, 0, 'مرة كل 5 دقائق');
+    r = await remind(U.ayoub); assert.equal(r.data.sent, true, 'لكل مندوب وحده');
+    NOW += 1; assert.equal(rowOf(await sup(), U.osama).remindedAt, 0); r = await remind(U.osama); assert.equal(r.data.sent, true);
+    r = await remind(U.islam); assert.equal(r.data.on, true); assert.equal(notes.length, 0, 'في الخدمة: لا تذكير');
+    for (const x of [U.ayoub, U.admin, U.cust]) assert.equal((await remind(U.osama, x)).code, 'permission-denied');
+    for (const x of [U.ibr, U.cust, '', undefined]) assert.equal((await remind(x)).msg, 'bad-uid');
+    assert.equal(notes.length, 0);
+    // إيقاف من نسي: يصل سطر إلى المندوب، ولا يصل المشرف شيء عن فعله
+    r = await go(U.ibr, 'stop', '', { uid: U.islam });
+    assert.ok(!r.data.none); assert.deepEqual(notes.map((n) => [n.uid, n.title, n.message]), [[U.islam, '🔴 أوقف المشرف خدمتك', '']]);
+    assert.deepEqual(await onNow(), []); assert.equal((await lastLogOf(U.islam)).endReason, 'supervisor');
+    assert.equal(rowOf(await sup(), U.islam).lastEnd, NOW);
+    r = await go(U.ibr, 'stop', '', { uid: U.islam }); assert.equal(r.data.none, true); assert.equal(notes.length, 0);
+    assert.equal((await call(F.staffDuty, U.ibr, { action: 'stop' })).ok, true, 'لا أحد في الخدمة');
+    await go(U.ayoub, 'start', '4321');
+    r = await call(F.staffDuty, U.ibr, { action: 'stop' }); assert.equal(r.msg, 'not-on-duty', 'بلا اسم: لا يوقف أحداً بالخطأ'); assert.deepEqual(await onNow(), [U.ayoub]);
+    // أزاله المالك من القائمة وهو في الخدمة: يظهر للمشرف ليوقفه
+    await withCfg({ staff: cfg.staff.filter((x) => x.uid !== U.ayoub) });
+    v = await sup(); assert.ok(rowOf(v, U.ayoub).since); assert.equal(v.supervisor.team.length, 3);
+    await go(U.ibr, 'stop', '', { uid: U.ayoub }); assert.equal((await sup()).supervisor.team.length, 2);
+    await withCfg({});
+    step('قائمة المشرف: حال كل مندوب، تذكير مرة كل 5 دقائق، إيقاف من نسي، ولا يراها غيره');
+
+    // دخول قديم للمشرف (قبل هذا التحديث) ينتهي وحده: من نافذته، ومن المراقب، ومن حفظ الإعدادات
+    const legacy = async (more) => {
+        await adb.doc('duty_log/supOld').set({ uid: U.ibr, name: 'ابراهيم', start: L(3, 8, D), end: null, day: 'x', inHours: false });
+        await adb.doc('duty/current').set(T.dutyDoc([{ uid: U.ibr, name: 'ابراهيم', since: L(3, 8, D), logId: 'supOld' }].concat(more || []), { madar: 3 }));
+    };
+    const supLog = async () => (await adb.doc('duty_log/supOld').get()).data();
+    notes.length = 0;
+    await legacy([{ uid: U.islam, name: 'إسلام', since: L(14, 22, D), logId: 'islOld' }]);
+    v = await sup(); assert.deepEqual(v.onList.map((x) => x.uid), [U.islam]); assert.deepEqual(await onNow(), [U.islam], 'زميله يبقى');
+    assert.equal((await supLog()).endReason, 'auto'); assert.equal((await supLog()).end, NOW); assert.equal((await adb.doc('duty/current').get()).data().rot.madar, 3);
+    await legacy(); await T.watchTick(); assert.deepEqual(await onNow(), []); assert.equal((await supLog()).end, NOW);
+    await legacy(); r = await go(U.osama, 'start', '4321'); assert.deepEqual(r.data.others, [], 'لا يُذكر زميلاً في الخدمة');
+    await withCfg({}); assert.deepEqual(await onNow(), [U.osama]);
+    await withCfg({ supervisorUid: U.osama }); assert.deepEqual(await onNow(), [], 'مندوب في الخدمة صار مشرفاً'); assert.equal((await lastLogOf(U.osama)).endReason, 'auto');
+    assert.equal((await sup().catch(() => ({}))).supervisor, null, 'لم يعد مشرفاً'); r = await go(U.ibr, 'start', '4321'); assert.deepEqual(await onNow(), [U.ibr]);
+    await withCfg({}); assert.deepEqual(await onNow(), []);
+    assert.equal(notes.filter((n) => n.title.includes('توقفت')).length, 0, 'بلا إشعار');
+    step('المشرف لا يسجّل دخوله: دخول قديم له ينتهي من النافذة والمراقب وحفظ الإعدادات');
+
+    // أرقام المشرف (طلب المالك 2026-12-25): كلما لم يكن أحد في الخدمة
+    await adb.doc('duty/current').delete();                     // لم يبدأ أحد الخدمة قط
+    NOW = L(15, 0, D);
+    const p1 = await timed(U.cust, 'cards', 120), p2 = await timed(U.cust2, 'cards', 121);
+    notes.length = 0;
+    r = await call(F.orderPayInfo, U.cust, { ref: p1 });
+    assert.equal(r.data.available, true, JSON.stringify(r)); assert.equal(r.data.payBy, NOW + 5 * MIN);
+    assert.deepEqual(r.data.payTo.list, [{ name: 'ابراهيم', net: 'libyana', number: '0914444444' }, { name: 'ابراهيم', net: 'madar', number: '0924444444' }]);
+    assert.deepEqual(notes.map((n) => [n.uid, n.title, n.message, n.kind]), [[U.ibr, '🚨 لا أحد في الخدمة، وعميل يريد الدفع الآن', '', 'pay_alert']]);
+    od = await docOf(p1); assert.equal(od.payTo.standby, true); assert.deepEqual(od.payTo.uids, [U.ibr]);
+    assert.deepEqual(await onNow(), [], 'ظهور أرقامه ليس دخول خدمة');
+    await call(F.orderPayInfo, U.cust2, { ref: p2 }); assert.equal(notes.length, 1, 'سطر واحد لكل فترة بلا مناوب');
+    v = await sup(); assert.equal(v.supervisor.live, true); assert.deepEqual(v.onList, []); assert.equal(v.onDuty, null);
+    notes.length = 0;
+    r = await call(F.orderMarkPaid, U.cust2, { ref: p2, net: 'madar', kind: 'cards' });
+    assert.ok(r.ok, JSON.stringify(r)); assert.deepEqual(notes.map((n) => n.uid), [U.ibr], 'الكروت له وحده، وتنبيه واحد');
+    await syncFeed(p2);
+    feed = (await adb.doc('staff_order_feed/' + p2).get()).data(); assert.equal(feed.payTo.standby, true); assert.deepEqual(feed.payTo.uids, [U.ibr]);
+    NOW += 4 * MIN;
+    assert.deepEqual((await sup()).supervisor.waiting, { n: 1, at: NOW - 4 * MIN });
+    // بدأ مندوب: أرقامه هي الظاهرة، وأرقام المشرف تختفي (وتبقى محفوظة لمن حوّل إليها)
+    await go(U.islam, 'start', '5555');
+    assert.equal((await sup()).supervisor.live, false);
+    r = await call(F.orderPayInfo, U.cust, { ref: p1 });
+    assert.deepEqual(r.data.payTo.list.map((x) => x.name), ['إسلام', 'إسلام', 'إسلام']);
+    assert.deepEqual(r.data.payTo.old.map((x) => x.number), ['0914444444', '0924444444']);
+    assert.equal((await docOf(p1)).payTo.standby, undefined);
+    notes.length = 0;
+    r = await call(F.orderMarkPaid, U.cust, { ref: p1, net: 'libyana', kind: 'transfer', sender: '0912345678', to: '0914444444' });
+    assert.ok(r.ok, JSON.stringify(r)); assert.deepEqual(notes.map((n) => n.uid), [U.ibr], 'حوّل إلى رقم المشرف قبل أن يتبدّل');
+    await syncFeed(p1);
+    assert.deepEqual((await sup()).supervisor.waiting, { n: 2, at: L(15, 0, D) }, 'أقدمهما');
+    // خرج: فترة جديدة وتنبيه جديد. طرق المدير تعمل، ومن بدأ قبل «دفعت» يستلم الطلب
+    await go(U.islam, 'stop');
+    const p3 = await timed(U.cust, 'sadad', 122);
+    notes.length = 0;
+    r = await call(F.orderPayInfo, U.cust, { ref: p3 });
+    assert.equal(r.data.payTo.number, '0919999999'); assert.equal(r.data.payTo.name, ''); assert.equal(notesFor(U.ibr).length, 1);
+    od = await docOf(p3); assert.equal(od.payTo.uid, U.ibr); assert.equal(od.payTo.standby, true);
+    await go(U.ayoub, 'start', '4321'); notes.length = 0;
+    r = await call(F.orderMarkPaid, U.cust, { ref: p3, sender: '0917654321' });
+    assert.ok(r.ok, JSON.stringify(r)); od = await docOf(p3);
+    assert.deepEqual(od.payTo.uids, [U.ayoub]); assert.equal(od.payTo.standby, undefined); assert.deepEqual(notes.map((n) => n.uid), [U.ayoub, U.ibr]);
+    // خرج أيوب والعميل لم يدفع بعد: أرقام المشرف بدل أرقامه، ثم «دفعت» بالكروت تصل إلى المشرف
+    const p4 = await timed(U.cust, 'cards', 123);
+    await call(F.orderPayInfo, U.cust, { ref: p4 });
+    await go(U.ayoub, 'stop'); notes.length = 0;
+    r = await call(F.orderPayInfo, U.cust, { ref: p4 });
+    assert.deepEqual(r.data.payTo.list.map((x) => x.name), ['ابراهيم', 'ابراهيم']); assert.deepEqual(r.data.payTo.old.map((x) => x.name), ['أيوب']); assert.equal(notesFor(U.ibr).length, 1);
+    // دخول قديم للمشرف وحده في المستند: احتياط لا دخول خدمة
+    await legacy();
+    const p5 = await timed(U.cust2, 'cards', 124);
+    r = await call(F.orderPayInfo, U.cust2, { ref: p5 }); assert.equal(r.data.available, true); assert.equal((await docOf(p5)).payTo.standby, true);
+    await sup();
+    // ونافذة المندوب تقول ذلك: اسم المشرف وحده بلا أرقامه، ويزول حين يبدأ أحد
+    const cover = async () => (await call(F.staffDuty, U.ayoub, { action: 'status' })).data.coverName;
+    assert.equal(await cover(), 'ابراهيم');
+    await go(U.islam, 'start', '5555'); assert.equal(await cover(), ''); await go(U.islam, 'stop');
+    step('أرقام المشرف: تظهر حين لا يكون أحد في الخدمة، وتختفي حين يبدأ مندوب');
+
+    // رقماه موقوفان (أو بلا رقم): «لا يوجد مندوب» كما كان، ثم يظهر رقمه إن عاد
+    await go(U.islam, 'start', '5555'); await go(U.islam, 'stop');       // تصفير التنبيهات
+    await adb.doc('pay_numbers_off/' + U.ibr).set({ off: { '0914444444': NOW + H24, '0924444444': NOW + H24 } });
+    assert.equal((await sup()).supervisor.live, false); assert.equal(await cover(), '', 'رقماه موقوفان: لا يظهران، فلا تقول النافذة ذلك');
+    const p6 = await timed(U.cust, 'cards', 125);
+    notes.length = 0;
+    r = await call(F.orderPayInfo, U.cust, { ref: p6 });
+    assert.equal(r.data.reason, 'no-staff'); assert.equal((await docOf(p6)).waiting.open, true); assert.equal(notes.length, 1);
+    assert.ok(notesFor(U.ibr)[0].message.includes('ذكّر أحد المناديب') && !notesFor(U.ibr)[0].message.includes('ابدأ الخدمة'));
+    await adb.doc('pay_numbers_off/' + U.ibr).delete();
+    NOW += 30 * MIN;
+    r = await call(F.orderPayInfo, U.cust, { ref: p6 }); assert.equal(r.data.available, true); assert.equal(r.data.payBy, NOW + 5 * MIN);
+    // خارج أوقات المناوبات (طلب المالك 2026-12-25): أرقام المشرف أيضاً، وسطر واحد له في الليلة، ثم أرقام من يبدأ
+    NOW = L(3, 0, D + 1);
+    const p7 = await timed(U.cust2, 'cards', 126);
+    assert.equal((await sup()).supervisor.live, true);
+    notes.length = 0;
+    for (let i = 0; i < 2; i++) { r = await call(F.orderPayInfo, U.cust2, { ref: p7 }); assert.deepEqual(r.data.payTo.list.map((x) => x.name), ['ابراهيم', 'ابراهيم']); }
+    assert.deepEqual(notes.map((n) => [n.uid, n.title]), [[U.ibr, '🌙 عميل يريد الدفع الآن، وتظهر له أرقامك']]);
+    await go(U.osama, 'start', '4321');
+    r = await call(F.orderPayInfo, U.cust2, { ref: p7 }); assert.deepEqual(r.data.payTo.list.map((x) => x.name), ['أسامة', 'أسامة']); assert.equal((await sup()).supervisor.live, false);
+    await go(U.osama, 'stop');
+    // والمشرف بلا رقم: «خارج أوقات العمل» كما كان، وتنبيه له وحده مرة، ولا يصل «منذ 10 دقائق» إلى المدير ليلاً
+    await withCfg(noSupNums);
+    const p8 = await timed(U.cust, 'cards', 127);
+    assert.equal((await sup()).supervisor.live, false);
+    notes.length = 0;
+    for (let i = 0; i < 2; i++) { r = await call(F.orderPayInfo, U.cust, { ref: p8 }); assert.equal(r.data.reason, 'closed'); assert.deepEqual(r.data.hours, cfg.hours); }
+    assert.deepEqual(notes.map((n) => [n.uid, n.title]), [[U.ibr, '🌙 عميل يطلب خارج أوقات العمل']]);
+    const toBoss = () => notesFor('OWNER_UID').filter((n) => n.title.includes('لا يوجد مندوب')).length;
+    NOW = L(3, 15, D + 1); notes.length = 0; await T.watchTick(); assert.equal(toBoss(), 0);
+    // صباحاً: التنبيه يصل رغم تنبيه الليل، والمدير بعد 10 دقائق
+    NOW = L(10, 0, D + 1); notes.length = 0;
+    r = await call(F.orderPayInfo, U.cust, { ref: p8 }); assert.equal(r.data.reason, 'no-staff'); assert.equal(notesFor(U.ibr).length, 1);
+    NOW = L(10, 11, D + 1); notes.length = 0; await T.watchTick(); assert.equal(toBoss(), 1);
+    await withCfg({});
+    r = await call(F.orderPayInfo, U.cust, { ref: p8 }); assert.equal(r.data.available, true, 'أضاف رقماً: يظهر في الطلب المنتظر');
+    step('ليلاً أيضاً تظهر أرقام المشرف حتى يبدأ مندوب؛ وبلا رقم له: «خارج أوقات العمل» ولا تنبيه ليلي للمدير');
+
+    // ---------------------------------------------------------------- إبراهيم مشرف من غير أن يختاره المالك
+    const cfgNow = async () => (await adb.doc('pay_config/current').get()).data();
+    const ds = (c) => (T.defaultSupervisor(c) || {}).uid || '';
+    assert.equal(ds(null), ''); assert.equal(ds({ staff: [{ uid: 'a', name: 'إبراهيم' }, { uid: 'b', name: 'أيوب' }] }), 'a'); assert.equal(ds({ staff: [{ uid: 'a', name: 'أبراهيم' }] }), 'a');
+    assert.equal(ds({ staff: [{ uid: 'a', name: 'ابراهيم' }, { uid: 'b', name: 'ابراهيم س' }] }), '', 'اثنان: لا نخمّن');
+    assert.equal(ds({ supervisorUid: 'b', staff: [{ uid: 'a', name: 'ابراهيم' }] }), ''); assert.equal(ds({ supervisorSet: true, staff: [{ uid: 'a', name: 'ابراهيم' }] }), '');
+    NOW = L(12, 0, D + 3);
+    await withCfg({ supervisorUid: '' });
+    let c1 = await cfgNow(); assert.equal(c1.supervisorUid, '');
+    const savedAt = c1.updatedAt; NOW += 1000;
+    v = await sup(); assert.equal(v.isSupervisor, true, 'من أول فتح لنافذته'); assert.equal(v.supervisor.team.length, 3);
+    c1 = await cfgNow(); assert.equal(c1.supervisorUid, U.ibr); assert.equal(c1.supervisorSet, true);
+    assert.equal(c1.updatedAt, savedAt, 'لوحة المالك المفتوحة تحفظ بلا تعارض');
+    await withCfg({ supervisorUid: '' }); await T.watchTick(); assert.equal((await cfgNow()).supervisorUid, U.ibr, 'والمراقب أيضاً');
+    await withCfg({ supervisorUid: '', supervisorSet: true });                   // «بلا مشرف» اختيار صريح من المالك
+    v = await sup(); assert.equal(v.isSupervisor, false); await T.watchTick(); assert.equal((await cfgNow()).supervisorUid, '');
+    step('إبراهيم مشرف تلقائياً، إلا إن اختار المالك غير ذلك');
+
+    // ---------------------------------------------------------------- إدارة الموظفين: ترقية وإلغاء من القائمة
+    await withCfg({ supervisorUid: U.ibr, usdtUid: U.ibr });
+    const setRole = (uid, role, by, more) => call(F.adminStaffRole, by === undefined ? U.admin : by, Object.assign({ uid, role }, more));
+    const custOf = async (u) => (await adb.doc('customers/' + u).get()).data();
+    const near2 = T.sameFirstName;
+    assert.ok(near2('إسلام', 'اسلام') && near2('اسلام م', 'إسلام') && near2('علي', 'على') && !near2('أيوب', 'أسامة') && !near2('', 'أيوب'));
+    await adb.doc('customers/' + U.admin).set({ firstName: 'المدير', phone: '0910000009' });
+    await adb.doc('customers/newguy1').set({ firstName: 'سالم', lastName: 'محمد', phone: '0910000001' });
+    await adb.doc('customers/newguy2').set({ firstName: 'اسلام', lastName: 'الفيتوري', phone: '0910000002', role: 'user' });
+    await adb.doc('customers/newguy3').set({ firstName: 'خالد', lastName: 'علي', phone: '0910000003' }); await adb.doc('banned_accounts/newguy3').set({ uid: 'newguy3' });
+    for (const by of [U.cust, U.islam, U.ibr]) assert.equal((await setRole('newguy1', 'staff', by)).code, 'permission-denied', 'للمدير وحده');
+    assert.equal((await setRole('newguy1', 'staff', null)).code, 'unauthenticated');
+    for (const [u, ro, m] of [['x', 'staff', 'bad-uid'], ['../admins', 'staff', 'bad-uid'], ['newguy1', 'admin', 'bad-role'], ['newguy1', '', 'bad-role'], ['nobody99', 'staff', 'no-account'], [U.admin, 'staff', 'is-admin'], [U.admin, 'customer', 'is-admin'], ['newguy3', 'staff', 'banned']]) assert.equal((await setRole(u, ro)).msg, m, u + ' ' + ro);
+    assert.equal((await custOf('newguy1')).role, undefined);
+    r = await setRole('newguy1', 'staff'); assert.deepEqual(r.data, { ok: true, name: 'سالم', same: false }); assert.equal((await custOf('newguy1')).role, 'staff');
+    assert.equal((await setRole('newguy1', 'staff')).data.same, true);
+    r = await setRole('newguy2', 'staff'); assert.equal(r.msg, 'name-taken'); assert.equal(r.details.name, 'إسلام'); assert.equal((await custOf('newguy2')).role, 'user');
+    assert.equal((await setRole('newguy2', 'staff', U.admin, { firstName: 'اسلام ف' })).msg, 'name-taken', 'يحتوي الاسم نفسه');
+    r = await setRole('newguy2', 'staff', U.admin, { firstName: ' الفيتوري ' }); assert.equal(r.data.name, 'الفيتوري'); assert.deepEqual([(await custOf('newguy2')).firstName, (await custOf('newguy2')).role], ['الفيتوري', 'staff']);
+    r = await setRole('newguy2', 'customer'); assert.deepEqual([r.data.same, r.data.offDuty, r.data.numbers], [false, false, false]);
+
+    // إلغاء من في الخدمة: خدمته وأرقامه ورقمه السري دفعة واحدة، وأرصدته كما هي
+    await stopAll(); await clear('order_usage');
+    await adb.doc('customers/' + U.islam).update({ baseCash: 120.5, duesOwed: 7 }); await adb.doc('pay_numbers_off/' + U.islam).set({ off: { '0911111111': 1 } });
+    await go(U.islam, 'start', '5555'); await go(U.ayoub, 'start', '4321');
+    const q1 = await timed(U.cust, 'cards', 130); await call(F.orderPayInfo, U.cust, { ref: q1 });
+    const before = await cfgNow(); NOW += 1000; notes.length = 0;
+    r = await setRole(U.islam, 'customer');
+    assert.deepEqual(r.data, { ok: true, name: 'إسلام', same: false, offDuty: true, supervisor: false, usdt: false, numbers: true }); assert.equal(notes.length, 0, 'بلا إشعارات');
+    assert.deepEqual(await onNow(), [U.ayoub]); assert.equal((await lastLogOf(U.islam)).endReason, 'removed'); assert.equal((await lastLogOf(U.islam)).end, NOW);
+    c1 = await cfgNow(); assert.ok(!c1.staff.some((x) => x.uid === U.islam)); assert.equal(c1.staff.length, before.staff.length - 1); assert.equal(c1.supervisorUid, U.ibr);
+    assert.ok(!(await adb.doc('staff_pins/' + U.islam).get()).exists); assert.equal(((await adb.doc('pay_config/pins').get()).data() || {})[U.islam], undefined); assert.ok(!(await adb.doc('pay_numbers_off/' + U.islam).get()).exists);
+    c1 = await custOf(U.islam); assert.deepEqual([c1.role, c1.wasStaff, c1.baseCash, c1.duesOwed], ['customer', true, 120.5, 7]);
+    assert.equal((await call(F.staffDuty, U.islam, { action: 'status' })).code, 'permission-denied');
+    // لوحة مفتوحة قبل الإلغاء: لا تُرجعه، وتُطلب منها القراءة من جديد
+    assert.equal((await call(F.payConfigSave, 'OWNER_UID', { config: cfg, loadedAt: before.updatedAt })).code, 'invalid-argument');
+    assert.equal((await call(F.payConfigSave, 'OWNER_UID', { config: Object.assign({}, cfg, { staff: cfg.staff.filter((x) => x.uid !== U.islam) }), loadedAt: before.updatedAt })).msg, 'stale');
+    // حوّل العميل إلى رقمه قبل الإلغاء: يصل التنبيه إلى المشرف لا إليه
+    r = await call(F.orderMarkPaid, U.cust, { ref: q1, net: 'libyana', kind: 'transfer', sender: '0912345678', to: '0911111111' });
+    assert.ok(r.ok, JSON.stringify(r)); assert.deepEqual(notes.map((n) => n.uid), [U.ibr]);
+    r = await setRole(U.islam, 'customer'); assert.equal(r.data.same, true); assert.equal((await custOf(U.islam)).wasStaff, true);
+    // المشرف ومستلم USDT
+    r = await setRole(U.ibr, 'customer'); assert.deepEqual([r.data.supervisor, r.data.usdt, r.data.numbers, r.data.offDuty], [true, true, true, false]);
+    c1 = await cfgNow(); assert.deepEqual([c1.supervisorUid, c1.usdtUid, c1.supervisorSet], ['', '', true]);
+    step('إدارة الموظفين: ترقية بلا تشابه أسماء، وإلغاء يشمل الخدمة والأرقام والرقم السري، والأرصدة كما هي');
+
+    // غُيّر الدور من نسخة قديمة، أو أُوقف الحساب: المراقب يُخرجه من الخدمة
+    for (const u of [U.ibr, U.islam]) await adb.doc('customers/' + u).update({ role: 'staff' });
+    await withCfg({ supervisorUid: U.ibr, usdtUid: U.ibr });
+    await go(U.osama, 'start', '4321'); assert.deepEqual((await onNow()).sort(), [U.ayoub, U.osama].sort());
+    await adb.doc('customers/' + U.ayoub).update({ role: 'user' }); await adb.doc('banned_accounts/' + U.osama).set({ uid: U.osama });
+    assert.equal((await T.watchTick()).lost, 2); assert.deepEqual(await onNow(), []);
+    c1 = await cfgNow(); assert.deepEqual(c1.staff.map((x) => x.uid).sort(), [U.islam, U.osama, U.ibr].sort(), 'الموقوف تبقى أرقامه محفوظة'); assert.equal(c1.supervisorUid, U.ibr);
+    assert.ok((await adb.doc('staff_pins/' + U.osama).get()).exists); assert.equal((await T.watchTick()).lost, undefined, 'مرة واحدة');
+    await adb.doc('banned_accounts/' + U.ibr).set({ uid: U.ibr }); await T.watchTick();
+    c1 = await cfgNow(); assert.deepEqual([c1.supervisorUid, c1.usdtUid, c1.staff.some((x) => x.uid === U.ibr)], ['', '', true], 'مشرف موقوف: لا تظهر أرقامه للعملاء');
+    step('من فقد صلاحيته من مكان آخر أو أُوقف حسابه يخرج من الخدمة وحده');
 
     // المفتاح مطفي = لا صندوق
     await adb.doc('systemSettings/orders').set({ enabled: true, payBox: false });

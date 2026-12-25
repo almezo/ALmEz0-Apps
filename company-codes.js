@@ -42,6 +42,8 @@
     function errText(e) {
         const m = (e && (e.message || e.details)) || '';
         if (/internal/i.test(m) || !m) return 'تعذّر الاتصال بالسيرفر، حاول مرة أخرى.';
+        // صفحة جديدة مع دوال قديمة على السيرفر
+        if (m === 'عملية غير معروفة.') return 'هذه الميزة تحتاج إلى نشر دوال السيرفر الجديدة أولاً.';
         return m;
     }
 
@@ -85,17 +87,37 @@
         },
         servers: {
             X: { label: 'سيرفر اكس', category: 'iptv', product: '', prices: { '3m': 40, '6m': 70, '12m': 120 } },
-            MH: { label: 'سيرفر MH', category: 'iptv', product: '', prices: { '3m': 45, '6m': 75, '12m': 130 } },
+            N: { label: 'سيرفر نوفا', category: 'iptv', product: '', prices: { '3m': 35, '6m': 60, '12m': 100 } },
             MR: { label: 'سيرفر مارفل', category: 'iptv', product: '', prices: { '3m': 35, '6m': 65, '12m': 115 } },
             MV: { label: 'سيرفر مافين', category: 'iptv', product: '', prices: { '3m': 35, '6m': 60, '12m': 95 } },
             MG: { label: 'سيرفر ميجا', category: 'iptv', product: '', prices: { '3m': 35, '6m': 65, '12m': 115 } },
-            N: { label: 'سيرفر نوفا', category: 'iptv', product: '', prices: { '3m': 35, '6m': 60, '12m': 100 } },
             NIN: { label: 'سيرفر نينجا', category: 'iptv', product: '', prices: {} },
+            MH: { label: 'سيرفر MH', category: 'iptv', product: '', prices: { '3m': 45, '6m': 75, '12m': 130 } },
             VIP1: { label: 'VIP1', category: 'vip', product: '', prices: {} },
             VIP2: { label: 'VIP2', category: 'vip', product: '', prices: {} }
         }
     };
     const COMPANY_METHODS = ['المظلة', 'انيس', 'بوينت', 'Bn+'];
+
+    // ترتيب العرض ثابت في كل القوائم (طلب المالك 2026-12-25): قاعدة البيانات تعيد هذه الخرائط بترتيب
+    // عشوائي في كل مرة، فلا يُعتمد على ترتيبها أبداً. السيرفر الجديد يأتي بعد المعروفة من نوعه، و VIP في الآخر.
+    const SERVER_ORDER = ['X', 'N', 'MR', 'MV', 'MG', 'NIN', 'MH', 'VIP1', 'VIP2'];
+    const COMPANY_ORDER = ['UM', 'NS', 'PT', 'BN'];
+
+    function orderedKeys(map, order, group) {
+        const rank = k => { const i = order.indexOf(String(k).toUpperCase()); return i === -1 ? order.length : i; };
+        const label = k => String((map[k] && map[k].label) || k);
+        return Object.keys(map || {}).sort((a, b) =>
+            (group ? group(map[a]) - group(map[b]) : 0) || (rank(a) - rank(b)) || label(a).localeCompare(label(b), 'ar'));
+    }
+
+    function serverKeys() {
+        return orderedKeys(settings.servers, SERVER_ORDER, s => (s && s.category === 'vip' ? 1 : 0));
+    }
+
+    function companyKeys() {
+        return orderedKeys(settings.companies, COMPANY_ORDER);
+    }
 
     let settings = null;      // آخر نسخة من company_code_settings/main (أو الافتراضية)
     let settingsExists = false;
@@ -428,6 +450,27 @@
 .cc-lock{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.45);color:#4ade80;border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:14px;font-size:.88rem;line-height:1.7}
 .cc-locked{opacity:.75;pointer-events:none}
 .cc-sub{color:var(--text-secondary);font-size:.8rem}
+.cc-bat-top{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.cc-bat-top>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cc-bat .cc-file{display:block;max-width:230px;white-space:normal;overflow-wrap:anywhere;margin-top:3px;line-height:1.5}
+.cc-bat td{vertical-align:middle}
+.cc-bat .cc-wraptd{white-space:normal;min-width:90px;line-height:1.7}
+.cc-acts>div{display:flex;gap:6px;justify-content:flex-end}
+.cc-nb{white-space:nowrap}
+.cc-btn.del{background:transparent;color:#f87171;border:1px solid rgba(239,68,68,.55)}
+.cc-btn.del:hover{background:rgba(239,68,68,.14)}
+@media (max-width:760px){
+.cc-bat,.cc-bat tbody,.cc-bat tr,.cc-bat td{display:block;width:100%;box-sizing:border-box}
+.cc-bat thead{display:none}
+.cc-bat tr{border:1px solid var(--border-color);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:12px;background:var(--bg-surface)}
+.cc-bat td{border:none;padding:5px 0;display:flex;gap:10px;justify-content:space-between;align-items:center;white-space:normal}
+.cc-bat td[data-th]::before{content:attr(data-th);color:var(--text-secondary);font-size:.8rem;flex-shrink:0}
+.cc-bat td>*{max-width:70%}
+.cc-bat td.cc-acts{padding-top:10px}
+.cc-bat td.cc-acts>div{flex:1;flex-wrap:wrap;max-width:none}
+.cc-acts>div>*{flex:1 1 40%}
+.cc-bat td.cc-none{justify-content:center}
+}
 `;
         const st = document.createElement('style');
         st.id = 'ccStyles';
@@ -488,12 +531,12 @@
     }
 
     function companyOptions(sel) {
-        return Object.keys(settings.companies).map(k =>
+        return companyKeys().map(k =>
             `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(settings.companies[k].label)} (${esc(k)})</option>`).join('');
     }
 
     function serverOptions(sel) {
-        return Object.keys(settings.servers).map(k =>
+        return serverKeys().map(k =>
             `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(settings.servers[k].label)} (${esc(k)})</option>`).join('');
     }
 
@@ -531,10 +574,10 @@
 
     function renderGen() {
         const p = panel('gen');
-        const firstServer = Object.keys(settings.servers)[0];
+        const firstServer = serverKeys()[0];
         p.innerHTML = `
             <div class="cc-grid">
-                <div class="cc-field"><label>الشركة</label><select class="cc-input" id="ccGenCompany">${companyOptions(Object.keys(settings.companies)[0])}</select></div>
+                <div class="cc-field"><label>الشركة</label><select class="cc-input" id="ccGenCompany">${companyOptions(companyKeys()[0])}</select></div>
                 <div class="cc-field"><label>السيرفر</label><select class="cc-input" id="ccGenServer">${serverOptions(firstServer)}</select></div>
                 <div class="cc-field" id="ccGen1mWrap"><label>شهر</label><input class="cc-input" type="number" min="0" max="2000" id="ccGen1m" placeholder="0"></div>
                 <div class="cc-field"><label>3 أشهر</label><input class="cc-input" type="number" min="0" max="2000" id="ccGen3m" placeholder="0"></div>
@@ -760,54 +803,158 @@
 
     function renderBatches() {
         const p = panel('bat');
-        const filterOpts = '<option value="">كل الشركات</option>' + companyOptions('');
+        const oldFilter = p.querySelector('#ccBatFilter');
+        const filterOpts = '<option value="">كل الشركات</option>' + companyOptions(oldFilter ? oldFilter.value : '');
+        const gone = admin.batches.filter(b => b.deletedAt);
+        if (!gone.length) admin.showDeleted = false;
         let totalCodes = 0, totalUsed = 0;
-        admin.batches.forEach(b => { totalCodes += b.total || 0; totalUsed += b.used || 0; });
+        admin.batches.forEach(b => { if (!b.deletedAt) { totalCodes += b.total || 0; totalUsed += b.used || 0; } });
         p.innerHTML = `
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-                    <select class="cc-input" id="ccBatFilter">${filterOpts}</select>
+            <div class="cc-bat-top">
+                <div>
+                    <select class="cc-input" id="ccBatFilter" aria-label="تصفية حسب الشركة">${filterOpts}</select>
                     <button type="button" class="cc-btn gray small" id="ccBatRefresh"><i class="fas fa-sync"></i> تحديث</button>
+                    ${gone.length ? `<button type="button" class="cc-btn gray small" id="ccBatGone">${admin.showDeleted
+                        ? '<i class="fas fa-arrow-right"></i> رجوع إلى الدفعات'
+                        : '<i class="fas fa-trash-restore"></i> المحذوفة (' + esc(gone.length) + ')'}</button>` : ''}
                 </div>
-                <span class="cc-sub">كل الأكواد: <b>${esc(totalCodes)}</b> — المستعمل: <b>${esc(totalUsed)}</b> — الباقي: <b>${esc(totalCodes - totalUsed)}</b></span>
+                ${admin.showDeleted
+                    ? '<span class="cc-sub">الدفعات المحذوفة: أكوادها غير المستعملة متوقفة، وتعود كما كانت عند الاسترجاع.</span>'
+                    : `<span class="cc-sub">كل الأكواد: <b>${esc(totalCodes)}</b> — المستعمل: <b>${esc(totalUsed)}</b> — الباقي: <b>${esc(totalCodes - totalUsed)}</b></span>`}
             </div>
-            <div class="cc-table-wrap"><table class="cc-table">
+            <div class="cc-table-wrap"><table class="cc-table cc-bat">
                 <thead><tr><th>التاريخ</th><th>النوع</th><th>الشركة</th><th>السيرفر</th><th>المدد</th><th>الاستعمال</th><th>الحالة</th><th></th></tr></thead>
                 <tbody id="ccBatBody"></tbody></table></div>`;
         p.querySelector('#ccBatRefresh').addEventListener('click', loadBatches);
         p.querySelector('#ccBatFilter').addEventListener('change', fillBatchRows);
+        const goneBtn = p.querySelector('#ccBatGone');
+        if (goneBtn) goneBtn.addEventListener('click', () => { admin.showDeleted = !admin.showDeleted; renderBatches(); });
         fillBatchRows();
     }
+
+    function batchCompanies(b) { return (b.partners || []).map(companyLabel).join('، '); }
+
+    function serverLabel(k) { return settings.servers[k] ? settings.servers[k].label : k; }
+
+    function batchServers(b) { return (b.servers || []).map(serverLabel).join('، '); }
+
+    /** قائمة قصيرة في خلية: السطر ينكسر بين العناصر لا داخل العنصر. */
+    function noBreak(list) { return list.map(x => '<span class="cc-nb">' + esc(x) + '</span>').join('، '); }
+
+    function batchLeft(b) { return Math.max(0, (b.total || 0) - (b.used || 0)); }
 
     function fillBatchRows() {
         const p = panel('bat');
         const f = p.querySelector('#ccBatFilter').value;
-        const list = admin.batches.filter(b => !f || (b.partners || []).indexOf(f) !== -1);
+        const list = admin.batches.filter(b => !!b.deletedAt === !!admin.showDeleted && (!f || (b.partners || []).indexOf(f) !== -1));
         if (!list.length) {
-            p.querySelector('#ccBatBody').innerHTML = '<tr><td colspan="8" class="cc-sub" style="text-align:center;padding:20px">لا توجد دفعات بعد</td></tr>';
+            p.querySelector('#ccBatBody').innerHTML = '<tr><td colspan="8" class="cc-sub cc-none" style="text-align:center;padding:20px">'
+                + (f ? 'لا توجد دفعات لهذه الشركة' : 'لا توجد دفعات بعد') + '</td></tr>';
             return;
         }
         p.querySelector('#ccBatBody').innerHTML = list.map(b => {
             const created = tsMs(b.createdAt);
             const pct = b.total ? Math.round((b.used || 0) * 100 / b.total) : 0;
-            const durs = DURATION_ORDER.filter(k => b.counts && b.counts[k]).map(k => DURATIONS[k].label + ': ' + b.counts[k]).join('، ');
-            return `<tr>
-                <td>${esc(created ? dateTime(created) : '')}</td>
-                <td>${b.source === 'imported' ? '<span class="cc-badge info">مستورد</span> <span class="cc-sub">' + esc(b.fileName || '') + '</span>' : '<span class="cc-badge ok">منتج</span>'}</td>
-                <td>${esc((b.partners || []).map(companyLabel).join('، '))}</td>
-                <td>${esc((b.servers || []).map(k => settings.servers[k] ? settings.servers[k].label : k).join('، '))}</td>
-                <td>${esc(durs)}</td>
-                <td><div style="display:flex;align-items:center;gap:8px"><div class="cc-progress"><i style="width:${pct}%"></i></div><span>${esc(b.used || 0)} / ${esc(b.total || 0)}</span></div></td>
-                <td>${b.disabled ? '<span class="cc-badge off">موقوفة</span>' : '<span class="cc-badge ok">تعمل</span>'}</td>
-                <td style="display:flex;gap:6px">
-                    <button type="button" class="cc-btn small" data-dl="${esc(b.id)}" title="نفس ملف الشركة"><i class="fas fa-file-excel"></i> إكسل</button>
+            const durs = noBreak(DURATION_ORDER.filter(k => b.counts && b.counts[k]).map(k => DURATIONS[k].label + ': ' + b.counts[k]));
+            const goneMs = tsMs(b.deletedAt);
+            const state = b.deletedAt
+                ? '<span><span class="cc-badge off">محذوفة</span> <span class="cc-sub cc-file">' + esc((goneMs ? dateTime(goneMs) : '') + (b.deletedBy ? ' — ' + b.deletedBy : '')) + '</span></span>'
+                : (b.disabled ? '<span class="cc-badge off">موقوفة</span>' : '<span class="cc-badge ok">تعمل</span>');
+            const acts = b.deletedAt
+                ? `<button type="button" class="cc-btn gray small" data-rep="${esc(b.id)}" title="كل كود وحالته ومن استعمله"><i class="fas fa-list"></i> تقرير</button>
+                    <button type="button" class="cc-btn green small" data-back="${esc(b.id)}"><i class="fas fa-trash-restore"></i> استرجاع</button>`
+                : `<button type="button" class="cc-btn small" data-dl="${esc(b.id)}" title="نفس ملف الشركة"><i class="fas fa-file-excel"></i> إكسل</button>
                     <button type="button" class="cc-btn gray small" data-rep="${esc(b.id)}" title="كل كود وحالته ومن استعمله"><i class="fas fa-list"></i> تقرير</button>
-                    <button type="button" class="cc-btn ${b.disabled ? 'green' : 'red'} small" data-tog="${esc(b.id)}">${b.disabled ? '<i class="fas fa-play"></i> تشغيل' : '<i class="fas fa-ban"></i> إيقاف'}</button>
-                </td></tr>`;
+                    <button type="button" class="cc-btn ${b.disabled ? 'green' : 'gray'} small" data-tog="${esc(b.id)}" title="${b.disabled ? 'تعود الأكواد غير المستعملة صالحة' : 'تتوقف الأكواد غير المستعملة وتبقى الدفعة في القائمة'}">${b.disabled ? '<i class="fas fa-play"></i> تشغيل' : '<i class="fas fa-ban"></i> إيقاف'}</button>
+                    <button type="button" class="cc-btn del small" data-rm="${esc(b.id)}" title="حذف الدفعة من القائمة"><i class="fas fa-trash"></i> حذف</button>`;
+            return `<tr>
+                <td data-th="التاريخ">${esc(created ? dateTime(created) : '')}</td>
+                <td data-th="النوع">${b.source === 'imported' ? '<span><span class="cc-badge info">مستورد</span> <span class="cc-sub cc-file">' + esc(b.fileName || '') + '</span></span>' : '<span class="cc-badge ok">منتج</span>'}</td>
+                <td data-th="الشركة" class="cc-wraptd">${esc(batchCompanies(b))}</td>
+                <td data-th="السيرفر" class="cc-wraptd">${noBreak((b.servers || []).map(serverLabel))}</td>
+                <td data-th="المدد" class="cc-wraptd">${durs}</td>
+                <td data-th="الاستعمال"><div style="display:flex;align-items:center;gap:8px"><div class="cc-progress"><i style="width:${pct}%"></i></div><span>${esc(b.used || 0)} / ${esc(b.total || 0)}</span></div></td>
+                <td data-th="الحالة">${state}</td>
+                <td class="cc-acts"><div>${acts}</div></td></tr>`;
         }).join('');
         p.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => downloadBatch(b.dataset.dl, false, b)));
         p.querySelectorAll('[data-rep]').forEach(b => b.addEventListener('click', () => downloadBatch(b.dataset.rep, true, b)));
         p.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', () => toggleBatch(b.dataset.tog, b)));
+        p.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => deleteBatch(b.dataset.rm, b)));
+        p.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => restoreBatch(b.dataset.back, b)));
+    }
+
+    function ask(text, opts) {
+        if (typeof window.showConfirm === 'function') return window.showConfirm(text, opts);
+        return Promise.resolve(confirm((opts && opts.title ? opts.title + '\n\n' : '') + text));
+    }
+
+    /** اسم الدفعة في الرسائل: اسم الملف للمستوردة، والشركة والسيرفر للمنتجة. */
+    function batchName(b) {
+        return b.source === 'imported' && b.fileName ? b.fileName : [batchCompanies(b), batchServers(b)].filter(Boolean).join(' — ');
+    }
+
+    /** حذف الدفعة (طلب المالك 2026-12-25): تختفي من القائمة وتتوقف أكوادها غير المستعملة، ويمكن استرجاعها. */
+    async function deleteBatch(id, btn) {
+        const b = admin.batches.find(x => x.id === id);
+        if (!b) return;
+        const left = batchLeft(b);
+        const lines = ['الدفعة: ' + batchName(b)];
+        if (left) lines.push('تتوقف أكوادها غير المستعملة (' + left + ') فوراً، حتى إن كانت قد سُلّمت للشركة.');
+        if (b.used) lines.push('أكوادها المستعملة (' + b.used + ') تبقى مع مبيعاتها كما هي.');
+        lines.push('تستطيع استرجاعها لاحقاً من زر «المحذوفة».');
+        if (!await ask(lines.join('\n'), { title: 'حذف هذه الدفعة؟', okText: 'حذف الدفعة' })) return;
+        const old = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        try {
+            await call('adminCompanyCodes', { action: 'deleteBatch', batchId: id });
+            b.deletedAt = new Date();
+            b.deletedBy = '';
+            b.disabledBefore = !!b.disabled;
+            b.disabled = true;
+            renderBatches();
+            toast('حُذفت الدفعة. تستطيع استرجاعها من «المحذوفة».', 'success');
+            if (typeof window.logActivity === 'function') {
+                window.logActivity({
+                    action: 'admin_company_codes_delete', category: 'admin', severity: 'warning',
+                    title: 'حذف دفعة أكواد: ' + batchName(b) + ' (' + left + ' كود غير مستعمل)',
+                    details: { batchId: id, total: b.total || 0, used: b.used || 0 }
+                });
+            }
+        } catch (e) {
+            console.error(e);
+            toast(errText(e), 'error');
+            btn.disabled = false;
+            btn.innerHTML = old;
+        }
+    }
+
+    async function restoreBatch(id, btn) {
+        const b = admin.batches.find(x => x.id === id);
+        if (!b) return;
+        const old = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        try {
+            const r = await call('adminCompanyCodes', { action: 'restoreBatch', batchId: id }, 120000);
+            b.deletedAt = null;
+            b.disabled = !!r.disabled;
+            if (r.total !== undefined) { b.total = r.total; b.used = r.used; b.counts = r.counts || b.counts; }
+            renderBatches();
+            toast(b.disabled ? 'عادت الدفعة إلى القائمة، وهي موقوفة كما كانت قبل حذفها.' : 'عادت الدفعة، وأكوادها غير المستعملة صالحة من جديد.', 'success');
+            if (typeof window.logActivity === 'function') {
+                window.logActivity({
+                    action: 'admin_company_codes_restore', category: 'admin', severity: 'warning',
+                    title: 'استرجاع دفعة أكواد: ' + batchName(b), details: { batchId: id }
+                });
+            }
+        } catch (e) {
+            console.error(e);
+            toast(errText(e), 'error');
+            btn.disabled = false;
+            btn.innerHTML = old;
+        }
     }
 
     async function downloadBatch(id, report, btn) {
@@ -845,7 +992,10 @@
         const b = admin.batches.find(x => x.id === id);
         if (!b) return;
         const disable = !b.disabled;
-        if (!confirm(disable ? 'إيقاف كل الأكواد غير المستعملة في هذه الدفعة؟ ستظهر للمندوب «موقوفة».' : 'تشغيل هذه الدفعة من جديد؟')) return;
+        if (!await ask('الدفعة: ' + batchName(b) + '\n' + (disable
+            ? 'تتوقف أكوادها غير المستعملة (' + batchLeft(b) + ')، وتظهر للمندوب «موقوفة»، وتبقى الدفعة في القائمة.'
+            : 'تعود أكوادها غير المستعملة (' + batchLeft(b) + ') صالحة للاستعمال.'),
+        { title: disable ? 'إيقاف هذه الدفعة؟' : 'تشغيل هذه الدفعة من جديد؟', okText: disable ? 'إيقاف الدفعة' : 'تشغيل الدفعة' })) return;
         btn.disabled = true;
         try {
             await call('adminCompanyCodes', { action: 'setStatus', batchId: id, disabled: disable });
@@ -896,7 +1046,10 @@
                 extra = '<div class="cc-sub" style="margin-top:8px">عاد صالحاً بعد حذف مبيعة: ' +
                     i.releases.map(x => esc(dateTime(x.at)) + ' (' + esc(x.byName) + (x.customer ? ' — ' + esc(x.customer) : '') + ')').join('، ') + '</div>';
             }
-            const btn = i.status === 'used' ? '' : (i.status === 'disabled'
+            if (i.batchDeleted) {
+                extra += '<div class="cc-sub" style="margin-top:8px">دفعة هذا الكود محذوفة' + (i.status === 'used' ? '.' : ': لإعادته صالحاً افتح «الدفعات» ثم «المحذوفة» واسترجع دفعته.') + '</div>';
+            }
+            const btn = (i.status === 'used' || i.batchDeleted) ? '' : (i.status === 'disabled'
                 ? `<button type="button" class="cc-btn green small" id="ccFindTog" data-dis="0"><i class="fas fa-play"></i> تشغيل الكود</button>`
                 : `<button type="button" class="cc-btn red small" id="ccFindTog" data-dis="1"><i class="fas fa-ban"></i> إيقاف الكود</button>`);
             out.innerHTML = resultCard(i, true) + extra + (btn ? '<div style="margin-top:10px">' + btn + '</div>' : '');
@@ -944,7 +1097,7 @@
             .map(x => `<option value="${esc(x.name)}"${x.name === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('') +
             (sel && !admin.products.some(x => x.name === sel) ? `<option value="${esc(sel)}" selected>${esc(sel)}</option>` : '');
         const methodOpts = sel => COMPANY_METHODS.map(m => `<option value="${esc(m)}"${m === sel ? ' selected' : ''}>${esc(m)}</option>`).join('');
-        const compRows = Object.keys(settings.companies).map(k => {
+        const compRows = companyKeys().map(k => {
             const c = settings.companies[k];
             return `<tr data-comp>
                 <td><input class="cc-input cc-code-input" data-k="code" value="${esc(k)}" maxlength="6" style="width:80px"></td>
@@ -952,7 +1105,7 @@
                 <td><select class="cc-input" data-k="method">${methodOpts(c.method)}</select></td>
                 <td><button type="button" class="cc-btn gray small" data-del>حذف</button></td></tr>`;
         }).join('');
-        const srvRows = Object.keys(settings.servers).map(k => {
+        const srvRows = serverKeys().map(k => {
             const s = settings.servers[k];
             const pr = s.prices || {};
             return `<tr data-srv>

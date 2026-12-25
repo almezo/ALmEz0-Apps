@@ -360,11 +360,11 @@ function injectBroadcastModalHtml() {
                     </div>
                     <div id="bcInboxNotifPane">
                         <div class="bc-in-head">
-                            <div class="bc-in-intro"><b>كل إشعار وصل للعملاء</b> خلال آخر 30 يوم (أحدث 10)، ومعاه مين بعثه وكم واحد شافه وضغط عليه.
-                                <small>«🗑 احذفه من عند الكل» تحت أي إشعار = يختفي من صندوق كل العملاء. «فضّي صندوقي» = يخفيها من عندك أنت بس.</small></div>
+                            <div class="bc-in-intro"><b>كل إشعار وصل للعملاء</b> خلال آخر 30 يوماً (أحدث 10)، ومعه من أرسله وكم شخصاً شاهده وضغط عليه.
+                                <small>«🗑 احذفه لدى الجميع» تحت أي إشعار = يختفي من صندوق كل العملاء. «إفراغ صندوقي» = يخفيها من عندك أنت فقط.</small></div>
                             <div class="bc-in-tools">
                                 <button type="button" class="bc-mini" onclick="bcInboxLoad(true)" title="تحديث"><i class="fas fa-rotate"></i> تحديث</button>
-                                <button type="button" class="bc-mini danger" id="bcInboxClearAll" onclick="window.mzClearAdminInbox && window.mzClearAdminInbox()"><i class="fas fa-broom"></i> فضّي صندوقي</button>
+                                <button type="button" class="bc-mini danger" id="bcInboxClearAll" onclick="window.mzClearAdminInbox && window.mzClearAdminInbox()"><i class="fas fa-broom"></i> إفراغ صندوقي</button>
                             </div>
                         </div>
                         <div class="bc-in-list" id="adminInboxList"></div>
@@ -624,14 +624,14 @@ window.mzAdminInboxPaint = function (list, seen) {
         box.addEventListener('click', bcInboxClick);
     }
     if (!bcInboxCache.length) {
-        box.innerHTML = '<div class="bc-in-empty"><i class="fas fa-inbox"></i><b>صندوقك فاضي</b><span>الإشعارات الجديدة اللي تنبعث للعملاء تظهر هنا.</span></div>';
+        box.innerHTML = '<div class="bc-in-empty"><i class="fas fa-inbox"></i><b>صندوقك فارغ</b><span>الإشعارات الجديدة التي تُرسل إلى العملاء تظهر هنا.</span></div>';
         return;
     }
     box.innerHTML = bcInboxCache.map((n) => {
         const isNew = (n.timestamp || 0) > (seen || 0);
         const img = n.image ? `<img class="bc-in-img" src="${bcEsc(n.image)}" alt="" loading="lazy" onerror="this.remove()">` : '';
         const link = /^https?:\/\//i.test(n.actionUrl || '') ? n.actionUrl : '';
-        const stats = n.targetUid ? '' : `<button type="button" class="bc-in-stat" data-act="viewers" data-id="${bcEsc(n.id)}" title="مين شافه">👁 ${bcNum(n.seenCount)} شافوه · 👆 ${bcNum(n.clickCount)} ضغطوا</button>`;
+        const stats = n.targetUid ? '' : `<button type="button" class="bc-in-stat" data-act="viewers" data-id="${bcEsc(n.id)}" title="من شاهده">👁 ${bcNum(n.seenCount)} شاهدوه · 👆 ${bcNum(n.clickCount)} ضغطوا</button>`;
         return `<div class="bc-in-item${isNew ? ' is-new' : ''}">
             <div class="bc-in-top">
                 <span class="bc-in-ic t-${bcEsc(n.type || 'general')}"><i class="fas ${BC_TYPE_ICON[n.type] || 'fa-bullhorn'}"></i></span>
@@ -646,8 +646,8 @@ window.mzAdminInboxPaint = function (list, seen) {
             ${link ? `<a class="bc-in-link" href="${bcEsc(link)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-link"></i> ${bcEsc(link.length > 48 ? link.slice(0, 48) + '…' : link)}</a>` : ''}
             <div class="bc-in-acts">
                 ${stats}
-                <button type="button" class="bc-mini" data-act="reuse" data-id="${bcEsc(n.id)}" title="ينسخ العنوان والنص والصورة لنموذج الإرسال"><i class="fas fa-copy"></i> انسخه لإشعار جديد</button>
-                <button type="button" class="bc-mini danger" data-act="del" data-id="${bcEsc(n.id)}"><i class="fas fa-trash"></i> احذفه من عند الكل</button>
+                <button type="button" class="bc-mini" data-act="reuse" data-id="${bcEsc(n.id)}" title="ينسخ العنوان والنص والصورة إلى نموذج الإرسال"><i class="fas fa-copy"></i> انسخه لإشعار جديد</button>
+                <button type="button" class="bc-mini danger" data-act="del" data-id="${bcEsc(n.id)}"><i class="fas fa-trash"></i> احذفه لدى الجميع</button>
             </div>
         </div>`;
     }).join('');
@@ -661,11 +661,11 @@ async function bcInboxClick(ev) {
     if (btn.dataset.act === 'viewers') { if (typeof openNotificationViewers === 'function') openNotificationViewers(id); return; }
     if (btn.dataset.act === 'reuse') { if (n) bcFillForm(n, ''); return; }
     if (btn.dataset.act === 'del') {
-        if (!bcArm(btn, 'اضغط مرة ثانية — ينحذف من عند كل العملاء')) return;
+        if (!bcArm(btn, 'اضغط مرة ثانية: يُحذف لدى كل العملاء')) return;
         const done = bcSpin(btn, 'جاري الحذف...');
         try {
             await bcStore().collection('broadcast_notifications').doc(id).delete();
-            showToast('🗑 انحذف الإشعار من صندوق كل العملاء', 'success');
+            showToast('🗑 حُذف الإشعار من صندوق كل العملاء', 'success');
             bcInboxCache = bcInboxCache.filter((x) => x.id !== id);
             bcInboxLoad();
             loadBroadcastHistory();
@@ -678,12 +678,12 @@ async function bcInboxClick(ev) {
 
 // ---------------------------------------------------------------- نموذج الإرسال بيدك
 const BC_TYPE_HINT = {
-    promo: 'العميل اللي كتم «العروض» من إعداداته يلقاه في صندوق الإشعارات بس، بدون صوت ولا نافذة منبثقة.',
-    match: 'العميل اللي كتم «المباريات» من إعداداته يلقاه في صندوق الإشعارات بس، بدون صوت ولا نافذة منبثقة.',
-    content: 'العميل اللي كتم «الأفلام والمسلسلات» من إعداداته يلقاه في صندوق الإشعارات بس، بدون صوت ولا نافذة منبثقة.',
-    update: 'يوصل لكل العملاء دائماً (ما يتكتمش).',
-    product: 'العميل اللي كتم «العروض» من إعداداته يلقاه في صندوق الإشعارات بس، بدون صوت ولا نافذة منبثقة.',
-    general: 'يوصل لكل العملاء دائماً (ما يتكتمش).'
+    promo: 'العميل الذي كتم «العروض» في إعداداته يجده في صندوق الإشعارات فقط، بلا صوت ولا نافذة منبثقة.',
+    match: 'العميل الذي كتم «المباريات» في إعداداته يجده في صندوق الإشعارات فقط، بلا صوت ولا نافذة منبثقة.',
+    content: 'العميل الذي كتم «الأفلام والمسلسلات» في إعداداته يجده في صندوق الإشعارات فقط، بلا صوت ولا نافذة منبثقة.',
+    update: 'يصل إلى كل العملاء دائماً (لا يمكن كتمه).',
+    product: 'العميل الذي كتم «العروض» في إعداداته يجده في صندوق الإشعارات فقط، بلا صوت ولا نافذة منبثقة.',
+    general: 'يصل إلى كل العملاء دائماً (لا يمكن كتمه).'
 };
 let bcEditId = '';        // إشعار مجدول يتعدّل الآن
 let bcEditAt = 0;
@@ -754,9 +754,9 @@ window.bcScheduleHint = function () {
     if (!at || isNaN(at)) { el.textContent = ''; return; }
     const h = bcLibyaHour(at);
     const lyTime = new Date(at).toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli', weekday: 'long', hour: 'numeric', minute: '2-digit' });
-    if (at < Date.now() + 60000) { el.className = 'bc-field-hint bad'; el.textContent = '⚠️ الوقت هذا فات — اختار وقت بعد دقيقة على الأقل.'; return; }
+    if (at < Date.now() + 60000) { el.className = 'bc-field-hint bad'; el.textContent = '⚠️ هذا الوقت مضى. اختر وقتاً بعد دقيقة على الأقل.'; return; }
     el.className = 'bc-field-hint' + (h < 10 ? ' bad' : ' ok');
-    el.textContent = 'يوصل ' + lyTime + ' بتوقيت ليبيا' + (h < 10 ? ' — ⚠️ هذا في ساعات راحة الناس (12 بالليل لين 10 الصبح)، الأفضل وقت ثاني.' : '.');
+    el.textContent = 'يصل ' + lyTime + ' بتوقيت ليبيا' + (h < 10 ? ' — ⚠️ هذا في ساعات راحة الناس (من 12 ليلاً إلى 10 صباحاً)، والأفضل اختيار وقت آخر.' : '.');
 };
 
 // صورة الإشعار: تُصغَّر وتُضغط في المتصفح ثم تُحفظ داخل وثيقة الإشعار نفسها، فلا نحتاج خدمة
@@ -844,7 +844,7 @@ function bcSendLabel() {
     const later = document.querySelector('input[name="bcWhen"]:checked');
     const isLater = later && later.value === 'later';
     btn.innerHTML = bcEditId
-        ? (isLater ? '<i class="fas fa-check"></i> احفظ التعديل' : '<i class="fas fa-paper-plane"></i> ابعثه الآن بدل موعده')
+        ? (isLater ? '<i class="fas fa-check"></i> احفظ التعديل' : '<i class="fas fa-paper-plane"></i> أرسله الآن بدل موعده')
         : (isLater ? '<i class="fas fa-clock"></i> جدولة الإشعار' : '<i class="fas fa-paper-plane"></i> إرسال الإشعار لجميع الأجهزة الآن');
 }
 
@@ -879,7 +879,7 @@ function bcFillForm(n, editId) {
     updateBroadcastPreview();
     const top = document.querySelector('#broadcastNotificationModal .broadcast-modal-body');
     if (top) top.scrollTop = 0;
-    showToast(editId ? '✏️ عدّل الإشعار المجدول ثم اضغط «احفظ التعديل»' : '📋 انسخ في النموذج — عدّل اللي تبي ثم ابعثه', 'info', 4000);
+    showToast(editId ? '✏️ عدّل الإشعار المجدول ثم اضغط «احفظ التعديل»' : '📋 نُسخ إلى النموذج. عدّل ما تريد ثم أرسله', 'info', 4000);
 }
 
 function bcEditBanner() {
@@ -887,7 +887,7 @@ function bcEditBanner() {
     if (!el) return;
     if (!bcEditId) { el.classList.add('hidden'); el.innerHTML = ''; return; }
     el.classList.remove('hidden');
-    el.innerHTML = '<i class="fas fa-pen"></i> <span>تعدّل إشعار مجدول لـ <b>' + bcEsc(bcDateTime(bcEditAt)) + '</b>. التعديل يتحفظ في نفس الإشعار.</span>' +
+    el.innerHTML = '<i class="fas fa-pen"></i> <span>أنت تعدّل إشعاراً مجدولاً في <b>' + bcEsc(bcDateTime(bcEditAt)) + '</b>. يُحفظ التعديل في الإشعار نفسه.</span>' +
         '<button type="button" class="bc-mini" onclick="bcCancelEdit()"><i class="fas fa-xmark"></i> إلغاء التعديل</button>';
 }
 
@@ -963,7 +963,7 @@ window.sendBroadcastNotification = async function (testOnly) {
     const whenText = testOnly ? 'سيصل هذا الإشعار لحسابك وأجهزتك أنت فقط للتجربة' : isScheduled
         ? 'سيُرسل هذا الإشعار تلقائياً لكل العملاء في ' + bcDateTime(sendAt)
         : (bcEditId ? 'سيُلغى موعده ويُرسل الآن' : 'سيتم إرسال هذا الإشعار فوراً') + ' لجميع أجهزة وعملاء سيرفرات الميزو';
-    const quietText = !testOnly && quiet ? '\n\n⚠️ الوقت هذا في ساعات راحة الناس (12 بالليل لين 10 الصبح بتوقيت ليبيا).' : '';
+    const quietText = !testOnly && quiet ? '\n\n⚠️ هذا الوقت في ساعات راحة الناس (من 12 ليلاً إلى 10 صباحاً بتوقيت ليبيا).' : '';
     const confirmed = testOnly || await showConfirm(`${whenText} («${title}»).${quietText}\n\nهل تريد المتابعة؟`, {
         title: bcEditId ? 'تأكيد تعديل الإشعار المجدول' : isScheduled ? 'تأكيد جدولة الإشعار' : 'تأكيد إرسال الإشعار',
         okText: bcEditId && isScheduled ? 'نعم، احفظ' : isScheduled ? 'نعم، جدوله' : 'نعم، أرسل الآن', danger: false
@@ -987,7 +987,7 @@ window.sendBroadcastNotification = async function (testOnly) {
             const ref = col.doc(bcEditId);
             await firestore.runTransaction(async (tx) => {
                 const snap = await tx.get(ref);
-                if (!snap.exists || (snap.data() || {}).pending !== true) throw new Error('هذا الإشعار انبعث خلاص أو انحذف — ما عادش ينفع يتعدّل.');
+                if (!snap.exists || (snap.data() || {}).pending !== true) throw new Error('أُرسل هذا الإشعار أو حُذف، فلا يمكن تعديله.');
                 if (isScheduled) {
                     tx.update(ref, { type, title, message, actionUrl, image: window._broadcastImageData || '', scheduledFor: sendAt, timestamp: sendAt, editedAt: Date.now() });
                 } else {
@@ -995,7 +995,7 @@ window.sendBroadcastNotification = async function (testOnly) {
                 }
             });
             if (isScheduled) {
-                showToast('✔ تم حفظ التعديل — يوصل ' + bcDateTime(sendAt), 'success', 5000);
+                showToast('✔ حُفظ التعديل. يصل ' + bcDateTime(sendAt), 'success', 5000);
                 bcEditId = ''; bcEditAt = 0;
                 bcClearForm(); bcEditBanner();
                 loadBroadcastHistory();
@@ -1031,7 +1031,7 @@ window.sendBroadcastNotification = async function (testOnly) {
         }
 
         if (isScheduled) {
-            showAlert('سيُرسل الإشعار تلقائياً في موعده المحدد، حتى لو كانت لوحة الإدارة مغلقة. تقدر تعدّله أو تلغيه من «المجدولة» تحت قبل موعده.', 'success', 'تمت الجدولة بنجاح! ⏰');
+            showAlert('سيُرسل الإشعار تلقائياً في موعده المحدد، حتى لو كانت لوحة الإدارة مغلقة. تستطيع تعديله أو إلغاءه من «المجدولة» في الأسفل قبل موعده.', 'success', 'تمت الجدولة بنجاح! ⏰');
         } else {
             showAlert('يصل فوراً إلى شريط إشعارات أجهزة أندرويد حتى والتطبيق مغلق، ويظهر لكل من يفتح الموقع أو برنامج الكمبيوتر الآن. (أجهزة أندرويد بلا خدمات Google Play تستلمه خلال 15 دقيقة.)', 'success', 'تم الإرسال بنجاح! 📢');
         }
@@ -1084,13 +1084,13 @@ window.loadBroadcastHistory = async function () {
             // أيقونة النوع، إلا لو العنوان نفسه يبدأ برمز (ما نكرروش 🎬 🎬)
             const typeIcon = /^[\u0600-\u06FFA-Za-z0-9«"]/.test(String(d.title || '')) ? ({ update: '🚀', promo: '🔥', product: '✨', match: '⚽', content: '🎬' }[d.type] || '📢') + ' ' : '';
             const state = isPending
-                ? `<span class="notif-state pending">⏰ يوصل ${bcEsc(bcDateTime(d.scheduledFor || d.timestamp))}</span>`
+                ? `<span class="notif-state pending">⏰ يصل ${bcEsc(bcDateTime(d.scheduledFor || d.timestamp))}</span>`
                 : (d.targetUid ? '<span class="notif-state">🧪 تجربة لك أنت فقط</span>'
-                    : `<button type="button" class="notif-state seen" data-act="viewers" data-id="${bcEsc(d.id)}" title="مين شافه">👁️ ${bcNum(d.seenCount)} شاهدوه · ${bcNum(d.clickCount)} ضغطوا</button>`);
+                    : `<button type="button" class="notif-state seen" data-act="viewers" data-id="${bcEsc(d.id)}" title="من شاهده">👁️ ${bcNum(d.seenCount)} شاهدوه · ${bcNum(d.clickCount)} ضغطوا</button>`);
             const acts = isPending
                 ? `<button type="button" class="bc-mini" data-act="edit" data-id="${bcEsc(d.id)}"><i class="fas fa-pen"></i> عدّل</button>
                    <button type="button" class="bc-mini danger" data-act="del" data-id="${bcEsc(d.id)}"><i class="fas fa-ban"></i> ألغِ الجدولة</button>`
-                : `<button type="button" class="bc-mini" data-act="reuse" data-id="${bcEsc(d.id)}" title="ينسخ العنوان والنص والصورة لنموذج الإرسال"><i class="fas fa-copy"></i> انسخه</button>
+                : `<button type="button" class="bc-mini" data-act="reuse" data-id="${bcEsc(d.id)}" title="ينسخ العنوان والنص والصورة إلى نموذج الإرسال"><i class="fas fa-copy"></i> انسخه</button>
                    <button type="button" class="bc-mini danger" data-act="del" data-id="${bcEsc(d.id)}"><i class="fas fa-trash"></i> احذفه</button>`;
             const msg = String(d.message || '');
             return `<div class="history-notif-item${isPending ? ' is-pending' : ''}">
@@ -1103,8 +1103,8 @@ window.loadBroadcastHistory = async function () {
             </div>`;
         };
         let html = '';
-        if (pending.length) html += '<div class="bc-hist-group">⏰ مجدولة (تستنى وقتها) — تقدر تعدّلها أو تلغيها</div>' + pending.map(row).join('');
-        if (sent.length) html += '<div class="bc-hist-group">📜 آخر ما انبعث — «احذفه» يشيله من صندوق كل العملاء</div>' + sent.map(row).join('');
+        if (pending.length) html += '<div class="bc-hist-group">⏰ مجدولة تنتظر وقتها، وتستطيع تعديلها أو إلغاءها</div>' + pending.map(row).join('');
+        if (sent.length) html += '<div class="bc-hist-group">📜 آخر ما أُرسل، و«احذفه» يزيله من صندوق كل العملاء</div>' + sent.map(row).join('');
         listContainer.innerHTML = html;
     } catch (err) {
         console.error('Failed to load broadcast history:', err);
@@ -1124,12 +1124,12 @@ async function bcHistClick(ev) {
     if (act === 'edit') { bcFillForm(d, id); return; }
     if (act === 'del') {
         const isPending = d.pending === true;
-        if (!bcArm(btn, isPending ? 'اضغط مرة ثانية للإلغاء' : 'اضغط مرة ثانية — ينحذف من عند الكل')) return;
+        if (!bcArm(btn, isPending ? 'اضغط مرة ثانية للإلغاء' : 'اضغط مرة ثانية: يُحذف لدى الجميع')) return;
         const done = bcSpin(btn, '...');
         try {
             await bcStore().collection('broadcast_notifications').doc(id).delete();
             if (bcEditId === id) bcCancelEdit();
-            showToast(isPending ? 'تم إلغاء الإشعار المجدول' : '🗑 انحذف الإشعار من صندوق كل العملاء', 'success');
+            showToast(isPending ? 'تم إلغاء الإشعار المجدول' : '🗑 حُذف الإشعار من صندوق كل العملاء', 'success');
             loadBroadcastHistory();
             if (typeof window.mzRefreshBellNotifs === 'function') window.mzRefreshBellNotifs();
             if (document.getElementById('adminInboxList')) bcInboxLoad();
@@ -1209,8 +1209,8 @@ function bcSpin(btn, text) {
 }
 function bcErr(e) {
     const m = (e && e.message) || '';
-    if (/not-found|NOT_FOUND|internal/i.test(m) && !/[\u0600-\u06FF]/.test(m)) return 'تعذر الاتصال بخدمة الإشعارات التلقائية. حاول بعد شوية.';
-    return m || 'صار خطأ، حاول مرة ثانية';
+    if (/not-found|NOT_FOUND|internal/i.test(m) && !/[\u0600-\u06FF]/.test(m)) return 'تعذّر الاتصال بخدمة الإشعارات التلقائية. أعد المحاولة بعد قليل.';
+    return m || 'حدث خطأ. أعد المحاولة.';
 }
 
 // ---------- أدوات العرض
@@ -1238,18 +1238,20 @@ function bcWhen(ms) {
     const day = new Date(ms).toLocaleDateString('en-CA', opts);
     const today = new Date().toLocaleDateString('en-CA', opts);
     const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', opts);
-    const pre = day === today ? '' : day === tomorrow ? 'بكرة ' : new Date(ms).toLocaleDateString('ar-LY', Object.assign({ weekday: 'long', day: 'numeric', month: 'numeric' }, opts)) + ' ';
+    const pre = day === today ? '' : day === tomorrow ? 'غداً ' : new Date(ms).toLocaleDateString('ar-LY', Object.assign({ weekday: 'long', day: 'numeric', month: 'numeric' }, opts)) + ' ';
     return pre + bcClock(ms);
 }
 function bcAgo(ms) {
     if (!ms) return '';
     const m = Math.round((Date.now() - ms) / 60000);
-    if (m < 1) return 'توا';
-    if (m < 60) return 'قبل ' + m + ' دقيقة';
+    if (m < 1) return 'الآن';
+    if (m < 60) return 'قبل ' + bcArN(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
     const h = Math.round(m / 60);
-    if (h < 24) return 'قبل ' + h + ' ساعة';
-    return 'قبل ' + Math.round(h / 24) + ' يوم';
+    if (h < 24) return 'قبل ' + bcArN(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+    return 'قبل ' + bcArN(Math.round(h / 24), 'يوم', 'يومين', 'أيام', 'يوماً');
 }
+/** العدد مع معدوده: دقيقة، دقيقتين، 3 دقائق، 11 دقيقة */
+function bcArN(n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n + ' ' + (n % 100 >= 3 && n % 100 <= 10 ? few : many); }
 function bcNum(n) { return Number(n || 0).toLocaleString('en-US'); }
 const BC_GROUP = { movie: '🎬 فيلم', series: '📺 مسلسل أو حلقة', match: '⚽ مباراة' };
 const BC_SLOT_TYPE = { smart: '🤖 النظام ينوّع', movie: '🎬 فيلم', series: '📺 مسلسل أو حلقة', match: '⚽ مباراة' };
@@ -1278,8 +1280,8 @@ window.loadAutoNotifPanel = async function (keepTab) {
         bcAuto = await bcAutoCall('upcoming');
     } catch (e) {
         box.innerHTML = '<div class="bc-auto-card bc-auto-warn"><b>تعذر الاتصال بخدمة الإشعارات التلقائية.</b><br>' +
-            'لو هذي أول مرة بعد التحديث: لازم تنصيب دوال السيرفر الجديدة (adminAutoNotif و autoContentNotifications).<br><small>' + bcEsc(e.message || '') + '</small>' +
-            '<div class="bc-auto-row" style="margin-top:10px"><button type="button" class="broadcast-img-btn" data-act="reload"><i class="fas fa-rotate"></i> حاول مرة ثانية</button></div></div>';
+            'إن كانت هذه أول مرة بعد التحديث فيجب نشر دوال السيرفر الجديدة (adminAutoNotif و autoContentNotifications).<br><small>' + bcEsc(e.message || '') + '</small>' +
+            '<div class="bc-auto-row" style="margin-top:10px"><button type="button" class="broadcast-img-btn" data-act="reload"><i class="fas fa-rotate"></i> أعد المحاولة</button></div></div>';
         return;
     }
     const set = bcAuto.settings || {};
@@ -1308,8 +1310,8 @@ function bcAutoRender() {
     ];
     let html = `<div class="bc-auto-status ${on ? 'on' : 'off'}">
         <span class="bc-auto-dot"></span>
-        <div class="bc-auto-status-txt"><b>${on ? 'الإشعارات التلقائية شغالة' : 'الإشعارات التلقائية موقوفة'}</b>
-            <small>${on ? (set.schedule || []).length + ' إشعارات في اليوم · أُرسل اليوم ' + Number(st.autoCount || 0) + (st.lastSentAt ? ' · آخر إشعار للعملاء ' + bcEsc(bcWhen(st.lastSentAt)) : '') : 'فعّلها من صفحة «الجدول»'}${!srcs.length ? ' · <span class="bc-bad">ما فيش سيرفر مصدر — أضفه من «السيرفرات»</span>' : ''}</small></div>
+        <div class="bc-auto-status-txt"><b>${on ? 'الإشعارات التلقائية تعمل' : 'الإشعارات التلقائية موقوفة'}</b>
+            <small>${on ? (set.schedule || []).length + ' إشعارات في اليوم · أُرسل اليوم ' + Number(st.autoCount || 0) + (st.lastSentAt ? ' · آخر إشعار للعملاء ' + bcEsc(bcWhen(st.lastSentAt)) : '') : 'فعّلها من صفحة «الجدول»'}${!srcs.length ? ' · <span class="bc-bad">لا يوجد سيرفر مصدر. أضفه من «السيرفرات»</span>' : ''}</small></div>
         <button type="button" class="bc-up-refresh" data-act="reload" title="تحديث" aria-label="تحديث"><i class="fas fa-rotate"></i></button>
     </div>
     <div class="bc-auto-tabs" role="tablist">${tabs.map(t => `<button type="button" role="tab" class="bc-auto-tab${bcAutoTab === t[0] ? ' active' : ''}" data-act="tab" data-tab="${t[0]}" aria-selected="${bcAutoTab === t[0]}"><i class="fas ${t[1]}"></i> ${t[2]}${t[3] != null ? ` <span class="bc-auto-count">${t[3]}</span>` : ''}</button>`).join('')}</div>`;
@@ -1324,10 +1326,10 @@ function bcAutoRender() {
 
 // ---------- صفحة «اليوم»
 const BC_SLOT_WHY = {
-    nothing_strong: 'ما لقاش شي يبعثه (قائمة الانتظار فاضية)',
-    recent_notification: 'تلغت: انبعث إشعار ثاني قبلها بشوية، وفات وقتها',
-    added_late: 'انضافت بعد وقتها اليوم — تبدا من بكرة',
-    no_source: 'ما فيش سيرفر مصدر (صفحة «السيرفرات»)',
+    nothing_strong: 'لم يجد ما يرسله (قائمة الانتظار فارغة)',
+    recent_notification: 'أُلغيت: أُرسل إشعار آخر قبلها بقليل، وفات وقتها',
+    added_late: 'أُضيفت بعد وقتها اليوم، وتبدأ غداً',
+    no_source: 'لا يوجد سيرفر مصدر (صفحة «السيرفرات»)',
     source_error: 'تعذرت قراءة السيرفر المصدر وقتها'
 };
 function bcSlotRow(x) {
@@ -1335,23 +1337,23 @@ function bcSlotRow(x) {
     let body = '', cls = '';
     if (x.status === 'sent') {
         cls = 'sent';
-        body = `<div class="bc-tl-main">✅ انبعث${x.title ? ': «' + bcEsc(x.title) + '»' : ' ' + bcEsc(BC_GROUP[x.kind] || '')}</div>` +
-            `<div class="bc-tl-sub">${x.byAdmin ? '📌 اختيارك أنت' : '🤖 اختيار النظام'}${x.fallback ? ' — ما لقاش ' + bcEsc(BC_SLOT_TYPE[x.type] || '') + ' فبعث نوع ثاني' : ''}${x.assignedMissing ? ' — اختيارك ما عادش موجود فاختار النظام' : ''}</div>`;
-    } else if (x.status === 'skipped') { cls = 'skip'; body = `<div class="bc-tl-main">⏭️ ${bcEsc(BC_SLOT_WHY[x.why] || x.why || 'تخطاها')}</div>`; }
-    else if (x.status === 'missed') { cls = 'skip'; body = '<div class="bc-tl-main">⏭️ فات وقتها وما انبعثتش</div>'; }
-    else if (x.status === 'error') { cls = 'skip'; body = `<div class="bc-tl-main">⚠️ صار خطأ: ${bcEsc(x.why || '')}</div>`; }
-    else if (x.status === 'running') { cls = 'wait'; body = '<div class="bc-tl-main"><i class="fas fa-spinner fa-spin"></i> يتجهز ويتبعت توا...</div>'; }
-    else if (x.status === 'waiting') { cls = 'wait'; body = '<div class="bc-tl-main">⏳ تستنى: انبعث إشعار ثاني قبل شوية (لازم 45 دقيقة بين الإشعارات)</div>'; }
+        body = `<div class="bc-tl-main">✅ أُرسل${x.title ? ': «' + bcEsc(x.title) + '»' : ' ' + bcEsc(BC_GROUP[x.kind] || '')}</div>` +
+            `<div class="bc-tl-sub">${x.byAdmin ? '📌 اختيارك أنت' : '🤖 اختيار النظام'}${x.fallback ? ' — لم يجد ' + bcEsc(BC_SLOT_TYPE[x.type] || '') + ' فأرسل نوعاً آخر' : ''}${x.assignedMissing ? ' — لم يعد اختيارك موجوداً فاختار النظام' : ''}</div>`;
+    } else if (x.status === 'skipped') { cls = 'skip'; body = `<div class="bc-tl-main">⏭️ ${bcEsc(BC_SLOT_WHY[x.why] || x.why || 'لم تُرسل')}</div>`; }
+    else if (x.status === 'missed') { cls = 'skip'; body = '<div class="bc-tl-main">⏭️ فات وقتها ولم تُرسل</div>'; }
+    else if (x.status === 'error') { cls = 'skip'; body = `<div class="bc-tl-main">⚠️ حدث خطأ: ${bcEsc(x.why || '')}</div>`; }
+    else if (x.status === 'running') { cls = 'wait'; body = '<div class="bc-tl-main"><i class="fas fa-spinner fa-spin"></i> يُجهَّز ويُرسل الآن...</div>'; }
+    else if (x.status === 'waiting') { cls = 'wait'; body = '<div class="bc-tl-main">⏳ تنتظر: أُرسل إشعار آخر قبل قليل (يلزم 45 دقيقة بين الإشعارات)</div>'; }
     else if (x.status === 'disabled') { cls = 'skip'; body = '<div class="bc-tl-main">⛔ الإشعارات التلقائية موقوفة</div>'; }
     else if (x.assigned) {
         cls = 'pick';
         body = `<div class="bc-tl-main">📌 اخترت: ${bcEsc(bcKind(x.assigned.kind))} «${bcEsc(x.assigned.name)}»</div>
             <div class="bc-tl-acts"><button type="button" class="bc-mini" data-act="pick" data-t="${bcEsc(x.t)}"><i class="fas fa-arrows-rotate"></i> غيّر</button>
-            <button type="button" class="bc-mini" data-act="slotAuto" data-t="${bcEsc(x.t)}"><i class="fas fa-robot"></i> خليها للنظام</button></div>`;
+            <button type="button" class="bc-mini" data-act="slotAuto" data-t="${bcEsc(x.t)}"><i class="fas fa-robot"></i> اتركها للنظام</button></div>`;
     } else {
         cls = 'next';
         body = `<div class="bc-tl-main">🤖 النظام يختار وقتها${x.guess ? ' — غالباً ' + bcEsc(BC_GROUP[x.guess] || '') : ''}</div>
-            <div class="bc-tl-acts"><button type="button" class="bc-mini primary" data-act="pick" data-t="${bcEsc(x.t)}"><i class="fas fa-hand-pointer"></i> اختار أنت</button></div>`;
+            <div class="bc-tl-acts"><button type="button" class="bc-mini primary" data-act="pick" data-t="${bcEsc(x.t)}"><i class="fas fa-hand-pointer"></i> اختر أنت</button></div>`;
     }
     return `<div class="bc-tl-row ${cls}">${time}<div class="bc-tl-body">${body}</div></div>`;
 }
@@ -1360,26 +1362,26 @@ function bcTodayHtml() {
     const plan = (r.plan && r.plan.today) || [];
     let html = `<div class="bc-auto-card">
         <div class="bc-auto-head"><i class="fas fa-calendar-day"></i> إشعارات اليوم</div>
-        <p class="bc-auto-note">كل خانة: إما تختار أنت شنو يتبعت فيها، وإلا النظام يختار وقتها وينوّع بين الأفلام والمسلسلات.</p>
-        ${plan.length ? '<div class="bc-tl">' + plan.map(bcSlotRow).join('') + '</div>' : '<div class="bc-auto-item">ما فيش خانات في الجدول — أضفها من صفحة «الجدول».</div>'}
-        <button type="button" class="btn-send-broadcast bc-now-btn" data-act="prepare"><i class="fas fa-rocket"></i> ابعث إشعار تلقائي الآن</button>
+        <p class="bc-auto-note">في كل خانة تختار أنت ما يُرسل، وإن تركتها اختار النظام عند وقتها ونوّع بين الأفلام والمسلسلات.</p>
+        ${plan.length ? '<div class="bc-tl">' + plan.map(bcSlotRow).join('') + '</div>' : '<div class="bc-auto-item">لا توجد خانات في الجدول. أضفها من صفحة «الجدول».</div>'}
+        <button type="button" class="btn-send-broadcast bc-now-btn" data-act="prepare"><i class="fas fa-rocket"></i> أرسل إشعاراً تلقائياً الآن</button>
         <div id="bcAutoNowBox"></div>
     </div>`;
     const manual = r.scheduled || [];
     if (manual.length) {
-        html += `<div class="bc-auto-card"><div class="bc-auto-head"><i class="fas fa-clock"></i> إشعارات مجدولة بيدك</div>` +
+        html += `<div class="bc-auto-card"><div class="bc-auto-head"><i class="fas fa-clock"></i> إشعارات جدولتها بنفسك</div>` +
             manual.map(x => `<div class="bc-up-row">${bcThumb(x.image)}<div class="bc-up-body"><div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcWhen(x.at))}</span></div><div class="bc-up-title">${bcEsc(x.title || '')}</div><div class="bc-up-msg">${bcEsc(x.message || '')}</div></div></div>`).join('') + '</div>';
     }
     const ms = (r.matches || []).filter(m => !m.announced);
     if (ms.length) {
         html += `<div class="bc-auto-card"><div class="bc-auto-head"><i class="fas fa-futbol"></i> مباريات قوية اليوم</div>
-            <p class="bc-auto-note">تتعلن في أقرب خانة قبل موعدها (حتى 3 في إشعار واحد).</p>` +
+            <p class="bc-auto-note">تُعلن في أقرب خانة قبل موعدها (حتى 3 في إشعار واحد).</p>` +
             ms.map(m => `<div class="bc-auto-item">⚽ <b>${bcEsc(m.home)} × ${bcEsc(m.away)}</b> <small>${bcEsc(m.time)}${m.channel ? ' · ' + bcEsc(m.channel) : ''}</small>${m.competition ? '<div class="bc-up-msg">' + bcEsc(m.competition) + '</div>' : ''}</div>`).join('') + '</div>';
     }
     const sent = r.sent || [];
-    html += `<div class="bc-auto-card"><div class="bc-auto-head"><i class="fas fa-paper-plane"></i> انبعث اليوم لكل العملاء</div>` +
-        (sent.length ? sent.map(x => `<div class="bc-up-row">${bcThumb(x.image)}<div class="bc-up-body"><div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcClock(x.at))}</span><span class="bc-up-kind">${x.auto ? '🤖 تلقائي' : '✍️ بيدك'}</span><small>👁 ${bcNum(x.views)} شافوه · 👆 ${bcNum(x.clicks)} ضغطوا</small></div><div class="bc-up-title">${bcEsc(x.title || '')}</div><div class="bc-up-msg">${bcEsc(x.message || '')}</div></div></div>`).join('')
-            : '<div class="bc-auto-item">ما انبعث شي اليوم لين توا.</div>') + '</div>';
+    html += `<div class="bc-auto-card"><div class="bc-auto-head"><i class="fas fa-paper-plane"></i> أُرسل اليوم لكل العملاء</div>` +
+        (sent.length ? sent.map(x => `<div class="bc-up-row">${bcThumb(x.image)}<div class="bc-up-body"><div class="bc-up-top"><span class="bc-up-time">${bcEsc(bcClock(x.at))}</span><span class="bc-up-kind">${x.auto ? '🤖 تلقائي' : '✍️ منك'}</span><small>👁 ${bcNum(x.views)} شاهدوه · 👆 ${bcNum(x.clicks)} ضغطوا</small></div><div class="bc-up-title">${bcEsc(x.title || '')}</div><div class="bc-up-msg">${bcEsc(x.message || '')}</div></div></div>`).join('')
+            : '<div class="bc-auto-item">لم يُرسل شيء اليوم حتى الآن.</div>') + '</div>';
     return html;
 }
 
@@ -1400,16 +1402,16 @@ function bcQueueItem(x, slots) {
         // وضع الاختيار: زر واحد بس، باش يكون واضح شنو المطلوب
         return `<div class="bc-q-item${x.assignedTo ? ' assigned' : ''}" data-qkey="${bcEsc(x.key)}">${bcThumb(x.image, 'bc-q-thumb')}
             <div class="bc-q-body"><div class="bc-q-name">${bcEsc(x.name)}</div><div class="bc-q-badges">${badges}</div>
-            <div class="bc-q-acts"><button type="button" class="bc-mini primary" data-act="assign" data-key="${bcEsc(x.key)}" data-t="${bcEsc(bcPickSlot)}"><i class="fas fa-thumbtack"></i> ابعثه في خانة ${bcEsc(bcHmAr(bcPickSlot))}</button></div></div></div>`;
+            <div class="bc-q-acts"><button type="button" class="bc-mini primary" data-act="assign" data-key="${bcEsc(x.key)}" data-t="${bcEsc(bcPickSlot)}"><i class="fas fa-thumbtack"></i> أرسله في خانة ${bcEsc(bcHmAr(bcPickSlot))}</button></div></div></div>`;
     } else {
         acts = `<label class="bc-slot-pick"><i class="fas fa-thumbtack"></i>
-                <select data-act="assignSel" data-key="${bcEsc(x.key)}" aria-label="اختار خانة لهذا العمل">
-                    <option value="">${x.assignedTo ? 'شيله من الخانة' : 'خليه لخانة...'}</option>
+                <select data-act="assignSel" data-key="${bcEsc(x.key)}" aria-label="اختر خانة لهذا العمل">
+                    <option value="">${x.assignedTo ? 'أزله من الخانة' : 'خصّصه لخانة...'}</option>
                     ${free.map(s => `<option value="${bcEsc(s.t)}" ${x.assignedTo === s.t ? 'selected' : ''}>${bcEsc(bcHmAr(s.t))}${s.assigned && s.assigned.key !== x.key ? ' (بدل «' + bcEsc(s.assigned.name) + '»)' : ''}</option>`).join('')}
                 </select></label>`;
     }
     acts += `<button type="button" class="bc-mini" data-act="edit" data-key="${bcEsc(x.key)}"><i class="fas fa-pen"></i> عدّل النص</button>
-        <button type="button" class="bc-mini" data-act="prepare" data-key="${bcEsc(x.key)}"><i class="fas fa-rocket"></i> ابعثه الآن</button>
+        <button type="button" class="bc-mini" data-act="prepare" data-key="${bcEsc(x.key)}"><i class="fas fa-rocket"></i> أرسله الآن</button>
         <button type="button" class="bc-mini danger" data-act="remove" data-key="${bcEsc(x.key)}"><i class="fas fa-trash"></i> احذف</button>`;
     let editor = '';
     if (bcEditKey === x.key) {
@@ -1417,9 +1419,9 @@ function bcQueueItem(x, slots) {
             <label>عنوان الإشعار<input type="text" class="broadcast-input" id="bcEditTitle" maxlength="120" value="${bcEsc(x.title)}"></label>
             <label>نص الإشعار<textarea class="broadcast-textarea" id="bcEditMsg" rows="4" maxlength="400">${bcEsc(x.text)}</textarea></label>
             <div class="bc-auto-row"><button type="button" class="bc-mini primary" data-act="editSave" data-key="${bcEsc(x.key)}"><i class="fas fa-check"></i> احفظ النص</button>
-            ${x.edited ? `<button type="button" class="bc-mini" data-act="editReset" data-key="${bcEsc(x.key)}"><i class="fas fa-rotate-left"></i> رجّع النص التلقائي</button>` : ''}
+            ${x.edited ? `<button type="button" class="bc-mini" data-act="editReset" data-key="${bcEsc(x.key)}"><i class="fas fa-rotate-left"></i> استرجع النص التلقائي</button>` : ''}
             <button type="button" class="bc-mini" data-act="editCancel"><i class="fas fa-xmark"></i> إلغاء</button></div>
-            <small class="bc-auto-note">الصورة ووصف القصة يتجهزوا وقت الإرسال. لو كتبت نصك، يتبعت نصك بالضبط.</small></div>`;
+            <small class="bc-auto-note">الصورة ووصف القصة يُجهَّزان عند الإرسال. وإن كتبت نصك أُرسل كما هو.</small></div>`;
     }
     return `<div class="bc-q-item${x.assignedTo ? ' assigned' : ''}" data-qkey="${bcEsc(x.key)}">
         ${bcThumb(x.image, 'bc-q-thumb')}
@@ -1441,22 +1443,22 @@ function bcQueueHtml() {
     const list = q.filter(x => bcQueueFilter === 'all' || bcGroupOf(x.kind) === bcQueueFilter);
     let html = '';
     if (bcPickSlot) {
-        html += `<div class="bc-pick-banner"><i class="fas fa-hand-pointer"></i> اختار العمل اللي يتبعت في خانة <b>${bcEsc(bcHmAr(bcPickSlot))}</b> — اضغط الزر البنفسجي تحته.
+        html += `<div class="bc-pick-banner"><i class="fas fa-hand-pointer"></i> اختر العمل الذي يُرسل في خانة <b>${bcEsc(bcHmAr(bcPickSlot))}</b> — اضغط الزر البنفسجي تحته.
             <button type="button" class="bc-mini" data-act="pickCancel"><i class="fas fa-xmark"></i> إلغاء</button></div>`;
     }
     html += `<div class="bc-auto-card">
         <div class="bc-auto-head"><i class="fas fa-list-check"></i> قائمة الانتظار
             <button type="button" class="bc-mini" style="margin-inline-start:auto" data-act="refreshQueue"><i class="fas fa-rotate"></i> جدّدها الآن</button></div>
-        <p class="bc-auto-note">الأعمال اللي ممكن تتبعت. <b>تتجدد كل يوم الساعة 9 الصبح</b> من كل السيرفرات: الجديد في السيرفر، وأعمال مميزة حديثة من مكتبته (أفلام ومسلسلات بالتوازن).
-            الأقوى فوق، والنظام يختار منها بمرونة. اللي تحذفه ما يرجعش.</p>
-        ${r.queueToday === false && q.length ? '<div class="bc-auto-warn bc-soft">هذي قائمة يوم سابق — تتجدد الساعة 9 الصبح، أو اضغط «جدّدها الآن».</div>' : ''}
+        <p class="bc-auto-note">الأعمال التي يمكن إرسالها. <b>تتجدد كل يوم الساعة 9 صباحاً</b> من كل السيرفرات: الجديد في السيرفر، وأعمال مميزة حديثة من مكتبته (أفلام ومسلسلات بالتوازن).
+            الأقوى في الأعلى، والنظام يختار منها بمرونة. وما تحذفه لا يعود.</p>
+        ${r.queueToday === false && q.length ? '<div class="bc-auto-warn bc-soft">هذه قائمة يوم سابق. تتجدد الساعة 9 صباحاً، أو اضغط «جدّدها الآن».</div>' : ''}
         <div class="bc-filter">
             <button type="button" class="bc-chip${bcQueueFilter === 'all' ? ' active' : ''}" data-act="filter" data-f="all">الكل ${q.length}</button>
             <button type="button" class="bc-chip${bcQueueFilter === 'movie' ? ' active' : ''}" data-act="filter" data-f="movie">🎬 أفلام ${nMovie}</button>
             <button type="button" class="bc-chip${bcQueueFilter === 'series' ? ' active' : ''}" data-act="filter" data-f="series">📺 مسلسلات وحلقات ${nSeries}</button>
         </div>
         ${list.length ? list.map(x => bcQueueItem(x, slots)).join('')
-            : `<div class="bc-auto-item">${q.length ? 'ما فيش أعمال من هذا النوع توا.' : ((r.sources || []).length ? 'القائمة فاضية — اضغط «جدّدها الآن» باش يقرا السيرفرات.' : 'أضف سيرفر مصدر من صفحة «السيرفرات» أولاً.')}</div>`}
+            : `<div class="bc-auto-item">${q.length ? 'لا توجد أعمال من هذا النوع الآن.' : ((r.sources || []).length ? 'القائمة فارغة. اضغط «جدّدها الآن» لتُقرأ السيرفرات.' : 'أضف سيرفراً مصدراً من صفحة «السيرفرات» أولاً.')}</div>`}
     </div>`;
     return html;
 }
@@ -1469,38 +1471,38 @@ let bcSched = [];
 function bcSchedHtml() {
     const set = bcAuto.settings || {};
     const rating = Number(set.minRating || 0);
-    const opts = [[0, 'بدون حد — حتى اللي بلا تقييم (مستحسن)'], [4, '4 وفوق'], [5, '5 وفوق'], [6, '6 وفوق'], [7, '7 وفوق'], [8, '8 وفوق']];
-    if (!opts.some(o => o[0] === rating)) opts.push([rating, rating + ' وفوق']);
+    const opts = [[0, 'بلا حد، حتى ما ليس له تقييم (مستحسن)'], [4, '4 فأكثر'], [5, '5 فأكثر'], [6, '6 فأكثر'], [7, '7 فأكثر'], [8, '8 فأكثر']];
+    if (!opts.some(o => o[0] === rating)) opts.push([rating, rating + ' فأكثر']);
     return `<div class="bc-auto-card bc-sched-card">
         <div class="bc-auto-head"><i class="fas fa-clock"></i> الجدول اليومي</div>
         <label class="bc-auto-switch"><input type="checkbox" id="bcAutoEnabled" ${set.enabled !== false ? 'checked' : ''}> تشغيل الإشعارات التلقائية</label>
-        <p class="bc-auto-note">حدد كم إشعار في اليوم ووقت كل واحد ونوعه. نفس الجدول يتكرر كل يوم.
-            «🤖 النظام ينوّع» يتناوب بين فيلم ومسلسل، ويخلي المباراة للخانة الأقرب لموعدها.</p>
+        <p class="bc-auto-note">حدّد عدد الإشعارات في اليوم ووقت كل واحد ونوعه. يتكرر الجدول نفسه كل يوم.
+            «🤖 النظام ينوّع» يتناوب بين فيلم ومسلسل، ويترك المباراة للخانة الأقرب إلى موعدها.</p>
         <div class="bc-auto-row">
             <label class="bc-auto-field">عدد الإشعارات في اليوم
                 <select id="bcSchedCount" data-act="schedCount">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n}</option>`).join('')}</select>
             </label>
-            <button type="button" class="broadcast-img-btn" data-act="schedSpread"><i class="fas fa-wand-magic-sparkles"></i> وزّع الأوقات وحدها</button>
+            <button type="button" class="broadcast-img-btn" data-act="schedSpread"><i class="fas fa-wand-magic-sparkles"></i> وزّع الأوقات تلقائياً</button>
         </div>
         <div id="bcSchedRows"></div>
         <div id="bcSchedHint" class="bc-sched-hint"></div>
         <div class="bc-auto-sub">أقل تقييم للفيلم أو المسلسل</div>
         <select id="bcAutoMinRating" class="broadcast-select bc-rating-sel">${opts.map(o => `<option value="${o[0]}" ${rating === o[0] ? 'selected' : ''}>${bcEsc(o[1])}</option>`).join('')}</select>
-        <p class="bc-auto-note">الأعمال اللي بلا تقييم تتقبل دائماً. الحد يطبق بس على اللي عنده تقييم.</p>
+        <p class="bc-auto-note">الأعمال التي بلا تقييم تُقبل دائماً. ويُطبَّق الحد على ما له تقييم فقط.</p>
         <div class="bc-auto-actions"><button type="button" class="btn-send-broadcast" data-act="saveSettings"><i class="fas fa-save"></i> احفظ الجدول</button></div>
     </div>`;
 }
 /** رسالة الخطأ الأولى في الجدول، أو '' إن كان سليماً */
 function bcSchedError(list) {
-    if (!list.length) return 'أضف إشعار واحد على الأقل.';
+    if (!list.length) return 'أضف إشعاراً واحداً على الأقل.';
     const ms = list.map(x => bcHm(x.t));
     for (let i = 0; i < ms.length; i++) {
         if (ms[i] < 0) return 'اكتب وقت الإشعار رقم ' + (i + 1) + '.';
-        if (ms[i] < BC_SCHED_FIRST || ms[i] > BC_SCHED_LAST) return 'الوقت ' + list[i].t + ' برا المسموح: من 10:00 الصبح لين 11:30 بالليل.';
+        if (ms[i] < BC_SCHED_FIRST || ms[i] > BC_SCHED_LAST) return 'الوقت ' + list[i].t + ' خارج المسموح: من 10:00 صباحاً إلى 11:30 ليلاً.';
     }
     const sorted = ms.slice().sort((a, b) => a - b);
     for (let i = 1; i < sorted.length; i++) {
-        if (sorted[i] - sorted[i - 1] < BC_SCHED_GAP) return 'بين ' + bcHmStr(sorted[i - 1]) + ' و ' + bcHmStr(sorted[i]) + ' أقل من ساعة — باعد بينهم.';
+        if (sorted[i] - sorted[i - 1] < BC_SCHED_GAP) return 'بين ' + bcHmStr(sorted[i - 1]) + ' و ' + bcHmStr(sorted[i]) + ' أقل من ساعة. باعد بينهما.';
     }
     return '';
 }
@@ -1526,7 +1528,7 @@ function bcSchedHint() {
     const name = { smart: '🤖', movie: '🎬', series: '📺', match: '⚽' };
     let note = 'كل يوم: ' + ordered.map(x => name[x.type] + ' ' + bcHmAr(x.t)).join(' ← ');
     const fixed = ordered.filter(x => x.type !== 'smart').map(x => x.type);
-    if (fixed.length >= 2 && fixed.every(k => k === fixed[0])) note += ' — تنبيه: كل الخانات من نفس النوع، الأفضل تخلي بعضها «النظام ينوّع».';
+    if (fixed.length >= 2 && fixed.every(k => k === fixed[0])) note += ' — تنبيه: كل الخانات من النوع نفسه، والأفضل أن تجعل بعضها «النظام ينوّع».';
     el.className = 'bc-sched-hint ok';
     el.textContent = note;
 }
@@ -1564,8 +1566,8 @@ function bcServersHtml() {
     const rows = srcs.map(s => `<div class="bc-src-row${s.enabled ? '' : ' off'}">
         <div class="bc-src-main">
             <div class="bc-src-name"><i class="fas fa-server"></i> ${bcEsc(s.serverName)} <span class="bc-src-user">${bcEsc(s.username)}</span>
-                ${!s.enabled ? '<span class="bc-badge muted">موقوف</span>' : s.lastScanAt ? (s.ok ? '<span class="bc-badge new">✔ شغال</span>' : '<span class="bc-badge bad">✖ فيه مشكلة</span>') : '<span class="bc-badge muted">لسه ما انقراش</span>'}</div>
-            <div class="bc-src-sub">${s.vod || s.series ? `🎬 ${bcNum(s.vod)} فيلم · 📺 ${bcNum(s.series)} مسلسل` : 'العدد يبان بعد أول قراءة أو «اختبر وعدّ»'}${s.lastScanAt ? ' · آخر قراءة ' + bcEsc(bcAgo(s.lastScanAt)) : ''}</div>
+                ${!s.enabled ? '<span class="bc-badge muted">موقوف</span>' : s.lastScanAt ? (s.ok ? '<span class="bc-badge new">✔ يعمل</span>' : '<span class="bc-badge bad">✖ فيه مشكلة</span>') : '<span class="bc-badge muted">لم يُقرأ بعد</span>'}</div>
+            <div class="bc-src-sub">${s.vod || s.series ? `🎬 ${bcNum(s.vod)} فيلم · 📺 ${bcNum(s.series)} مسلسل` : 'يظهر العدد بعد أول قراءة أو «اختبر وعدّ»'}${s.lastScanAt ? ' · آخر قراءة ' + bcEsc(bcAgo(s.lastScanAt)) : ''}</div>
             ${s.err ? `<div class="bc-src-err">${bcEsc(s.err)}</div>` : ''}
         </div>
         <div class="bc-src-acts">
@@ -1578,20 +1580,20 @@ function bcServersHtml() {
     const opts = BC_SERVERS.map(([c, n]) => `<option value="${c}" ${c === firstFree ? 'selected' : ''}>${n}${used.has(c) ? ' (موجود — تحديث حسابه)' : ''}</option>`).join('');
     return `<div class="bc-auto-card">
         <div class="bc-auto-head"><i class="fas fa-server"></i> السيرفرات المصدر <span class="bc-auto-count">${srcs.length} من ${BC_MAX_SOURCES}</span></div>
-        <p class="bc-auto-note">النظام يقرا الأفلام والمسلسلات من هذي الحسابات (من سيرفر لين 7). كل سيرفر يتقرا مرة الصبح ومرة قبل الخانات بالدور.
-            نفس الفيلم في سيرفرين يتعلن مرة وحدة بس. اسم السيرفر ما يتذكرش للعملاء أبداً.</p>
-        ${rows || '<div class="bc-auto-item">ما فيش سيرفر مصدر لين توا — أضف واحد تحت.</div>'}
+        <p class="bc-auto-note">يقرأ النظام الأفلام والمسلسلات من هذه الحسابات (من سيرفر واحد إلى 7). يُقرأ كل سيرفر مرة في الصباح ومرة قبل الخانات بالتناوب.
+            الفيلم الموجود في سيرفرين يُعلن مرة واحدة فقط. ولا يُذكر اسم السيرفر للعملاء أبداً.</p>
+        ${rows || '<div class="bc-auto-item">لا يوجد سيرفر مصدر حتى الآن. أضف واحداً في الأسفل.</div>'}
     </div>
     <div class="bc-auto-card" id="bcSrcForm">
-        <div class="bc-auto-head"><i class="fas fa-plus"></i> أضف سيرفر أو حدّث حسابه</div>
-        ${full ? '<div class="bc-auto-warn bc-soft">وصلت الحد (7 سيرفرات). تقدر تحدّث حساب سيرفر موجود، أو احذف واحد باش تضيف جديد.</div>' : ''}
+        <div class="bc-auto-head"><i class="fas fa-plus"></i> أضف سيرفراً أو حدّث حسابه</div>
+        ${full ? '<div class="bc-auto-warn bc-soft">بلغت الحد (7 سيرفرات). تستطيع تحديث حساب سيرفر موجود، أو احذف واحداً لتضيف غيره.</div>' : ''}
         <div class="bc-auto-row">
             <select id="bcSrcServer" class="broadcast-select" aria-label="السيرفر">${opts}</select>
             <input type="text" id="bcSrcUser" class="broadcast-input" placeholder="اسم المستخدم" autocomplete="off">
             <input type="password" id="bcSrcPass" class="broadcast-input" placeholder="كلمة المرور" autocomplete="new-password">
         </div>
         <button type="button" class="btn-send-broadcast" data-act="srcSave"><i class="fas fa-plug"></i> احفظ الحساب واختبره</button>
-        <p class="bc-auto-note">كلمة المرور تتحفظ في السيرفر بس، وما تبانش في أي متصفح بعد الحفظ. لتحديث سيرفر موجود بنفس المستخدم تقدر تخلي كلمة المرور فاضية.</p>
+        <p class="bc-auto-note">تُحفظ كلمة المرور في السيرفر فقط، ولا تظهر في أي متصفح بعد الحفظ. ولتحديث سيرفر موجود بالمستخدم نفسه تستطيع ترك كلمة المرور فارغة.</p>
     </div>`;
 }
 
@@ -1600,13 +1602,13 @@ function bcRulesHtml() {
     return `<div class="bc-auto-card">
         <div class="bc-auto-head"><i class="fas fa-shield-heart"></i> قواعد ثابتة لراحة العملاء</div>
         <ul class="bc-auto-rules">
-            <li>الإشعارات من 10 الصبح لين 11:30 بالليل بتوقيت ليبيا بس، وساعة على الأقل بين إشعارين، و6 في اليوم كحد أقصى.</li>
-            <li>لو بعثت إشعار بيدك قبل خانة بأقل من 45 دقيقة، الخانة تستنى، وتتلغى لو تأخرت ساعة ونص.</li>
-            <li>ما يتكررش نفس الفيلم أو المسلسل أو الحلقة أو المباراة (حتى لو موجود في سيرفرين).</li>
-            <li>نفس المسلسل ما يتعلنش أكثر من مرة كل 3 أيام (إلا لو اخترته أنت).</li>
-            <li>الفيلم «الجديد» = انضاف للسيرفر من آخر قراءة. «المميز» = فيلم أو مسلسل حديث (هذي السنة أو اللي قبلها) من مكتبة السيرفر ما تعلنش قبل — ويتكتب «مميز» مش «جديد».</li>
-            <li>محتوى الكبار مستبعد دائماً، واسم السيرفر المصدر ما يتذكرش للعملاء.</li>
-            <li>العميل يقدر يكتم أي نوع وحده من إعدادات الإشعارات في التطبيق أو في جرس الموقع.</li>
+            <li>الإشعارات من 10 صباحاً إلى 11:30 ليلاً بتوقيت ليبيا فقط، وبين كل إشعارين ساعة على الأقل، والحد الأقصى 6 في اليوم.</li>
+            <li>إن أرسلت إشعاراً بنفسك قبل خانة بأقل من 45 دقيقة انتظرت الخانة، وتُلغى إن تأخرت ساعة ونصفاً.</li>
+            <li>لا يتكرر الفيلم أو المسلسل أو الحلقة أو المباراة (حتى إن وُجد في سيرفرين).</li>
+            <li>لا يُعلن المسلسل نفسه أكثر من مرة كل 3 أيام (إلا إن اخترته أنت).</li>
+            <li>الفيلم «الجديد» = أُضيف إلى السيرفر بعد آخر قراءة. «المميز» = فيلم أو مسلسل حديث (هذه السنة أو التي قبلها) من مكتبة السيرفر لم يُعلن من قبل، ويُكتب «مميز» لا «جديد».</li>
+            <li>محتوى الكبار مستبعد دائماً، ولا يُذكر اسم السيرفر المصدر للعملاء.</li>
+            <li>يستطيع العميل كتم أي نوع وحده من إعدادات الإشعارات في التطبيق أو في جرس الموقع.</li>
         </ul>
     </div>`;
 }
@@ -1639,7 +1641,7 @@ async function bcAutoAction(act, btn, key) {
         const done = bcSpin(btn, 'جاري الحفظ...');
         try {
             await bcAutoCall('queueAssign', { key, t: btn.dataset.t });
-            showToast('📌 تم: هذا العمل يتبعت في خانة ' + bcHmAr(btn.dataset.t), 'success');
+            showToast('📌 تم: يُرسل هذا العمل في خانة ' + bcHmAr(btn.dataset.t), 'success');
             bcPickSlot = ''; bcAutoTab = 'today';
             await loadAutoNotifPanel(true);
         } finally { done(); }
@@ -1656,7 +1658,7 @@ async function bcAutoAction(act, btn, key) {
         try {
             await bcAutoCall('queueRemove', { key });
             bcAuto.queue = (bcAuto.queue || []).filter(x => x.key !== key);
-            showToast('🗑 انحذف من القائمة وما يرجعش', 'success');
+            showToast('🗑 حُذف من القائمة ولن يعود', 'success');
             await loadAutoNotifPanel(true);
         } finally { done(); }
         return;
@@ -1669,17 +1671,17 @@ async function bcAutoAction(act, btn, key) {
         try {
             await bcAutoCall('queueEdit', { key, title, message });
             bcEditKey = '';
-            showToast(act === 'editReset' ? 'رجع النص التلقائي' : '✏️ تم حفظ نصك', 'success');
+            showToast(act === 'editReset' ? 'عاد النص التلقائي' : '✏️ تم حفظ نصك', 'success');
             await loadAutoNotifPanel(true);
         } finally { done(); }
         return;
     }
     if (act === 'refreshQueue') {
-        const done = bcSpin(btn, 'يقرا السيرفرات... (لين دقيقتين)');
+        const done = bcSpin(btn, 'يقرأ السيرفرات... (حتى دقيقتين)');
         try {
             const r = await bcAutoCall('refreshQueue');
-            if (r.error === 'no_source') { showToast('أضف سيرفر مصدر أولاً', 'warning'); bcAutoTab = 'servers'; bcAutoRender(); return; }
-            if (r.error) { showToast('تعذرت قراءة السيرفر: ' + (r.error === 'source_error' ? 'السيرفر ما ردش' : r.error), 'error', 6000); return; }
+            if (r.error === 'no_source') { showToast('أضف سيرفراً مصدراً أولاً', 'warning'); bcAutoTab = 'servers'; bcAutoRender(); return; }
+            if (r.error) { showToast('تعذرت قراءة السيرفر: ' + (r.error === 'source_error' ? 'لم يردّ السيرفر' : r.error), 'error', 6000); return; }
             showToast('✔ تجددت القائمة (' + (r.queue || []).length + ' عمل)', 'success');
             await loadAutoNotifPanel(true);
         } finally { done(); }
@@ -1688,25 +1690,25 @@ async function bcAutoAction(act, btn, key) {
     if (act === 'prepare') {
         const out = key ? document.getElementById('bcPrep-' + key) : document.getElementById('bcAutoNowBox');
         document.querySelectorAll('.bc-q-prep, #bcAutoNowBox').forEach(el => { if (el !== out) el.innerHTML = ''; });
-        const done = bcSpin(btn, key ? 'يجهّز...' : 'يجهّز أنسب عمل... (لين دقيقتين)');
+        const done = bcSpin(btn, key ? 'يجهّز...' : 'يجهّز أنسب عمل... (حتى دقيقتين)');
         bcPreparedKey = '';
         try {
             const r = await bcAutoCall('prepareContent', key ? { key } : {});
-            if (r.error === 'no_source') { out.innerHTML = '<div class="bc-auto-warn">أضف سيرفر مصدر أولاً (صفحة «السيرفرات»).</div>'; return; }
+            if (r.error === 'no_source') { out.innerHTML = '<div class="bc-auto-warn">أضف سيرفراً مصدراً أولاً (صفحة «السيرفرات»).</div>'; return; }
             if (r.error) { out.innerHTML = '<div class="bc-auto-warn">' + bcEsc(r.error) + '</div>'; return; }
-            if (r.empty || !r.payload) { out.innerHTML = '<div class="bc-auto-item">قائمة الانتظار فاضية توا — اضغط «جدّدها الآن» في صفحة قائمة الانتظار.</div>'; return; }
+            if (r.empty || !r.payload) { out.innerHTML = '<div class="bc-auto-item">قائمة الانتظار فارغة الآن. اضغط «جدّدها الآن» في صفحة قائمة الانتظار.</div>'; return; }
             const p = r.payload;
             bcPreparedKey = p.key;
             const mins = r.lastSentAt ? Math.round((Date.now() - r.lastSentAt) / 60000) : 0;
-            const warn = r.lastSentAt && mins < 150 ? `<div class="bc-up-skip">⚠️ آخر إشعار للعملاء كان قبل ${mins} دقيقة — الإرسال الآن ممكن يزعجهم.</div>` : '';
+            const warn = r.lastSentAt && mins < 150 ? `<div class="bc-up-skip">⚠️ آخر إشعار للعملاء كان ${bcAgo(r.lastSentAt)}. الإرسال الآن قد يزعجهم.</div>` : '';
             out.innerHTML = `<div class="bc-now-preview">
-                <div class="bc-auto-sub">هذا اللي يوصل للعملاء بالضبط:</div>
-                ${p.image ? `<img class="bc-now-img" src="${bcEsc(p.image)}" alt="" onerror="this.outerHTML='<div class=&quot;bc-up-skip&quot;>الصورة ما بانتش — يتبعت بلا صورة</div>'">` : '<div class="bc-up-msg">(بلا صورة: السيرفر ما عندهش صورة صالحة لهذا العمل)</div>'}
+                <div class="bc-auto-sub">هذا ما يصل إلى العملاء بالضبط:</div>
+                ${p.image ? `<img class="bc-now-img" src="${bcEsc(p.image)}" alt="" onerror="this.outerHTML='<div class=&quot;bc-up-skip&quot;>لم تظهر الصورة، ويُرسل بلا صورة</div>'">` : '<div class="bc-up-msg">(بلا صورة: لا توجد في السيرفر صورة صالحة لهذا العمل)</div>'}
                 <div class="bc-now-title">${bcEsc(p.title)}</div>
                 <div class="bc-now-msg">${bcEsc(p.message)}</div>
                 ${warn}
                 <div class="bc-auto-row">
-                    <button type="button" class="btn-send-broadcast" data-act="sendNow" data-key="${bcEsc(p.key)}"><i class="fas fa-paper-plane"></i> ابعثه الآن لكل العملاء</button>
+                    <button type="button" class="btn-send-broadcast" data-act="sendNow" data-key="${bcEsc(p.key)}"><i class="fas fa-paper-plane"></i> أرسله الآن لكل العملاء</button>
                     <button type="button" class="broadcast-img-btn" data-act="prepClose"><i class="fas fa-xmark"></i> إلغاء</button>
                 </div></div>`;
         } finally { done(); }
@@ -1715,12 +1717,12 @@ async function bcAutoAction(act, btn, key) {
     if (act === 'prepClose') { const box = btn.closest('.bc-q-prep, #bcAutoNowBox'); if (box) box.innerHTML = ''; bcPreparedKey = ''; return; }
     if (act === 'sendNow') {
         if (!bcPreparedKey || bcPreparedKey !== key) return;
-        if (!bcArm(btn, 'اضغط مرة ثانية — يوصل لكل العملاء')) return;
+        if (!bcArm(btn, 'اضغط مرة ثانية: يصل إلى كل العملاء')) return;
         const done = bcSpin(btn, 'جاري الإرسال...');
         try {
             await bcAutoCall('sendPrepared', { key });
             bcPreparedKey = '';
-            showToast('✅ انبعث الإشعار لكل العملاء', 'success');
+            showToast('✅ أُرسل الإشعار لكل العملاء', 'success');
             await loadAutoNotifPanel(true);
         } finally { done(); }
         return;
@@ -1751,7 +1753,7 @@ async function bcAutoAction(act, btn, key) {
         try {
             const r = await bcAutoCall('sourceSave', { serverCode, username, password });
             const exp = r.exp ? new Date(r.exp * 1000).toLocaleDateString('ar-LY') : 'غير محدود';
-            showToast('✔ الحساب شغال وتحفظ (ينتهي: ' + exp + ')', 'success', 5000);
+            showToast('✔ الحساب يعمل وحُفظ (ينتهي: ' + exp + ')', 'success', 5000);
             await loadAutoNotifPanel(true);
         } finally { done(); }
         return;
@@ -1769,7 +1771,7 @@ async function bcAutoAction(act, btn, key) {
     if (act === 'srcRemove') {
         if (!bcArm(btn, 'اضغط مرة ثانية للحذف')) return;
         const done = bcSpin(btn, '...');
-        try { await bcAutoCall('sourceRemove', { serverCode: btn.dataset.code }); showToast('انحذف السيرفر من المصادر', 'success'); await loadAutoNotifPanel(true); } finally { done(); }
+        try { await bcAutoCall('sourceRemove', { serverCode: btn.dataset.code }); showToast('حُذف السيرفر من المصادر', 'success'); await loadAutoNotifPanel(true); } finally { done(); }
         return;
     }
     if (act === 'srcToggle') {
@@ -1778,11 +1780,11 @@ async function bcAutoAction(act, btn, key) {
         return;
     }
     if (act === 'srcTest') {
-        const done = bcSpin(btn, 'يعدّ... (لين دقيقة)');
+        const done = bcSpin(btn, 'يعدّ... (حتى دقيقة)');
         try {
             const r = await bcAutoCall('sourceTest', { serverCode: btn.dataset.code });
-            if (!r.ok) { showToast('✖ ' + (r.error === 'no_source' ? 'الحساب موقوف أو ناقص' : (r.error || 'الحساب ما اشتغلش')), 'error', 7000); return; }
-            showToast('✔ الحساب شغال: ' + bcNum(r.vod) + ' فيلم و ' + bcNum(r.series) + ' مسلسل', 'success', 7000);
+            if (!r.ok) { showToast('✖ ' + (r.error === 'no_source' ? 'الحساب موقوف أو ناقص' : (r.error || 'الحساب لا يعمل')), 'error', 7000); return; }
+            showToast('✔ الحساب يعمل: ' + bcNum(r.vod) + ' فيلم و ' + bcNum(r.series) + ' مسلسل', 'success', 7000);
             await loadAutoNotifPanel(true);
         } finally { done(); }
     }
@@ -1795,7 +1797,7 @@ function bcAutoChange(ev) {
         if (bcBusy) return;
         bcBusy = true;
         bcAutoCall('queueAssign', { key, t })
-            .then(() => { showToast(t ? '📌 تم: يتبعت في خانة ' + bcHmAr(t) : 'رجعت الخانة للنظام', 'success'); return loadAutoNotifPanel(true); })
+            .then(() => { showToast(t ? '📌 تم: يُرسل في خانة ' + bcHmAr(t) : 'عادت الخانة إلى النظام', 'success'); return loadAutoNotifPanel(true); })
             .catch(e => { showToast(bcErr(e), 'error', 6000); bcAutoRender(); })
             .then(() => { bcBusy = false; });
         return;
@@ -2156,11 +2158,11 @@ window.openNotificationsReport = async function (limitN) {
         box.innerHTML = `
             <div class="intel-notifs-report">
                 <table class="intel-table">
-                    <thead><tr><th>الإشعار</th><th>التاريخ</th><th>الحالة</th><th title="عدد الأجهزة (تلفون، كمبيوتر، متصفح) اللي ظهر عليها الإشعار، مسجلة أو لا">ظهر على أجهزة</th><th title="عدد الأجهزة اللي ضغطت على الإشعار">ضغطوا (أجهزة)</th><th></th></tr></thead>
+                    <thead><tr><th>الإشعار</th><th>التاريخ</th><th>الحالة</th><th title="عدد الأجهزة (هاتف أو كمبيوتر أو متصفح) التي ظهر عليها الإشعار، بحساب أو بلا حساب">ظهر على أجهزة</th><th title="عدد الأجهزة التي ضغطت على الإشعار">ضغطوا (أجهزة)</th><th></th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
                 ${snap.size >= lim && lim < 200 ? `<div style="text-align:center; padding:10px;"><button type="button" class="intel-btn-export" style="margin:0 auto;" onclick="openNotificationsReport(${lim + 20})"><i class="fas fa-chevron-down"></i> عرض إشعارات أقدم</button></div>` : ''}
-                <p class="intel-note">«ظهر على أجهزة» يعدّ كل جهاز ظهر عليه الإشعار (حتى بلا تسجيل دخول، والعميل بجهازين يُعدّ مرتين). «عرض الأسماء» يبين الحسابات المسجّلة اللي ظهر لها ومن ضغط منها، فرقمها أقل عادة.</p>
+                <p class="intel-note">«ظهر على أجهزة» يعدّ كل جهاز ظهر عليه الإشعار (حتى بلا تسجيل دخول، والعميل بجهازين يُعدّ مرتين). «عرض الأسماء» يبيّن الحسابات المسجّلة التي ظهر لها الإشعار ومن ضغط منها، فعددها أقل عادة.</p>
                 <div id="notifViewersBox"></div>
             </div>`;
     } catch (e) {
@@ -2340,19 +2342,19 @@ function renderDataHealth(r) {
             <button type="button" class="intel-btn-export" onclick="openDataHealthTab({refresh:true})"><i class="fas fa-sync"></i> فحص من جديد</button>
         </div>`;
     html += sec(!oa.count, '👻', 'حسابات دخول بلا ملف عميل (تظهر بلا اسم)', oa.count,
-        oa.count ? 'سجّلوا ولم يكتمل ملفهم. يُطلب منهم إكمال بياناتهم عند الدخول، أو احذفهم لو قديمة.' + table(['الهاتف', 'أُنشئ', 'آخر دخول', ''], oa.items.map(x => `<tr><td dir="ltr">${esc(x.phone)}</td><td>${esc(fmtD(x.created))}</td><td>${esc(fmtD(x.lastLogin))}</td><td>${delBtn(x.uid, 'حساب بلا ملف', x.phone)}</td></tr>`)) : '');
+        oa.count ? 'سجّلوا ولم يكتمل ملفهم. يُطلب منهم إكمال بياناتهم عند الدخول، أو احذفها إن كانت قديمة.' + table(['الهاتف', 'أُنشئ', 'آخر دخول', ''], oa.items.map(x => `<tr><td dir="ltr">${esc(x.phone)}</td><td>${esc(fmtD(x.created))}</td><td>${esc(fmtD(x.lastLogin))}</td><td>${delBtn(x.uid, 'حساب بلا ملف', x.phone)}</td></tr>`)) : '');
     html += sec(!na.count, '📄', 'ملفات عملاء بلا حساب دخول (لا يقدرون يدخلون)', na.count,
         na.count ? table(['الاسم', 'الهاتف', ''], na.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone)}</td><td>${delBtn(x.uid, x.name || 'ملف بلا حساب', x.phone)}</td></tr>`)) : '');
-    html += sec(!bn.count, '🔓', 'إيقافات غير مكتملة (موقوف في اللوحة لكن الحساب مفعّل أو الجلسات ما انتهتش)', bn.count,
+    html += sec(!bn.count, '🔓', 'إيقافات غير مكتملة (موقوف في اللوحة لكن الحساب مفعّل أو لم تنتهِ جلساته)', bn.count,
         bn.count ? table(['الاسم', 'الهاتف', 'المشكلة', ''], bn.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '')}</td><td>${esc(x.problem)}</td><td><button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'ban')">إعادة تطبيق الإيقاف</button></td></tr>`)) : '');
     html += sec(!dn.count, '🧊', 'حسابات دخول معطّلة بلا تسجيل إيقاف (لا تظهر في الموقوفين)', dn.count,
-        dn.count ? 'صاحبها ما يقدرش يدخل، وما فيش لها سجل إيقاف تقدر ترفعه منه. اختار: تسجيلها كإيقاف، أو إعادة تفعيلها.' + table(['الاسم', 'الهاتف', ''], dn.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '')}</td><td style="white-space:nowrap;"><button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'ban')">تسجيل كإيقاف</button> <button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'unban')">إعادة تفعيل</button></td></tr>`)) : '');
+        dn.count ? 'لا يستطيع صاحبها الدخول، ولا يوجد لها سجل إيقاف ترفعه منه. اختر: تسجيلها كإيقاف، أو إعادة تفعيلها.' + table(['الاسم', 'الهاتف', ''], dn.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '')}</td><td style="white-space:nowrap;"><button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'ban')">تسجيل كإيقاف</button> <button type="button" class="intel-mini-btn" onclick="mzHealthBan(${intelJsArg(x.uid)}, 'unban')">إعادة تفعيل</button></td></tr>`)) : '');
     html += sec(!dp.count, '📞', 'أرقام هاتف مكررة في أكثر من ملف', dp.count,
         dp.count ? table(['الرقم', 'الحسابات'], dp.items.map(x => `<tr><td dir="ltr">${esc(x.phone)}</td><td>${x.accounts.map(a => `<a href="#" onclick="openCustomerDetailNotes(${intelJsArg(a.uid)}, ${intelJsArg(a.name)}, ${intelJsArg(x.phone)}); return false;" style="color:#38bdf8;">${esc(a.name || a.uid.slice(0, 8))}</a>`).join(' · ')}</td></tr>`)) : '');
     html += sec(!mf.count, '✏️', 'ملفات ناقصة (بلا اسم أو هاتف)', mf.count,
         mf.count ? table(['الاسم', 'الهاتف', 'الناقص', ''], mf.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td dir="ltr">${esc(x.phone || '-')}</td><td>${esc(x.missing)}</td><td><button type="button" class="intel-btn-copy" onclick="openCustomerDetailNotes(${intelJsArg(x.uid)}, ${intelJsArg(x.name)}, ${intelJsArg(x.phone)})"><i class="fas fa-id-card"></i></button></td></tr>`)) : '');
     html += sec(!lr.count, '🏷️', 'رتب قديمة شكلية («مدير» أو «محظور» بلا صلاحية أو إيقاف حقيقي)', lr.count,
-        lr.count ? 'هذي الرتب ما كان لها أي أثر. صحّحها لعميل، ولو تبي توقف واحد استعمل «إيقاف الحساب».' + table(['الاسم', 'الرتبة المكتوبة', ''], lr.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td>${esc(x.role)}</td><td><button type="button" class="intel-mini-btn" onclick="mzHealthFixRole(${intelJsArg(x.uid)})">تصحيح لعميل</button></td></tr>`)) : '');
+        lr.count ? 'لم يكن لهذه الرتب أي أثر. صحّحها إلى «عميل»، وإن أردت إيقاف أحد فاستعمل «إيقاف الحساب».' + table(['الاسم', 'الرتبة المكتوبة', ''], lr.items.map(x => `<tr><td>${esc(x.name || '-')}</td><td>${esc(x.role)}</td><td><button type="button" class="intel-mini-btn" onclick="mzHealthFixRole(${intelJsArg(x.uid)})">تصحيح لعميل</button></td></tr>`)) : '');
     html += sec(!(r.orphanSubs && r.orphanSubs.count), '🗂️', 'اشتراكات محفوظة لحسابات محذوفة', (r.orphanSubs && r.orphanSubs.count) || 0,
         [r.subsNoUid ? `و ${r.subsNoUid} اشتراك محفوظ بلا حساب (من زوار قدامى) — تُترك.` : '',
          (r.orphanSubs && r.orphanSubs.keptForAuth) ? `و ${r.orphanSubs.keptForAuth} اشتراك لحسابات دخول موجودة ملفها ناقص — محمية من الحذف.` : ''].filter(Boolean).join(' '),
@@ -2366,7 +2368,7 @@ function renderDataHealth(r) {
     html += sec(!lg.error && oldestDays <= (ret.long || 180) + 2, '🗄️', 'سجل الحركات', lg.total != null ? lg.total : '-',
         lg.error ? 'تعذر قراءة السجل: ' + esc(lg.error) :
             `أقدم حركة عمرها ${oldestDays} يوم. مدد الحفظ حسب النوع: التصفح والمشاهدة ${ret.routine || 30} يوم، العادي ${ret.normal || 60}، الدخول ${ret.auth || 90}، الأمن والمال وعمليات المدير ${ret.long || 180}. ` +
-            (lg.viewsWithoutName ? `و ${lg.viewsWithoutName} مشاهدة إشعار محفوظة بلا اسم (قديمة، تتكمل وحدها في التقرير).` : ''));
+            (lg.viewsWithoutName ? `و ${lg.viewsWithoutName} مشاهدة إشعار محفوظة بلا اسم (قديمة، يكتمل اسمها تلقائياً في التقرير).` : ''));
     box.innerHTML = html;
 }
 
@@ -2579,7 +2581,7 @@ window.testServerHost = async function (code, btn) {
         // الدالة غير منشورة بعد أو خطأ اتصال: الطريقة القديمة (فتح الرابط)
         console.warn('host test fallback', e);
         window.open(h + '/player_api.php', '_blank', 'noopener');
-        showToast('تعذر الفحص من السيرفر' + (e && e.message && e.message !== 'no-functions' ? ' (' + e.message + ')' : '') + '، فتحنا الرابط بدله: لو ظهر نص (JSON) فالهوست شغال', 'info', 8000);
+        showToast('تعذر الفحص من السيرفر' + (e && e.message && e.message !== 'no-functions' ? ' (' + e.message + ')' : '') + '، ففتحنا الرابط بدلاً منه: إن ظهر نص (JSON) فالهوست يعمل', 'info', 8000);
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = old; }
     }
@@ -2755,41 +2757,41 @@ function renderStreamStats(r) {
 
     let html = `
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">${dayBtn(1, 'اليوم')}${dayBtn(7, 'آخر 7 أيام')}${dayBtn(30, 'آخر 30 يوم')}</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">${dayBtn(1, 'اليوم')}${dayBtn(7, 'آخر 7 أيام')}${dayBtn(30, 'آخر 30 يوماً')}</div>
             <button type="button" class="intel-btn-export" onclick="openStreamStatsTab({refresh:true})"><i class="fas fa-sync"></i> تحديث</button>
         </div>
-        <div style="color:#94a3b8; font-size:0.75rem; margin-bottom:10px;">من ${esc(r.from || '')} · كل مشاهدة أكثر من 20 ثانية تنحسب (تقليب القنوات ما ينحسبش) · بدون أسماء عملاء</div>`;
+        <div style="color:#94a3b8; font-size:0.75rem; margin-bottom:10px;">من ${esc(r.from || '')} · تُحسب كل مشاهدة تزيد على 20 ثانية (ولا يُحسب تقليب القنوات) · بلا أسماء عملاء</div>`;
 
     if (!T.n) {
-        box.innerHTML = html + '<div class="intel-empty">ما فيش أرقام بعد في هذي الفترة.<br><span style="font-size:0.8rem;">الأرقام تبدأ توصل بعد ما العملاء يحدّثوا للنسخة الجديدة ويتفرجوا.</span></div>';
+        box.innerHTML = html + '<div class="intel-empty">لا توجد أرقام بعد في هذه الفترة.<br><span style="font-size:0.8rem;">تبدأ الأرقام بالوصول بعد أن يحدّث العملاء إلى النسخة الجديدة ويشاهدوا.</span></div>';
         return;
     }
 
     const ph = perHour(T), sp = stallPct(T), fp = failPct(T), ss = startSec(T), lp = lowPct(T);
     html += `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         ${card('ساعات المشاهدة', fh(T), '#fff', `${(T.n || 0).toLocaleString('en-US')} مشاهدة`)}
-        ${card('تقطيع في الساعة', f1(ph), col(ph, 2, 6), 'كم مرة توقف الصورة كل ساعة')}
-        ${card('وقت الوقوف', sp == null ? '—' : f1(sp) + '%', col(sp, 1, 4), 'من وقت المشاهدة')}
-        ${card('فشل التشغيل', fp == null ? '—' : f1(fp) + '%', col(fp, 3, 10), `${T.failed || 0} مرة ما اشتغلش`)}
-        ${card('وقت الفتح', ss == null ? '—' : f1(ss) + ' ث', col(ss, 4, 8), 'متوسط لين تطلع الصورة')}
-        ${card('البث يوصل أبطأ', lp == null ? '—' : f1(lp) + '%', col(lp, 10, 30), 'في المباشر: وقت النت أبطأ من القناة')}
+        ${card('تقطيع في الساعة', f1(ph), col(ph, 2, 6), 'كم مرة تتوقف الصورة كل ساعة')}
+        ${card('مدة التوقف', sp == null ? '—' : f1(sp) + '%', col(sp, 1, 4), 'من وقت المشاهدة')}
+        ${card('فشل التشغيل', fp == null ? '—' : f1(fp) + '%', col(fp, 3, 10), `${T.failed || 0} مرة لم يعمل`)}
+        ${card('وقت الفتح', ss == null ? '—' : f1(ss) + ' ث', col(ss, 4, 8), 'المتوسط حتى تظهر الصورة')}
+        ${card('البث يصل أبطأ', lp == null ? '—' : f1(lp) + '%', col(lp, 10, 30), 'في المباشر: حين يكون الإنترنت أبطأ من القناة')}
     </div>`;
 
     // التشخيص: هل التقطيع من وصول البث (السيرفر/النت) ولا من الجهاز؟
     let diag = '';
     if (ph != null && ph > 2) {
-        if (lp != null && lp >= 30) diag = '🔴 أغلب التقطيع سببه إن البث <b>يوصل أبطأ من القناة</b>: يا السيرفر بطيء يا نت العملاء ضعيف. قارن السيرفرات تحت: لو سيرفر واحد بس سيئ فالمشكلة منه.';
-        else if (lp != null && lp < 10) diag = '🟠 البث <b>يوصل بسرعة كافية</b> لكن الصورة تقطّع: غالباً من الجهاز نفسه (بوكس ضعيف) أو من المشغل. شوف جدول الأجهزة تحت.';
-        else diag = '🟡 التقطيع مختلط: جزء من بطء الوصول وجزء من الأجهزة. قارن السيرفرات والأجهزة تحت.';
+        if (lp != null && lp >= 30) diag = '🔴 أغلب التقطيع سببه أن البث <b>يصل أبطأ من القناة</b>: إما السيرفر بطيء وإما إنترنت العملاء ضعيف. قارن السيرفرات في الأسفل: إن كان سيرفر واحد فقط سيئاً فالمشكلة منه.';
+        else if (lp != null && lp < 10) diag = '🟠 البث <b>يصل بسرعة كافية</b> لكن الصورة تتقطع: السبب غالباً من الجهاز نفسه (جهاز تلفاز ضعيف) أو من المشغل. انظر جدول الأجهزة في الأسفل.';
+        else diag = '🟡 التقطيع مختلط: جزء من بطء الوصول وجزء من الأجهزة. قارن السيرفرات والأجهزة في الأسفل.';
     } else if (ph != null) diag = '🟢 التقطيع قليل بشكل عام.';
     if (diag) html += sec('التشخيص', `<div style="font-size:0.85rem; color:#e2e8f0; line-height:1.7;">${diag}</div>`);
 
     // السيرفرات
     const servers = (r.servers || []).slice().sort((a, b) => (b.play || 0) - (a.play || 0));
     html += sec('🖥️ حسب السيرفر', table(
-        ['السيرفر', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %', 'الفتح (ث)', 'يوصل أبطأ %', 'عادي: تقطيع/ساعة', 'نت ضعيف: تقطيع/ساعة'],
+        ['السيرفر', 'ساعات', 'تقطيع/ساعة', 'توقف %', 'فشل %', 'الفتح (ث)', 'يصل أبطأ %', 'عادي: تقطيع/ساعة', 'إنترنت ضعيف: تقطيع/ساعة'],
         servers.map(s => `<tr><td>${esc(s.name || s.code)}${s.name && s.name !== s.code ? ` <span style="color:#64748b; font-size:0.7rem;" dir="ltr">${esc(s.code)}</span>` : ''}</td><td>${fh(s)}</td>${cell(perHour(s), 2, 6)}${cell(stallPct(s), 1, 4, '%')}${cell(failPct(s), 3, 10, '%')}${cell(startSec(s), 4, 8)}${cell(lowPct(s), 10, 30, '%')}${cell(perHour(s.normal || {}), 2, 6)}${cell(perHour(s.weak || {}), 2, 6)}</tr>`)),
-        'السيرفر اللي أرقامه حمراء والباقي خضراء = المشكلة من السيرفر نفسه. «نت ضعيف» = المشاهدات اللي كان فيها وضع النت الضعيف شغّال.');
+        'السيرفر الذي أرقامه حمراء والباقي خضراء = المشكلة من السيرفر نفسه. «إنترنت ضعيف» = المشاهدات التي كان فيها وضع الإنترنت الضعيف مفعّلاً.');
 
     // الأجهزة والأنواع والوضع
     const group = (keyFn) => {
@@ -2802,47 +2804,47 @@ function renderStreamStats(r) {
         return Object.entries(out).sort((a, b) => b[1].play - a[1].play);
     };
     const rowsOf = (entries, names) => entries.map(([k, t]) => `<tr><td>${esc(names[k] || k)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}${cell(stallPct(t), 1, 4, '%')}${cell(failPct(t), 3, 10, '%')}${cell(startSec(t), 4, 8)}${cell(lowPct(t), 10, 30, '%')}</tr>`);
-    const head = ['', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %', 'الفتح (ث)', 'يوصل أبطأ %'];
+    const head = ['', 'ساعات', 'تقطيع/ساعة', 'توقف %', 'فشل %', 'الفتح (ث)', 'يصل أبطأ %'];
     html += sec('📱 حسب الجهاز', table(head, rowsOf(group(b => b.device), DEV)),
-        'لو جهاز واحد تقطيعه عالي و«يوصل أبطأ» عنده قليل = الجهاز نفسه ضعيف، مش السيرفر.');
+        'إن كان التقطيع عالياً في جهاز واحد و«يصل أبطأ» فيه قليلاً = الضعف من الجهاز نفسه لا من السيرفر.');
     html += sec('🎬 حسب النوع', table(head, rowsOf(group(b => b.kind), KIND)));
-    html += sec('🐢 عادي مقابل نت ضعيف', table(head, rowsOf(group(b => b.mode), { normal: 'الوضع العادي', weak: 'وضع النت الضعيف' })),
-        'هل وضع النت الضعيف فعلاً يقلل التقطيع؟ قارن «تقطيع/ساعة» بين الصفين.');
+    html += sec('🐢 عادي مقابل إنترنت ضعيف', table(head, rowsOf(group(b => b.mode), { normal: 'الوضع العادي', weak: 'وضع الإنترنت الضعيف' })),
+        'هل يقلل وضع الإنترنت الضعيف التقطيع فعلاً؟ قارن «تقطيع/ساعة» بين الصفين.');
 
     // الشبكة
     const nets = Object.entries(r.nets || {}).sort((a, b) => (b[1].play || 0) - (a[1].play || 0));
-    html += sec('📶 حسب نوع النت', table(['', 'ساعات', 'تقطيع/ساعة'], nets.map(([k, t]) => `<tr><td>${esc(NET[k] || k)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}</tr>`)),
-        'الكمبيوتر غالباً ما يعرفش نوع النت فيظهر «غير معروف».');
+    html += sec('📶 حسب نوع الإنترنت', table(['', 'ساعات', 'تقطيع/ساعة'], nets.map(([k, t]) => `<tr><td>${esc(NET[k] || k)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}</tr>`)),
+        'لا يعرف الكمبيوتر نوع الإنترنت غالباً فيظهر «غير معروف».');
 
     // أسوأ القنوات وأكثرها فشلاً
-    html += sec('📺 أكثر القنوات والأفلام تقطيعاً', table(['الاسم', 'النوع', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'يوصل أبطأ %', 'السيرفرات'],
+    html += sec('📺 أكثر القنوات والأفلام تقطيعاً', table(['الاسم', 'النوع', 'ساعات', 'تقطيع/ساعة', 'توقف %', 'يصل أبطأ %', 'السيرفرات'],
         (r.worst || []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(KIND[c.kind] || c.kind)}</td><td>${fh(c)}</td>${cell(perHour(c), 2, 6)}${cell(stallPct(c), 1, 4, '%')}${cell(lowPct(c), 10, 30, '%')}<td dir="ltr" style="font-size:0.72rem;">${esc((c.servers || []).join(', '))}</td></tr>`)),
-        'تظهر هنا اللي اتفرج عليها 10 دقائق على الأقل.');
-    html += sec('⛔ أكثر اللي فشل تشغيله', table(['الاسم', 'النوع', 'مرات الفشل', 'من', 'السيرفرات'],
+        'يظهر هنا ما شوهد 10 دقائق على الأقل.');
+    html += sec('⛔ أكثر ما فشل تشغيله', table(['الاسم', 'النوع', 'مرات الفشل', 'من', 'السيرفرات'],
         (r.failing || []).map(c => `<tr><td>${esc(c.name)}</td><td>${esc(KIND[c.kind] || c.kind)}</td><td style="color:#f87171; font-weight:700;">${c.failed}</td><td>${c.n}</td><td dir="ltr" style="font-size:0.72rem;">${esc((c.servers || []).join(', '))}</td></tr>`)));
 
     // أسباب المشاكل: الجهاز ولا السيرفر ولا النت؟
     const WHY = {
-        device: ['📵 الجهاز ما يدعمش الصيغة', '#fbbf24'],
-        nosound: ['🔇 صورة بلا صوت (الجهاز ما يدعمش صيغة الصوت)', '#fbbf24'], missing: ['🗑️ الملف مش موجود على السيرفر', '#f87171'],
-        file: ['💔 ملف خربان على السيرفر', '#f87171'], server: ['🖥️ عطل من السيرفر', '#f87171'], busy: ['⏳ السيرفر رفض (مشغول أو اشتراك منتهي)', '#f87171'],
-        net: ['📶 انقطاع النت', '#60a5fa'], stuck: ['⌛ ما طلعتش صورة (طوّل الفتح)', '#cbd5e1'], unknown: ['❔ غير معروف (نسخة قديمة أو برنامج الكمبيوتر)', '#94a3b8']
+        device: ['📵 الجهاز لا يدعم الصيغة', '#fbbf24'],
+        nosound: ['🔇 صورة بلا صوت (الجهاز لا يدعم صيغة الصوت)', '#fbbf24'], missing: ['🗑️ الملف غير موجود على السيرفر', '#f87171'],
+        file: ['💔 ملف تالف على السيرفر', '#f87171'], server: ['🖥️ عطل من السيرفر', '#f87171'], busy: ['⏳ السيرفر رفض (مشغول أو اشتراك منتهي)', '#f87171'],
+        net: ['📶 انقطاع الإنترنت', '#60a5fa'], stuck: ['⌛ لم تظهر الصورة (طال الفتح)', '#cbd5e1'], unknown: ['❔ غير معروف (نسخة قديمة أو برنامج الكمبيوتر)', '#94a3b8']
     };
     const whyCell = (w) => { const x = WHY[w] || WHY.unknown; return `<span style="color:${x[1]}; font-weight:700;">${x[0]}</span>`; };
     const whys = Object.entries(r.whys || {}).sort((a, b) => b[1] - a[1]);
-    if (whys.length) html += sec('🔎 علاش ما اشتغلش؟', `
+    if (whys.length) html += sec('🔎 لماذا لم يعمل؟', `
         <div style="display:flex; flex-wrap:wrap; gap:6px 16px; font-size:0.82rem; margin-bottom:10px;">${whys.map(([w, n]) => `<span>${whyCell(w)}: <b style="color:#fff;">${Number(n) || 0}</b></span>`).join('')}</div>` +
         table(['السبب', 'صيغة الفيديو', 'صيغة الصوت', 'الجهاز', 'أندرويد', 'مرات', 'السيرفرات'],
             (r.problems || []).map(p => `<tr><td>${whyCell(p.why)}</td><td dir="ltr">${esc(p.vc || '—')}</td><td dir="ltr">${esc(p.ac || '—')}</td><td><span dir="ltr">${esc(p.model || '—')}</span> <span style="color:#64748b; font-size:0.7rem;">${esc(DEV[p.device] || p.device || '')}</span></td><td dir="ltr">${esc(p.os || '—')}</td><td style="font-weight:700; color:#fff;">${Number(p.n) || 0}</td><td dir="ltr" style="font-size:0.72rem;">${esc((p.servers || []).join(', '))}</td></tr>`)),
-        'الأصفر = المشكلة من جهاز العميل مش من السيرفر. الأحمر = من السيرفر. «صورة بلا صوت» ما تنحسبش في نسبة الفشل.');
+        'الأصفر = المشكلة من جهاز العميل لا من السيرفر. الأحمر = من السيرفر. و«صورة بلا صوت» لا تُحسب في نسبة الفشل.');
 
     // كل يوم
     const days = Object.entries(r.perDay || {}).sort((a, b) => b[0].localeCompare(a[0]));
-    if (days.length > 1) html += sec('📅 كل يوم', table(['اليوم', 'ساعات', 'تقطيع/ساعة', 'وقوف %', 'فشل %'],
+    if (days.length > 1) html += sec('📅 كل يوم', table(['اليوم', 'ساعات', 'تقطيع/ساعة', 'توقف %', 'فشل %'],
         days.map(([d, t]) => `<tr><td dir="ltr">${esc(d)}</td><td>${fh(t)}</td>${cell(perHour(t), 2, 6)}${cell(stallPct(t), 1, 4, '%')}${cell(failPct(t), 3, 10, '%')}</tr>`)));
 
     const vers = Object.entries(r.vers || {}).sort((a, b) => b[1] - a[1]);
-    if (vers.length) html += sec('🔢 نسخ البرنامج اللي بعتت أرقام', `<div style="font-size:0.8rem; color:#cbd5e1;">${vers.map(([v, n]) => `<span dir="ltr">${esc(v)}</span>: ${n}`).join(' · ')}</div>`);
+    if (vers.length) html += sec('🔢 نسخ البرنامج التي أرسلت أرقاماً', `<div style="font-size:0.8rem; color:#cbd5e1;">${vers.map(([v, n]) => `<span dir="ltr">${esc(v)}</span>: ${n}`).join(' · ')}</div>`);
 
     box.innerHTML = html;
 }
@@ -3649,7 +3651,8 @@ window.changeIntelCustomerRole = async function (customerId, customerName, newRo
     } else if (wasBanned) {
         html = `سيتم <strong style="color:#4ade80;">رفع الإيقاف</strong> عن <strong>${esc(customerName)}</strong> وإرجاعه <strong>${esc(roleNames[newRole])}</strong>.`;
     } else {
-        html = `هل أنت متأكد من تغيير رتبة <strong>${esc(customerName)}</strong> إلى <strong>${esc(roleNames[newRole] || newRole)}</strong>؟`;
+        html = `هل أنت متأكد من تغيير رتبة <strong>${esc(customerName)}</strong> إلى <strong>${esc(roleNames[newRole] || newRole)}</strong>؟` +
+            (oldRole === 'staff' ? `<div style="margin-top:10px; font-size:0.8rem; color:#fbbf24;">إن كان في الخدمة فستتوقف، وتُحذف أرقام دفعه ورقمه السري. راجع أرصدته قبل الإلغاء.</div>` : '');
     }
 
     if (typeof Swal !== 'undefined') {
@@ -3686,7 +3689,7 @@ window.changeIntelCustomerRole = async function (customerId, customerName, newRo
                 await window.adminUnbanAccount(customerId);
             }
             // حقل role يقرأه التطبيق للمناديب؛ القيم القديمة "blocked/admin" الشكلية تُصحَّح هنا
-            await firestore.collection('customers').doc(customerId).update({ role: newRole });
+            await window.mzSetStaffRole(customerId, newRole);
         }
         if (typeof logActivity === 'function') {
             logActivity({
@@ -4036,9 +4039,10 @@ window.showGlobalBroadcastBanner = function (notif) {
         'update': { label: '🚀 تحديث جديد', color: '#22c55e', glow: 'rgba(34, 197, 94, 0.4)' },
         'promo': { label: '🔥 عرض خاص', color: '#f59e0b', glow: 'rgba(245, 158, 11, 0.4)' },
         'product': { label: '✨ منتج جديد', color: '#8b5cf6', glow: 'rgba(139, 92, 246, 0.4)' },
+        'duty': { label: '🕒 الخدمة', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)' }, // للمناديب: بدأ، أوقف، تذكير
         'general': { label: '📢 إشعار عام', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)' }
     };
-    const config = typeBadges[notif.type] || typeBadges['general'];
+    const config = typeBadges[/^duty/.test(notif.kind || '') ? 'duty' : notif.type] || typeBadges['general'];
 
     const banner = document.createElement('div');
     banner.id = 'almezo-broadcast-banner';
@@ -5577,7 +5581,8 @@ window.showConfirm = function (message, opts) {
 
         const btnCancel = document.createElement('button');
         btnCancel.className = 'btn-confirm-no';
-        btnCancel.innerHTML = '<i class="fas fa-times"></i> إلغاء';
+        btnCancel.innerHTML = '<i class="fas fa-times"></i> ';
+        btnCancel.appendChild(document.createTextNode(opts.cancelText || 'إلغاء'));
 
         btnContainer.appendChild(btnConfirm);
         btnContainer.appendChild(btnCancel);
@@ -5621,9 +5626,12 @@ window.showConfirm = function (message, opts) {
             }, 300);
         }
 
+        // إغلاق بلا جواب = رفض، إلا سؤالاً زرُّه الثاني جواب آخر لا تراجع (مثل «لا، الرصيد صحيح»): يمرّر opts.dismiss
+        const dismiss = () => close('dismiss' in opts ? opts.dismiss : false);
+        overlay.mzBack = dismiss;   // زر الرجوع في التطبيق وEsc يصلان من app-bridge.js
         // Escape يلغي، وEnter يؤكّد ما لم يكن التركيز على زر الإلغاء
         function onKey(e) {
-            if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); e.stopPropagation(); close(false); }
+            if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); e.stopPropagation(); dismiss(); }
             else if ((e.key === 'Enter' || e.keyCode === 13) && document.activeElement !== btnCancel) {
                 e.preventDefault(); e.stopPropagation(); close(true);
             }
@@ -5632,7 +5640,7 @@ window.showConfirm = function (message, opts) {
 
         btnConfirm.addEventListener('click', () => close(true));
         btnCancel.addEventListener('click', () => close(false));
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(false); });
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) dismiss(); });
     });
 };
 
@@ -8045,81 +8053,40 @@ window.showLoadingState = function () {
 document.addEventListener("DOMContentLoaded", showLoadingState);
 
 // =============================================
-// إدارة الموظفين للمدير
+// ترقية حساب إلى مندوب أو إلغاء صلاحيته
 // =============================================
-
-window.openStaffManagementModal = function () {
-    // إزالة النافذة إذا كانت موجودة مسبقاً
-    const existingModal = document.getElementById('staffManagementModal');
-    if (existingModal) existingModal.remove();
-
-    const modalHTML = `
-        <div id="staffManagementModal" class="modal" style="display: flex;">
-            <div class="modal-content" style="max-width: 400px; text-align: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 25px;">
-                <span class="close-btn" onclick="document.getElementById('staffManagementModal').remove()" style="cursor: pointer; float: left; font-size: 24px; color: var(--text-secondary);">&times;</span>
-                <h3 style="color: var(--text-primary); margin-bottom: 20px;"><i class="fas fa-users" style="color: var(--blue-accent);"></i> إدارة الموظفين</h3>
-                
-                <div class="form-group" style="margin-bottom: 20px; text-align: right;">
-                    <label style="display: block; margin-bottom: 5px; color: var(--text-secondary);">رقم هاتف المستخدم</label>
-                    <input type="text" id="staffPhoneInput" placeholder="أدخل رقم الهاتف..." style="width: 100%; padding: 10px; border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary);">
-                </div>
-
-                <div style="display: flex; gap: 10px;">
-                    <button id="btnPromoteStaff" class="btn-primary" style="flex: 1; padding: 10px; background: #4CAF50; color: white; border: none; border-radius: 8px; cursor: pointer; transition: 0.3s; font-weight: bold;">ترقية إلى مندوب</button>
-                    <button id="btnDemoteStaff" class="btn-primary" style="flex: 1; padding: 10px; background: #f44336; color: white; border: none; border-radius: 8px; cursor: pointer; transition: 0.3s; font-weight: bold;">إلغاء الصلاحية</button>
-                </div>
-            </div>
-        </div>
-    `;
-
-    document.body.insertAdjacentHTML('beforeend', modalHTML);
-
-    document.getElementById('btnPromoteStaff').addEventListener('click', () => handleStaffRoleChange('staff'));
-    document.getElementById('btnDemoteStaff').addEventListener('click', () => handleStaffRoleChange('user'));
-}
-
-async function handleStaffRoleChange(newRole) {
-    const phoneInput = document.getElementById('staffPhoneInput').value.trim();
-    if (!phoneInput) {
-        if (typeof showToast === 'function') showToast('يرجى إدخال رقم الهاتف', 'error');
-        return;
-    }
-
-    try {
-        const querySnapshot = await db.collection('customers').where('phone', '==', phoneInput).get();
-        if (querySnapshot.empty) {
-            if (typeof showToast === 'function') showToast('لم يتم العثور على مستخدم بهذا الرقم', 'error');
-            return;
-        }
-
-        // بما أن رقم الهاتف يجب أن يكون فريداً، نأخذ أول نتيجة
-        const userDoc = querySnapshot.docs[0];
-
-        await db.collection('customers').doc(userDoc.id).update({
-            role: newRole
+/**
+ * تستعملها نافذة «إدارة الموظفين» (admin-staff.js) ومركز العملاء. من السيرفر دفعة واحدة (functions/payments.js:
+ * adminStaffRole): الإلغاء يوقف خدمته ويحذف أرقام دفعه ورقمه السري. يُرفض الوعد بخطأ رسالته عربية جاهزة للعرض.
+ */
+window.mzSetStaffRole = function (uid, role, firstName) {
+    const fail = (text) => { const e = new Error(text); e.shown = true; return e; };
+    if (navigator.onLine === false) return Promise.reject(fail('لا يوجد اتصال بالإنترنت. لم يتغيّر شيء.'));
+    const texts = {
+        'no-account': 'الحساب غير موجود.',
+        'is-admin': 'هذا حساب مدير، ولا تتغيّر صلاحيته من هنا.',
+        'banned': 'الحساب موقوف. ارفع الإيقاف عنه أولاً.'
+    };
+    const done = (r) => {
+        window.dispatchEvent(new CustomEvent('mzStaffRole', { detail: { uid: uid, role: role } }));
+        return r;
+    };
+    return functions.httpsCallable('adminStaffRole', { timeout: 20000 })({ uid: uid, role: role, firstName: firstName || '' })
+        .then((r) => done(r.data || {}), (e) => {
+            const msg = String((e && e.message) || ''), code = String((e && e.code) || '');
+            // دالة لم تُنشر بعد: يتغيّر الدور وحده كما كان
+            if (msg === 'internal' || (/not-found$/.test(code) && !texts[msg])) {
+                return db.collection('customers').doc(uid).update(Object.assign({ role: role }, firstName ? { firstName: firstName } : {}))
+                    .then(() => done({ ok: true, old: true }), () => { throw fail('تعذّر تغيير الصلاحية. تحقق من الاتصال وأعد المحاولة.'); });
+            }
+            if (msg === 'name-taken') {
+                const n = e.details && e.details.name;
+                throw fail('يوجد مندوب اسمه ' + (n ? '«' + n + '»' : 'مشابه') + '، وتشابه الاسمين يخلط الديون. رقِّه من نافذة «إدارة الموظفين» باسم مختلف.');
+            }
+            if (texts[msg]) throw fail(texts[msg]);
+            throw fail(/permission-denied/.test(code) ? 'هذه العملية للمدير فقط.' : 'تعذّر تغيير الصلاحية. تحقق من الاتصال وأعد المحاولة.');
         });
-
-        if (typeof logActivity === 'function') {
-            const userName = userDoc.data().name || userDoc.data().firstName || phoneInput;
-            const roleTitle = newRole === 'staff' ? 'ترقية إلى مندوب (Staff)' : 'إلغاء صلاحية مندوب';
-            logActivity({
-                action: 'admin_change_staff_role',
-                category: 'admin',
-                severity: newRole === 'staff' ? 'success' : 'warning',
-                title: 'تغيير صلاحيات الحساب: ' + userName + ' ➔ ' + roleTitle,
-                details: { targetUid: userDoc.id, targetPhone: phoneInput, newRole: newRole, targetName: userName }
-            });
-        }
-
-        const successMessage = newRole === 'staff' ? 'تمت ترقية المستخدم إلى مندوب بنجاح' : 'تم إلغاء صلاحية المندوب بنجاح';
-        if (typeof showToast === 'function') showToast(successMessage, 'success');
-        document.getElementById('staffPhoneInput').value = '';
-
-    } catch (err) {
-        console.error('Error updating role:', err);
-        if (typeof showToast === 'function') showToast('حدث خطأ أثناء التحديث', 'error');
-    }
-}
+};
 
 // =========================================================================
 // نظام التثبيت الذكي متعدد المنصات (Smart Multi-Platform Install System)
@@ -8615,8 +8582,11 @@ const BC_FB_QUICK = [
     'شكراً على اقتراحك الجميل 💡 أضفناه لخطة التطوير القادمة.',
     'تمت إضافة طلبك 🎬 تجده الآن في المشغل، مشاهدة ممتعة!',
     'نعتذر عن الإزعاج 🔧 نعمل على إصلاح المشكلة الآن وسنخبرك فور الانتهاء.',
-    'شكراً على تقييمك 💚 رأيك يساعدنا على تطوير مشغل الميزو.'
+    'شكراً على تقييمك 💚 رأيك يساعدنا على تطوير مشغل الميزو.',
+    'على أي سيرفر تشاهد؟ (اكس، نوفا، مارفل، مافين، ميجا، نينجا، MH) أخبرنا لننفذ طلبك.'
 ];
+// من أين عُرف سيرفر العميل (functions/feedback.js): ما أرسله التطبيق نفسه لا يحتاج توضيحاً
+const BC_FB_SRV_FROM = { seen: 'من آخر استعمال له للمشغل', near: 'من جهازه الذي يعمل الآن', saved: 'من اشتراكه المحفوظ' };
 const BC_FB_PAGE = 25;   // عدد البطاقات المعروضة أولاً (والباقي بزر "عرض المزيد")
 const bcFb = { items: [], stats: null, status: 'open', cat: 'all', q: '', loading: false, replyFor: '', shown: BC_FB_PAGE, loadedAt: 0, newTotal: 0 };
 
@@ -8750,7 +8720,7 @@ function bcFbVisible() {
         if (bcFb.status !== 'open' && bcFb.status !== 'all' && it.status !== bcFb.status) return false;
         if (bcFb.cat !== 'all' && it.category !== bcFb.cat) return false;
         if (q) {
-            const hay = [it.name, it.phone, it.text, it.contentName, it.area, (it.issues || []).join(' '), (it.diag || {}).username].join(' ').toLowerCase();
+            const hay = [it.name, it.phone, it.text, it.contentName, it.area, (it.issues || []).join(' '), (it.diag || {}).username, (it.server || {}).name].join(' ').toLowerCase();
             if (hay.indexOf(q) === -1) return false;
         }
         return true;
@@ -8765,8 +8735,8 @@ function bcFbStatsHtml() {
     const card = (label, val, color, extra, filter) => (filter
         ? '<button type="button" class="bc-fb-stat" style="--c:' + color + '" onclick="bcFbFilter(\'status\',\'' + filter + '\')" title="اعرضها">'
         : '<div class="bc-fb-stat" style="--c:' + color + '">') + '<b>' + val + '</b><span>' + label + '</span>' + (extra || '') + (filter ? '</button>' : '</div>');
-    let h = '<div class="bc-fb-intro">ملاحظات العملاء من زر <b>«رأيك يهمنا»</b> في المشغل والموقع. كل ملاحظة تبقى هنا لين تأرشفها أو تحذفها، ' +
-        'و«رد على العميل» يوصله إشعار على جهازه.<small>الترتيب: جديدة ← قيد المعالجة ← تم الحل ← الأرشيف (مخفية بدون حذف).</small></div>' +
+    let h = '<div class="bc-fb-intro">ملاحظات العملاء من زر <b>«رأيك يهمنا»</b> في المشغل والموقع. تبقى كل ملاحظة هنا حتى تؤرشفها أو تحذفها، ' +
+        'ويصل ردّك من «رد على العميل» إشعاراً إلى جهازه.<small>الترتيب: جديدة ← قيد المعالجة ← تم الحل ← الأرشيف (مخفية بدون حذف).</small></div>' +
         '<div class="bc-fb-stats">' +
         card('جديدة', c.new || 0, '#ec4899', '', 'open') +
         card('قيد المعالجة', c.progress || 0, '#f59e0b', '', 'open') +
@@ -8787,13 +8757,25 @@ function bcFbFiltersHtml() {
         '<div class="bc-fb-seg">' + st.map(([k, l]) => '<button type="button" class="' + (bcFb.status === k ? 'on' : '') + '" onclick="bcFbFilter(\'status\',\'' + k + '\')">' + l + '</button>').join('') + '</div>' +
         '<div class="bc-fb-row2">' +
         '<select class="bc-fb-select" onchange="bcFbFilter(\'cat\', this.value)">' + cats.map(([k, l]) => '<option value="' + k + '"' + (bcFb.cat === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-        '<input type="search" class="bc-fb-search" placeholder="بحث بالاسم أو الرقم أو النص..." value="' + bcEsc(bcFb.q) + '" oninput="bcFbFilter(\'q\', this.value)">' +
+        '<input type="search" class="bc-fb-search" placeholder="بحث بالاسم أو الرقم أو السيرفر أو النص..." value="' + bcEsc(bcFb.q) + '" oninput="bcFbFilter(\'q\', this.value)">' +
         '<button type="button" class="bc-fb-refresh" title="تحديث" aria-label="تحديث" onclick="loadFeedbackPanel(true)"><i class="fas fa-sync-alt"></i></button>' +
         '</div></div>';
 }
 
 function bcFbChips(arr, cls) {
     return (arr || []).map((x) => '<span class="bc-fb-chip ' + (cls || '') + '">' + bcEsc(x) + '</span>').join('');
+}
+
+/** سيرفر العميل: ظاهر في كل بطاقة تحت اسمه (طلب المالك 2026-12-25: لا يُنفَّذ طلب بلا معرفة السيرفر). */
+function bcFbServerHtml(it) {
+    const s = it.server || ((it.diag || {}).server ? { name: it.diag.server, others: [] } : null);
+    if (!s || !s.name) {
+        return '<div class="bc-fb-server unknown">📡 السيرفر: <b>غير معروف</b><small>اسأل العميل عنه من «رد على العميل» أو الواتساب</small></div>';
+    }
+    const notes = [];
+    if (BC_FB_SRV_FROM[s.source]) notes.push(BC_FB_SRV_FROM[s.source]);
+    if (s.others && s.others.length) notes.push('وله أيضاً: ' + s.others.join('، '));
+    return '<div class="bc-fb-server">📡 السيرفر: <b>' + bcEsc(s.name) + '</b>' + (notes.length ? '<small>' + bcEsc(notes.join(' — ')) + '</small>' : '') + '</div>';
 }
 
 function bcFbCardHtml(it) {
@@ -8810,7 +8792,7 @@ function bcFbCardHtml(it) {
     if (it.disliked && it.disliked.length) body += '<div class="bc-fb-line">👎 <b>لم يعجبه:</b></div><div class="bc-fb-chips">' + bcFbChips(it.disliked, 'bad') + '</div>';
     if (it.text) body += '<div class="bc-fb-text">' + bcEsc(it.text) + '</div>';
     const dg = it.diag || {};
-    const dgRows = [['app', 'نسخة البرنامج'], ['platform', 'المنصة'], ['os', 'النظام'], ['device', 'الجهاز'], ['server', 'السيرفر'], ['username', 'يوزر المشغل'], ['lastContent', 'آخر ما شاهده'], ['speed', 'آخر قياس سرعة'], ['net', 'نوع الشبكة'], ['screen', 'الشاشة']]
+    const dgRows = [['app', 'نسخة البرنامج'], ['platform', 'المنصة'], ['os', 'النظام'], ['device', 'الجهاز'], ['username', 'يوزر المشغل'], ['lastContent', 'آخر ما شاهده'], ['speed', 'آخر قياس سرعة'], ['net', 'نوع الشبكة'], ['screen', 'الشاشة']]
         .filter(([k]) => dg[k]).map(([k, l]) => '<div><span>' + l + '</span><b>' + bcEsc(dg[k]) + '</b></div>').join('');
     if (dgRows) body += '<details class="bc-fb-diag"><summary>📱 معلومات الجهاز المرفقة</summary><div class="bc-fb-diag-grid">' + dgRows + '</div></details>';
     if (it.replies && it.replies.length) {
@@ -8842,7 +8824,7 @@ function bcFbCardHtml(it) {
         '<div class="bc-fb-head"><span class="bc-fb-cat">' + cat[0] + ' ' + bcEsc(cat[1]) + '</span>' +
         '<span class="bc-fb-status" style="--s:' + sts[1] + '">' + sts[0] + '</span>' +
         '<span class="bc-fb-time">' + bcEsc(bcFbTime(it.createdAt)) + '</span></div>' +
-        who + body + '<div class="bc-fb-actions">' + actions + '</div>' + replyBox + '</div>';
+        who + bcFbServerHtml(it) + body + '<div class="bc-fb-actions">' + actions + '</div>' + replyBox + '</div>';
 }
 
 /** محتوى القائمة: أول BC_FB_PAGE بطاقة ثم زر "عرض المزيد" (مئات البطاقات دفعة واحدة تثقل الهاتف). */
@@ -8986,7 +8968,7 @@ window.bcFbArchiveVisible = async function (btn) {
 window.bcFbRemove = async function (id) {
     // نافذة الموقع المصمّمة (confirm العادية تظهر بشكل النظام، وفي تطبيق أندرويد ممكن ما تظهرش)
     const ok = typeof showConfirm === 'function'
-        ? await showConfirm('الملاحظة تنحذف نهائياً وما ترجعش.\n(لو تبي تخفيها بس بدون حذف، استعمل «أرشفة».)', { title: 'حذف الملاحظة نهائياً؟', okText: 'نعم، احذفها', danger: true })
+        ? await showConfirm('تُحذف الملاحظة نهائياً ولا تعود.\n(إن أردت إخفاءها فقط بلا حذف فاستعمل «أرشفة».)', { title: 'حذف الملاحظة نهائياً؟', okText: 'نعم، احذفها', danger: true })
         : window.confirm('حذف الملاحظة نهائياً؟');
     if (!ok) return;
     try {

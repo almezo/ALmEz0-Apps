@@ -1033,10 +1033,12 @@
             if (siteDialogs.length) {
                 var topDialog = siteDialogs[siteDialogs.length - 1];
                 var dlgBtn = topDialog.querySelector('.btn-confirm-no') || topDialog.querySelector('.btn-alert-ok');
-                if (dlgBtn) {
+                // سؤال زرّاه جوابان («نعم، اخصمها» / «لا، الرصيد صحيح»): الرجوع يغلقه بلا اختيار أحدهما
+                var dlgBack = typeof topDialog.mzBack === 'function' ? topDialog.mzBack : null;
+                if (dlgBack || dlgBtn) {
                     if (e && typeof e.preventDefault === 'function') e.preventDefault();
                     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-                    dlgBtn.click();
+                    if (dlgBack) dlgBack(); else dlgBtn.click();
                     return true;
                 }
             }
@@ -1078,6 +1080,13 @@
             if (openModal) {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+
+                // نافذة تعرف خطوة رجوعها بنفسها (تأكيد داخلها يُلغى أولاً)
+                if (typeof openModal.mzBack === 'function') {
+                    openModal.mzBack();
+                    syncModalState();
+                    return true;
+                }
 
                 // 1. التعامل الهرمي مع نافذة إدارة الحساب وتغيير كلمة السر
                 if (openModal.id === 'logoutModal') {
@@ -1287,6 +1296,8 @@
             // نافذة الإشعارات لها تنقلها الخاص (firebase-config.js). بدون هذا كان محرك التنقل
             // هنا يلتقط الأسهم أولاً ويحرّك التركيز في الصفحة خلف النافذة على الشاشات وTV Box.
             if (document.querySelector('.mz-notif-panel.open')) return;
+            // تقويم اختيار الفترة (date-range.js): أسهمه تنتقل بين الأيام والأشهر
+            if (document.querySelector('.mzd-pop')) return;
 
             var isPlayer = isAlMeZ0PlayerEnv();
 
@@ -1324,7 +1335,7 @@
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.3.6';
+    const CURRENT_APP_VERSION = '2.3.7';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -2660,10 +2671,11 @@
             'update': { label: '🚀 تحديث جديد', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)' },
             'promo': { label: '🔥 عرض خاص', color: '#fbbf24', glow: 'rgba(251, 191, 36, 0.4)' },
             'product': { label: '✨ منتج جديد', color: '#c084fc', glow: 'rgba(192, 132, 252, 0.4)' },
+            'duty': { label: '🕒 الخدمة', color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.4)' }, // للمناديب: بدأ، أوقف، تذكير
             'general': { label: '📢 إشعار عام', color: '#4ade80', glow: 'rgba(74, 222, 128, 0.4)' }
         };
 
-        const config = typeBadges[notif.type] || typeBadges['general'];
+        const config = typeBadges[/^duty/.test(notif.kind || '') ? 'duty' : notif.type] || typeBadges['general'];
 
         const banner = document.createElement('div');
         banner.id = 'almezo-broadcast-banner';

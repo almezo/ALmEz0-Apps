@@ -41,7 +41,8 @@ body#studio{--side:528px;display:grid;grid-template:auto minmax(0,1fr)/88px minm
 #panel{grid-area:panel;position:relative;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel);border-inline-end:1px solid var(--line)}
 #head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .head-text{min-width:0;flex:1}#head h1{font-size:19px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}#head p{color:var(--muted);font-size:13.5px;line-height:1.5}
-#body{flex:1;min-height:0;position:relative;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin;scrollbar-color:#3a4857 transparent}
+#body{flex:1;min-height:0;position:relative;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+#body::-webkit-scrollbar{width:9px}#body::-webkit-scrollbar-thumb{background:#3a4857;border-radius:9px}
 #body>*{flex:none}
 #foot{display:flex;gap:10px;padding:12px 16px;border-top:1px solid var(--line);background:var(--card)}#foot .primary{flex:1}
 

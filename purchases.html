@@ -9,13 +9,10 @@
     <title>سيرفرات الميزو | لوحة المشتريات والمخزن</title>
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Flatpickr CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
-    <link rel="stylesheet" href="style.css?v=4125.0">
+    <link rel="stylesheet" href="style.css?v=4126.0">
 </head>
 
-<body>
+<body class="work-page">
     <header>
         <div class="container header-flex">
             <a href="index.html" class="logo">
@@ -96,32 +93,11 @@
             </div>
 
             <!-- تصفية سجل فواتير المشتريات -->
-            <div class="history-search-container">
-                <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل فواتير المشتريات</h3>
-                <div class="history-search-flex">
-
-                    <div class="history-search-group">
-                        <label for="purchasesStartDate" class="history-search-label">من تاريخ:</label>
-                        <input type="text" id="purchasesStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                            class="history-search-input">
-                    </div>
-
-                    <div class="history-search-group">
-                        <label for="purchasesEndDate" class="history-search-label">إلى تاريخ:</label>
-                        <input type="text" id="purchasesEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                            class="history-search-input">
-                    </div>
-
-                    <div class="history-search-btn-group">
-                        <button class="btn-primary history-search-btn" onclick="searchPurchasesHistory()"><i
-                                class="fas fa-search"></i> بحث</button>
-                        <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
-                            onmouseout="this.classList.remove('hover')" onclick="resetPurchasesView()"><i
-                                class="fas fa-undo"></i> الشهر الحالي</button>
-                    </div>
-                </div>
-                <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين. الجداول الشهرية
-                    تُعرض تلقائياً لآخر 7 أشهر، وأي فاتورة أقدم من ذلك تظهر فقط عن طريق البحث.</p>
+            <!-- الفترة: اختيارات جاهزة وسهمان وتقويم (date-range.js) -->
+            <div class="history-search-container mzd-box">
+                <h3 class="history-search-title"><i class="fas fa-filter"></i> تصفية سجل فواتير المشتريات</h3>
+                <div id="purchasesPeriod"></div>
+                <p class="history-search-note">* تظهر الجداول الشهرية لآخر 7 أشهر، وأي فاتورة أقدم تجدها باختيار فترتها من التقويم.</p>
             </div>
 
             <!-- سجل الفواتير (جداول شهرية) -->
@@ -137,11 +113,10 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-    <script src="firebase-config.js?v=4125.0"></script>
-    <script src="ui.js?v=4125.0"></script>
-    <!-- Flatpickr JS -->
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="purchases.js?v=4074.0"></script>
+    <script src="firebase-config.js?v=4126.0"></script>
+    <script src="ui.js?v=4126.0"></script>
+    <script src="date-range.js?v=1.0"></script>
+    <script src="purchases.js?v=4075.0"></script>
 </body>
 
 </html>

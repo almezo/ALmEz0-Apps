@@ -130,7 +130,7 @@
     // 2. تهيئة وتشغيل غرفة المراقبة
     // =============================================
     // onAuthStateChanged قد يتكرر (تحديث التوكن/إعادة مصادقة). الحاجز هنا لا على المستمعات
-    // وحدها: setupDatePicker تنشئ حقل تاريخ جديداً (altInput) في كل نداء.
+    // وحدها: setupDatePicker تربط شريط اليوم من جديد في كل نداء.
     let monitorStarted = false;
     let clockTimer = null;
 
@@ -894,7 +894,7 @@
             holder.insertBefore(el, table);
         }
         el.innerHTML = '<i class="fas fa-exclamation-triangle"></i> هذا اليوم فيه حركات أكثر من ' + DAY_LOGS_LIMIT.toLocaleString('ar-LY') +
-            '، والمعروض هو آخر ' + DAY_LOGS_LIMIT.toLocaleString('ar-LY') + ' حركة بس. الأرقام والبحث يشملوا المعروض فقط.';
+            '، والمعروض هو آخر ' + DAY_LOGS_LIMIT.toLocaleString('ar-LY') + ' حركة فقط. الأرقام والبحث يشملان المعروض فقط.';
         el.style.display = '';
     }
 
@@ -2642,37 +2642,21 @@
     }
 
     // =============================================
-    // 12. إعداد Flatpickr لاختيار التاريخ
+    // 12. اليوم المعروض من السجل (date-range.js)
     // =============================================
     function setupDatePicker() {
-        const dateInput = document.getElementById('socDatePicker');
-        const resetBtn = document.getElementById('btnResetDate');
-        if (dateInput && typeof flatpickr !== 'undefined') {
-            const fp = flatpickr(dateInput, {
-                dateFormat: "Y-m-d",
-                altInput: true,
-                altFormat: "d/m/Y",
-                allowInput: true,
-                disableMobile: true,
-                locale: "ar",
-                onChange: function (selectedDates, dateStr) {
-                    currentSelectedDate = dateStr || null;
-                    if (resetBtn) resetBtn.style.display = dateStr ? 'inline-flex' : 'none';
-                    currentPage = 1;
-                    renderLogsTable();
-                    loadSelectedDay();
-                }
-            });
-            if (resetBtn) {
-                resetBtn.addEventListener('click', function () {
-                    fp.clear();
-                    currentSelectedDate = null;
-                    resetBtn.style.display = 'none';
-                    currentPage = 1;
-                    renderLogsTable();
-                    updateKpiMetrics();
-                });
+        if (!window.MzDates) return;
+        MzDates.attach('socDay', {
+            // السجل يُحفظ 180 يوماً على الأكثر
+            single: true, monthsBack: 6, presets: ['all', 'today', 'yesterday'], value: 'all',
+            allLabel: 'آخر الحركات', allText: 'آخر الحركات من كل الأيام',
+            onChange: function (r) {
+                currentSelectedDate = r.start || null;
+                currentPage = 1;
+                renderLogsTable();
+                updateKpiMetrics();
+                if (currentSelectedDate) loadSelectedDay();
             }
-        }
+        });
     }
 })();

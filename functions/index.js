@@ -158,6 +158,7 @@ function aiDur(v) {
     if (/^(?:نصف|نص) (?:سنة|سنه|عام)$/.test(s)) return "6 أشهر";
     return s;
 }
+const { bonusLive: aiBonusLive, monthsText: aiMonthsText } = require("./offers"); // الأشهر المجانية السارية على الباقة (وحدها، أو مع تخفيض من عرض آخر)
 function aiPlanText(pl, now) {
     if (!pl || typeof pl !== "object") return "";
     let price = String(pl.price == null ? "" : pl.price).trim().slice(0, 40);
@@ -167,7 +168,8 @@ function aiPlanText(pl, now) {
     if (pl.offerId && !offer && pl.originalPrice) price = String(pl.originalPrice).trim().slice(0, 40); // عرض انتهى: السعر الأصلي (نفس الموقع)
     let s = dur + " = " + price;
     if (offer && pl.originalPrice) s += " (تخفيض، كان " + String(pl.originalPrice).trim().slice(0, 40) + ")";
-    if (offer && Number(pl.bonusMonths) > 0) s += " (عرض: + " + Math.round(Number(pl.bonusMonths)) + " شهر مجاناً)";
+    const gift = aiBonusLive(pl, now);
+    if (gift) s += " (عرض: + " + aiMonthsText(Math.round(gift)) + " مجانًا)";
     return s;
 }
 async function aiSiteCatalog() {
@@ -520,8 +522,10 @@ exports.weeklyProfitRollover = onSchedule({ schedule: "1 0 * * *", timeZone: "Af
 // تلقائياً مع نسخة كاملة من العملية ومن حذفها، في سجل النشاط الذي تعرضه صفحة الأمان.
 const { onDocumentDeletedWithAuthContext } = require("firebase-functions/v2/firestore");
 
-// إلغاء عملية قبل آخر إقفال للحساب: يُطرح مبلغها من الرصيد الأساسي (ledger.js)
-exports.adjustClosedLedgerOnDelete = require("./ledger")({ logger, logPurgeAt }).adjustClosedLedgerOnDelete;
+// زر «إقفال الحساب»، وإلغاء عملية قبل آخر إقفال: يُطرح مبلغها من الرصيد الأساسي (ledger.js)
+const ledgerFns = require("./ledger")({ logger, logPurgeAt, AI_ADMIN_UID });
+exports.adminCloseLedger = ledgerFns.adminCloseLedger;
+exports.adjustClosedLedgerOnDelete = ledgerFns.adjustClosedLedgerOnDelete;
 
 exports.logTransactionDeleted = onDocumentDeletedWithAuthContext("transactions/{transactionId}", async (event) => {
     const data = event.data ? event.data.data() : null;
@@ -2125,7 +2129,7 @@ exports.adminTestServerHost = onCall({ timeoutSeconds: 30 }, async (request) => 
     const key = hostname + ":" + port;
     const last = hostTestLastAt.get(key) || 0;
     if (Date.now() - last < 30000) {
-        return { ok: false, kind: "wait", message: "اختبرناه قبل لحظات — استنى نص دقيقة قبل ما تعاود (حتى ما يحظرنا السيرفر)", ms: 0 };
+        return { ok: false, kind: "wait", message: "اختُبر قبل لحظات. انتظر نصف دقيقة قبل الإعادة (حتى لا يحظرنا السيرفر)", ms: 0 };
     }
     hostTestLastAt.set(key, Date.now());
 
@@ -2139,18 +2143,18 @@ exports.adminTestServerHost = onCall({ timeoutSeconds: 30 }, async (request) => 
         let text = "";
         try { text = (await res.text()).slice(0, 2000); } catch (e) { }
         const looksXtream = /user_info|server_info|"auth"\s*:/i.test(text);
-        if (looksXtream) return { ok: true, kind: "xtream", status: res.status, ms: ms, message: "الهوست شغال ويرد كسيرفر IPTV ✅" };
+        if (looksXtream) return { ok: true, kind: "xtream", status: res.status, ms: ms, message: "الهوست يعمل ويردّ كسيرفر IPTV ✅" };
         if (res.status >= 300 && res.status < 400) {
-            return { ok: false, kind: "redirect", status: res.status, ms: ms, message: "الهوست يحوّل لعنوان ثاني (" + String(res.headers.get("location") || "").slice(0, 120) + ")" };
+            return { ok: false, kind: "redirect", status: res.status, ms: ms, message: "الهوست يحوّل إلى عنوان آخر (" + String(res.headers.get("location") || "").slice(0, 120) + ")" };
         }
         if (res.status === 403 || res.status === 401) {
-            return { ok: false, kind: "blocked", status: res.status, ms: ms, message: "السيرفر رد بالرفض (" + res.status + ") — ممكن حاجب عناوين خارجية، جرّبه من البرنامج" };
+            return { ok: false, kind: "blocked", status: res.status, ms: ms, message: "رفض السيرفر الطلب (" + res.status + "). ربما يحجب العناوين الخارجية، جرّبه من البرنامج" };
         }
-        return { ok: false, kind: "http", status: res.status, ms: ms, message: "الهوست يرد (" + res.status + ") لكن مش كسيرفر IPTV" };
+        return { ok: false, kind: "http", status: res.status, ms: ms, message: "الهوست يرد (" + res.status + ") لكن ليس كسيرفر IPTV" };
     } catch (e) {
         const ms = Date.now() - t0;
         const aborted = e && (e.name === "AbortError" || /abort/i.test(String(e.message)));
-        return { ok: false, kind: aborted ? "timeout" : "down", ms: ms, message: aborted ? "ما ردّش خلال 8 ثواني — واقف أو بطيء جداً" : "تعذر الاتصال: " + String((e && e.cause && e.cause.code) || (e && e.message) || "").slice(0, 80) };
+        return { ok: false, kind: aborted ? "timeout" : "down", ms: ms, message: aborted ? "لم يردّ خلال 8 ثوانٍ: متوقف أو بطيء جداً" : "تعذر الاتصال: " + String((e && e.cause && e.cause.code) || (e && e.message) || "").slice(0, 80) };
     } finally {
         clearTimeout(timer);
     }

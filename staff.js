@@ -960,71 +960,16 @@ document.addEventListener('DOMContentLoaded', () => {
             });
     }
 
-    // دوال تصفية السجل المتاحة في window
-    window.searchHistory = function () {
-        const startInput = document.getElementById('historyStartDate') ? document.getElementById('historyStartDate').value.trim() : '';
-        const endInput = document.getElementById('historyEndDate') ? document.getElementById('historyEndDate').value.trim() : '';
-
-        if (!startInput && !endInput) {
-            if (typeof showToast === 'function') {
-                showToast("يرجى اختيار تاريخ للبحث", "warning");
-            } else {
-                showAlert("يرجى اختيار تاريخ للبحث");
-            }
-            return;
+    // الفترة المعروضة (date-range.js). «اليوم» = بلا تصفية، فيتبع التاريخ إن بقيت الصفحة مفتوحة إلى الغد
+    if (window.MzDates) MzDates.attach('historyPeriod', {
+        value: 'today',
+        onChange: (period) => {
+            const isToday = period.preset === 'today';
+            activeFilterStartDate = isToday ? null : period.from;
+            activeFilterEndDate = isToday ? null : period.to;
+            renderStaffHistory();
         }
-
-        let startDate = null;
-        let endDate = null;
-
-        if (startInput) {
-            const [y, m, d] = startInput.split('-').map(Number);
-            startDate = new Date(y, m - 1, d, 0, 0, 0, 0);
-        }
-
-        if (endInput) {
-            const [y, m, d] = endInput.split('-').map(Number);
-            endDate = new Date(y, m - 1, d, 23, 59, 59, 999);
-        }
-
-        // إذا اختار تاريخ واحد فقط في أحد الحقلين
-        if (startDate && !endDate) {
-            endDate = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate(), 23, 59, 59, 999);
-        } else if (!startDate && endDate) {
-            startDate = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 0, 0, 0, 0);
-        }
-
-        if (startDate > endDate) {
-            if (typeof showToast === 'function') {
-                showToast("تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية", "error");
-            } else {
-                showAlert("تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية");
-            }
-            return;
-        }
-
-        activeFilterStartDate = startDate;
-        activeFilterEndDate = endDate;
-        renderStaffHistory();
-    };
-
-    window.resetHistory = function () {
-        const startEl = document.getElementById('historyStartDate');
-        const endEl = document.getElementById('historyEndDate');
-
-        if (startEl) {
-            startEl.value = '';
-            if (startEl._flatpickr) startEl._flatpickr.clear();
-        }
-        if (endEl) {
-            endEl.value = '';
-            if (endEl._flatpickr) endEl._flatpickr.clear();
-        }
-
-        activeFilterStartDate = null;
-        activeFilterEndDate = null;
-        renderStaffHistory();
-    };
+    });
 
     // =============================================
     // 4. إعداد وتجهيز النماذج (تسجيل بيع / تسجيل سحب)
@@ -1580,7 +1525,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 '<div class="sale-order-head"><b dir="ltr">' + escOrder(o.ref) + '</b> <span class="sale-order-status">' + escOrder(ORDER_STATUS_AR[o.status] || o.status) + '</span>' +
                 '<button type="button" class="sale-order-clear" id="saleOrderClear" title="إلغاء الربط"><i class="fas fa-times"></i> إلغاء الربط</button></div>' +
                 '<div>👤 ' + escOrder(o.customer && o.customer.name) + ' — <span dir="ltr">' + escOrder(o.customer && o.customer.phone) + '</span></div>' +
-                '<div>📦 ' + escOrder(o.productName) + ' — ' + escOrder(o.duration) + '</div>' +
+                '<div>📦 ' + escOrder(o.productName) + ' — ' + escOrder((window.mzOrderDur || String)(o.duration, o.bonusMonths)) + '</div>' +
                 '<div>💵 ' + price + ' — دفع في الموقع بـ: ' + escOrder(o.methodLabel) + '</div>' +
                 (o.durationLocked ? '' : '<div class="sale-order-warn">اختر المدة بنفسك (مدة الطلب: ' + escOrder(o.duration) + ')</div>');
             const clr = document.getElementById('saleOrderClear');
@@ -2644,28 +2589,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
 }); // نهاية document.addEventListener('DOMContentLoaded')
-
-// =============================================
-// تهيئة مكتبة Flatpickr لاختيار التواريخ بشكل أنيق
-// =============================================
-function initStaffFlatpickr() {
-    if (typeof flatpickr !== 'undefined') {
-        const flatpickrConfig = {
-            dateFormat: "Y-m-d", // الصيغة الفعلية للكود
-            altInput: true,      // إنشاء حقل واجهة للعرض فقط
-            altFormat: "d/m/Y",  // الصيغة التي يراها المستخدم (dd/mm/yyyy)
-            allowInput: true,    // السماح بالكتابة اليدوية إذا أراد المستخدم
-            disableMobile: true  // إجبار ظهور صيغة dd/mm/yyyy على الهواتف النقالة ومنع التحويل للنمط الافتراضي
-        };
-
-        flatpickr("#historyStartDate", flatpickrConfig);
-        flatpickr("#historyEndDate", flatpickrConfig);
-    }
-}
-document.addEventListener("DOMContentLoaded", initStaffFlatpickr);
-if (document.readyState === "complete" || document.readyState === "interactive") {
-    initStaffFlatpickr();
-}
 
 // =============================================
 // المبيعة والمخزن معاً (معاملات Firestore)

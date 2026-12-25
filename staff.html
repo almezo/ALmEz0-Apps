@@ -22,13 +22,10 @@
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=4125.0">
-    <!-- Flatpickr CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
+    <link rel="stylesheet" href="style.css?v=4126.0">
 </head>
 
-<body>
+<body class="work-page">
 
     <header>
         <div class="container header-flex">
@@ -271,32 +268,10 @@
 
         <!-- 3. سجل العمليات، ثم إجمالي الأرباح، ثم الأرصدة (طلب المالك 2026-12-25: معاً في قسم واحد بهذا الترتيب) -->
         <section class="mzs-sec" data-sec="log" data-alias="balance" aria-label="سجل العمليات والأرصدة">
-            <!-- السجل: التصفية ثم الجدول -->
-            <div class="history-search-container">
-                <h3 class="history-search-title"><i class="fas fa-search"></i> تصفية سجل المبيعات والعمليات</h3>
-                <div class="history-search-flex">
-
-                    <div class="history-search-group">
-                        <label for="historyStartDate" class="history-search-label">من تاريخ:</label>
-                        <input type="text" id="historyStartDate" title="تاريخ البداية" placeholder="اختر التاريخ..."
-                            class="history-search-input">
-                    </div>
-
-                    <div class="history-search-group">
-                        <label for="historyEndDate" class="history-search-label">إلى تاريخ:</label>
-                        <input type="text" id="historyEndDate" title="تاريخ النهاية" placeholder="اختر التاريخ..."
-                            class="history-search-input">
-                    </div>
-
-                    <div class="history-search-btn-group">
-                        <button class="btn-primary history-search-btn" onclick="searchHistory()"><i
-                                class="fas fa-search"></i> بحث</button>
-                        <button class="history-reset-btn" onmouseover="this.classList.add('hover')"
-                            onmouseout="this.classList.remove('hover')" onclick="resetHistory()"><i class="fas fa-undo"></i>
-                            اليوم الحالي</button>
-                    </div>
-                </div>
-                <p class="history-search-note">* للبحث عن يوم واحد فقط، اختر نفس التاريخ في الحقلين.</p>
+            <!-- السجل: الفترة (date-range.js) ثم الجدول -->
+            <div class="history-search-container mzd-box">
+                <h3 class="history-search-title"><i class="fas fa-filter"></i> تصفية سجل المبيعات والعمليات</h3>
+                <div id="historyPeriod"></div>
             </div>
 
             <div class="sales-log-header-container">
@@ -415,15 +390,15 @@
 
     <!-- html2canvas for image export -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
     <script src="panel-sections.js?v=4125.0"></script>
-    <script src="firebase-config.js?v=4125.0"></script>
+    <script src="date-range.js?v=1.0"></script>
+    <script src="firebase-config.js?v=4126.0"></script>
     <script src="validation.js?v=4079.0"></script>
-    <script src="ui.js?v=4125.0"></script>
-    <script src="staff.js?v=4125.0"></script>
-    <script src="staff-pay.js?v=4125.0"></script>
-    <script src="company-codes.js?v=1.4"></script>
+    <script src="ui.js?v=4126.0"></script>
+    <script src="staff.js?v=4126.0"></script>
+    <script src="staff-pay.js?v=4126.0"></script>
+    <script src="company-codes.js?v=1.5"></script>
 </body>
 
 </html>

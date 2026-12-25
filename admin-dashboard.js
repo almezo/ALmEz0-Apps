@@ -251,6 +251,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // 1. الاستماع الحي للمناديب (Customers)
         staffBalancesUnsubscribe = db.collection('customers').where('role', '==', 'staff').onSnapshot(custSnapshot => {
             staffDocs = custSnapshot.docs;
+            ledgerLoaded.staff = true;
             renderRealtimeBalances();
         }, err => {
             console.error('Error listening to staff:', err);
@@ -271,8 +272,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (from) q = q.where('timestamp', '>=', firebase.firestore.Timestamp.fromDate(from));
             transactionsUnsubscribe = q.onSnapshot(transSnapshot => {
                 transactionsDocs = transSnapshot.docs;
+                ledgerLoaded.ops = true;
                 renderRealtimeBalances();
                 renderCompanyBalances();
+                renderLedgerStatus();
                 if (typeof window.onLedgerDataRefreshed === 'function') window.onLedgerDataRefreshed();
             }, err => {
                 console.error('Error listening to transactions:', err);
@@ -287,6 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
             compSnapshot.forEach(doc => {
                 companyBalancesDocs[doc.id] = doc.data() || {};
             });
+            ledgerLoaded.companies = true;
             renderCompanyBalances();
         }, err => {
             console.error('Error listening to companyBalances:', err);
@@ -296,158 +300,213 @@ document.addEventListener('DOMContentLoaded', () => {
     // =============================================
     // إقفال الحساب مع كل المناديب (مرة كل شهر أو شهرين)
     // =============================================
-    // يضيف مجاميع العمليات حتى لحظة الإقفال إلى الأرصدة الأساسية لكل مندوب (ولكل شركة)، ويحفظ
-    // تاريخ الإقفال. بعده تنزّل الصفحات العمليات اللاحقة فقط. الأرصدة المعروضة لا تتغير: الرصيد =
-    // الأساسي + المجاميع، وما انتقل من المجاميع أُضيف للأساسي بنفس القيمة. العمليات القديمة لا تُحذف.
-    function ledgerScreenNumbers() {
-        return Array.from(document.querySelectorAll('#staffBalancesGrid .balance-val-amount, #companyBalancesGrid .balance-val-amount'))
-            .map(el => el.textContent.trim()).join('|');
+    // السيرفر ينقل مجاميع العمليات منذ آخر إقفال إلى الأرصدة المحفوظة لكل مندوب وشركة، في معاملة واحدة
+    // (functions/ledger.js: adminCloseLedger)، وبعدها تنزّل الصفحات العمليات اللاحقة فقط. الأرصدة المعروضة
+    // لا تتغير: الرصيد = المحفوظ + مجموع ما بعد الإقفال. وهنا يُطابَق كل رصيد بما كان قبل الإقفال.
+    const ledgerLoaded = { staff: false, ops: false, companies: false };
+    let ledgerClosing = false;   // نافذة التأكيد مفتوحة أو الإقفال جارٍ
+    let ledgerFrozen = false;    // الأرصدة المحفوظة تصل قبل تاريخ الإقفال بلحظة: لا نرسم بينهما رقماً مضاعفاً
+
+    const LEDGER_LABELS = {
+        baseLibyana: 'ليبيانا', baseAlmadar: 'المدار', baseCash: 'الكاش', baseBank: 'مصرف الصحاري', baseBankNorth: 'مصرف الشمال',
+        baseSadad: 'سداد', baseUsdt: 'USDT', baseUsd: 'الدولار النقدي', baseSavings: 'المدخرات', salesAdjustment: 'المبيعات',
+        fixedSalesAdjustment: 'مبيعات VIP', fixedDueAdjustment: 'مستحق VIP'
+    };
+    const ledgerStaffName = (d) => d.firstName ? String(d.firstName).trim() : (d.name ? String(d.name).trim().split(' ')[0] : (d.phone || 'مندوب غير معروف'));
+    const ledgerMs = (v) => v && typeof v.toMillis === 'function' ? v.toMillis() : null;
+    const ledgerDate = (t) => '\u2066' + new Date(t).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) + '\u2069';
+    /** العمليات التي لم تدخل في إقفال بعد */
+    const openLedgerOps = () => transactionsDocs.filter(d => !window.MizoLedger || window.MizoLedger.counts(d.data()));
+
+    /** صافي العمليات docs في محافظ مندوب، بأسماء الحقول المحفوظة نفسها */
+    function ledgerNets(id, name, docs) {
+        const x = computeStaffLedgerSums(id, name, name.includes('ابراهيم'), docs, () => true);
+        return {
+            baseLibyana: x.libyanaSales - x.libyanaWithdrawals,
+            baseAlmadar: x.almadarSales - x.almadarWithdrawals,
+            baseCash: x.cashSales - x.cashWithdrawals,
+            baseBank: x.bankSales - x.bankWithdrawals,
+            baseUsd: x.usdSales - x.usdWithdrawals,
+            baseSavings: x.savingsSales - x.savingsWithdrawals,
+            baseBankNorth: x.northSales - x.northWithdrawals,
+            baseSadad: x.sadadSales - x.sadadWithdrawals,
+            baseUsdt: x.usdtSales - x.usdtWithdrawals
+        };
+    }
+    /** ما تضيفه العمليات docs إلى حساب شركة: مبيعاتها بعد آخر تصفية، ومنها ما حصته ثابتة */
+    function ledgerCompanyNets(method, companyDoc, docs) {
+        const resetMs = ledgerMs(companyDoc && companyDoc.resetAt);
+        const out = { salesAdjustment: 0, fixedSalesAdjustment: 0, fixedDueAdjustment: 0 };
+        docs.forEach(d => {
+            const x = d.data();
+            if (x.type !== 'sale' || x.method !== method) return;
+            if (resetMs !== null && !(ledgerMs(x.timestamp) > resetMs)) return;
+            out.salesAdjustment += parseFloat(x.price) || 0;
+            if (isFixedShareSale(x)) {
+                out.fixedSalesAdjustment += parseFloat(x.price) || 0;
+                out.fixedDueAdjustment += parseFloat(x.almezoShare) || 0;
+            }
+        });
+        return out;
+    }
+    /** كل رصيد كما يظهر في البطاقات. skip: عمليات سُجّلت أثناء الإقفال، فلا تدخل في المقارنة */
+    function ledgerTotals(skip) {
+        const docs = openLedgerOps().filter(d => !skip || !skip[d.id]);
+        const out = {};
+        const add = (name, saved, nets) => Object.keys(nets).forEach(k => { out[name + '|' + k] = (parseFloat(saved[k]) || 0) + nets[k]; });
+        staffDocs.forEach(doc => { const d = doc.data(), name = ledgerStaffName(d); add(name + '|' + doc.id, d, ledgerNets(doc.id, name, docs)); });
+        COMPANY_CONFIG.forEach(c => { const d = companyBalancesDocs[c.id] || {}; add(c.label + '|' + c.id, d, ledgerCompanyNets(c.method, d, docs)); });
+        return out;
     }
 
     function renderLedgerStatus() {
         const el = document.getElementById('ledgerStatusLine');
         if (!el) return;
         const c = window.MizoLedger ? window.MizoLedger.cutoffMs() : null;
+        const n = ledgerLoaded.ops ? openLedgerOps().length : null;
         el.innerHTML = c
-            ? '<i class="fas fa-lock"></i> آخر إقفال للحساب: <span dir="ltr">' + new Date(c).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) + '</span>'
-            : '<i class="fas fa-lock-open"></i> لم يتم إقفال الحساب بعد — الأرصدة تُحسب من كل العمليات منذ البداية';
+            ? '<i class="fas fa-lock"></i> آخر إقفال للحساب: <span dir="ltr">' + new Date(c).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) + '</span>' +
+                (n === null ? '' : n ? ' — عدد العمليات بعده: ' + n : ' — لا عمليات بعده')
+            : '<i class="fas fa-lock-open"></i> لم يُقفل الحساب بعد: تُحسب الأرصدة من كل العمليات منذ البداية';
     }
     if (window.MizoLedger) window.MizoLedger.subscribe(renderLedgerStatus);
 
-    window.closeLedgerNow = async function () {
-        if (!staffDocs || !staffDocs.length) return;
-        const oldCutoff = window.MizoLedger ? window.MizoLedger.cutoffMs() : null;
-        const ok = await showConfirm(
-            'سيتم إقفال الحساب مع كل المناديب الآن:\n\n' +
-            '• أرصدة كل مندوب وكل شركة تبقى كما هي تماماً.\n' +
-            '• العمليات حتى هذه اللحظة تُحفظ داخل الأرصدة، فلا تُنزَّل مرة أخرى عند فتح الصفحات (أسرع وأقل تكلفة).\n' +
-            '• العمليات القديمة لا تُحذف، وتبقى في السجل والتقارير.\n' +
-            '• حذف عملية قبل الإقفال لاحقاً يطرحها من الرصيد. تعديلها (السعر مثلاً) يغيّر السجل فقط.',
-            { title: 'إقفال الحساب مع المناديب', okText: 'إقفال الحساب', cancelText: 'تراجع', danger: false });
-        if (!ok) return;
+    /** ينتظر وصول الإقفال إلى الصفحة ثم يقارن. [] = كل الأرصدة كما كانت، null = لم تصل البيانات بعد */
+    async function ledgerDifferences(before, known, cutoff) {
+        let diff = null;
+        for (let i = 0; i < 40; i++) {
+            await new Promise(r => setTimeout(r, 500));
+            if (window.MizoLedger.cutoffMs() !== cutoff) continue;
+            const skip = {};
+            transactionsDocs.forEach(d => { if (!known[d.id]) skip[d.id] = true; });
+            const now = ledgerTotals(skip);
+            diff = Object.keys(before).filter(k => Math.abs((now[k] || 0) - before[k]) >= 0.011)
+                .map(k => { const p = k.split('|'); return p[0] + ' — ' + LEDGER_LABELS[p[2]] + ': كان ' + before[k].toFixed(2) + ' وصار ' + (now[k] || 0).toFixed(2); });
+            if (!diff.length) break;
+        }
+        return diff;
+    }
 
+    window.closeLedgerNow = async function () {
+        if (ledgerClosing) return;
+        const title = 'إقفال الحساب';
+        if (navigator.onLine === false) { showAlert('لا يوجد اتصال بالإنترنت. أعد المحاولة بعد عودته.', 'warning', title); return; }
         const btn = document.getElementById('btnCloseLedger');
         const oldHtml = btn ? btn.innerHTML : '';
-        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري الإقفال...'; }
-        const before = ledgerScreenNumbers();
+        const busy = (text) => {
+            if (!btn) return;
+            btn.disabled = !!text;
+            btn.innerHTML = text ? '<i class="fas fa-spinner fa-spin"></i> ' + text : oldHtml;
+        };
+        const ready = () => window.MizoLedger && ledgerLoaded.staff && ledgerLoaded.ops && ledgerLoaded.companies;
+        ledgerClosing = true;
         try {
-            const FV = firebase.firestore.FieldValue;
-            const TS = firebase.firestore.Timestamp;
-            const ledgerRef = db.collection('systemSettings').doc('ledger');
-
-            // 1) وقت الإقفال من ساعة الخادم (لا ساعة الجهاز)، ثم مهلة لتصل أي عملية تُكتب الآن
-            const probeRef = db.collection('systemSettings').doc('ledger_probe');
-            await probeRef.set({ at: FV.serverTimestamp() });
-            const probe = await probeRef.get({ source: 'server' });
-            const cutoffTs = probe.data().at;
-            await new Promise(r => setTimeout(r, 2500));
-
-            // 2) عمليات ما بين الإقفال السابق وهذا الإقفال، من الخادم مباشرة
-            let q = db.collection('transactions').where('timestamp', '<=', cutoffTs);
-            if (oldCutoff !== null) q = q.where('timestamp', '>', TS.fromMillis(oldCutoff));
-            const docs = (await q.get({ source: 'server' })).docs;
-
-            // 3) مجاميع كل مندوب بنفس دالة العرض
-            const staffIncs = staffDocs.map(doc => {
-                const d = doc.data();
-                const staffName = escH(d.firstName ? d.firstName.trim() : (d.name ? d.name.trim().split(' ')[0] : (d.phone || 'مندوب غير معروف')));
-                const isIbrahim = staffName.includes('ابراهيم');
-                const x = computeStaffLedgerSums(doc.id, staffName, isIbrahim, docs, () => true);
-                return {
-                    ref: doc.ref, name: staffName,
-                    inc: {
-                        baseLibyana: x.libyanaSales - x.libyanaWithdrawals,
-                        baseAlmadar: x.almadarSales - x.almadarWithdrawals,
-                        baseCash: x.cashSales - x.cashWithdrawals,
-                        baseBank: x.bankSales - x.bankWithdrawals,
-                        baseUsd: (x.usdSales || 0) - (x.usdWithdrawals || 0),
-                        baseSavings: (x.savingsSales || 0) - (x.savingsWithdrawals || 0),
-                        baseBankNorth: (x.northSales || 0) - (x.northWithdrawals || 0),
-                        baseSadad: x.sadadSales - x.sadadWithdrawals,
-                        baseUsdt: x.usdtSales - x.usdtWithdrawals
-                    }
-                };
-            });
-
-            // 4) الشركات: مبيعات ما بعد آخر تصفية وحتى الإقفال تُضاف إلى salesAdjustment
-            const companyIncs = COMPANY_CONFIG.map(c => {
-                const cd = companyBalancesDocs[c.id] || {};
-                const resetMs = cd.resetAt && typeof cd.resetAt.toMillis === 'function' ? cd.resetAt.toMillis() : null;
-                let fold = 0, foldFixedSales = 0, foldFixedDue = 0;
-                docs.forEach(t => {
-                    const x = t.data();
-                    if (x.type !== 'sale' || x.method !== c.method) return;
-                    if (resetMs === null || window.MizoLedger.timeOf(x) > resetMs) {
-                        fold += parseFloat(x.price) || 0;
-                        // مبيعات بحصة ثابتة (VIP بعد تشغيل الأكواد): يُحفظ مستحقها كما هو
-                        if (isFixedShareSale(x)) {
-                            foldFixedSales += parseFloat(x.price) || 0;
-                            foldFixedDue += parseFloat(x.almezoShare) || 0;
-                        }
-                    }
-                });
-                return { id: c.id, fold, foldFixedSales, foldFixedDue };
-            });
-
-            // 5) كل شيء في معاملة واحدة، ويُرفض إن أُقفل الحساب من جهاز آخر في نفس الوقت
-            await db.runTransaction(async tx => {
-                const cur = await tx.get(ledgerRef);
-                const curCut = cur.exists && cur.data().cutoff && typeof cur.data().cutoff.toMillis === 'function' ? cur.data().cutoff.toMillis() : null;
-                if (curCut !== oldCutoff) throw new Error('ledger-changed');
-                staffIncs.forEach(u => {
-                    // سجل التراجع يُمسح: الأرصدة الأساسية تغيّرت فلا يصح التراجع عن تعديل قبل الإقفال
-                    const upd = { balanceUndo: [], balanceRedo: [] };
-                    Object.keys(u.inc).forEach(k => { if (u.inc[k]) upd[k] = FV.increment(u.inc[k]); });
-                    tx.update(u.ref, upd);
-                });
-                companyIncs.forEach(c => {
-                    if (c.fold) {
-                        const upd = { salesAdjustment: FV.increment(c.fold) };
-                        if (c.foldFixedSales) upd.fixedSalesAdjustment = FV.increment(c.foldFixedSales);
-                        if (c.foldFixedDue) upd.fixedDueAdjustment = FV.increment(c.foldFixedDue);
-                        tx.set(db.collection('companyBalances').doc(c.id), upd, { merge: true });
-                    }
-                });
-                tx.set(ledgerRef, {
-                    cutoff: cutoffTs,
-                    previousCutoff: oldCutoff !== null ? TS.fromMillis(oldCutoff) : null,
-                    closedAt: FV.serverTimestamp(),
-                    transactionsClosed: docs.length
-                });
-            });
-
-            if (typeof logActivity === 'function') {
-                logActivity({
-                    action: 'admin_close_ledger',
-                    category: 'admin',
-                    severity: 'warning',
-                    title: 'إقفال الحساب مع المناديب (' + docs.length + ' عملية)',
-                    details: {
-                        transactions: docs.length,
-                        staff: staffIncs.map(u => u.name + ': ' + Object.keys(u.inc).filter(k => u.inc[k]).map(k => k + ' +' + u.inc[k].toFixed(2)).join(' ')).join(' | ').slice(0, 1500),
-                        companies: companyIncs.filter(c => c.fold).map(c => c.id + ' +' + c.fold.toFixed(2)).join(' | ')
-                    }
-                });
+            if (!ready()) {     // ضُغط الزر والصفحة ما زالت تفتح: ننتظر الأرصدة ثم نكمل
+                busy('جاري تحميل الأرصدة...');
+                for (let i = 0; i < 150 && !ready(); i++) await new Promise(r => setTimeout(r, 200));
+                busy('');
+                if (!ready()) { showAlert('لم تصل الأرصدة إلى الصفحة. تأكد من الإنترنت ثم أعد المحاولة.', 'warning', title); return; }
             }
+            const last = window.MizoLedger.cutoffMs();
+            const count = openLedgerOps().length;
+            const nothing = () => showAlert(last === null ? 'لا توجد عمليات لإقفالها.'
+                : 'لا توجد عمليات جديدة منذ آخر إقفال (' + ledgerDate(last) + ')، فلا يلزم إقفال الآن.', 'info', title);
+            if (!count) { nothing(); return; }
 
-            // 6) التحقق: كل رقم على الشاشة بعد الإقفال يجب أن يطابق ما قبله
-            setTimeout(() => {
-                const after = ledgerScreenNumbers();
-                if (after === before) {
-                    showToast('تم إقفال الحساب (' + docs.length + ' عملية) — كل الأرصدة مطابقة لما قبل الإقفال', 'success');
-                } else {
-                    console.warn('ledger check', { before, after });
-                    showAlert('تم الإقفال، لكن بعض الأرقام على الشاشة تغيّرت بعده. قد تكون عملية جديدة سُجلت أثناء الإقفال. راجع الأرصدة، وأرسل لي صورة إن لم تكن هناك عملية جديدة.', 'warning', 'مراجعة الأرصدة');
+            const ok = await showConfirm(
+                'عدد العمليات منذ ' + (last === null ? 'البداية' : 'آخر إقفال') + ': ' + count + '\n\n' +
+                '• أرصدة المناديب والشركات تبقى كما هي.\n' +
+                '• العمليات تبقى في السجل والتقارير، وتفتح الصفحات أسرع.\n' +
+                '• إن ألغيت عملية قديمة أو عدّلتها لاحقاً فسيتعدّل الرصيد معها.',
+                { title: 'إقفال الحساب مع المناديب', okText: 'إقفال الحساب', cancelText: 'تراجع', danger: false });
+            if (!ok) return;
+            busy('جاري الإقفال...');
+
+            const before = ledgerTotals(), known = {};
+            openLedgerOps().forEach(d => { known[d.id] = true; });
+            ledgerFrozen = true;
+            let r;
+            try {
+                r = (await functions.httpsCallable('adminCloseLedger', { timeout: 130000 })({ expected: last })).data || {};
+            } catch (e) {
+                console.error('closeLedger', e);
+                if (/permission-denied|unauthenticated/.test(String(e && e.code))) { showAlert('هذه العملية للمدير فقط. لم يتغير شيء.', 'error', title); return; }
+                // قد ينقطع الاتصال بعد أن أكمل السيرفر الإقفال: نقرأ تاريخ الإقفال نفسه قبل أن نقول «لم يُقفل».
+                // داخل معاملة: get({source:'server'}) يعيد ما وصل إلى المستمع المفتوح، وقد يسبق آخر تغيير
+                let led = null;
+                try { led = await db.runTransaction(tx => tx.get(db.collection('systemSettings').doc('ledger'))); } catch (e2) {
+                    showAlert('انقطع الاتصال أثناء الإقفال، ولا نعرف هل اكتمل. بعد عودة الاتصال انظر إلى تاريخ «آخر إقفال للحساب» فوق بطاقات المناديب: إن لم يتغيّر فأعد الضغط.', 'warning', title);
+                    return;
                 }
-            }, 5000);
-        } catch (e) {
-            console.error('closeLedger', e);
-            showAlert(e && e.message === 'ledger-changed'
-                ? 'تم إقفال الحساب من جهاز آخر للتو. لم يتغير شيء.'
-                : 'تعذّر إقفال الحساب، ولم يتغير أي رصيد. حاول مرة أخرى.', 'error', 'إقفال الحساب');
+                const cut = led.exists ? ledgerMs(led.data().cutoff) : null;
+                if (cut === last) {
+                    showAlert('تعذّر إقفال الحساب، ولم يتغير أي رصيد. أعد المحاولة بعد قليل. إن تكرر ذلك فالسبب غالباً أن دالة الإقفال الجديدة لم تُنشر في السيرفر بعد.', 'error', title);
+                    return;
+                }
+                r = { ok: true, cutoff: cut, closed: led.data().transactionsClosed || 0 };
+            }
+            if (r.empty) { nothing(); return; }
+            if (r.changed) { showAlert('أُقفل الحساب من جهاز آخر قبل قليل، فلم يتغير شيء من هنا.', 'info', title); return; }
+
+            const diff = await ledgerDifferences(before, known, r.cutoff);
+            if (diff && !diff.length) showToast('أُقفل الحساب، وكل الأرصدة كما كانت. عدد العمليات: ' + r.closed, 'success', 6000);
+            else if (!diff) showAlert('أُقفل الحساب، ولم تصل الأرصدة الجديدة إلى هذه الصفحة بعد. حدّث الصفحة لتظهر.', 'info', title);
+            else {
+                console.warn('ledger check', diff);
+                showAlert('أُقفل الحساب، وتغيّر معه:\n\n' + diff.slice(0, 6).join('\n') + '\n\nالسبب غالباً عملية سُجّلت أو أُلغيت في اللحظة نفسها. راجعها في سجل العمليات.', 'warning', title);
+            }
         } finally {
-            if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
+            ledgerClosing = ledgerFrozen = false;
+            busy('');
+            window.renderRealtimeBalances();
+            renderCompanyBalances();
+            renderLedgerStatus();
         }
+    };
+
+    /**
+     * تعديل مبيعة قبل آخر إقفال: مبلغها داخل الأرصدة المحفوظة، فيُضاف الفرق إليها في معاملة التعديل نفسها.
+     * تُستدعى قبل أي كتابة (methods: طرق الدفع قبل التعديل وبعده)، وتعيد دالة تكتب الفرق: (المبيعة بعد
+     * التعديل) => هل تغيّر رصيد؟ مبيعة بعد الإقفال لا يلزمها شيء: تُحسب من السجل مباشرة.
+     */
+    window.mzLedgerEdit = async function (tx, old, methods) {
+        const led = await tx.get(db.collection('systemSettings').doc('ledger'));
+        const cut = led.exists ? ledgerMs(led.data().cutoff) : null, at = ledgerMs(old.timestamp);
+        if (cut === null || at === null || at > cut) return () => false;
+        const people = staffDocs.map(d => ({ ref: d.ref, id: d.id, name: ledgerStaffName(d.data()) }));
+        // من أُلغيت صلاحيته بعد المبيعة: رصيده محفوظ في حسابه
+        const s = old.splitDetails || {};
+        const others = Array.from(new Set([old.staffId, old.creditRecipientId, s.libyanaRecipientId, s.almadarRecipientId]))
+            .filter(id => typeof id === 'string' && id && !people.some(p => p.id === id));
+        for (const id of others) {
+            const c = await tx.get(db.collection('customers').doc(id));
+            const x = c.exists ? c.data() : null;
+            if (x && (x.wasStaff === true || x.lastWeekStart || Object.keys(LEDGER_LABELS).some(k => typeof x[k] === 'number'))) people.push({ ref: c.ref, id: id, name: '\u0000' });
+        }
+        const comps = [];
+        for (const c of COMPANY_CONFIG) {
+            if (methods.indexOf(c.method) === -1) continue;
+            const ref = db.collection('companyBalances').doc(c.id), snap = await tx.get(ref);
+            comps.push({ ref: ref, method: c.method, data: snap.exists ? snap.data() : {} });
+        }
+        return (fresh) => {
+            const one = (t) => [{ data: () => t }];
+            const diff = (a, b) => {
+                const out = {};
+                Object.keys(b).forEach(k => { const v = Math.round((b[k] - a[k]) * 1000) / 1000; if (v) out[k] = firebase.firestore.FieldValue.increment(v); });
+                return Object.keys(out).length ? out : null;
+            };
+            let touched = false;
+            people.forEach(p => {
+                const upd = diff(ledgerNets(p.id, p.name, one(old)), ledgerNets(p.id, p.name, one(fresh)));
+                if (upd) { tx.update(p.ref, Object.assign({ balanceUndo: [], balanceRedo: [] }, upd)); touched = true; }
+            });
+            comps.forEach(c => {
+                const upd = diff(ledgerCompanyNets(c.method, c.data, one(old)), ledgerCompanyNets(c.method, c.data, one(fresh)));
+                if (upd) { tx.set(c.ref, upd, { merge: true }); touched = true; }
+            });
+            return touched;
+        };
     };
 
     // =============================================
@@ -510,7 +569,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderCompanyBalances() {
         const grid = document.getElementById('companyBalancesGrid');
-        if (!grid) return;
+        if (!grid || ledgerFrozen) return;
 
         let html = '';
 
@@ -721,14 +780,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // =============================================
     const COMPANY_METHODS_LIST = COMPANY_CONFIG.map(c => c.method);
 
-    function formatYMD(d) {
-        if (!d) return '';
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-    }
-
     function formatDisplayDate(d) {
         if (!d) return '';
         const day = String(d.getDate()).padStart(2, '0');
@@ -737,95 +788,21 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${day}/${m}/${y}`;
     }
 
-    window.getDefaultCompanyMonthRange = function () {
-        const now = new Date();
-        const start = new Date(now.getFullYear(), now.getMonth(), 1);
-        const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-        return {
-            start: start,
-            end: end,
-            startStr: formatYMD(start),
-            endStr: formatYMD(end)
-        };
-    };
-
-    window.getDefaultWeekRange = function () {
-        const now = new Date();
-        const day = now.getDay(); // 0 is Sunday, 6 is Saturday
-        const diffToSaturday = (day === 6) ? 0 : (day + 1);
-
-        const start = new Date(now);
-        start.setDate(now.getDate() - diffToSaturday);
-        start.setHours(0, 0, 0, 0);
-
-        const end = new Date(start);
-        end.setDate(start.getDate() + 6); // السبت + 6 أيام = الجمعة
-        end.setHours(23, 59, 59, 999);
-
-        return {
-            start: start,
-            end: end,
-            startStr: formatYMD(start),
-            endStr: formatYMD(end)
-        };
-    };
+    // الفترتان المعروضتان (date-range.js): سجل المبيعات لهذا الأسبوع، ومبيعات الشركات للشهر الحالي كاملاً.
+    // كل تحديث حي يقرأ الفترة من هنا، فتبقى كما اختارها المدير. (الملف لم يُرفع بعد: من بداية الأسبوع)
+    const attachPeriod = (id, value, onChange) => (window.MzDates && MzDates.attach(id, { value: value, onChange: onChange })) ||
+        { get: () => ({ from: window.getLibyaWeekStart(), to: null }) };
+    const historyPeriod = attachPeriod('historyPeriod', 'week', () => window.fetchMasterHistory());
+    const companyPeriod = attachPeriod('companyPeriod', 'month', () => window.searchCompanySales());
 
     window.initCompanySalesSection = function () {
-        // الافتراضي (كل الشركات + الشهر الحالي) يُضبط مرة واحدة عند فتح اللوحة فقط. كانت هذه الدالة
-        // تُنادى مع كل تحديث حي للعمليات (أي بيع من أي مندوب، أو تعديل سعر من المدير نفسه)، فتمحو
-        // الفترة والشركة اللتين اختارهما المدير وترجعهما للافتراضي بعد كل تعديل.
-        if (window._companySalesInitDone) {
-            window.searchCompanySales();
-            return;
-        }
+        // الافتراضي (كل الشركات) يُضبط مرة واحدة عند فتح اللوحة فقط. كانت هذه الدالة تُنادى مع كل
+        // تحديث حي للعمليات (أي بيع من أي مندوب، أو تعديل سعر من المدير نفسه)، فتمحو الشركة التي
+        // اختارها المدير بعد كل تعديل.
         const select = document.getElementById('companyFilterSelect');
-        if (select) {
-            select.value = 'all';
-        }
-
-        const startEl = document.getElementById('companyStartDate');
-        const endEl = document.getElementById('companyEndDate');
-        if (!startEl || !endEl) return;
+        if (select && !window._companySalesInitDone) select.value = 'all';
         window._companySalesInitDone = true;
-
-        // إعادة التواريخ إلى الشهر الحالي الافتراضي
-        const def = window.getDefaultCompanyMonthRange();
-        if (window.companyStartFp) {
-            window.companyStartFp.setDate(def.startStr);
-        } else {
-            startEl.value = def.startStr;
-        }
-
-        if (window.companyEndFp) {
-            window.companyEndFp.setDate(def.endStr);
-        } else {
-            endEl.value = def.endStr;
-        }
-
         window.searchCompanySales();
-    };
-
-    window.resetCompanySalesToCurrentMonth = function () {
-        const def = window.getDefaultCompanyMonthRange();
-        const startEl = document.getElementById('companyStartDate');
-        const endEl = document.getElementById('companyEndDate');
-
-        if (window.companyStartFp) {
-            window.companyStartFp.setDate(def.startStr);
-        } else if (startEl) {
-            startEl.value = def.startStr;
-        }
-
-        if (window.companyEndFp) {
-            window.companyEndFp.setDate(def.endStr);
-        } else if (endEl) {
-            endEl.value = def.endStr;
-        }
-
-        window.searchCompanySales();
-        if (typeof showToast === 'function') {
-            showToast('تمت إعادة ضبط الفترة للشهر الحالي كاملاً', 'info');
-        }
     };
 
     window.searchSpecificCompanySales = function (companyId) {
@@ -911,45 +888,20 @@ document.addEventListener('DOMContentLoaded', () => {
     window.searchCompanySales = function () {
         const container = document.getElementById('companyMonthlyHistoryContainer');
         const select = document.getElementById('companyFilterSelect');
-        const startEl = document.getElementById('companyStartDate');
-        const endEl = document.getElementById('companyEndDate');
         const dlBtn = document.getElementById('btnDownloadCompanyInvoice');
 
         if (!container) return;
 
         const companyId = select ? select.value : 'all';
-        const startVal = startEl ? startEl.value : '';
-        const endVal = endEl ? endEl.value : '';
-
-        let startDate = null;
-        let endDate = null;
-
-        if (startVal) {
-            startDate = new Date(startVal);
-            startDate.setHours(0, 0, 0, 0);
-        }
-        if (endVal) {
-            endDate = new Date(endVal);
-            endDate.setHours(23, 59, 59, 999);
-        }
-
-        // إذا لم يتم تحديد أي تاريخ نعتمد الشهر الحالي كاملاً
-        if (!startDate && !endDate) {
-            const def = window.getDefaultCompanyMonthRange();
-            startDate = def.start;
-            startDate.setHours(0, 0, 0, 0);
-            endDate = def.end;
-            endDate.setHours(23, 59, 59, 999);
-        }
-
-        const startDisplay = startDate ? formatDisplayDate(startDate) : 'البداية';
+        const { from: startDate, to: endDate } = companyPeriod.get();
+        const startDisplay = formatDisplayDate(startDate);
         const endDisplay = endDate ? formatDisplayDate(endDate) : 'الآن';
 
         // فترة أقدم من العمليات المحمّلة (قبل آخر إقفال للحساب): تُجلب من قاعدة البيانات مرة واحدة
         let sourceDocs = transactionsDocs;
         const loadedFrom = window.transactionsLoadedFrom;
-        if (loadedFrom && (!startDate || startDate < loadedFrom)) {
-            const key = (startDate ? startDate.getTime() : 0) + '_' + (endDate ? endDate.getTime() : 0);
+        if (loadedFrom && startDate < loadedFrom) {
+            const key = startDate.getTime() + '_' + (endDate ? endDate.getTime() : 0);
             if (window._companyArchive && window._companyArchive.key === key) {
                 // ما قبل بداية التحميل الحي من النسخة المجلوبة، وما بعده من البيانات الحية نفسها:
                 // بيع جديد أو تعديل يظهر فوراً حتى لو كانت الفترة المختارة تبدأ قبل آخر إقفال
@@ -961,8 +913,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 sourceDocs = older.concat(transactionsDocs);
             } else {
                 container.innerHTML = '<div class="table-empty-message mt-20"><i class="fas fa-spinner fa-spin"></i> جاري جلب مبيعات الفترة...</div>';
-                let q = db.collection('transactions');
-                if (startDate) q = q.where('timestamp', '>=', firebase.firestore.Timestamp.fromDate(startDate));
+                let q = db.collection('transactions').where('timestamp', '>=', firebase.firestore.Timestamp.fromDate(startDate));
                 if (endDate) q = q.where('timestamp', '<=', firebase.firestore.Timestamp.fromDate(endDate));
                 q.get().then(snap => {
                     window._companyArchive = { key: key, docs: snap.docs };
@@ -983,7 +934,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!tData.timestamp) return;
 
             const d = tData.timestamp.toDate();
-            if (startDate && d < startDate) return;
+            if (d < startDate) return;
             if (endDate && d > endDate) return;
 
             if (companyId !== 'all') {
@@ -1487,32 +1438,23 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             if (btn) { btn.innerHTML = 'جاري الحفظ...'; btn.disabled = true; }
 
-            let fixedVip = false;
-            if (isRestored) {
-                try { const cur = await db.collection('transactions').doc(txId).get(); fixedVip = !!(cur.exists && cur.data().shareFixed === true); } catch (e) { }
-            }
-            if (isRestored && fixedVip) {
-                await db.collection('transactions').doc(txId).update({
+            // قبل آخر إقفال: المبيعة داخل حساب الشركة المحفوظ، فيُعدَّل بالفرق في المعاملة نفسها
+            const adjusted = await db.runTransaction(async (tx) => {
+                const ref = db.collection('transactions').doc(txId), del = firebase.firestore.FieldValue.delete();
+                const snap = await tx.get(ref);
+                if (!snap.exists) throw new Error('العملية لم تعد موجودة');
+                const old = snap.data() || {};
+                const ledgerEdit = await window.mzLedgerEdit(tx, old, [old.method]);
+                // «النسبة الأصلية»: الحصص تُحسب من نسبة الشركة، إلا VIP فحصته محفوظة مع المبيعة دائماً
+                const keep = !isRestored || old.shareFixed === true;
+                tx.update(ref, {
                     price: salePrice,
-                    almezoShare: almezoShare,
-                    companyShare: companyShare,
-                    isCustomShare: firebase.firestore.FieldValue.delete()
+                    almezoShare: keep ? almezoShare : del,
+                    companyShare: keep ? companyShare : del,
+                    isCustomShare: isRestored ? del : true
                 });
-            } else if (isRestored) {
-                await db.collection('transactions').doc(txId).update({
-                    price: salePrice,
-                    almezoShare: firebase.firestore.FieldValue.delete(),
-                    companyShare: firebase.firestore.FieldValue.delete(),
-                    isCustomShare: firebase.firestore.FieldValue.delete()
-                });
-            } else {
-                await db.collection('transactions').doc(txId).update({
-                    price: salePrice,
-                    almezoShare: almezoShare,
-                    companyShare: companyShare,
-                    isCustomShare: true
-                });
-            }
+                return ledgerEdit(Object.assign({}, old, { price: salePrice, almezoShare: keep ? almezoShare : undefined }));
+            });
 
             if (typeof logActivity === 'function') {
                 logActivity({
@@ -1536,7 +1478,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (e) { console.warn('archive refresh failed', e); window._companyArchive = null; }
 
             window.closeEditCompanySaleShareModal();
-            if (typeof showToast === 'function') showToast('تم حفظ وتحديث سعر وحصص العملية بنجاح', 'success');
+            if (typeof showToast === 'function') showToast(adjusted ? 'حُفظ سعر العملية وحصصها، وعُدّل حساب الشركة بالفرق' : 'تم حفظ وتحديث سعر وحصص العملية بنجاح', 'success');
 
             // تحديث العرض فوراً بنفس الشركة والفترة المختارتين
             if (window.searchCompanySales) window.searchCompanySales();
@@ -1789,9 +1731,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // لمن خارج هذا النطاق (حفظ القوانين ومستمع تغييرها): كانا يناديان الاسم مباشرة فلا يجدانه، فلا تتحدث
     // الأرصدة بعد تغيير العمولات. قبل وصول المناديب لا نرسم شيئاً حتى لا تظهر "لا يوجد مناديب" لحظة الفتح.
     window.renderRealtimeBalances = function () { if (staffDocs && staffDocs.length) renderRealtimeBalances(); };
+    /** أسماء المناديب الحاليين لنافذة القوانين (خارج هذا النطاق) */
+    window.mzStaffNames = () => staffDocs.map(doc => {
+        const d = doc.data();
+        return d.firstName ? d.firstName.trim() : (d.name ? d.name.trim().split(' ')[0] : '');
+    }).filter(Boolean);
     function renderRealtimeBalances() {
         const grid = document.getElementById('staffBalancesGrid');
-        if (!grid) return;
+        if (!grid || ledgerFrozen) return;
 
         if (!staffDocs || staffDocs.length === 0) {
             grid.innerHTML = '<p style="text-align:center; width:100%; color:var(--text-secondary);">لا يوجد مناديب مسجلين حالياً.</p>';
@@ -2291,32 +2238,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // =============================================
     // السجل العام للعمليات
     // =============================================
-    window.fetchMasterHistory = function (startDate = null, endDate = null) {
+    /** يعرض الفترة المختارة. وصول المنتجات أو تغيير القوانين يعيد رسمها هي، لا الأسبوع الحالي */
+    window.fetchMasterHistory = function () {
         const container = document.getElementById('masterHistoryContainer');
         if (!container) return;
 
         container.innerHTML = '<div class="table-empty-message mt-20">جاري جلب البيانات...</div>';
 
-        let query = db.collection('transactions');
-
-        if (!startDate && !endDate) {
-            const defWeek = (window.getDefaultWeekRange ? window.getDefaultWeekRange() : null);
-            if (defWeek) {
-                startDate = defWeek.start;
-                endDate = defWeek.end;
-            } else {
-                const d = new Date();
-                d.setHours(0, 0, 0, 0);
-                const day = d.getDay();
-                const diff = (day === 6) ? 0 : (day + 1);
-                d.setDate(d.getDate() - diff);
-                startDate = d;
-            }
-        }
-
-        if (startDate) {
-            query = query.where('timestamp', '>=', startDate);
-        }
+        const { from: startDate, to: endDate } = historyPeriod.get();
+        let query = db.collection('transactions').where('timestamp', '>=', startDate);
         if (endDate) {
             query = query.where('timestamp', '<=', endDate);
         }
@@ -2339,7 +2269,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (snapshot.empty) {
                 container.innerHTML = '<div class="table-empty-message mt-20">لا توجد عمليات مسجلة في هذه الفترة</div>';
-                if (profitsElement) profitsElement.textContent = '0.00 د.ل';
+                if (profitsElement) profitsElement.textContent = '0.00';
                 const periodBadge = document.getElementById('periodSalesBadge');
                 if (periodBadge) periodBadge.textContent = '0';
             }
@@ -2510,7 +2440,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (profitsElement) {
-                profitsElement.textContent = totalProfits.toFixed(2) + ' د.ل';
+                profitsElement.textContent = totalProfits.toFixed(2);
             }
 
             window.latestWeeklyTotalProfits = totalProfits;
@@ -3255,9 +3185,9 @@ window.openEditSaleModal = function (transactionId) {
     }
 
     document.getElementById('editSaleModal').style.display = 'block';
-    if (window.MizoLedger && !window.MizoLedger.counts(data)) {
-        showToast('هذه العملية قبل آخر إقفال للحساب: تعديلها يغيّر السجل والتقارير فقط، ولا يغيّر أرصدة المناديب', 'warning', 7000);
-    }
+    // قبل آخر إقفال: مبلغها محفوظ داخل الأرصدة، فيُعدَّل بالفرق (إلا إن كان المدير صحّحه بيده)
+    document.getElementById('editSaleAdjust').checked = true;
+    document.getElementById('editSaleAdjustRow').hidden = !(window.MizoLedger && !window.MizoLedger.counts(data));
 };
 
 window.closeEditSaleModal = function () {
@@ -3310,7 +3240,7 @@ window.saveEditedSale = async function () {
         const ptsNote = newPts === null ? '' : ' — النقاط من ' + oldPts + ' إلى ' + newPts;
         const moved = await adminEditSaleAtomically(transactionId, {
             product: newProduct, duration: newDuration, method: newMethod, price: newPrice
-        }, newPts);
+        }, newPts, document.getElementById('editSaleAdjust').checked);
         if (moved && moved.note && typeof showToast === 'function') showToast(moved.note, 'warning', 7000);
 
         if (typeof logActivity === 'function') {
@@ -3324,7 +3254,7 @@ window.saveEditedSale = async function () {
         }
 
         window.closeEditSaleModal();
-        if (typeof showToast === 'function') showToast('تم حفظ التعديل بنجاح', 'success');
+        if (typeof showToast === 'function') showToast(moved && moved.adjusted ? 'حُفظ التعديل، وعُدّل الرصيد بالفرق' : 'تم حفظ التعديل بنجاح', 'success');
     } catch (err) {
         console.error('Error updating transaction:', err);
         showAlert('فشل الحفظ: ' + err.message);
@@ -3563,171 +3493,6 @@ window.undoBalanceEdit = function (staffId) { return stepBalanceHistory(staffId,
 window.redoBalanceEdit = function (staffId) { return stepBalanceHistory(staffId, 'redo'); };
 
 // =============================================
-// Search & Filter History Logic
-// =============================================
-window.searchHistory = function () {
-    const startInput = document.getElementById('historyStartDate').value;
-    const endInput = document.getElementById('historyEndDate').value;
-
-    let startDate = null;
-    let endDate = null;
-
-    if (startInput) {
-        startDate = new Date(startInput);
-        startDate.setHours(0, 0, 0, 0);
-    }
-
-    if (endInput) {
-        endDate = new Date(endInput);
-        endDate.setHours(23, 59, 59, 999);
-    }
-
-    if (!startDate && !endDate) {
-        showAlert("يرجى اختيار تاريخ للبحث");
-        return;
-    }
-
-    if (window.fetchMasterHistory) {
-        window.fetchMasterHistory(startDate, endDate);
-    }
-};
-
-window.resetHistory = function () {
-    const defWeek = (window.getDefaultWeekRange ? window.getDefaultWeekRange() : null);
-    const startEl = document.getElementById('historyStartDate');
-    const endEl = document.getElementById('historyEndDate');
-
-    if (defWeek) {
-        if (window.historyStartFp) {
-            window.historyStartFp.setDate(defWeek.startStr);
-        } else if (startEl) {
-            startEl.value = defWeek.startStr;
-        }
-
-        if (window.historyEndFp) {
-            window.historyEndFp.setDate(defWeek.endStr);
-        } else if (endEl) {
-            endEl.value = defWeek.endStr;
-        }
-
-        if (window.fetchMasterHistory) {
-            window.fetchMasterHistory(defWeek.start, defWeek.end);
-        }
-    } else {
-        if (startEl) {
-            if (startEl._flatpickr) startEl._flatpickr.clear();
-            startEl.value = '';
-        }
-        if (endEl) {
-            if (endEl._flatpickr) endEl._flatpickr.clear();
-            endEl.value = '';
-        }
-        if (window.fetchMasterHistory) {
-            window.fetchMasterHistory(null, null);
-        }
-    }
-
-    if (typeof showToast === 'function') {
-        showToast('تمت استعادة السجل للأسبوع الحالي', 'info');
-    }
-};
-
-// =============================================
-// تهيئة مكتبة Flatpickr وإعادة ضبط صناديق البحث للوضع الافتراضي عند كل تحديث
-// =============================================
-function resetAllSearchBoxesToDefaults() {
-    // 1. إعادة ضبط صندوق اختيار الشركة إلى "جميع الشركات"
-    const compSelect = document.getElementById('companyFilterSelect');
-    if (compSelect) {
-        compSelect.value = 'all';
-    }
-
-    // 2. إعادة ضبط تواريخ شركات التوزيع للشهر الحالي كاملاً
-    const defComp = (window.getDefaultCompanyMonthRange ? window.getDefaultCompanyMonthRange() : null);
-    if (defComp) {
-        const companyStartEl = document.getElementById('companyStartDate');
-        const companyEndEl = document.getElementById('companyEndDate');
-        if (window.companyStartFp) {
-            window.companyStartFp.setDate(defComp.startStr);
-        } else if (companyStartEl) {
-            companyStartEl.value = defComp.startStr;
-        }
-
-        if (window.companyEndFp) {
-            window.companyEndFp.setDate(defComp.endStr);
-        } else if (companyEndEl) {
-            companyEndEl.value = defComp.endStr;
-        }
-    }
-
-    // 3. ضبط حقول البحث في السجل العام للأسبوع الحالي (من السبت إلى الجمعة)
-    const defWeek = (window.getDefaultWeekRange ? window.getDefaultWeekRange() : null);
-    if (defWeek) {
-        const histStartEl = document.getElementById('historyStartDate');
-        const histEndEl = document.getElementById('historyEndDate');
-        if (window.historyStartFp) {
-            window.historyStartFp.setDate(defWeek.startStr);
-        } else if (histStartEl) {
-            histStartEl.value = defWeek.startStr;
-        }
-
-        if (window.historyEndFp) {
-            window.historyEndFp.setDate(defWeek.endStr);
-        } else if (histEndEl) {
-            histEndEl.value = defWeek.endStr;
-        }
-    }
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-    const compSelect = document.getElementById('companyFilterSelect');
-    if (compSelect) compSelect.value = 'all';
-
-    const defWeek = (window.getDefaultWeekRange ? window.getDefaultWeekRange() : null);
-    const defComp = (window.getDefaultCompanyMonthRange ? window.getDefaultCompanyMonthRange() : null);
-
-    if (typeof flatpickr !== 'undefined') {
-        const flatpickrConfig = {
-            dateFormat: "Y-m-d", // الصيغة الفعلية للكود
-            altInput: true,      // إنشاء حقل واجهة للعرض فقط
-            altFormat: "d/m/Y",  // الصيغة التي يراها المستخدم (dd/mm/yyyy)
-            allowInput: true,    // السماح بالكتابة اليدوية إذا أراد المستخدم
-            disableMobile: true  // إجبار ظهور صيغة dd/mm/yyyy على الهواتف النقالة ومنع التحويل للنمط الافتراضي
-        };
-
-        window.historyStartFp = flatpickr("#historyStartDate", {
-            ...flatpickrConfig,
-            defaultDate: defWeek ? defWeek.startStr : undefined
-        });
-        window.historyEndFp = flatpickr("#historyEndDate", {
-            ...flatpickrConfig,
-            defaultDate: defWeek ? defWeek.endStr : undefined
-        });
-
-        // حقول فواتير وتصفح مبيعات شركات التوزيع
-        const companyStartEl = document.getElementById('companyStartDate');
-        const companyEndEl = document.getElementById('companyEndDate');
-        if (companyStartEl && companyEndEl) {
-            window.companyStartFp = flatpickr("#companyStartDate", {
-                ...flatpickrConfig,
-                defaultDate: defComp ? defComp.startStr : undefined
-            });
-            window.companyEndFp = flatpickr("#companyEndDate", {
-                ...flatpickrConfig,
-                defaultDate: defComp ? defComp.endStr : undefined
-            });
-        }
-    }
-
-    resetAllSearchBoxesToDefaults();
-});
-
-// التعامل مع bfcache وإعادة التحميل من الذاكرة لضمان عدم حفظ الاختيارات السابقة
-window.addEventListener("pageshow", () => {
-    resetAllSearchBoxesToDefaults();
-});
-
-// =============================================
 // دالة إلغاء العملية
 // =============================================
 /** صنف المخزن لمنتج المبيعة (نفس منطق صفحة المناديب staff.js). */
@@ -3768,9 +3533,10 @@ function saleInventoryItemOf(t) {
 
 /**
  * تعديل مبيعة مع المخزن في معاملة وحدة. newPts = null يبقي النقاط كما هي.
- * يعيد {note} برسالة للمدير إن لم يكن الصنف الجديد موجوداً في المخزن.
+ * يعيد {note} برسالة للمدير إن لم يكن الصنف الجديد موجوداً في المخزن، و{adjusted} إن عُدّل رصيد محفوظ
+ * (مبيعة قبل آخر إقفال). adjust = false: يتغير السجل وحده.
  */
-async function adminEditSaleAtomically(transactionId, fields, newPts) {
+async function adminEditSaleAtomically(transactionId, fields, newPts, adjust) {
     const ref = db.collection('transactions').doc(transactionId);
     const FV = firebase.firestore.FieldValue;
     return db.runTransaction(async (tx) => {
@@ -3787,6 +3553,7 @@ async function adminEditSaleAtomically(transactionId, fields, newPts) {
         [oldItem, newItem].forEach(n => { if (n && !refs[n]) refs[n] = db.collection('inventory').doc(n); });
         const snaps = {};
         for (const n of Object.keys(refs)) snaps[n] = await tx.get(refs[n]);
+        const ledgerEdit = adjust === false ? null : await window.mzLedgerEdit(tx, old, [old.method, fields.method]);
 
         const delta = {};
         if (oldItem && snaps[oldItem].exists) delta[oldItem] = (delta[oldItem] || 0) + oldPts;
@@ -3807,7 +3574,7 @@ async function adminEditSaleAtomically(transactionId, fields, newPts) {
         Object.keys(delta).forEach(n => {
             if (delta[n]) tx.update(refs[n], { count: FV.increment(delta[n]), lastUpdated: FV.serverTimestamp() });
         });
-        return { note: note };
+        return { note: note, adjusted: ledgerEdit ? ledgerEdit(Object.assign({}, old, fields)) : false };
     });
 }
 
@@ -3843,7 +3610,8 @@ window.deleteTransaction = async function (transactionId) {
         // قبل الإقفال: السيرفر يطرحها من الرصيد المحفوظ (functions/ledger.js)، إلا إن كان المدير صحّحه بيده
         const adjust = !beforeClose || await showConfirm(
             'هل تريد خصم مبلغها من الرصيد أيضاً؟\n\nاختر «لا» فقط إن كنت قد صحّحت الرصيد يدوياً من قبل.',
-            { title: 'رصيد المندوب', okText: 'نعم، اخصمها من الرصيد', cancelText: 'لا، الرصيد صحيح', danger: false });
+            { title: 'رصيد المندوب', okText: 'نعم، اخصمها من الرصيد', cancelText: 'لا، الرصيد صحيح', dismiss: null });
+        if (adjust === null) return;    // أُغلق السؤال بلا جواب: لا نحذف
         try {
             if (beforeClose) await db.collection('transactions').doc(transactionId).update({ keepBalance: !adjust });
             // الحذف وإرجاع النقاط للمخزن في معاملة وحدة (كانا خطوتين: لو فشلت الثانية تنحذف المبيعة
@@ -3870,7 +3638,7 @@ window.deleteTransaction = async function (transactionId) {
                 showToast(pointsReturned > 0 
                     ? `تم إلغاء العملية وإرجاع ${pointsReturned} نقطة للمخزون بنجاح ✅` 
                     : 'تم إلغاء العملية بنجاح', 'success');
-                if (beforeClose && adjust) showToast('الرصيد يتعدّل وحده خلال ثواني', 'info', 6000);
+                if (beforeClose && adjust) showToast('سيتعدّل الرصيد تلقائياً خلال ثوانٍ', 'info', 6000);
             }
         } catch (error) {
             console.error("Error deleting transaction: ", error);
@@ -3892,9 +3660,10 @@ function escapeForAttr(str) {
 }
 
 // =============================================
-// مركز التحكم في قوانين وعمولات ونسب المناديب
+// نافذة «قوانين ونسب المناديب»: تبويب المنتجات (العمولات والنقاط)، وتبويب المناديب (الأرباح والأسبوع والديون)
 // =============================================
-function openStaffRulesModal() {
+/** tab: 'tabStaffRules' من «إدارة الموظفين» (نسبة أرباحه)؛ وإلا تبويب المنتجات */
+function openStaffRulesModal(tab) {
     const modal = document.getElementById('staffRulesModal');
     if (!modal) {
         console.error('Modal #staffRulesModal not found in DOM');
@@ -3910,11 +3679,7 @@ function openStaffRulesModal() {
         console.error('Error populating staff rules form:', e);
     }
     try {
-        if (typeof switchStaffRulesTab === 'function') {
-            switchStaffRulesTab('tabCommissions');
-        } else if (typeof window.switchStaffRulesTab === 'function') {
-            window.switchStaffRulesTab('tabCommissions');
-        }
+        window.switchStaffRulesTab(tab === 'tabStaffRules' ? tab : 'tabProducts');
     } catch (e) {
         console.error('Error switching tab:', e);
     }
@@ -3929,21 +3694,44 @@ function closeStaffRulesModal() {
 window.closeStaffRulesModal = closeStaffRulesModal;
 
 window.switchStaffRulesTab = function (tabId) {
-    document.querySelectorAll('.staff-rules-tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.querySelectorAll('.staff-rules-tab-pane').forEach(pane => pane.classList.remove('active'));
-
-    const activeBtn = document.querySelector(`.staff-rules-tab-btn[onclick*="${tabId}"]`);
-    if (activeBtn) activeBtn.classList.add('active');
-
-    const pane = document.getElementById(tabId);
-    if (pane) pane.classList.add('active');
+    document.querySelectorAll('#staffRulesModal [data-rules-tab]').forEach(btn => {
+        const on = btn.getAttribute('data-rules-tab') === tabId;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.staff-rules-tab-pane').forEach(pane => pane.classList.toggle('active', pane.id === tabId));
+    const body = document.querySelector('#staffRulesModal .staff-rules-body');
+    if (body) body.scrollTop = 0;
 };
 
+/** «بالتساوي»: يظهر نصيب كل واحد. «نسبة لكل مندوب»: خانات النسب ومجموعها */
 window.toggleProfitSharingModeUI = function (mode) {
     const isCustom = (mode === 'custom');
-    document.querySelectorAll('.staff-custom-percent-input-wrap').forEach(el => {
-        el.style.display = isCustom ? 'flex' : 'none';
+    const boxes = Array.from(document.querySelectorAll('.rule-staff-checkbox'));
+    const on = boxes.filter(cb => cb.checked && !cb.disabled);
+    let sum = 0;
+    boxes.forEach(cb => {
+        const row = cb.closest('.mzr-person');
+        const input = row.querySelector('.rule-staff-percent-input');
+        const active = cb.checked && !cb.disabled;
+        row.classList.toggle('is-on', active);
+        row.querySelector('.mzr-pct').hidden = !(isCustom && active);
+        row.querySelector('.mzr-share').textContent = !isCustom && active ? (Math.round(1000 / on.length) / 10) + '%' : '';
+        if (isCustom && active) sum += parseFloat(input.value) || 0;
     });
+    const el = document.getElementById('rulesPercentSum');
+    if (!el) return;
+    sum = Math.round(sum * 100) / 100;
+    el.hidden = !isCustom;
+    el.textContent = 'مجموع النسب: ' + sum + '%' + (sum > 100.05 ? '، وهو أكبر من 100% فتُوزَّع أرباح أكثر من الموجود.' : sum < 99.95 ? '، والباقي ' + (Math.round((100 - sum) * 100) / 100) + '% لا يأخذه أحد.' : '.');
+    el.classList.toggle('is-bad', Math.abs(sum - 100) > 0.05);
+};
+
+/** مثال حي تحت معامل التحويل: 100 رصيد = 75 كاش */
+window.showTransferExample = function () {
+    const el = document.getElementById('rulesFactorExample');
+    const f = parseFloat((document.getElementById('rule_transfer_factor') || {}).value);
+    if (el) el.textContent = f > 0 ? 'عند سحب دين من مندوب آخر: كل 100 من رصيد الكروت تساوي ' + (Math.round(f * 10000) / 100) + ' كاش.' : 'اكتب رقماً بين 0.1 و1.';
 };
 
 window.populateStaffRulesForm = function (customRulesObj) {
@@ -3974,43 +3762,33 @@ window.populateStaffRulesForm = function (customRulesObj) {
     const eligibleList = sharing.eligibleStaff || ['اسلام', 'ايوب', 'اسامه'];
     const customPercents = sharing.customPercents || {};
 
+    const excluded = sharing.excludedStaff || ['ابراهيم'];
     const container = document.getElementById('rulesEligibleStaffContainer');
     if (container) {
-        let staffList = [];
-        if (window.staffDocs && window.staffDocs.length > 0) {
-            staffList = window.staffDocs.map(d => {
-                const data = d.data();
-                return data.firstName ? data.firstName.trim() : (data.name ? data.name.trim().split(' ')[0] : 'مندوب');
-            });
-        }
-        const allUniqueNames = Array.from(new Set([...eligibleList, ...staffList])).filter(Boolean);
-
-        let html = '';
-        allUniqueNames.forEach(name => {
-            const isChecked = eligibleList.some(el => name.includes(el) || el.includes(name));
-            const pct = customPercents[name] !== undefined ? customPercents[name] : (100 / Math.max(1, eligibleList.length)).toFixed(2);
-            html += `
-                <div class="staff-toggle-row">
-                    <label class="staff-toggle-label">
-                        <input type="checkbox" class="rule-staff-checkbox" data-staff-name="${escapeForAttr(name)}" ${isChecked ? 'checked' : ''} title="المندوب ${escapeForAttr(name)}" aria-label="المندوب ${escapeForAttr(name)}" style="transform: scale(1.2); cursor: pointer;">
-                        <span>${name}</span>
-                    </label>
-                    <div class="staff-custom-percent-input-wrap" style="display: ${mode === 'custom' ? 'flex' : 'none'}; align-items: center; gap: 6px;">
-                        <input type="number" step="0.1" min="0" max="100" class="rules-field-input rule-staff-percent-input" data-staff-name="${escapeForAttr(name)}" value="${pct}" placeholder="0" title="نسبة الربح للمندوب ${escapeForAttr(name)}" aria-label="نسبة الربح للمندوب ${escapeForAttr(name)}" style="width: 85px; padding: 6px 10px; font-size: 0.9rem; text-align: center;">
-                        <span style="color: #94a3b8; font-size: 0.85rem; font-weight: bold;">%</span>
-                    </div>
-                </div>
-            `;
-        });
-        container.innerHTML = html;
+        // كل المناديب الحاليين (كانت القائمة تعرض الأسماء المحفوظة فقط، فلا يظهر مندوب جديد)، ثم من بقي اسمه
+        // في القسمة وهو لم يعد مندوباً. المطابقة هي نفسها التي تُحسب بها الأرباح: اسم المندوب يحتوي الاسم المحفوظ
+        const staffList = Array.from(new Set(typeof window.mzStaffNames === 'function' ? window.mzStaffNames() : []));
+        const rows = staffList.map(name => ({ name: name, saved: eligibleList.find(el => name.includes(el)) }))
+            .concat(eligibleList.filter(el => !staffList.some(name => name.includes(el))).map(el => ({ name: el, saved: el, gone: staffList.length > 0 })));
+        const share = (100 / Math.max(1, eligibleList.length)).toFixed(2);
+        container.innerHTML = rows.map(r => {
+            const out = excluded.some(ex => r.name.includes(ex));
+            const pct = r.saved !== undefined && customPercents[r.saved] !== undefined ? customPercents[r.saved] : (r.saved !== undefined ? share : 0);
+            const nm = escapeForAttr(r.name);
+            return `<div class="mzr-person"><label><input type="checkbox" class="rule-staff-checkbox" data-staff-name="${nm}"${r.saved !== undefined && !out ? ' checked' : ''}${out ? ' disabled' : ''}><b>${nm}</b>` +
+                `${out ? '<small>مستثنى من الأرباح</small>' : r.gone ? '<small class="is-gone">لم يعد مندوباً</small>' : ''}</label><span class="mzr-share"></span>` +
+                `<span class="mzr-pct" hidden><input type="number" step="0.1" min="0" max="100" inputmode="decimal" class="staff-input rule-staff-percent-input" data-staff-name="${nm}" value="${pct}" aria-label="نسبة ${nm}"><small>%</small></span></div>`;
+        }).join('');
+        container.oninput = () => window.toggleProfitSharingModeUI(document.getElementById('rule_profit_mode').value);
+        window.toggleProfitSharingModeUI(mode);
     }
 
-    const excluded = sharing.excludedStaff || ['ابراهيم'];
     if (document.getElementById('rule_excluded_staff')) document.getElementById('rule_excluded_staff').value = excluded.join('، ');
 
     // 3. التحويلات
     const transfers = rules.transfers || {};
     if (document.getElementById('rule_transfer_factor')) document.getElementById('rule_transfer_factor').value = transfers.debtCreditFactor !== undefined ? transfers.debtCreditFactor : 0.75;
+    window.showTransferExample();
 
     // 4. دورة الأسبوع
     const week = rules.weekCycle || {};
@@ -4044,7 +3822,7 @@ window.saveStaffRulesFromModal = async function () {
             const input = document.getElementById('rule_pts_' + k);
             const n = input ? parseFloat(input.value) : NaN;
             if (!(n > 0) && k.indexOf('vip') !== 0) {
-                window.switchStaffRulesTab('tabPoints');
+                window.switchStaffRulesTab('tabProducts');
                 if (input) input.focus();
                 throw new Error('يجب أن تكون نقاط السيرفرات والمشغلات أكبر من صفر');
             }
@@ -4056,7 +3834,7 @@ window.saveStaffRulesFromModal = async function () {
         const eligibleStaff = [];
         const customPercents = {};
 
-        document.querySelectorAll('.rule-staff-checkbox:checked').forEach(cb => {
+        document.querySelectorAll('.rule-staff-checkbox:checked:not(:disabled)').forEach(cb => {
             const sName = cb.getAttribute('data-staff-name');
             if (sName) {
                 eligibleStaff.push(sName);
@@ -4091,8 +3869,9 @@ window.saveStaffRulesFromModal = async function () {
         };
 
         // 5. دورة الأسبوع
+        const startDay = parseInt(document.getElementById('rule_week_start_day')?.value, 10);
         const weekCycle = {
-            startDay: parseInt(document.getElementById('rule_week_start_day')?.value, 10) || 6,
+            startDay: isNaN(startDay) ? 6 : startDay,       // الأحد = 0 كان يُحفظ «السبت»
             autoRollover: document.getElementById('rule_auto_rollover')?.value === 'true'
         };
 
@@ -4135,9 +3914,9 @@ window.saveStaffRulesFromModal = async function () {
         window.closeStaffRulesModal();
 
         if (typeof showToast === 'function') {
-            showToast('✓ تم حفظ وتطبيق القوانين الجديدة بنجاح على جميع اللوحات!', 'success');
+            showToast('تم حفظ القوانين، وتعمل بها كل اللوحات الآن', 'success');
         } else {
-            showAlert('تم حفظ وتطبيق القوانين الجديدة بنجاح على جميع اللوحات!');
+            showAlert('تم حفظ القوانين، وتعمل بها كل اللوحات الآن');
         }
 
         // تحديث الواجهة فوراً
@@ -4149,7 +3928,7 @@ window.saveStaffRulesFromModal = async function () {
     } finally {
         if (saveBtn) {
             saveBtn.disabled = false;
-            saveBtn.innerHTML = '<i class="fas fa-save"></i> حفظ وتطبيق القوانين';
+            saveBtn.innerHTML = '<i class="fas fa-save"></i> حفظ';
             saveBtn.style.background = '';
         }
         if (feedbackEl) {

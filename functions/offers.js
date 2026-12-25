@@ -6,6 +6,10 @@
 // قرارات المالك: نقاط المندوب وربحه ما يتغيروش؛ تقريب لأقرب دينار؛ إشعار تلقائي لكل الزبائن لما يبدا العرض.
 // نوع ثاني (طلب المالك 2026-12-24): «أشهر إضافية» — السيرفر يعطي مثلاً 14 شهر بسعر 12 لفترة. السعر ما يتبدلش؛
 // الخطة تاخذ bonusMonths (عدد الأشهر الزايدة) + offerId + offerEnd، وتتشال وحدها لما يخلص العرض.
+// نوع ثالث (طلب المالك 2026-12-25): «الاثنان معًا» (kind:'both')، ويجوز أيضًا أن يجتمع على الباقة عرضان منفصلان لكل منهما
+// وقت نهايته. التخفيض يملك دائمًا offerId/offerEnd. الأشهر المجانية تبقى على offerId/offerEnd كما كانت (فتفهمها نسخ
+// التطبيقات المثبتة)، إلا إن كان سعر الباقة مخفضًا من غير عرضها، فتحمل bonusId/bonusEnd. القاعدة كلها في setBonus.
+// offerPct: النسبة كما كتبها المدير، ليعرضها الموقع (السعر مقرّب إلى أقرب دينار، فحسابها منه قد يعطي 24% بدل 25%).
 const {HttpsError}=require('firebase-functions/v2/https')
 const {getFirestore,FieldValue}=require('firebase-admin/firestore')
 const owner='7Rfvdr6GpwPcY9uDQwX0fIuWeRv1'
@@ -40,22 +44,52 @@ function normDur(v){
 }
 // عدد أشهر الخطة من اسمها (للتحقق إن عرض الأشهر الإضافية على خطة بالأشهر، مش «مدى الحياة»)
 function planMonths(v){const t=normDur(v),m=t.match(/^(\d{1,2})(?!\d)/);return m?Number(m[1]):/^شهر(?: واحد)?$/.test(t)?1:t==='شهران'?2:0}
+// الأشهر المجانية التي على الباقة: عددها، والعرض الذي جاءت منه، ووقت نهايتها
+function bonusOf(plan){
+ const id=plan&&Number(plan.bonusMonths)>0&&(plan.bonusId||plan.offerId)
+ return id?{n:Number(plan.bonusMonths),id,end:Number(plan.bonusId?plan.bonusEnd:plan.offerEnd)||0}:null
+}
+function setBonus(plan,b){
+ delete plan.bonusId;delete plan.bonusEnd
+ plan.bonusMonths=b.n
+ if(plan.originalPrice&&plan.offerId!==b.id){plan.bonusId=b.id;plan.bonusEnd=b.end}
+ else{plan.offerId=b.id;plan.offerEnd=b.end}
+}
 // عرض أشهر إضافية شغال على الخطة الآن (عرض فات وقته = ما فيش)
 function bonusLive(plan,now=Date.now()){
- const n=plan&&Number(plan.bonusMonths)
- return n>0&&plan.offerId&&(!Number(plan.offerEnd)||now<Number(plan.offerEnd))?n:0
+ const b=bonusOf(plan)
+ return b&&(!b.end||now<b.end)?b.n:0
+}
+// الباقة بلا أي عرض: السعر الأصلي، وبلا أشهر مجانية
+function basePlan(x){
+ if(!record(x))return x
+ const {offerId,offerEnd,offerPct,bonusId,bonusEnd,...y}=x
+ if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}
+ if(offerId||bonusId)delete y.bonusMonths
+ return y
+}
+// يعيد عروض الباقة الحية إلى باقة بلا عروض: التخفيض ما دام سعرها الأصلي كما هو، والأشهر المجانية دائمًا.
+// ok: أي عرض ما زال ساريًا (منتج أُرجع من المحذوفات وقد انتهى أحد عرضيه)
+function keepOffers(base,live,ok=()=>true){
+ const y={...base},b=bonusOf(live)
+ if(live.offerId&&live.originalPrice&&ok(live.offerId)&&!y.originalPrice&&priceNum(y.price)===priceNum(live.originalPrice))
+  Object.assign(y,{price:live.price,originalPrice:live.originalPrice,offerId:live.offerId,offerEnd:Number(live.offerEnd)||0,...(live.offerPct?{offerPct:live.offerPct}:{})})
+ if(b&&ok(b.id))setBonus(y,b)
+ return y
 }
 function effectivePrice(plan,now=Date.now()){
  return plan&&plan.offerId&&plan.originalPrice&&Number(plan.offerEnd)&&now>=Number(plan.offerEnd)?plan.originalPrice:plan&&plan.price
 }
+// ما في العرض: تخفيض، أو أشهر مجانية، أو الاثنان (عروض أول نسخة بلا kind: تخفيض)
+const hasCut=o=>o.kind!=='months',hasGift=o=>o.kind==='months'||o.kind==='both'
 function validateCreate(x,now){
  check(record(x))
  const kind=x.kind===undefined?'percent':x.kind
- check(kind==='percent'||kind==='months')
- const percent=kind==='percent'?Number(x.percent):0
- const bonus=kind==='months'?Number(x.bonus):0
- if(kind==='percent')check(Number.isInteger(percent)&&percent>=1&&percent<=90,'يجب أن تكون النسبة رقمًا من 1 إلى 90')
- else check(Number.isInteger(bonus)&&bonus>=1&&bonus<=24,'يجب أن يكون عدد الأشهر الإضافية من 1 إلى 24')
+ check(kind==='percent'||kind==='months'||kind==='both')
+ const percent=hasCut({kind})?Number(x.percent):0
+ const bonus=hasGift({kind})?Number(x.bonus):0
+ if(hasCut({kind}))check(Number.isInteger(percent)&&percent>=1&&percent<=90,'يجب أن تكون النسبة رقمًا من 1 إلى 90')
+ if(hasGift({kind}))check(Number.isInteger(bonus)&&bonus>=1&&bonus<=24,'يجب أن يكون عدد الأشهر الإضافية من 1 إلى 24')
  check(['products','category','all'].includes(x.scope))
  const productIds=x.scope==='products'?x.productIds:[]
  check(Array.isArray(productIds)&&productIds.length<=100&&productIds.every(id=>typeof id==='string'&&/^[\w-]{1,150}$/.test(id)))
@@ -70,10 +104,11 @@ function validateCreate(x,now){
  check(end>now+5*60000,'وقت النهاية قد مضى')
  const name=x.name==null?'':x.name
  check(safeText(name,60),'اسم العرض يحتوي على رموز ممنوعة أو أنه طويل جدًا')
+ check(x.combine===undefined||typeof x.combine==='boolean')
  const notify=x.notify===true
  const title=x.title==null?'':x.title,message=x.message==null?'':x.message
  check(safeText(title,120)&&safeText(message,400),'نص الإشعار يحتوي على رموز ممنوعة أو أنه طويل جدًا')
- return {kind,percent,bonus,scope:x.scope,productIds:[...new Set(productIds)],category,durations:durations.map(d=>d.trim()),start:Math.max(start,now),end,name:name.trim(),notify,title:title.trim(),message:message.trim()}
+ return {kind,percent,bonus,scope:x.scope,productIds:[...new Set(productIds)],category,durations:durations.map(d=>d.trim()),start:Math.max(start,now),end,name:name.trim(),notify,title:title.trim(),message:message.trim(),combine:x.combine!==false}
 }
 // المنتجات اللي يمسها العرض (تتقرا وقت البداية: منتج تزاد للقسم قبلها يدخل في العرض)
 async function targets(tx,db,o){
@@ -94,10 +129,14 @@ function monthsText(n){return n===1?'شهر':n===2?'شهران':n>=3&&n<=10?n+' 
 function fallbackText(o,applied,names){
  const ids=Object.keys(applied)
  const what=ids.length===1?names[ids[0]]:o.scope==='category'?'منتجات مختارة':'جميع الاشتراكات'
- const months=o.kind==='months'
- const title=(o.name?(months?'🎁 ':'🔥 ')+o.name+': ':(months?'🎁 ':'🔥 '))+(months?monthsText(o.bonus)+' مجانًا على '+what:'خصم '+o.percent+'% على '+what)
+ const parts=[hasCut(o)?'خصم '+o.percent+'%':'',hasGift(o)?monthsText(o.bonus)+' مجانًا':''].filter(Boolean)
+ const title=(hasCut(o)?'🔥 ':'🎁 ')+(o.name?o.name+': ':'')+parts.join(' + ')+' على '+what
  const lines=[]
- for(const id of ids)for(const a of applied[id]){if(lines.length<3)lines.push('• '+(ids.length>1?names[id]+' ('+normDur(a.duration)+')':normDur(a.duration))+': '+(months?(planMonths(a.duration)+o.bonus)+' شهر بسعر '+normDur(a.duration):a.from+' ← '+a.to))}
+ for(const id of ids)for(const a of applied[id]){
+  if(lines.length>=3)break
+  const cheaper=a.from!==a.to,dur=normDur(a.duration),plan=a.free?dur+' + '+monthsText(a.free)+' مجانًا':dur
+  lines.push('• '+(ids.length>1?names[id]+' ('+plan+')':plan)+': '+(cheaper?a.from+' ← '+a.to:(planMonths(a.duration)+a.bonus)+' شهر بسعر '+dur))
+ }
  lines.push('اطلب الآن قبل انتهاء العرض 🛒')
  return {title:title.slice(0,120),message:lines.join('\n').slice(0,400)}
 }
@@ -115,7 +154,8 @@ function imageOf(p){
  if(/^photo\/[\w .-]+$/i.test(logo))return SITE+logo.replace(/ /g,'%20')
  return /^data:image\//.test(logo)&&logo.length<700000?logo:''
 }
-// بداية العرض: السعر المخفض في كل خطة مسموحة (الخطة اللي عليها عرض قبل، من الاستوديو أو عرض ثاني، تتخطى)
+// بداية العرض: كل جزء منه (التخفيض، والأشهر المجانية) يُضاف إلى الباقة التي ليس عليها مثله من قبل. باقة لا يصلح لها أي
+// جزء تُتجاوز، و«مدى الحياة» تأخذ التخفيض وحده لأنها ليست بالأشهر
 async function startOffer(db,id,now=Date.now()){
  return db.runTransaction(async tx=>{
   const ref=db.collection('offers').doc(id),snap=await tx.get(ref)
@@ -133,19 +173,18 @@ async function startOffer(db,id,now=Date.now()){
    for(const plan of plans){
     if(!plan||typeof plan.duration!=='string')continue
     if(o.durations.length&&!o.durations.includes(plan.duration.trim()))continue
-    if(plan.originalPrice||plan.offerId||plan.bonusMonths){skipped++;continue}
-    if(o.kind==='months'){
-     // أشهر إضافية: الخطة لازم بالأشهر (مش «مدى الحياة») والسعر يبقى كما هو
-     if(!planMonths(plan.duration)){skipped++;continue}
-     plan.bonusMonths=o.bonus;plan.offerId=id;plan.offerEnd=o.end
-     done.push({duration:plan.duration,from:String(plan.price),to:String(plan.price),bonus:o.bonus})
-     continue
+    const had=bonusOf(plan),from=String(plan.price),base=priceNum(plan.price)
+    if(o.combine===false&&(had||plan.originalPrice)){skipped++;continue} // اختيار المدير: الباقة التي عليها عرض تبقى على عرضها وحده
+    const to=hasCut(o)&&!plan.originalPrice&&base!=null?discounted(base,o.percent):null
+    const gift=hasGift(o)&&!had&&planMonths(plan.duration)?o.bonus:0
+    if(to==null&&!gift){skipped++;continue}
+    if(to!=null){
+     plan.originalPrice=plan.price;plan.price=to+' د.ل';plan.offerId=id;plan.offerEnd=o.end;plan.offerPct=o.percent
+     if(had)setBonus(plan,had) // أشهر مجانية من عرض آخر: تبقى بموعد نهايتها هي
     }
-    const base=priceNum(plan.price),to=base==null?null:discounted(base,o.percent)
-    if(to==null){skipped++;continue}
-    const from=plan.price
-    plan.originalPrice=from;plan.price=to+' د.ل';plan.offerId=id;plan.offerEnd=o.end
-    done.push({duration:plan.duration,from:String(from),to:plan.price})
+    if(gift)setBonus(plan,{n:gift,id,end:o.end})
+    // ما أُضيف إلى الباقة. bonus للأشهر وحدها، وfree للأشهر مع التخفيض: فلو أنهت نسخة أقدم من الدالة العرض لأعادت السعر أيضًا
+    done.push({duration:plan.duration,from,to:to==null?from:plan.price,...(gift?{[to==null?'bonus':'free']:gift}:{})})
    }
    if(!done.length)continue
    applied[s.id]=done;names[s.id]=String(p.name||'')
@@ -153,7 +192,7 @@ async function startOffer(db,id,now=Date.now()){
    writes.push([s.ref,plans])
   }
   check(writes.length<=300)
-  if(!writes.length){tx.update(ref,{status:'ended',endedAt:now,skipped,note:o.kind==='months'?'لا توجد اشتراكات بالأشهر تصلح للعرض':'لا توجد أسعار تصلح للتخفيض'});return {empty:true}}
+  if(!writes.length){tx.update(ref,{status:'ended',endedAt:now,skipped,note:o.kind==='both'?'لا يوجد اشتراك يصلح لهذا العرض':o.kind==='months'?'لا توجد اشتراكات بالأشهر تصلح للعرض':'لا توجد أسعار تصلح للتخفيض'});return {empty:true}}
   for(const [r,plans] of writes)tx.update(r,{plans})
   const upd={status:'active',startedAt:now,applied,skipped}
   if(o.notify){
@@ -171,7 +210,8 @@ async function startOffer(db,id,now=Date.now()){
   return {started:true,applied:Object.keys(applied).length,skipped}
  })
 }
-// نهاية العرض: السعر يرجع للأصلي، إلا لو المالك بدّل السعر بيده أثناء العرض (سعره يبقى، والعلامة تتشال)
+// نهاية العرض: السعر يرجع للأصلي، إلا لو المالك بدّل السعر بيده أثناء العرض (سعره يبقى، والعلامة تتشال).
+// كل عرض يزيل ما أضافه هو فقط: إن كان على الباقة جزء من عرض آخر بقي كما هو حتى ينتهي وقته
 async function endOffer(db,id,why='ended',now=Date.now()){
  return db.runTransaction(async tx=>{
   const ref=db.collection('offers').doc(id),snap=await tx.get(ref)
@@ -189,14 +229,20 @@ async function endOffer(db,id,why='ended',now=Date.now()){
    if(!Array.isArray(p.plans))continue
    let changed=false
    const plans=p.plans.map(x=>{
-    if(!x||x.offerId!==id)return x
+    const gift=bonusOf(x),mine=gift&&gift.id===id
+    if(!x||x.offerId!==id&&!mine)return x
     const y={...x};changed=true
-    // المطابقة بالمدة الموحّدة: المالك ممكن يكون حوّل «12 شهر (سنة)» إلى «12 شهر» أثناء العرض
-    const was=(o.applied[s.id]||[]).find(a=>normDur(a.duration)===normDur(x.duration))
-    if(was&&!was.bonus&&y.price===was.to&&y.originalPrice){y.price=y.originalPrice;restored++}
-    if(was&&!was.bonus&&y.originalPrice===was.from)delete y.originalPrice
-    if(y.bonusMonths){delete y.bonusMonths;restored++}
-    delete y.offerId;delete y.offerEnd
+    delete y.bonusMonths;delete y.bonusId;delete y.bonusEnd
+    let undone=mine
+    if(x.offerId===id){
+     // المطابقة بالمدة الموحّدة: المالك ممكن يكون حوّل «12 شهر (سنة)» إلى «12 شهر» أثناء العرض
+     const was=(o.applied[s.id]||[]).find(a=>normDur(a.duration)===normDur(x.duration))
+     if(y.originalPrice&&(was?was.from!==was.to&&y.price===was.to:true)){y.price=y.originalPrice;delete y.originalPrice;undone=true}
+     else if(was&&was.from!==was.to&&y.originalPrice===was.from)delete y.originalPrice
+     delete y.offerId;delete y.offerEnd;delete y.offerPct
+    }
+    if(gift&&!mine)setBonus(y,gift) // أشهر مجانية من عرض آخر ما زال ساريًا
+    if(undone)restored++
     return y
    })
    if(changed)tx.update(s.ref,{plans})
@@ -211,11 +257,12 @@ async function endOffer(db,id,why='ended',now=Date.now()){
 async function runOffers(logger){
  const db=getFirestore(),now=Date.now()
  const snap=await db.collection('offers').where('status','in',['scheduled','active']).limit(50).get()
- for(const d of snap.docs){
-  const o=d.data()
+ // النهايات أولًا: عرض يبدأ في لحظة انتهاء سابقه يجد الباقة خالية (كان يُتجاوز إن فُحص قبله)
+ const due=[...snap.docs.filter(d=>d.data().status==='active'&&d.data().end<=now),...snap.docs.filter(d=>d.data().status==='scheduled'&&d.data().start<=now)]
+ for(const d of due){
   try{
-   if(o.status==='scheduled'&&o.start<=now)logger.info('offer start',{id:d.id,...await startOffer(db,d.id,now)})
-   else if(o.status==='active'&&o.end<=now)logger.info('offer end',{id:d.id,...await endOffer(db,d.id,'ended',now)})
+   if(d.data().status==='active')logger.info('offer end',{id:d.id,...await endOffer(db,d.id,'ended',now)})
+   else logger.info('offer start',{id:d.id,...await startOffer(db,d.id,now)})
   }catch(e){logger.error('offer tick failed',{id:d.id,error:e.message})}
  }
 }
@@ -230,7 +277,10 @@ async function handle(req){
  check(data.action==='create')
  const o=validateCreate(data.offer,now)
  const open=await db.collection('offers').where('status','in',['scheduled','active']).limit(25).get()
- check(open.size<20,'يوجد 20 عرضًا نشطًا أو مجدولًا، أوقف أحدها أولًا')
+ // عرض انتهى وقته ولم يحن فحص الخادم بعد (كل 5 دقائق): يُنهى الآن حتى لا يمنع العرض الجديد
+ const over=open.docs.filter(d=>d.data().status==='active'&&d.data().end<=now)
+ for(const d of over)await endOffer(db,d.id,'ended',now)
+ check(open.size-over.length<20,'يوجد 20 عرضًا نشطًا أو مجدولًا، أوقف أحدها أولًا')
  const ref=db.collection('offers').doc()
  await ref.set({...o,status:'scheduled',createdAt:now})
  if(o.start<=now+60000){
@@ -239,4 +289,4 @@ async function handle(req){
  }
  return {id:ref.id,scheduled:true}
 }
-module.exports={handle,runOffers,startOffer,endOffer,effectivePrice,discounted,validateCreate,notifyTime,normDur,planMonths,bonusLive,monthsText}
+module.exports={handle,runOffers,startOffer,endOffer,effectivePrice,discounted,validateCreate,notifyTime,normDur,planMonths,bonusLive,monthsText,basePlan,keepOffers}

@@ -13,19 +13,24 @@ const offerLive=plan=>!!(plan&&plan.originalPrice&&(!plan.offerId||!(+plan.offer
 const offerPct=plan=>{
  if(!offerLive(plan))return 0
  const a=parseFloat(String(plan.originalPrice).replace(/[^\d.]/g,'')),b=parseFloat(String(plan.price).replace(/[^\d.]/g,''))
- return a>0&&b>0&&b<a?Math.round((1-b/a)*100):0
+ if(!(a>0&&b>0&&b<a))return 0
+ // النسبة التي كتبها المدير ما دام السعر نتيجتها (السعر مقرّب إلى أقرب دينار، فحسابها منه قد يعطي 24% بدل 25%)
+ const p=+plan.offerPct
+ return p>0&&plan.offerId&&Math.round(a*(100-p)/100)===b?p:Math.round((1-b/a)*100)
 }
-// عرض «أشهر إضافية» (offers.js kind:'months'): bonusMonths + offerId + offerEnd، والسعر كما هو
-const offerMonths=plan=>{const n=plan?+plan.bonusMonths:0;return n>0&&plan.offerId&&(!(+plan.offerEnd)||Date.now()<+plan.offerEnd)?n:0}
+// الأشهر المجانية (offers.js): bonusMonths، ونهايتها offerEnd، أو bonusEnd إن كان على الباقة تخفيض من عرض آخر
+const offerMonthsEnd=plan=>+(plan.bonusId?plan.bonusEnd:plan.offerEnd)||0
+const offerMonths=plan=>{const n=plan?+plan.bonusMonths:0;return n>0&&(plan.bonusId||plan.offerId)&&(!offerMonthsEnd(plan)||Date.now()<offerMonthsEnd(plan))?n:0}
 const monthsWord=n=>typeof window.mzMonthsText==='function'?window.mzMonthsText(n):n+' أشهر'
-// كلمة العرض: أشهر مجانية = «عرض»، سعر أقل = «تخفيض»؛ بطاقة القسم في الرئيسية بالجمع (عروض/تخفيضات)
-const offerLabel=(disc,gift,plural,pct=0)=>disc&&gift?(plural?'عروض وتخفيضات':'عرض وتخفيض'):gift?(plural?'يوجد عروض':'يوجد عرض'):disc?(plural?'يوجد تخفيضات':'تخفيض '+pct+'%'):''
+// كلمة العرض (جدول المالك 2026-12-25): أشهر مجانية = «عرض»، سعر أقل = «تخفيض»، والاثنان يُكتبان معًا. بطاقة القسم في
+// الرئيسية بالجمع، والباقة نفسها «عرض» فقط
+const offerLabel=(disc,gift,plural,pct=0)=>disc&&gift?(plural?'عروض وتخفيضات':'عرض وتخفيض'):gift?(plural?'عروض خاصة':'عرض خاص'):disc?(plural?'تخفيضات':'تخفيض '+pct+'%'):''
 // شارة العرض (طلب المالك 2026-12-25): شريط أحمر مائل على زاوية البطاقة + أيقونة SVG بدل الرموز التعبيرية
-// (تختلف من جهاز لآخر وتظهر مربعات في بعض الشاشات). النوع (gift/sale/both) يغيّر الأيقونة فقط.
+// (تختلف من جهاز لآخر وتظهر مربعات في بعض الشاشات). النوع (gift/sale) يغيّر الأيقونة فقط،
+// و«عرض وتخفيض» (both) بلا أيقونة: الكلمتان تملآن الشريط.
 const OFFER_SVG={
  gift:'<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>',
  sale:'<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/>',
- both:'<path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/>',
  clock:'<circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3.2 2"/>',
  out:'<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M9 9.5l6 6M15 9.5l-6 6"/>',
  off:'<circle cx="12" cy="12" r="9.5"/><path d="M5.5 5.5l13 13"/>'
@@ -37,7 +42,7 @@ function offerBadge(doc,cls,kind,text){
  const wrap=make(doc,'span','mz-offer mz-ob-corner '+cls)
  const el=make(doc,'span','mz-ob mz-ob--'+kind)
  wrap.append(el)
- el.innerHTML='<i class="mz-ob-ic">'+offerIcon(kind)+'</i>'
+ if(OFFER_SVG[kind])el.innerHTML='<i class="mz-ob-ic">'+offerIcon(kind)+'</i>'
  // النسبة تُكتب «25%» لا «%25» داخل النص العربي
  const tx=make(doc,'b','mz-ob-tx'),m=/^(.*?)(\d+%)(.*)$/.exec(text)
  if(m){const n=make(doc,'bdi','',m[2]);n.dir='ltr';tx.append(m[1],n,m[3])}else tx.textContent=text
@@ -269,7 +274,9 @@ function block(doc,b){
  for(const a of root.querySelectorAll('a[href^="https:"]')){a.target='_blank';a.rel='noopener noreferrer'}
  return root
 }
+/** يحدّث العدّادات، ويرجع true إن انتهى وقت عرض ما زال مرسومًا على الصفحة. */
 function tick(doc){
+ let over=false
  for(const e of doc.querySelectorAll('[data-until]')){
   const delta=Math.ceil((Date.parse(e.dataset.until)-Date.now())/1000)
   // عداد العروض: «6 أيام و 23 س»، وفي آخر يوم ساعة «05:12:33»
@@ -277,7 +284,9 @@ function tick(doc){
   const dw=days===1?'يوم':days===2?'يومين':days<=10?days+' أيام':days+' يومًا'
   e.dir=delta>0&&!days?'ltr':'rtl'
   e.textContent=delta<=0?'انتهى العرض':days?dw+(hours?' و '+hours+' س':''):[3600,60,1].map(s=>String(Math.floor(delta/s)%(s===3600?24:60)).padStart(2,'0')).join(':')
+  if(delta<=0&&e.closest('.mz-offer-end'))over=true
  }
+ return over
 }
 
 // ===== معاينة الاستوديو: ترسم بيانات الصفحة كما يرسمها ui.js للزبون بالضبط (أي تغيير في رسم ui.js يُنقل إلى هنا) =====
@@ -543,7 +552,7 @@ function decorate(doc,main,page,d,products,id,undo){
   if(name&&a.querySelector('h3'))a.querySelector('h3').textContent=name
   if(name&&a.querySelector('img'))a.querySelector('img').alt=name
   register(a,'product.'+pid,'منتج')
-  // ملاحظة المجرّبين 2026-12-24: كلمة واضحة بدل «🎁 +2»: «عرض» / «تخفيض 25%» / «عرض وتخفيض»
+  // كلمة واضحة بدل «🎁 +2»: «عرض خاص» / «تخفيض 25%» / «عرض وتخفيض» (offerLabel)
   const plans=prod&&!stateOf(prod)?prod.plans||[]:[],best=Math.max(0,...plans.map(offerPct)),gift=Math.max(0,...plans.map(offerMonths))
   const label=offerLabel(best>0,gift>0,false,best)
   if(label){a.style.position='relative';a.append(offerBadge(doc,'mz-ob-product',offerKind(best>0,gift>0),label))}
@@ -563,18 +572,23 @@ function decorate(doc,main,page,d,products,id,undo){
    if(plan&&offerLive(plan)&&priceEl)priceEl.before(make(doc,'del','mz-old-price',plan.originalPrice))
    if(plan&&plan.badge)card.prepend(make(doc,'strong','mz-badge',plan.badge))
    const pct=selling?offerPct(plan):0,gift=selling?offerMonths(plan):0
-   if(pct)card.prepend(offerBadge(doc,'mz-ob-plan','sale','تخفيض '+pct+'%'))
-   else if(gift)card.prepend(offerBadge(doc,'mz-ob-plan','gift','عرض'))
+   if(pct||gift)card.prepend(offerBadge(doc,'mz-ob-plan',offerKind(pct>0,gift>0),pct?offerLabel(true,gift>0,false,pct):'عرض'))
    // مسافة فوق العنوان حتى لا تغطيه الشارة (العنوان صار أطول: «12 شهر + شهران مجانًا»)، وإطار متوهّج بلون العرض
    card.classList.toggle('mz-has-chip',!!(pct||gift))
    card.classList.toggle('mz-has-sale',!!pct)
-   card.classList.toggle('mz-has-gift',!pct&&!!gift)
-   // عداد العرض: الوقت الباقي (tick يحدّثه كل ثانية، ولما يخلص يكتب «انتهى العرض»)
-   if((pct||gift)&&plan.offerId&&+plan.offerEnd>Date.now()&&priceEl){
+   card.classList.toggle('mz-has-gift',!!gift)
+   // عداد العرض: الوقت الباقي (tick يحدّثه كل ثانية). التخفيض والأشهر المجانية من عرضين بموعدين: سطر باسم كل منهما.
+   // فرق أقل من عشر دقائق = موعد واحد
+   const cutEnd=pct&&plan.offerId?+plan.offerEnd||0:0,giftEnd=gift?offerMonthsEnd(plan):0
+   const two=pct&&gift&&Math.abs(cutEnd-giftEnd)>600000
+   const ends=(!two?[['ينتهي بعد ',cutEnd&&giftEnd?Math.min(cutEnd,giftEnd):cutEnd||giftEnd]]:cutEnd?[['ينتهي التخفيض بعد ',cutEnd],['والأشهر المجانية بعد ',giftEnd]]:[['تنتهي الأشهر المجانية بعد ',giftEnd]]).filter(x=>x[1]>Date.now())
+   if(ends.length&&priceEl){
     const end=make(doc,'small','mz-offer mz-offer-end')
     end.innerHTML=offerIcon('clock')
-    end.append(make(doc,'span','','ينتهي بعد '))
-    const left=make(doc,'strong');left.dataset.until=new Date(+plan.offerEnd).toISOString();end.append(left)
+    for(const [text,at] of ends){
+     const row=make(doc,'span','mz-end-row'),left=make(doc,'strong')
+     left.dataset.until=new Date(at).toISOString();row.append(make(doc,'span','',text),left);end.append(row)
+    }
     priceEl.after(end)
    }
   })
@@ -677,7 +691,8 @@ function loadPublished(data){
  version=data.version;current=data.content
  try{refresh()}finally{reveal()}
  clearInterval(clock)
- clock=setInterval(()=>tick(document),1000)
+ // انتهى وقت عرض والصفحة مفتوحة: تُرسم من جديد فورًا (السعر الأصلي، أو ما بقي من العرضين) بلا انتظار فحص الخادم
+ clock=setInterval(()=>{if(tick(document)&&typeof window.renderCurrentPage==='function')window.renderCurrentPage()},1000)
 }
 try{
  const cached=JSON.parse(localStorage.getItem('mz.public.studio')||'null')

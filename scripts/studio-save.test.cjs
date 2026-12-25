@@ -122,9 +122,9 @@ async function cycle(name,list,after,{loose}={}){
  await cycle('تغيير نص',[{do:'text',o:'تحميل مشغل الميزو (APK)',t:'نزّل المشغل',size:18,color:'#FF0000'}],async c=>assert.deepEqual(c.texts.find(x=>x.o==='تحميل مشغل الميزو (APK)'),{o:'تحميل مشغل الميزو (APK)',t:'نزّل المشغل',size:18,color:'#ff0000'}))
  await cycle('نص فيه أماكن متغيرة',[{do:'text',o:'الوقت المتبقي للدفع: {1}',t:'بقي {1}',n:['الوقت المتبقي للدفع: قليل']}],async c=>assert.equal(c.texts.find(x=>/^الوقت/.test(x.o)).t,'بقي {1}'))
  await fails(ops({do:'text',o:'السعر: {1}',t:'{2}'}),/رمز غير موجود/);await fails(ops({do:'text',o:'السعر: {1}',t:'  '}),/اكتب النص الجديد/)
- await cycle('إخفاء نص',[{do:'text',o:'يوجد عرض',t:'',hide:true}],async c=>assert.deepEqual(c.texts.find(x=>x.o==='يوجد عرض'),{o:'يوجد عرض',hide:true}))
+ await cycle('إخفاء نص',[{do:'text',o:'عرض خاص',t:'',hide:true}],async c=>assert.deepEqual(c.texts.find(x=>x.o==='عرض خاص'),{o:'عرض خاص',hide:true}))
  await cycle('نص معدّل بالاستوديو السابق ينتقل إلى الطريقة الجديدة',[{do:'text',o:'العنوان الأصلي',t:'عنوان جديد',legacy:'smart.part0'}],async c=>{assert.deepEqual(c.elements['smart.part0'],{size:'20'});assert.equal(c.texts.find(x=>x.o==='العنوان الأصلي').t,'عنوان جديد')})
- await cycle('إرجاع النص الأصلي',[{do:'text',o:'يوجد عرض'}],async c=>assert.ok(!c.texts.some(x=>x.o==='يوجد عرض')),{loose:true})
+ await cycle('إرجاع النص الأصلي',[{do:'text',o:'عرض خاص'}],async c=>assert.ok(!c.texts.some(x=>x.o==='عرض خاص')),{loose:true})
  await cycle('تغيير صورة ثابتة',[{do:'image',o:'photo/logo.png',src:PIX,w:60}],async c=>assert.deepEqual(c.images,[{o:'photo/logo.png',src:PIX,w:60}]),{loose:true})
  await cycle('إخفاء صورة',[{do:'image',o:'photo/logo.png',hide:true}],async c=>assert.deepEqual(c.images,[{o:'photo/logo.png',hide:true}]))
 

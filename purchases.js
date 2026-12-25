@@ -82,7 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         // سعر سالب كان يُقبل فيُنقص رأس المال ومتوسط التكلفة بقيمة وهمية
         if (price < 0) {
-            showAlert('سعر الفاتورة ما يكونش بالسالب');
+            showAlert('لا يمكن أن يكون سعر الفاتورة بالسالب');
             return;
         }
 
@@ -141,8 +141,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return false;
             });
             pendingPurchase = null;
+            refreshPeriodInvoices();
 
-            showAlert(repeated ? 'الفاتورة هذي متسجلة من قبل (ما تكررتش) ✅' : 'تم تسجيل الفاتورة وإضافة الكمية للمخزن بنجاح ✅');
+            showAlert(repeated ? 'هذه الفاتورة مسجلة من قبل، ولم تتكرر ✅' : 'تم تسجيل الفاتورة وإضافة الكمية للمخزن بنجاح ✅');
 
             if (!repeated && typeof logActivity === 'function') {
                 logActivity({
@@ -583,64 +584,49 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // =============================================
-    // البحث بالتاريخ محلياً في الجافاسكريبت (بدون الحاجة لأي فهارس في فايربيز)
+    // فواتير فترة واحدة في جدول واحد. التصفية محلياً بالجافاسكريبت (بدون الحاجة لأي فهارس في فايربيز)
     // =============================================
-    let searchUnsub = null;
+    let shownRun = 0;   // رقم آخر عرض طُلب: نتيجة تصل بعد اختيار فترة أخرى لا تُكتب فوقها
 
     function stopAllPurchaseListeners() {
+        shownRun++;
         monthlyInvoiceUnsubs.forEach(u => u());
         monthlyInvoiceUnsubs = [];
         if (monthsListUnsub) { monthsListUnsub(); monthsListUnsub = null; }
-        if (searchUnsub) { searchUnsub(); searchUnsub = null; }
     }
 
-    window.searchPurchasesHistory = async function () {
-        const startInput = document.getElementById('purchasesStartDate').value;
-        const endInput = document.getElementById('purchasesEndDate').value;
-
-        let startDate = null;
-        let endDate = null;
-
-        if (startInput) {
-            startDate = new Date(startInput);
-            startDate.setHours(0, 0, 0, 0);
-        }
-        if (endInput) {
-            endDate = new Date(endInput);
-            endDate.setHours(23, 59, 59, 999);
-        }
-
-        if (!startDate && !endDate) {
-            showAlert('يرجى اختيار تاريخ للبحث');
-            return;
-        }
-
+    async function showPeriodInvoices(period) {
         stopAllPurchaseListeners();
+        const run = shownRun;
 
         const container = document.getElementById('purchasesHistoryContainer');
-        container.innerHTML = emptyTableHtml('جاري البحث...');
+        container.innerHTML = emptyTableHtml('جاري جلب البيانات...');
 
         try {
             const monthsSnap = await db.collection('purchases').get();
             let allInvoices = [];
 
-            for (const monthDoc of monthsSnap.docs) {
-                const invSnap = await monthDoc.ref.collection('invoices').get();
+            // أشهر الفترة وحدها، ومعها ما يلاصقها بيوم (فاتورة حُفظت عند منتصف الليل بين شهرين)
+            const first = getMonthId(new Date(period.from.getTime() - 864e5)), last = getMonthId(new Date(period.to.getTime() + 864e5));
+            const months = monthsSnap.docs.filter(d => !/^\d{4}-\d{2}$/.test(d.id) || (d.id >= first && d.id <= last));
+            const parts = await Promise.all(months.map(m => m.ref.collection('invoices').get()));
+            if (run !== shownRun) return;
+
+            parts.forEach((invSnap, i) => {
                 invSnap.forEach(invDoc => {
                     const data = invDoc.data();
                     const d = data.timestamp ? data.timestamp.toDate() : new Date();
 
-                    if (startDate && d < startDate) return;
-                    if (endDate && d > endDate) return;
+                    if (d < period.from || d > period.to) return;
 
                     allInvoices.push({
-                        monthId: monthDoc.id,
+                        monthId: months[i].id,
                         docId: invDoc.id,
                         data: data,
                         date: d
                     });
                 });
-            }
+            });
 
             allInvoices.sort((a, b) => b.date - a.date);
 
@@ -653,7 +639,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             container.innerHTML = `
                 <h4 class="page-title table-section-title" style="margin-top:30px; font-size:1.1rem; color:var(--blue-accent);">
-                    <i class="fas fa-search"></i> نتائج البحث
+                    <i class="fas fa-calendar-alt"></i> فواتير ${MzDates.rangeText(period.start, period.end)}
                 </h4>
                 <div class="table-responsive table-scrollable" style="margin-bottom: 20px;">
                     <table class="data-table">
@@ -672,28 +658,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
         } catch (err) {
-            console.error('خطأ في البحث:', err);
-            container.innerHTML = emptyTableHtml('تعذر إتمام البحث.');
+            console.error('خطأ في جلب فواتير الفترة:', err);
+            if (run === shownRun) container.innerHTML = emptyTableHtml('تعذر جلب فواتير هذه الفترة. تحقق من الاتصال ثم اخترها من جديد.');
         }
-    };
+    }
 
-    window.resetPurchasesView = function () {
-        document.getElementById('purchasesStartDate').value = '';
-        document.getElementById('purchasesEndDate').value = '';
-        renderMonthlyPurchasesView();
-    };
-
-    // تهيئة Flatpickr لحقول التاريخ
-    if (typeof flatpickr !== 'undefined') {
-        const flatpickrConfig = {
-            dateFormat: "Y-m-d",
-            altInput: true,
-            altFormat: "d/m/Y",
-            allowInput: true,
-            disableMobile: true
-        };
-        flatpickr("#purchasesStartDate", flatpickrConfig);
-        flatpickr("#purchasesEndDate", flatpickrConfig);
+    // الفترة المعروضة (date-range.js). «آخر 7 أشهر»: جدول حي لكل شهر، وأي فترة أخرى: جدول واحد لفواتيرها.
+    // (صفحة قديمة محفوظة في المتصفح بلا date-range.js: تبقى الجداول الشهرية)
+    const purchasesPeriod = (window.MzDates && MzDates.attach('purchasesPeriod', {
+        presets: ['all', 'today', 'week', 'lastweek', 'month', 'lastmonth'], allLabel: 'آخر 7 أشهر', allText: 'آخر 7 أشهر، ولكل شهر جدول',
+        value: 'all',
+        onChange: (period) => { if (period.start) showPeriodInvoices(period); else renderMonthlyPurchasesView(); }
+    })) || { get: () => ({ start: '' }) };
+    /** بعد حفظ فاتورة أو حذفها: جدول الفترة ليس حياً مثل الجداول الشهرية */
+    function refreshPeriodInvoices() {
+        const period = purchasesPeriod.get();
+        if (period.start) showPeriodInvoices(period);
     }
 
     // =============================================
@@ -724,7 +704,7 @@ document.addEventListener('DOMContentLoaded', () => {
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">' +
             '<h3 style="margin:0;">⚖️ تقرير مطابقة المخزن</h3>' +
             '<button type="button" id="invReconClose" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#fff;border-radius:10px;padding:6px 14px;cursor:pointer;">إغلاق</button></div>' +
-            '<p style="color:#94a3b8;margin:0 0 14px;">قراءة فقط، ما يغيّر حتى رقم. المتوقع = كل المشتريات − نقاط كل المبيعات الموجودة. الفرق غالباً تعديل يدوي للمخزن، أو مبيعات قديمة ما انخصمتش.</p>' +
+            '<p style="color:#94a3b8;margin:0 0 14px;">قراءة فقط، ولا يغيّر أي رقم. المتوقع = كل المشتريات − نقاط كل المبيعات الموجودة. سبب الفرق غالباً تعديل يدوي للمخزن، أو مبيعات قديمة لم تُخصم نقاطها.</p>' +
             '<div id="invReconBody"><i class="fas fa-spinner fa-spin"></i> جاري الحساب…</div></div>';
         document.body.appendChild(overlay);
         overlay.querySelector('#invReconClose').addEventListener('click', () => overlay.remove());
@@ -770,12 +750,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     '<td style="padding:8px;" dir="ltr">' + fmt(r.bought) + '</td>' +
                     '<td style="padding:8px;" dir="ltr">' + fmt(r.sold) + ' <span style="color:#64748b;">(' + r.sales + ')</span></td>' +
                     '<td style="padding:8px;" dir="ltr">' + fmt(expected) + '</td>' +
-                    '<td style="padding:8px;" dir="ltr">' + (has ? fmt(r.count) : '<span style="color:#64748b;">مش موجود</span>') + '</td>' +
+                    '<td style="padding:8px;" dir="ltr">' + (has ? fmt(r.count) : '<span style="color:#64748b;">غير موجود</span>') + '</td>' +
                     '<td style="padding:8px;font-weight:800;color:' + (diff === null ? '#64748b' : ok ? '#4ade80' : '#fbbf24') + ';" dir="ltr">' +
                     (diff === null ? '—' : ok ? '✓ 0' : (diff > 0 ? '+' : '') + fmt(diff)) + '</td></tr>';
             });
             html += '</tbody></table></div>';
-            body.innerHTML = names.length ? html : 'ما فيش بيانات.';
+            body.innerHTML = names.length ? html : 'لا توجد بيانات.';
         } catch (e) {
             console.error(e);
             body.textContent = 'تعذّر حساب التقرير: ' + (e && e.message ? e.message : e);
@@ -787,7 +767,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // أرقام الفاتورة المحفوظة نفسها (لا المكتوبة في الزر)، وتنبيه واضح لو جزء من كميتها انباع
         const invoiceSnap = await db.collection('purchases').doc(monthId).collection('invoices').doc(purchaseId).get();
         if (!invoiceSnap.exists) {
-            showAlert('الفاتورة هذي محذوفة من قبل.');
+            showAlert('هذه الفاتورة محذوفة من قبل.');
             return;
         }
         const saved = invoiceSnap.data() || {};
@@ -798,8 +778,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const have = stock ? (Number(stock.data && stock.data.count) || 0) : null;
         let msg = `هل أنت متأكد من حذف هذه الفاتورة؟\nسيتم خصم (${qty}) قطعة من مخزن (${itemName}) وتعديل رأس المال.`;
         if (have !== null && have < qty) {
-            msg += `\n\n⚠️ المخزن فيه توا (${have}) بس، يعني (${Math.round((qty - have) * 100) / 100}) من كمية الفاتورة انباعت.` +
-                `\nلو حذفتها المخزن يصير 0، والمبيعات اللي صارت منها تقعد مسجلة كما هي.`;
+            msg += `\n\n⚠️ في المخزن الآن (${have}) فقط، أي أن (${Math.round((qty - have) * 100) / 100}) من كمية هذه الفاتورة قد بيعت.` +
+                `\nإن حذفتها يصبح المخزن 0، وتبقى المبيعات التي تمت منها مسجلة كما هي.`;
         }
         let confirmed = await showConfirm(msg);
         if (!confirmed) return;
@@ -833,8 +813,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 return { qty: realQty, price: realPrice, item: d.item || itemName };
             });
+            refreshPeriodInvoices();
             if (!done) {
-                showAlert('الفاتورة هذي محذوفة من قبل.');
+                showAlert('هذه الفاتورة محذوفة من قبل.');
                 return;
             }
             qty = done.qty; totalPrice = done.price; itemName = done.item;

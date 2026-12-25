@@ -363,7 +363,7 @@
         'تم تفعيل وضع الإنترنت الضعيف لهذه المشاهدة — يعود إلى الوضع العادي تلقائيًا عند إغلاق المشغل': 'Weak internet mode is on for this viewing — it goes back to normal when you close the player',
         'وضع المشاهدة: إنترنت ضعيف لهذه المشاهدة (اضغط للعودة إلى العادي)': 'Viewing mode: weak internet for this viewing (press to go back to normal)',
         'وضع المشاهدة: عادي (اضغط لتفعيل وضع الإنترنت الضعيف لهذه المشاهدة)': 'Viewing mode: normal (press to turn on weak internet mode for this viewing)',
-        'نت ضعيف': 'Weak net',
+        'إنترنت ضعيف': 'Weak internet',
         'تعذّر تصغير الفيديو هنا — جرّب بعد بدء التشغيل': 'Could not shrink the video here — try after playback starts',
         'تصغير الفيديو إلى نافذة عائمة (يمكنك استخدام برامج أخرى أثناء تشغيله)': 'Shrink the video to a floating window (you can use other programs while it plays)',
         'تصغير الفيديو إلى نافذة عائمة': 'Shrink to a floating window',

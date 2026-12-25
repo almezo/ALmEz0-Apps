@@ -35,15 +35,25 @@ const DURS=['شهر واحد','شهران','3 أشهر','6 أشهر','12 شهر'
 /** رقم السعر كما كتبه المدير: «47,5» و«47٫5» = 47.5، و«1,250» = 1250، والأرقام الهندية مقبولة. */
 const price=v=>{const t=String(v==null?'':v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[^\d.,]/g,''),n=parseFloat(t.replace(/^(\d+),(\d{1,2})\.?$/,'$1.$2').replace(/,/g,''));return Number.isFinite(n)?n:null}
 const when=ms=>ms?new Date(+ms).toLocaleString('ar-LY',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit',timeZone:'Africa/Tripoli'}):''
-/** الخطة بلا عرض: السعر الأصلي بلا علامات العرض (نفس basePlans في functions/studio.js). */
-const basePlan=x=>{const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}if(offerId)delete y.bonusMonths;return y}
-/** العرض الساري يبقى على اشتراكه بعد تعديل المنتج (نفس reconcilePlans في الخادم). */
+// العروض على الاشتراك بقواعد الخادم نفسها (functions/offers.js): التخفيض في offerId/offerEnd، والأشهر المجانية معه، أو في
+// bonusId/bonusEnd إن كان التخفيض من عرض آخر
+/** الاشتراك بلا عروض: السعر الأصلي بلا علامات (نفس basePlan في الخادم). */
+const basePlan=x=>{const {offerId,offerEnd,offerPct,bonusId,bonusEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}if(offerId||bonusId)delete y.bonusMonths;return y}
+const bonusOf=x=>+x.bonusMonths>0&&(x.bonusId||x.offerId)?{n:+x.bonusMonths,id:x.bonusId||x.offerId,end:x.bonusId?x.bonusEnd:x.offerEnd}:null
+const putBonus=(x,b)=>{const {bonusId,bonusEnd,...y}=x;y.bonusMonths=b.n;return y.originalPrice&&y.offerId!==b.id?{...y,bonusId:b.id,bonusEnd:b.end}:{...y,offerId:b.id,offerEnd:b.end}}
+/** إضافة عرض إلى الاشتراك للمعاينة: to السعر بعد الخصم (أو 0) ونسبته pct، وfree الأشهر المجانية (أو 0). */
+function putOffer(x,to,free,id,end,pct){
+ const had=bonusOf(x);let y=x
+ if(to){y={...x,originalPrice:x.price,price:to+' د.ل',offerId:id,offerEnd:end,offerPct:pct};if(had)y=putBonus(y,had)}
+ return free?putBonus(y,{n:free,id,end}):y
+}
+/** العروض السارية تبقى على اشتراكها بعد تعديل المنتج (نفس reconcilePlans في الخادم). */
 function withOffers(rows,live){
  return rows.map(x=>{
-  const o=(live||[]).find(y=>y&&y.offerId&&normDur(y.duration)===normDur(x.duration))
+  const o=(live||[]).find(y=>y&&(y.offerId||y.bonusId)&&normDur(y.duration)===normDur(x.duration))
   if(!o)return x
-  if(o.bonusMonths)return {...x,bonusMonths:o.bonusMonths,offerId:o.offerId,offerEnd:o.offerEnd}
-  return price(x.price)===price(o.originalPrice)?{...x,price:o.price,originalPrice:o.originalPrice,offerId:o.offerId,offerEnd:o.offerEnd}:x
+  const b=bonusOf(o),y=o.offerId&&o.originalPrice&&price(x.price)===price(o.originalPrice)?{...x,price:o.price,originalPrice:o.originalPrice,offerId:o.offerId,offerEnd:o.offerEnd,...(o.offerPct?{offerPct:o.offerPct}:{})}:x
+  return b?putBonus(y,b):y
  })
 }
 // الوصف: المدير يكتب أسطرًا عادية و*خطًا عريضًا* كما في واتساب، والموقع يحفظ <br> و<b>
@@ -69,7 +79,7 @@ function priceLine(p){
  const a=Math.min(...all),b=Math.max(...all)
  return nth(plans.length,'اشتراك واحد','اشتراكان','اشتراكات','اشتراكًا')+' · '+(a===b?a:'من '+a+' إلى '+b)+' د.ل'
 }
-const hasOffer=p=>(p.plans||[]).some(x=>C.offerPct(x)||C.offerMonths(x))
+const offerTag=p=>{const all=p.plans||[],cut=all.some(x=>C.offerPct(x)),gift=all.some(x=>C.offerMonths(x));return cut&&gift?'عليه عرض وتخفيض':cut?'عليه تخفيض':gift?'عليه عرض':''}
 const pricesHidden=id=>!!((S.content.elements||{})['product.'+id+'.plans-container']||{}).hide
 
 // ===== النموذج المفتوح، والحفظ، والتراجع =====
@@ -292,7 +302,7 @@ function productRow(p){
  const quick=select(STATES.map(o=>[o.value,o.value==='hide'?'مخفي':o.label]),st,async v=>{quick.disabled=true;const r=await commit([{do:'product',id:p.id,set:{state:v}}],'«'+p.name+'»: '+stateName(v));if(!r&&refresh)refresh()},{class:'state '+(st||'ok'),'aria-label':'حالة '+p.name})
  return h('div',{class:'item'+(st?' dim':''),data:{product:p.id}},h('button',{type:'button',class:'item-main',onclick:()=>edit(()=>productEditor(p.id))},
   h('img',{src:C.safe(p.logo,true)?p.logo:'photo/logo.png',alt:'',loading:'lazy'}),
-  h('span',{class:'item-text'},h('b',{},p.name),h('small',{},priceLine(p)),hasOffer(p)||pricesHidden(p.id)?h('span',{},hasOffer(p)?h('span',{class:'tagx amber'},'عليه عرض'):null,pricesHidden(p.id)?h('span',{class:'tagx red'},'أسعاره مخفية'):null):null)),quick)
+  h('span',{class:'item-text'},h('b',{},p.name),h('small',{},priceLine(p)),offerTag(p)||pricesHidden(p.id)?h('span',{},offerTag(p)?h('span',{class:'tagx amber'},offerTag(p)):null,pricesHidden(p.id)?h('span',{class:'tagx red'},'أسعاره مخفية'):null):null)),quick)
 }
 /** ترتيب عام: نموذج فيه صفوف بأسهم. */
 function orderEditor({title,sub,items,save,overlay,page,back}){
@@ -367,7 +377,7 @@ function plansCard(v,ed,p){
  const box=card('الاشتراكات والأسعار','tag')
  if(p&&pricesHidden(p.id))box.append(note('أسعار هذا المنتج مخفية عن الزبائن الآن، فلا يستطيعون شراءه.','bad'),btn('إظهار الأسعار للزبائن','eye',async()=>{if(await commit([{do:'prices',id:p.id}],'ظهرت أسعار «'+p.name+'» للزبائن'))touch(true)},'primary'))
  v.plans.forEach((r,i)=>{
-  const now=p?(p.plans||[]).find(x=>x&&x.offerId&&normDur(x.duration)===normDur(r.dur)):null
+  const now=p?(p.plans||[]).find(x=>x&&(x.offerId||x.bonusId)&&normDur(x.duration)===normDur(r.dur)):null
   const move=to=>{v.plans.splice(i,1);v.plans.splice(to,0,r);touch(true)}
   const up=iconBtn('up','إلى الأعلى',()=>move(i-1),'small ghost'),down=iconBtn('down','إلى الأسفل',()=>move(i+1),'small ghost')
   up.disabled=!i;down.disabled=i===v.plans.length-1
@@ -376,7 +386,8 @@ function plansCard(v,ed,p){
    h('div',{class:'money'},number(r.price,x=>{r.price=x;touch()},{placeholder:'السعر','aria-label':'السعر',maxLength:9}),h('span',{},'د.ل')),
    h('div',{class:'move'},up,down,iconBtn('trash','حذف هذا الاشتراك',()=>{v.plans.splice(i,1);touch(true)},'small ghost'))))
   if(r.own)line.append(input(r.dur,x=>{r.dur=x;touch()},{placeholder:'اكتب المدة، مثل: 9 أشهر',maxLength:60,'aria-label':'المدة'}))
-  if(now&&(C.offerPct(now)||C.offerMonths(now)))line.append(note(C.offerMonths(now)?'عليه عرض: + '+monthsText(+now.bonusMonths)+' مجانًا حتى '+when(now.offerEnd):'عليه عرض حتى '+when(now.offerEnd)+': الزبون يدفع الآن '+now.price+'. السعر هنا هو السعر الأصلي، وإن غيّرته توقف العرض على هذا الاشتراك.','good'))
+  if(now&&C.offerMonths(now))line.append(note('عليه عرض: + '+monthsText(+now.bonusMonths)+' مجانًا حتى '+when(bonusOf(now).end),'good'))
+  if(now&&now.offerId&&C.offerPct(now))line.append(note('عليه تخفيض حتى '+when(now.offerEnd)+': الزبون يدفع الآن '+now.price+'. السعر هنا هو السعر الأصلي، وإن غيّرته توقف التخفيض على هذا الاشتراك.','good'))
   box.append(line)
  })
  if(!v.plans.length)box.append(note('لا توجد اشتراكات. أضف مدة وسعرها ليتمكن الزبون من الشراء.','warn'))
@@ -819,12 +830,14 @@ function imageEditor(o,width){
 // ====================================================================================== العروض
 // العرض يعمل على الخادم (functions/offers.js): يبدأ وينتهي وحده، والسعر الأصلي يعود وحده
 const DAY=86400000,LENGTHS=[['1','يوم واحد'],['3','3 أيام'],['7','أسبوع'],['14','أسبوعان'],['30','شهر'],['at','حتى وقت أحدده']]
-const offerWhat=o=>o.kind==='months'?monthsText(+o.bonus)+' مجانًا':'خصم '+o.percent+'%'
+const hasCut=o=>o.kind!=='months',hasGift=o=>o.kind==='months'||o.kind==='both' // عروض أول نسخة بلا kind: خصم
+const offerWhat=o=>[hasCut(o)?'خصم '+o.percent+'%':'',hasGift(o)?monthsText(+o.bonus)+' مجانًا':''].filter(Boolean).join(' + ')
+const offerBack=o=>[hasCut(o)?'تعود الأسعار إلى أصلها':'',hasGift(o)?'تُزال الأشهر المجانية':''].filter(Boolean).join('، و')+' فورًا.'
 function offerOn(o){
  if(o.scope==='products'){const n=(o.productIds||[]).map(id=>(productOf(id)||{}).name||'منتج محذوف');return n.slice(0,3).join('، ')+(n.length>3?' و'+(n.length-3)+' غيرها':'')}
  return o.scope==='category'?'كل «'+catName(o.category)+'»':'كل المنتجات'
 }
-VIEWS.offers={title:'العروض',sub:'خصم أو أشهر مجانية لمدة تحددها، ثم يعود السعر وحده',draw(body){
+VIEWS.offers={title:'العروض',sub:'خصم أو أشهر مجانية أو الاثنان معًا، لمدة تحددها، ثم ينتهي وحده',draw(body){
  function fill(){
   body.replaceChildren(h('div',{class:'row'},btn('عرض جديد','plus',()=>edit(()=>offerEditor()),'primary')))
   if(!S.offers)return void body.append(note('تعذّر تحميل العروض. أعد فتح الاستوديو.','bad'))
@@ -833,9 +846,10 @@ VIEWS.offers={title:'العروض',sub:'خصم أو أشهر مجانية لمد
   for(const o of open){
    const on=o.status==='active',n=Object.values(o.applied||{}).reduce((a,x)=>a+x.length,0)
    body.append(card((o.name?o.name+': ':'')+offerWhat(o),'tag',h('p',{},'على '+offerOn(o)),h('p',{},h('span',{class:'tagx '+(on?'':'amber')},on?'يعمل الآن':'لم يبدأ بعد')),note((on?'':'يبدأ '+when(o.start)+'، و')+'ينتهي '+when(o.end)),
-    on?note('شمل '+nth(n,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+(o.skipped?'، وتجاوز '+o.skipped+' (عليها عرض آخر أو لا تصلح له)':'')):null,o.durations&&o.durations.length?note('المدد: '+o.durations.map(normDur).join('، ')):null,
+    o.combine===false?note('لا يُجمع مع عرض آخر على الاشتراك نفسه'):null,
+    on?note('شمل '+nth(n,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+(o.skipped?'، وتجاوز '+nth(o.skipped,'اشتراكًا واحدًا عليه عرض آخر أو لا يصلح له','اشتراكين عليهما عرض آخر أو لا يصلحان له','اشتراكات عليها عرض آخر أو لا تصلح له','اشتراكًا عليها عرض آخر أو لا تصلح له'):'')):null,o.durations&&o.durations.length?note('المدد: '+o.durations.map(normDur).join('، ')):null,
     btn(on?'إيقاف العرض الآن':'إلغاء العرض','block',async()=>{
-     if(await ask({title:on?'إيقاف العرض الآن؟':'إلغاء العرض؟',text:on?'تعود الأسعار إلى أصلها فورًا.':'لن يبدأ هذا العرض.',buttons:[{label:on?'إيقاف العرض':'إلغاء العرض',value:'yes',cls:'danger'},{label:'رجوع',value:''}]})!=='yes')return
+     if(await ask({title:on?'إيقاف العرض الآن؟':'إلغاء العرض؟',text:on?offerBack(o):'لن يبدأ هذا العرض.',buttons:[{label:on?'إيقاف العرض':'إلغاء العرض',value:'yes',cls:'danger'},{label:'رجوع',value:''}]})!=='yes')return
      try{await S.offer({action:'stop',id:o.id});toast('توقف العرض')}catch(e){trace(e);toast(S.explain(e),null,'bad')}
     },'danger')))
   }
@@ -848,49 +862,63 @@ function offerEditor(preset={}){
  const items=v=>v.target==='all'?S.products:v.target.startsWith('c:')?S.products.filter(p=>p.category===v.target.slice(2)):S.products.filter(p=>p.id===v.target.slice(2))
  const durs=v=>[...new Set(items(v).flatMap(p=>(p.plans||[]).map(x=>String(x.duration||'').trim())).filter(Boolean))]
  const times=v=>{const a=v.startMode==='at'&&v.startAt?Date.parse(v.startAt+':00+02:00'):Date.now();return {a,b:v.len==='at'?(v.endAt?Date.parse(v.endAt+':00+02:00'):0):a+Number(v.len)*DAY}}
- const gift=v=>v.kind==='months'
- /** ما سيشمله العرض بالضبط، بنفس قواعد الخادم. */
+ /** ما سيشمله العرض بالضبط، بنفس قواعد الخادم: كل جزء (الخصم، والأشهر المجانية) يُضاف إلى الاشتراك الذي ليس عليه مثله.
+     meet: اشتراكات عليها عرض آخر ويمكن أن يجتمع معه، وkept: ما تركه المدير منها على عرضه وحده. */
  function apply(v){
-  const out=[],p=Number(v.percent),g=Number(v.bonus);let skip=0
+  const out=[],p=hasCut(v)?Number(v.percent):0,g=hasGift(v)?Number(v.bonus):0;let skip=0,kept=0,meet=0
   for(const prod of items(v))for(const plan of prod.plans||[]){
    if(v.off.includes(String(plan.duration||'').trim()))continue
-   const taken=plan.originalPrice||plan.offerId||plan.bonusMonths,base=price(plan.price)
-   if(gift(v)){const m=durMonths(plan.duration);if(taken||!m)skip++;else if(g>=1&&g<=24)out.push({prod,plan,months:m});continue}
-   const to=p>=1&&p<=90&&base?Math.round(base*(100-p)/100):null
-   if(taken||!base||to!=null&&!(to>0&&to<base))skip++
-   else if(to!=null)out.push({prod,plan,to})
+   const base=price(plan.price),months=durMonths(plan.duration)
+   let to=p>=1&&p<=90&&base&&!plan.originalPrice?Math.round(base*(100-p)/100):0
+   if(!(to>0&&to<base))to=0
+   const free=g>=1&&g<=24&&months&&!bonusOf(plan)?g:0
+   const met=(to||free)&&(plan.originalPrice||bonusOf(plan))
+   if(met)meet++
+   if(met&&!v.mix)kept++
+   else if(to||free)out.push({prod,plan,months,to,free})
+   else skip++
   }
-  return {out,skip}
+  return {out,skip,kept,meet}
  }
+ /** اسم الاشتراك كما سيقرؤه الزبون: «12 شهر + شهران مجانًا» إن اجتمع عليه الخصم والأشهر المجانية. */
+ const planName=x=>{const n=x.to?x.free||C.offerMonths(x.plan):0;return normDur(x.plan.duration)+(n?' + '+monthsText(n)+' مجانًا':'')}
  const what=v=>v.target==='all'?'جميع الاشتراكات':v.target.startsWith('c:')?catName(v.target.slice(2)):(items(v)[0]||{}).name||''
  function compose(v){
-  const {out}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,{b}=times(v),g=+v.bonus,name=v.name.trim()
+  const {out}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,{b}=times(v),name=v.name.trim()
   const sell=out.filter(x=>!C.stateOf(x.prod)),shown=sell.length?sell:out // لا يُعلن عن منتج «انتهت الكمية» أو مخفي
-  const line=x=>'• '+(many?x.prod.name+' ('+normDur(x.plan.duration)+')':normDur(x.plan.duration))+': '+(gift(v)?(x.months+g)+' شهر بسعر '+normDur(x.plan.duration):x.plan.price+' ← '+x.to+' د.ل')
+  const line=x=>'• '+(many?x.prod.name+' ('+planName(x)+')':planName(x))+': '+(x.to?x.plan.price+' ← '+x.to+' د.ل':(x.months+x.free)+' شهر بسعر '+normDur(x.plan.duration))
   const span=(LENGTHS.find(x=>x[0]===v.len&&x[0]!=='at')||[])[1]
-  return {title:((gift(v)?'🎁 ':'🔥 ')+(name?name+': ':'')+(gift(v)?monthsText(g)+' مجانًا على ':'خصم '+v.percent+'% على ')+what(v)).slice(0,120),
+  return {title:((hasCut(v)?'🔥 ':'🎁 ')+(name?name+': ':'')+offerWhat(v)+' على '+what(v)).slice(0,120),
    message:[...shown.slice(0,3).map(line),...(b?['⏳ '+(span?'مدة العرض '+span+'، ':'')+'وينتهي '+when(b)]:[]),'اطلب الآن قبل انتهاء العرض 🛒'].join('\n').replace(/[<>\\]/g,'').slice(0,400)}
  }
- const ready=v=>gift(v)?Number.isInteger(+v.bonus)&&+v.bonus>=1&&+v.bonus<=24:Number.isInteger(+v.percent)&&+v.percent>=1&&+v.percent<=90
+ const inRange=(n,max)=>Number.isInteger(+n)&&+n>=1&&+n<=max
+ const missing=v=>hasCut(v)&&!inRange(v.percent,90)?'اكتب نسبة الخصم من 1 إلى 90.':hasGift(v)&&!inRange(v.bonus,24)?'اكتب عدد الأشهر المجانية من 1 إلى 24.':''
+ const ready=v=>!missing(v)
  const where=v=>v.target.startsWith('p:')?[C.detailsOf((items(v)[0]||{}).category),v.target.slice(2)]:v.target.startsWith('c:')?[LIST_OF[v.target.slice(2)]||v.target.slice(2)]:['index']
  return {title:'عرض جديد',sub:'يبدأ وينتهي وحده، ويظهر للزبائن مع عدّاد للوقت',isNew:true,saveLabel:'تشغيل العرض',page:where({target:start}),
-  value:{kind:'percent',percent:'',bonus:'2',target:start,off:[],startMode:'now',startAt:'',len:'7',endAt:'',name:'',notify:true,title:'',message:'',mine:false},
+  value:{kind:'percent',percent:'',bonus:'2',target:start,off:[],mix:true,startMode:'now',startAt:'',len:'7',endAt:'',name:'',notify:true,title:'',message:'',mine:false},
   draw(body,v){
    const lines=h('div',{class:'preview-lines'}),tbox=input(v.title,x=>{v.title=x;v.mine=true;bar()},{maxLength:120}),mbox=area(v.message,x=>{v.message=x;v.mine=true;bar()},{rows:6,maxLength:400})
    const show=()=>{
     if(v.target.startsWith('p:'))setTimeout(()=>P.look('#plans-container'),90)
-    const {out,skip}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,shut=[...new Set(out.map(x=>x.prod))].filter(p=>C.stateOf(p))
-    lines.replaceChildren(...(!ready(v)?[note(gift(v)?'اكتب عدد الأشهر المجانية (من 1 إلى 24).':'اكتب نسبة الخصم (من 1 إلى 90).')]:out.length?[...out.slice(0,10).map(x=>h('p',{},(many?x.prod.name+' · ':'')+normDur(x.plan.duration)+': ',gift(v)?h('b',{},(x.months+ +v.bonus)+' شهر بسعر '+x.plan.price):[x.plan.price+' ← ',h('b',{},x.to+' د.ل')])),out.length>10?note('و'+(out.length-10)+' غيرها'):null]:[note('لا يوجد اشتراك يصلح لهذا العرض في اختيارك.','warn')]).filter(Boolean),
-     ...(skip&&ready(v)?[note('لن يشمل '+nth(skip,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+(gift(v)?': عليها عرض آخر، أو مدتها ليست بالأشهر.':': عليها عرض آخر، أو سعرها لا يقبل هذا الخصم.'))]:[]),
+    const {out,skip,kept,meet}=apply(v),many=new Set(out.map(x=>x.prod.id)).size>1,shut=[...new Set(out.map(x=>x.prod))].filter(p=>C.stateOf(p)),half=v.kind==='both'?out.filter(x=>!x.to||!x.free).length:0
+    mixBox.hidden=!ready(v)||!meet&&v.startMode!=='at'
+    lines.replaceChildren(...(!ready(v)?[note(missing(v))]:out.length?[...out.slice(0,10).map(x=>h('p',{},(many?x.prod.name+' · ':'')+planName(x)+': ',x.to?[x.plan.price+' ← ',h('b',{},x.to+' د.ل')]:h('b',{},(x.months+x.free)+' شهر بسعر '+x.plan.price))),out.length>10?note('و'+(out.length-10)+' غيرها'):null]:[note('لا يوجد اشتراك يصلح لهذا العرض في اختيارك.','warn')]).filter(Boolean),
+     ...(kept&&ready(v)?[note(nth(kept,'اشتراك واحد عليه عرض آخر، وسيبقى على عرضه وحده.','اشتراكان عليهما عرض آخر، وسيبقى كل منهما على عرضه وحده.','اشتراكات عليها عرض آخر، وستبقى على عروضها وحدها.','اشتراكًا عليها عرض آخر، وستبقى على عروضها وحدها.'))]:[]),
+     ...(half&&ready(v)?[note(nth(half,'اشتراك واحد يأخذ','اشتراكان يأخذان','اشتراكات تأخذ','اشتراكًا تأخذ')+' جزءًا واحدًا فقط من العرض. السبب: الجزء الآخر موجود من قبل، أو المدة ليست بالأشهر.')]:[]),
+     ...(skip&&ready(v)?[note('لن يشمل '+nth(skip,'اشتراكًا واحدًا','اشتراكين','اشتراكات','اشتراكًا')+'. السبب: '+(v.kind==='both'?'خصم وأشهر مجانية موجودة من قبل، أو لا يصلح لهما.':hasGift(v)?'أشهر مجانية موجودة من قبل، أو المدة ليست بالأشهر.':'خصم آخر موجود من قبل، أو السعر لا يقبل هذه النسبة.'))]:[]),
      ...(shut.length&&ready(v)?[note(shut.length===1&&!many?'حالة «'+shut[0].name+'» الآن «'+stateName(C.stateOf(shut[0]))+'»، فلا يستطيع الزبون شراءه حتى تعيده «متوفر».':'في اختيارك '+nth(shut.length,'منتج واحد لا يستطيع الزبون شراءه','منتجان لا يستطيع الزبون شراءهما','منتجات لا يستطيع الزبون شراءها','منتجًا لا يستطيع الزبون شراءها')+' الآن (انتهت الكمية أو غير متوفر أو مخفي)، فلن يُذكر في الإشعار.','warn')]:[]))
     if(!v.mine&&ready(v)){Object.assign(v,compose(v));tbox.value=v.title;mbox.value=v.message;mbox.dispatchEvent(new Event('mz'));mbox.style.height='auto';mbox.style.height=Math.max(mbox.scrollHeight+2,120)+'px'}
    }
    const set=(k,again)=>x=>{v[k]=x;show();if(again)drawBody();bar();repaint()}
-   body.append(card('نوع العرض','tag',tiles([{value:'percent',label:'خصم على السعر',hint:'مثل 25%',icon:'tag'},{value:'months',label:'أشهر مجانية',hint:'مثل 12 + 2',icon:'gift'}],v.kind,set('kind',true)),
-     gift(v)?field('عدد الأشهر المجانية',number(v.bonus,set('bonus'),{maxLength:2})):field('نسبة الخصم %',number(v.percent,set('percent'),{maxLength:2,placeholder:'مثال: 25'}))),
-    card('على ماذا؟','box',field('المنتج أو القسم',select([['all','كل المنتجات'],{group:'قسم كامل',options:cats().map(c=>['c:'+c,catName(c)])},...cats().map(c=>({group:catName(c),options:S.products.filter(p=>p.category===c).map(p=>['p:'+p.id,p.name])}))],v.target,x=>{v.target=x;v.off=[];const [p,id]=where(v);P.show(p,id||'');show();drawBody();bar()})),
+   // يظهر فقط إن كان في الاختيار اشتراك عليه عرض آخر، أو كان العرض سيبدأ لاحقًا (قد يجد عرضًا وقتها)
+   const mixBox=h('div',{class:'mix'},toggle('اجمعه مع أي عرض موجود',v.mix,set('mix'),'الاشتراك الذي عليه عرض آخر يأخذ الاثنين معًا. إن أوقفت هذا الخيار بقي على عرضه وحده.'))
+   body.append(card('نوع العرض','tag',tiles([{value:'percent',label:'خصم على السعر',hint:'مثل 25%',icon:'tag'},{value:'months',label:'أشهر مجانية',hint:'مثل 12 + 2',icon:'gift'},{value:'both',label:'الاثنان معًا',hint:'خصم وأشهر مجانية',icon:'plus'}],v.kind,set('kind',true),'three'),
+     hasCut(v)?field('نسبة الخصم %',number(v.percent,set('percent'),{maxLength:2,placeholder:'مثال: 25'})):null,
+     hasGift(v)?field('عدد الأشهر المجانية',number(v.bonus,set('bonus'),{maxLength:2})):null),
+    card('على ماذا؟','box',field('المنتج أو القسم',select([['all','كل المنتجات'],{group:'قسم كامل',options:cats().map(c=>['c:'+c,catName(c)])},...cats().map(c=>({group:catName(c),options:S.products.filter(p=>p.category===c).map(p=>['p:'+p.id,p.name])}))],v.target,x=>{v.target=x;v.off=[];v.mix=true;const [p,id]=where(v);P.show(p,id||'');show();drawBody();bar()})),
      durs(v).length>1?group('المدد التي يشملها',h('div',{class:'checks'},durs(v).map(d=>h('label',{class:'check'},h('input',{type:'checkbox',checked:!v.off.includes(d),onchange:e=>{v.off=e.target.checked?v.off.filter(x=>x!==d):[...v.off,d];show();bar();repaint()}}),normDur(d))))):null,
-     group('النتيجة',lines)),
+     mixBox,group('النتيجة',lines)),
     card('الوقت','clock',field('يبدأ',select([['now','الآن'],['at','في وقت أحدده']],v.startMode,set('startMode',true))),v.startMode==='at'?field('وقت البداية (بتوقيت ليبيا)',input(v.startAt,set('startAt'),{type:'datetime-local'})):null,
      field('مدة العرض',select(LENGTHS,v.len,set('len',true))),v.len==='at'?field('وقت النهاية (بتوقيت ليبيا)',input(v.endAt,set('endAt'),{type:'datetime-local'})):null,field('اسم العرض (اختياري)',input(v.name,set('name'),{maxLength:60,placeholder:'مثال: عرض رمضان'}))),
     card('إشعار الزبائن','bell',toggle('إرسال إشعار إلى كل الزبائن عند بدء العرض',v.notify,set('notify',true)),...(v.notify?[field('عنوان الإشعار',tbox),field('نص الإشعار',mbox,'يُكتب تلقائيًا، ويمكنك تعديله. إن بدأ العرض بعد منتصف الليل وصل الإشعار في العاشرة صباحًا.')]:[])))
@@ -899,19 +927,19 @@ function offerEditor(preset={}){
   overlay(s,v){
    if(!ready(v))return s
    const {out}=apply(v),end=times(v).b||Date.now()+DAY
-   return {...s,products:s.products.map(p=>{const mine=out.filter(x=>x.prod.id===p.id);return mine.length?{...p,plans:p.plans.map(x=>{const y=mine.find(z=>z.plan===x);return !y?x:gift(v)?{...x,bonusMonths:+v.bonus,offerId:'x',offerEnd:end}:{...x,originalPrice:x.price,price:y.to+' د.ل',offerId:'x',offerEnd:end}})}:p})}
+   return {...s,products:s.products.map(p=>{const mine=out.filter(x=>x.prod.id===p.id);return mine.length?{...p,plans:p.plans.map(x=>{const y=mine.find(z=>z.plan===x);return y?putOffer(x,y.to,y.free,'x',end,+v.percent):x})}:p})}
   },
   async submit(v){
-   const {out}=apply(v),{a,b}=times(v)
-   if(!ready(v))throw bad(gift(v)?'اكتب عدد الأشهر المجانية من 1 إلى 24.':'اكتب نسبة الخصم من 1 إلى 90.')
+   const {out,kept,meet}=apply(v),{a,b}=times(v)
+   if(!ready(v))throw bad(missing(v))
    if(!out.length)throw bad('لا يوجد اشتراك يصلح لهذا العرض في اختيارك.')
    if(v.startMode==='at'&&!(a>Date.now()))throw bad('اختر وقت بداية في المستقبل.')
    if(!(b>a+15*60000))throw bad('وقت النهاية يجب أن يكون بعد البداية بربع ساعة على الأقل.')
    if(v.notify&&(!v.title.trim()||!v.message.trim()))throw bad('اكتب عنوان الإشعار ونصه.')
    if(/[<>\\]/.test(v.title+v.message+v.name))throw bad('احذف من النص العلامات: < > \\')
-   if(await ask({title:'تشغيل العرض؟',lines:[(gift(v)?monthsText(+v.bonus)+' مجانًا':'خصم '+v.percent+'%')+' على '+nth(out.length,'اشتراك واحد','اشتراكين','اشتراكات','اشتراكًا'),(v.startMode==='at'?'يبدأ '+when(a):'يبدأ الآن')+'، وينتهي '+when(b),v.notify?'يصل إشعار إلى كل الزبائن':'بلا إشعار للزبائن'],buttons:[{label:'تشغيل العرض',value:'yes',cls:'primary',icon:'check'},{label:'رجوع',value:''}]})!=='yes')return false
+   if(await ask({title:'تشغيل العرض؟',lines:[offerWhat(v)+' على '+nth(out.length,'اشتراك واحد','اشتراكين','اشتراكات','اشتراكًا'),(v.startMode==='at'?'يبدأ '+when(a):'يبدأ الآن')+'، وينتهي '+when(b),...(kept?['لا يُجمع مع العرض الموجود']:meet?['يجتمع مع العرض الموجود على '+nth(meet,'اشتراك واحد','اشتراكين','اشتراكات','اشتراكًا')]:[]),v.notify?'يصل إشعار إلى كل الزبائن':'بلا إشعار للزبائن'],buttons:[{label:'تشغيل العرض',value:'yes',cls:'primary',icon:'check'},{label:'رجوع',value:''}]})!=='yes')return false
    const all=!v.off.length
-   const r=await S.offer({action:'create',offer:{kind:v.kind,percent:gift(v)?0:+v.percent,bonus:gift(v)?+v.bonus:0,scope:v.target==='all'?'all':v.target.startsWith('c:')?'category':'products',productIds:v.target.startsWith('p:')?[v.target.slice(2)]:[],category:v.target.startsWith('c:')?v.target.slice(2):'',durations:all?[]:durs(v).filter(d=>!v.off.includes(d)),start:v.startMode==='at'?a:0,end:b,name:v.name.trim(),notify:v.notify,title:v.notify?v.title.trim():'',message:v.notify?v.message.trim():''}})
+   const r=await S.offer({action:'create',offer:{kind:v.kind,percent:hasCut(v)?+v.percent:0,bonus:hasGift(v)?+v.bonus:0,scope:v.target==='all'?'all':v.target.startsWith('c:')?'category':'products',productIds:v.target.startsWith('p:')?[v.target.slice(2)]:[],category:v.target.startsWith('c:')?v.target.slice(2):'',durations:all?[]:durs(v).filter(d=>!v.off.includes(d)),start:v.startMode==='at'?a:0,end:b,name:v.name.trim(),combine:v.mix,notify:v.notify,title:v.notify?v.title.trim():'',message:v.notify?v.message.trim():''}})
    toast(r.scheduled?'حُفظ العرض، وسيبدأ في وقته':r.started?'العرض يعمل الآن على '+nth(r.applied,'منتج واحد','منتجين','منتجات','منتجًا'):'لم يُطبَّق العرض: لا يوجد اشتراك يصلح له',null,r.scheduled||r.started?'':'bad')
    E=null;tab='offers';P.mark(null);drawPanel();repaint()
    return true

@@ -88,7 +88,7 @@ public final class FeedbackDialog {
         final String key, icon, ar, en, subAr, subEn, phAr, phEn;
         final int color;
         final List<Group> groups = new ArrayList<>();
-        boolean stars, name, nameRequired, year, when, diag;
+        boolean stars, name, nameRequired, year, when, diag, server;
         String nameHintAr = "", nameHintEn = "";
         Cat(String key, String icon, int color, String ar, String en, String subAr, String subEn, String phAr, String phEn) {
             this.key = key; this.icon = icon; this.color = color; this.ar = ar; this.en = en;
@@ -112,6 +112,7 @@ public final class FeedbackDialog {
                 {"البرنامج يغلق وحده", "App closes by itself"}, {"البحث لا يجد شيئاً", "Search finds nothing"}, {"شيء آخر", "Something else"}}));
         bug.when = true;
         bug.diag = true;
+        bug.server = true;
         CATS.add(bug);
 
         Cat stream = new Cat("stream", "📡", 0xFF06B6D4, "مشكلة في السيرفر أو البث", "Server or stream issue",
@@ -129,6 +130,7 @@ public final class FeedbackDialog {
                 {"حلقة ناقصة أو خطأ", "Missing or wrong episode"}}));
         stream.when = true;
         stream.diag = true;
+        stream.server = true;
         CATS.add(stream);
 
         Cat req = new Cat("request", "🎬", 0xFFF59E0B, "أطلب فيلماً أو مسلسلاً أو قناة", "Request a movie, series or channel",
@@ -139,6 +141,7 @@ public final class FeedbackDialog {
         req.name = true;
         req.nameRequired = true;
         req.year = true;
+        req.server = true;
         req.nameHintAr = "مثال: Interstellar أو مسلسل الحشاشين";
         req.nameHintEn = "e.g. Interstellar";
         req.groups.add(new Group("issues", "تفضيلات (اختياري)", "Preferences (optional)", true, new String[][]{
@@ -596,6 +599,7 @@ public final class FeedbackDialog {
                 if (c.name) addName(st, c);
             }
         }
+        if (c.server) addServer(st);
         for (Group g : c.groups) {
             if (g.key.equals("ctype")) continue;
             addGroup(st, g);
@@ -615,8 +619,8 @@ public final class FeedbackDialog {
         st.body.addView(contact);
         if (c.diag) {
             final TextView diag = toggle(st, st.en
-                    ? "Attach my device info automatically (app version, server, last watched, last speed test) — helps us fix it faster"
-                    : "أرفق معلومات جهازي تلقائياً (نسخة البرنامج، السيرفر، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع", true);
+                    ? "Attach my device info automatically (device model, last watched, last speed test) — helps us fix it faster"
+                    : "أرفق معلومات جهازي تلقائياً (نوع الجهاز، آخر ما شاهدته، آخر قياس سرعة) — تساعدنا على حل المشكلة أسرع", true);
             diag.setOnClickListener(v -> { st.attachDiag = !st.attachDiag; setToggle(st, diag, st.attachDiag); });
             st.diagView = diag;
             st.body.addView(diag);
@@ -636,6 +640,11 @@ public final class FeedbackDialog {
         slp.topMargin = dp(a, 14);
         slp.bottomMargin = dp(a, 6);
         st.body.addView(st.sendBtn, slp);
+        TextView foot = text(st, st.en ? "Your server name and app version are sent with your message."
+                : "يصل مع رسالتك اسم سيرفرك ونسخة البرنامج.", 11.5f, C_MUTED, false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, dp(a, 2), 0, dp(a, 4));
+        st.body.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (prefill != null) {
             List<Chip> types = st.groups.get("ctype");
@@ -720,6 +729,51 @@ public final class FeedbackDialog {
         st.body.addView(flow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    // ------------------------------------------------------------------ السيرفر
+
+    /**
+     * سيرفرات العميل من حساباته المحفوظة، بلا تكرار والنشط أولاً. كان اسم السيرفر يُرسل مع بلاغات المشاكل وحدها،
+     * فيصل «طلب فيلم» إلى الإدارة بلا سيرفر ولا يمكن تنفيذه (طلب المالك 2026-12-25).
+     */
+    private static List<Servers.Server> myServers(Context a) {
+        List<Servers.Server> out = new ArrayList<>();
+        try {
+            Store store = new Store(a);
+            List<Models.Account> all = new ArrayList<>();
+            Models.Account act = store.active();
+            if (act != null) all.add(act);
+            all.addAll(store.accounts());
+            for (Models.Account acc : all) {
+                Servers.Server s = Servers.find(acc.serverCode);
+                if (s == null) continue;
+                boolean dup = false;
+                for (Servers.Server x : out) if (x.code.equals(s.code)) { dup = true; break; }
+                if (!dup) out.add(s);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** سيرفر واحد: سطر يقرؤه العميل بلا سؤال. أكثر من واحد: النشط محدد وله أن يختار غيره. */
+    private static void addServer(State st) {
+        List<Servers.Server> mine = myServers(st.a);
+        if (mine.isEmpty()) return;
+        if (mine.size() == 1) {
+            label(st, st.en ? "Your server" : "سيرفرك");
+            TextView v = text(st, "📡  " + Lang.t(st.a, mine.get(0).name), 14.5f, C_TEXT, true);
+            v.setPadding(dp(st.a, 4), 0, dp(st.a, 4), 0);
+            st.body.addView(v);
+            return;
+        }
+        String[][] opts = new String[mine.size()][];
+        for (int i = 0; i < opts.length; i++) {
+            Servers.Server s = mine.get(i);
+            opts[i] = new String[]{s.code, s.name, Lang.t(st.a, s.name)};
+        }
+        addGroup(st, new Group("server", "على أي سيرفر؟", "On which server?", false, opts));
+        setChip(st, st.groups.get("server").get(0), true);
+    }
+
     private static void addName(State st, Cat c) {
         Activity a = st.a;
         label(st, (st.en ? "Name" : "الاسم") + (c.nameRequired ? " *" : ""));
@@ -757,7 +811,9 @@ public final class FeedbackDialog {
         d.contact = st.contact;
         d.attachDiag = st.attachDiag;
         d.at = System.currentTimeMillis();
-        boolean empty = d.chips.isEmpty() && d.rating == 0 && d.name.trim().isEmpty() && d.year.trim().isEmpty()
+        // السيرفر محدد مسبقاً: وحده لا يُعدّ كتابة
+        boolean noChips = d.chips.isEmpty() || (d.chips.size() == 1 && d.chips.containsKey("server"));
+        boolean empty = noChips && d.rating == 0 && d.name.trim().isEmpty() && d.year.trim().isEmpty()
                 && d.text.trim().isEmpty() && !d.contact;
         if (empty) DRAFTS.remove(st.cat.key); else DRAFTS.put(st.cat.key, d);
     }
@@ -768,6 +824,7 @@ public final class FeedbackDialog {
         if (System.currentTimeMillis() - d.at > DRAFT_MS) { DRAFTS.remove(c.key); return; }
         for (java.util.Map.Entry<String, java.util.Set<String>> e : d.chips.entrySet()) {
             List<Chip> chips = st.groups.get(e.getKey());
+            if (chips != null && e.getKey().equals("server")) for (Chip ch : chips) if (ch.on) setChip(st, ch, false);
             if (chips != null) for (Chip ch : chips) if (e.getValue().contains(ch.value)) setChip(st, ch, true);
         }
         if (d.rating > 0 && !st.stars.isEmpty()) setStars(st, d.rating);
@@ -830,6 +887,7 @@ public final class FeedbackDialog {
             List<String> ctype = picked(st, "ctype", true);
             List<String> area = picked(st, "area", false);
             List<String> when = picked(st, "when", false);
+            List<String> server = picked(st, "server", true);
             String name = st.name != null ? st.name.getText().toString().trim() : "";
             String year = st.year != null ? st.year.getText().toString().replaceAll("\\D", "") : "";
             String msg = st.text != null ? st.text.getText().toString().trim() : "";
@@ -848,7 +906,7 @@ public final class FeedbackDialog {
             payload.put("disliked", new JSONArray(disliked));
             payload.put("text", msg);
             payload.put("wantsContact", st.contact);
-            payload.put("diag", diag(st.a, c.diag && st.attachDiag));
+            payload.put("diag", diag(st.a, c.diag && st.attachDiag, server.isEmpty() ? "" : server.get(0)));
 
             if (c.stars && st.rating == 0) { fail(st, st.en ? "Pick a star rating first ⭐" : "اختر عدد النجوم أولاً ⭐"); return; }
             if (c.nameRequired && name.isEmpty()) {
@@ -975,8 +1033,8 @@ public final class FeedbackDialog {
         }
     }
 
-    /** معلومات الجهاز: كاملة إن وافق العميل، وإلا نسخة البرنامج والمنصة فقط. */
-    private static JSONObject diag(Activity a, boolean full) {
+    /** معلومات الجهاز: كاملة إن وافق العميل، وإلا نسخة البرنامج والمنصة والسيرفر (السيرفر مع كل رسالة دائماً). */
+    private static JSONObject diag(Activity a, boolean full, String serverCode) {
         JSONObject d = new JSONObject();
         try {
             String ver = "";
@@ -985,20 +1043,27 @@ public final class FeedbackDialog {
             String mode = "";
             try { mode = Store.deviceMode(a); } catch (Throwable ignored) { }
             d.put("platform", "android" + (mode != null && !mode.isEmpty() ? " (" + mode + ")" : ""));
+            Models.Account acc = null;
+            try {
+                Store store = new Store(a);
+                acc = store.active();
+                // اختار سيرفراً غير النشط: حسابه على ذلك السيرفر
+                if (serverCode != null && !serverCode.isEmpty() && (acc == null || !serverCode.equals(Servers.normalizeCode(acc.serverCode)))) {
+                    for (Models.Account x : store.accounts()) if (serverCode.equals(Servers.normalizeCode(x.serverCode))) { acc = x; break; }
+                }
+                if (acc != null) {
+                    Servers.Server srv = Servers.find(acc.serverCode);
+                    d.put("server", srv != null ? srv.name : (acc.serverCode == null ? "" : acc.serverCode));
+                    d.put("serverCode", srv != null ? srv.code : "");
+                }
+            } catch (Throwable ignored) { }
             if (!full) return d;
             d.put("device", clip((Build.MANUFACTURER == null ? "" : Build.MANUFACTURER) + " " + (Build.MODEL == null ? "" : Build.MODEL), 90));
             d.put("os", "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
             DisplayMetrics dm = a.getResources().getDisplayMetrics();
             d.put("screen", dm.widthPixels + "x" + dm.heightPixels);
             d.put("lang", Lang.isEnglish(a) ? "en" : "ar");
-            try {
-                Models.Account acc = new Store(a).active();
-                if (acc != null) {
-                    if (acc.username != null) d.put("username", acc.username);
-                    Servers.Server srv = Servers.find(acc.serverCode);
-                    d.put("server", srv != null ? srv.name : (acc.serverCode == null ? "" : acc.serverCode));
-                }
-            } catch (Throwable ignored) { }
+            if (acc != null && acc.username != null) d.put("username", acc.username);
             if (lastContent != null && !lastContent.isEmpty()) d.put("lastContent", clip(lastContent, 100));
             try {
                 JSONArray hist = new JSONArray(new Store(a).getString("speed_test_history", "[]"));

@@ -35,12 +35,12 @@ const DEFAULT_SETTINGS = {
     },
     servers: {
         X: { label: "سيرفر اكس", category: "iptv", product: "", prices: { "3m": 40, "6m": 70, "12m": 120 } },
-        MH: { label: "سيرفر MH", category: "iptv", product: "", prices: { "3m": 45, "6m": 75, "12m": 130 } },
+        N: { label: "سيرفر نوفا", category: "iptv", product: "", prices: { "3m": 35, "6m": 60, "12m": 100 } },
         MR: { label: "سيرفر مارفل", category: "iptv", product: "", prices: { "3m": 35, "6m": 65, "12m": 115 } },
         MV: { label: "سيرفر مافين", category: "iptv", product: "", prices: { "3m": 35, "6m": 60, "12m": 95 } },
         MG: { label: "سيرفر ميجا", category: "iptv", product: "", prices: { "3m": 35, "6m": 65, "12m": 115 } },
-        N: { label: "سيرفر نوفا", category: "iptv", product: "", prices: { "3m": 35, "6m": 60, "12m": 100 } },
         NIN: { label: "سيرفر نينجا", category: "iptv", product: "", prices: {} },
+        MH: { label: "سيرفر MH", category: "iptv", product: "", prices: { "3m": 45, "6m": 75, "12m": 130 } },
         VIP1: { label: "VIP1", category: "vip", product: "", prices: {} },
         VIP2: { label: "VIP2", category: "vip", product: "", prices: {} }
     }
@@ -311,19 +311,39 @@ module.exports = function (deps) {
             });
         });
 
-        const fresh = [];
+        const held = [];
         for (let i = 0; i < rows.length; i += 300) {
             const part = rows.slice(i, i + 300);
             const snaps = await db().getAll(...part.map((r) => db().collection(CODES).doc(r.id)));
-            snaps.forEach((s, j) => { if (!s.exists) fresh.push(part[j]); });
+            snaps.forEach((s, j) => {
+                if (!s.exists) { part[j].take = true; return; }
+                const c = s.data() || {};
+                if (c.status !== "used" && c.batchId) held.push({ row: part[j], batchId: c.batchId, releases: c.releases || null });
+            });
         }
+        // كود موجود لكن دفعته محذوفة ولم يُستعمل: يُستورد كأنه جديد (المالك حذف ملفاً ثم أعاد استيراده)
+        if (held.length) {
+            const batchIds = Array.from(new Set(held.map((h) => h.batchId)));
+            const gone = new Set();
+            for (let i = 0; i < batchIds.length; i += 300) {
+                const bs = await db().getAll(...batchIds.slice(i, i + 300).map((x) => db().collection(BATCHES).doc(x)));
+                bs.forEach((b) => { if (b.exists && (b.data() || {}).deletedAt) gone.add(b.id); });
+            }
+            held.forEach((h) => {
+                if (!gone.has(h.batchId)) return;
+                h.row.take = true;
+                h.row.again = true;
+                if (Array.isArray(h.releases)) h.row.releases = h.releases;
+            });
+        }
+        const fresh = rows.filter((r) => r.take);
 
         let batchRef = null;
         const contId = line(d.batchId, 40);
         if (contId) {
             batchRef = db().collection(BATCHES).doc(contId);
             const b = await batchRef.get();
-            if (!b.exists || b.data().source !== "imported") batchRef = null;
+            if (!b.exists || b.data().source !== "imported" || b.data().deletedAt) batchRef = null;
         }
         const counts = {};
         fresh.forEach((r) => { counts[r.duration] = (counts[r.duration] || 0) + 1; });
@@ -349,10 +369,13 @@ module.exports = function (deps) {
             for (let i = 0; i < fresh.length; i += 450) {
                 const wb = db().batch();
                 fresh.slice(i, i + 450).forEach((r, j) => {
-                    wb.create(db().collection(CODES).doc(r.id), {
+                    const row = {
                         display: r.display, brand: r.brand, partner: r.partner, server: r.server, number: r.number,
                         duration: r.duration, batchId: batchRef.id, seq: seqBase + i + j, status: "new", createdAt: now
-                    });
+                    };
+                    if (r.releases) row.releases = r.releases;
+                    if (r.again) wb.set(db().collection(CODES).doc(r.id), row);
+                    else wb.create(db().collection(CODES).doc(r.id), row);
                 });
                 await wb.commit();
             }
@@ -385,6 +408,7 @@ module.exports = function (deps) {
             const ref = db().collection(BATCHES).doc(line(d.batchId, 40));
             const b = await ref.get();
             if (!b.exists) throw new HttpsError("not-found", "الدفعة غير موجودة.");
+            if ((b.data() || {}).deletedAt) throw new HttpsError("failed-precondition", "هذه الدفعة محذوفة. استرجعها أولاً.");
             await ref.update({ disabled, disabledAt: disabled ? FieldValue.serverTimestamp() : null, disabledBy: who.name });
             return { ok: true, disabled };
         }
@@ -401,6 +425,62 @@ module.exports = function (deps) {
         });
     }
 
+    /**
+     * حذف دفعة (طلب المالك 2026-12-25). الحذف قابل للاسترجاع: تختفي الدفعة من القائمة، وتتوقف أكوادها
+     * غير المستعملة في الحال (disabled يقرؤه التحقق والحرق)، والمستعملة تبقى مع مبيعاتها وتقاريرها.
+     */
+    async function deleteBatch(who, d) {
+        const id = line(d.batchId, 40);
+        if (!id || /\//.test(id)) throw new HttpsError("invalid-argument", "لم تُحدَّد الدفعة.");
+        const ref = db().collection(BATCHES).doc(id);
+        const out = await db().runTransaction(async (tx) => {
+            const b = await tx.get(ref);
+            if (!b.exists) throw new HttpsError("not-found", "الدفعة غير موجودة.");
+            const x = b.data() || {};
+            if (x.deletedAt) return { ok: true, repeated: true };
+            tx.update(ref, {
+                deletedAt: FieldValue.serverTimestamp(), deletedBy: who.name,
+                disabledBefore: x.disabled === true, disabled: true
+            });
+            return { ok: true };
+        });
+        logger.info("company code batch deleted", { by: who.name, batch: id, repeated: !!out.repeated });
+        return out;
+    }
+
+    /** استرجاع دفعة محذوفة كما كانت (موقوفة إن كانت موقوفة قبل حذفها). الأعداد تُحسب من الأكواد نفسها، لأن بعضها
+     *  قد يكون استُورد من جديد في دفعة أخرى أثناء الحذف. */
+    async function restoreBatch(who, d) {
+        const id = line(d.batchId, 40);
+        if (!id || /\//.test(id)) throw new HttpsError("invalid-argument", "لم تُحدَّد الدفعة.");
+        const ref = db().collection(BATCHES).doc(id);
+        const out = await db().runTransaction(async (tx) => {
+            const b = await tx.get(ref);
+            if (!b.exists) throw new HttpsError("not-found", "الدفعة غير موجودة.");
+            const x = b.data() || {};
+            if (!x.deletedAt) return { ok: true, repeated: true, disabled: x.disabled === true };
+            const codes = await tx.get(db().collection(CODES).where("batchId", "==", id).select("status", "duration"));
+            if (codes.empty) {
+                throw new HttpsError("failed-precondition", "استُوردت أكواد هذه الدفعة كلها من جديد في دفعة أخرى، فلم يبقَ فيها ما يُسترجع.");
+            }
+            let used = 0;
+            const counts = {};
+            codes.forEach((s) => {
+                const c = s.data() || {};
+                if (c.status === "used") used++;
+                if (c.duration) counts[c.duration] = (counts[c.duration] || 0) + 1;
+            });
+            const disabled = x.disabledBefore === true;
+            tx.update(ref, {
+                deletedAt: FieldValue.delete(), deletedBy: FieldValue.delete(), disabledBefore: FieldValue.delete(),
+                disabled, total: codes.size, used, counts
+            });
+            return { ok: true, disabled, total: codes.size, used, counts };
+        });
+        logger.info("company code batch restored", { by: who.name, batch: id, repeated: !!out.repeated });
+        return out;
+    }
+
     async function lookup(d, settings) {
         const id = normalizeCode(d.code);
         if (!id) return { ok: true, found: false };
@@ -414,6 +494,7 @@ module.exports = function (deps) {
         })) : [];
         info.createdAt = ms(c.createdAt);
         info.batchFile = b && b.exists ? b.data().fileName || "" : "";
+        info.batchDeleted = !!(b && b.exists && b.data().deletedAt);
         return { ok: true, found: true, info };
     }
 
@@ -425,6 +506,8 @@ module.exports = function (deps) {
         if (action === "import") return importRows(who, d);
         if (action === "batchCodes") return batchCodes(d);
         if (action === "setStatus") return setStatus(who, d);
+        if (action === "deleteBatch") return deleteBatch(who, d);
+        if (action === "restoreBatch") return restoreBatch(who, d);
         if (action === "lookup") return lookup(d, await loadSettings());
         throw new HttpsError("invalid-argument", "عملية غير معروفة.");
     });

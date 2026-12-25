@@ -10,6 +10,9 @@
  * - adminFeedback: صفحة "ملاحظات العملاء" للمدير: القائمة والإحصاء، تغيير الحالة، الرد على
  *   العميل (يصله إشعاراً شخصياً)، الأرشفة والحذف.
  *
+ * السيرفر (طلب المالك 2026-12-25): كل رسالة يظهر معها سيرفر العميل، في الإشعار وفي الصفحة. التطبيق يرسله
+ * من 2.3.7، والنسخ الأقدم لا ترسله مع طلب المحتوى، فنعرفه من حضور صاحبها في المشغل (player_users).
+ *
  * حماية من الإزعاج: 5 رسائل يومياً لكل حساب، 3 للزائر بلا حساب، 10 لكل عنوان IP، وسقف عام
  * 300 رسالة و60 تنبيهاً للمدير في اليوم (بعده تُحفظ الملاحظات بلا تنبيه).
  */
@@ -34,6 +37,14 @@ const LIMIT_PER_IP = 10;
 const LIMIT_ALL = 300;
 const LIMIT_ADMIN_PUSH = 60;
 const TEXT_MAX = 1500;
+
+/** أسماء السيرفرات بأكوادها (نفس nat/Servers.java وsplayer.js). */
+const SERVER_NAMES = {
+    "001": "سيرفر اكس", "002": "سيرفر نوفا", "003": "سيرفر مارفل", "004": "سيرفر مافين",
+    "005": "سيرفر ميجا", "006": "سيرفر نينجا", "007": "سيرفر MH"
+};
+const NEAR_MS = 15 * 60 * 1000;               // حضور من العنوان نفسه قبل أقل من ربع ساعة
+const SERVER_RECHECK_MS = 24 * 60 * 60 * 1000;
 const REPLY_MAX = 600;
 
 module.exports = function (deps) {
@@ -82,7 +93,7 @@ module.exports = function (deps) {
         if (rating < 1 || rating > 5) rating = 0;
         const diagIn = d.diag && typeof d.diag === "object" ? d.diag : {};
         const diag = {};
-        ["app", "platform", "device", "os", "server", "username", "lastContent", "speed", "net", "screen", "lang"].forEach((k) => {
+        ["app", "platform", "device", "os", "server", "serverCode", "username", "lastContent", "speed", "net", "screen", "lang"].forEach((k) => {
             const s = line(diagIn[k], 100);
             if (s) diag[k] = s;
         });
@@ -120,6 +131,103 @@ module.exports = function (deps) {
         return parts.join(" • ").slice(0, 260);
     }
 
+    // ------------------------------------------------------------------ سيرفر العميل
+
+    /** ما أرسله التطبيق نفسه، أو null. الكود المعروف يغلب الاسم المكتوب. */
+    function sentServer(diag) {
+        const d = diag || {};
+        const code = SERVER_NAMES[d.serverCode] ? d.serverCode : "";
+        const name = SERVER_NAMES[code] || line(d.server, 40);
+        return name ? { name, code, source: "app", others: [] } : null;
+    }
+
+    /** سطور فيها سيرفر ووقت → بلا تكرار، والأحدث أولاً. */
+    function distinctServers(rows) {
+        const out = [];
+        rows.filter((r) => r.name).sort((a, b) => b.ms - a.ms).forEach((r) => {
+            if (!out.some((x) => x.name === r.name)) out.push(r);
+        });
+        return out;
+    }
+
+    function seenRow(x) {
+        const code = SERVER_NAMES[x.serverCode] ? x.serverCode : "";
+        return { name: SERVER_NAMES[code] || line(x.server, 40), code, ms: Number(x.lastSeenMs) || 0, active: x.active !== false };
+    }
+
+    function savedRow(x) {
+        return { name: line(x.serverName, 40), code: "", ms: Number(x.updatedAt) || 0 };
+    }
+
+    function packServers(l, source) {
+        return { name: l[0].name, code: l[0].code, source, others: l.slice(1, 4).map((x) => x.name) };
+    }
+
+    /**
+     * سيرفر من لم يرسله تطبيقه: حسابه في حضور المشغل (يُحدَّث كل بضع دقائق أثناء الاستعمال)، ثم جهاز من العنوان
+     * نفسه يستعمل المشغل الآن (إن كان السيرفر واحداً لا لبس فيه)، ثم اشتراكاته المحفوظة. null = لا يُعرف.
+     */
+    async function findServer(uid, ip, now) {
+        const seen = db().collection("player_users");
+        if (uid) {
+            const l = distinctServers((await seen.where("lastUid", "==", uid).limit(20).get()).docs.map((d) => seenRow(d.data() || {})));
+            if (l.length) return packServers(l, "seen");
+        }
+        if (ip) {
+            const l = distinctServers((await seen.where("lastIp", "==", ip).limit(30).get()).docs.map((d) => seenRow(d.data() || {}))
+                .filter((x) => x.active && now - x.ms <= NEAR_MS));
+            if (l.length === 1) return packServers(l, "near");
+        }
+        if (uid) {
+            const l = distinctServers((await db().collection("user_subscriptions").where("uid", "==", uid).limit(20).get()).docs.map((d) => savedRow(d.data() || {})));
+            if (l.length) return packServers(l, "saved");
+        }
+        return null;
+    }
+
+    /**
+     * رسائل قديمة بلا سيرفر: نبحث عنه من حضور أصحابها مرة واحدة ونحفظه معها (ومن لم يُعرف سيرفره يُعاد البحث عنه
+     * بعد يوم). يرجع {رقم الرسالة: السيرفر} لما وجده الآن.
+     */
+    async function fillServers(docs) {
+        const now = Date.now();
+        const need = docs.filter((d) => {
+            const x = d.data() || {};
+            return !x.server && x.uid && !sentServer(x.diag) && now - (Number(x.serverCheckedAt) || 0) > SERVER_RECHECK_MS;
+        });
+        if (!need.length) return {};
+        const byUid = {};
+        const collect = async (col, field, toRow, source) => {
+            const uids = Array.from(new Set(need.map((d) => d.data().uid))).filter((u) => !byUid[u]);
+            for (let i = 0; i < uids.length; i += 30) {
+                const rows = {};
+                (await db().collection(col).where(field, "in", uids.slice(i, i + 30)).get()).forEach((d) => {
+                    const x = d.data() || {};
+                    (rows[x[field]] = rows[x[field]] || []).push(toRow(x));
+                });
+                Object.keys(rows).forEach((u) => {
+                    const l = distinctServers(rows[u]);
+                    if (l.length) byUid[u] = packServers(l, source);
+                });
+            }
+        };
+        await collect("player_users", "lastUid", seenRow, "seen");
+        await collect("user_subscriptions", "uid", savedRow, "saved");
+        const found = {};
+        const batch = db().batch();
+        need.forEach((d) => {
+            const s = byUid[d.data().uid];
+            if (s) found[d.id] = s;
+            batch.update(d.ref, s ? { server: s } : { serverCheckedAt: now });
+        });
+        await batch.commit();
+        return found;
+    }
+
+    function serverText(s) {
+        return s && s.name ? s.name + (s.others && s.others.length ? " (وله أيضاً: " + s.others.join("، ") + ")" : "") : "غير معروف";
+    }
+
     async function isAdmin(uid) {
         if (!uid) return false;
         if (uid === AI_ADMIN_UID) return true;
@@ -128,12 +236,13 @@ module.exports = function (deps) {
 
     // ------------------------------------------------------------------ إرسال العميل
 
-    async function notifyAdmin(id, f, who) {
+    async function notifyAdmin(id, f, who, server) {
         if ((await logQuotaCount("fb_admin_push", LIMIT_ADMIN_PUSH)) < 0) return false;
         const now = Date.now();
         const title = "💬 " + (f.category === "rating" ? "تقييم جديد من عميل" : "ملاحظة جديدة من عميل") +
             " — " + CATEGORIES[f.category].replace(/^\S+\s/, "");
-        const message = (who.name || "عميل") + (who.phone ? " (" + who.phone + ")" : "") + "\n" + summary(f);
+        const message = (who.name || "عميل") + (who.phone ? " (" + who.phone + ")" : "") +
+            "\n📡 السيرفر: " + serverText(server) + "\n" + summary(f);
         // في الموقع/برنامج الكمبيوتر رابط نسبي يفتح الصفحة داخل البرنامج نفسه، وعلى الهاتف رابط كامل
         // (تطبيق أندرويد يفتح روابط https في المتصفح، حيث لوحة المدير)
         const actionUrl = "index.html#feedback";
@@ -206,9 +315,15 @@ module.exports = function (deps) {
             who.name = f.diag.username ? "زائر بلا حساب (يوزر المشغل: " + f.diag.username + ")" : "زائر بلا حساب";
         }
         const now = Date.now();
+        // السيرفر مع كل رسالة: بلا اسمه لا تستطيع الإدارة تنفيذ الطلب
+        let server = sentServer(f.diag);
+        if (!server) {
+            try { server = await findServer(uid, ip, now); } catch (err) { logger.warn("feedback server lookup failed", { error: err.message }); }
+        }
         const ref = db().collection("customer_feedback").doc();
         await ref.set(Object.assign({}, f, {
             uid,
+            server: server || null,
             name: line(who.name, 80),
             phone: line(who.phone, 20),
             role: who.role || "",
@@ -221,17 +336,17 @@ module.exports = function (deps) {
         }));
         let alerted = false;
         try {
-            alerted = await notifyAdmin(ref.id, f, who);
+            alerted = await notifyAdmin(ref.id, f, who, server);
         } catch (err) {
             logger.warn("feedback admin alert failed", { error: err.message });
         }
-        logger.info("feedback received", { id: ref.id, category: f.category, signedIn: !!uid, alerted });
+        logger.info("feedback received", { id: ref.id, category: f.category, signedIn: !!uid, alerted, server: server ? server.source : "" });
         return { ok: true, id: ref.id, canReply: !!uid };
     });
 
     // ------------------------------------------------------------------ صفحة المدير
 
-    function publicItem(doc) {
+    function publicItem(doc, found) {
         const x = doc.data() || {};
         return {
             id: doc.id,
@@ -249,6 +364,7 @@ module.exports = function (deps) {
             text: x.text || "",
             wantsContact: !!x.wantsContact,
             diag: x.diag || {},
+            server: x.server || (found && found[doc.id]) || sentServer(x.diag) || null,
             uid: x.uid || "",
             name: x.name || "",
             phone: x.phone || "",
@@ -310,7 +426,9 @@ module.exports = function (deps) {
                 col.orderBy("createdAt", "desc").limit(300).get(),
                 col.where("status", "==", "new").count().get()
             ]);
-            const all = snap.docs.map(publicItem);
+            let found = {};
+            try { found = await fillServers(snap.docs); } catch (err) { logger.warn("feedback servers fill failed", { error: err.message }); }
+            const all = snap.docs.map((d) => publicItem(d, found));
             return { items: all, stats: stats(all), newTotal: newSnap.data().count || 0 };
         }
 
@@ -357,7 +475,7 @@ module.exports = function (deps) {
                     type: "general",
                     kind: "feedback_reply",
                     title: "✅ ردّ الإدارة على ملاحظتك",
-                    message: text + (about ? "\n\nملاحظتك: «" + about.slice(0, 160) + "»" : "") + "\n\nشكراً لأنك تساعدنا نطوّر مشغل الميزو 💚",
+                    message: text + (about ? "\n\nملاحظتك: «" + about.slice(0, 160) + "»" : "") + "\n\nشكراً لأنك تساعدنا على تطوير مشغل الميزو 💚",
                     actionUrl: "",
                     image: "",
                     timestamp: now,
@@ -413,6 +531,6 @@ module.exports = function (deps) {
 
     return {
         functions: { submitFeedback, adminFeedback, myFeedback },
-        _test: { clean, summary, stats, CATEGORIES, mineItem }
+        _test: { clean, summary, stats, CATEGORIES, mineItem, sentServer, distinctServers, serverText, SERVER_NAMES }
     };
 };

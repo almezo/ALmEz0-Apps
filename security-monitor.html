@@ -17,10 +17,7 @@
     <link rel="icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="shortcut icon" type="image/x-icon" href="photo/logo.ico">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- flatpickr مثبّت بنسخة وبصمة سلامة (SRI): أعلى صفحة صلاحية في الموقع لا تشغّل كوداً خارجياً متغيّراً -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" integrity="sha384-RkASv+6KfBMW9eknReJIJ6b3UnjKOKC5bOUaNgIY778NFbQ8MtWq9Lr/khUgqtTt" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/dark.css" integrity="sha384-heUUtXw0Djj2DElfLOVPlASSWFKNL3JDY6s3FEqQD03GYyWOeophY5DsfEG40sYX" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=4125.0">
+    <link rel="stylesheet" href="style.css?v=4126.0">
 
     <style>
         /* =============================================
@@ -155,10 +152,6 @@
             opacity: 0.6;
             cursor: not-allowed;
             transform: none !important;
-        }
-
-        .btn-reset-date {
-            display: none;
         }
 
         /* شريط الترقيم والتنقل السريع لجدول الرصد اللحظي */
@@ -488,22 +481,6 @@
             top: 50%;
             transform: translateY(-50%);
             color: var(--text-secondary);
-        }
-
-        .soc-date-filter {
-            width: 180px;
-        }
-
-        .soc-date-filter input {
-            width: 100%;
-            padding: 11px;
-            background: var(--bg-input);
-            border: 1px solid var(--border-color);
-            border-radius: var(--radius-sm);
-            color: var(--text-primary);
-            font-family: inherit;
-            font-size: 0.92rem;
-            text-align: center;
         }
 
         .soc-action-btn {
@@ -1411,18 +1388,6 @@
                 box-sizing: border-box !important;
             }
 
-            .soc-date-filter {
-                width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
-            .soc-date-filter input {
-                font-size: 0.84rem !important;
-                padding: 8px 10px !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
-            }
-
             .btn-test-event {
                 width: 100% !important;
                 padding: 9px 10px !important;
@@ -1645,7 +1610,7 @@
     </style>
 </head>
 
-<body>
+<body class="work-page">
 
     <header>
         <div class="container header-flex">
@@ -1761,13 +1726,6 @@
                     <option value="admin" style="background:#0d121d;">🛡️ المدير</option>
                 </select>
 
-                <div class="soc-date-filter soc-date-filter-row">
-                    <input type="text" id="socDatePicker" placeholder="📅 التاريخ (الكل)">
-                    <button type="button" id="btnResetDate" class="soc-action-btn btn-reset-date" title="مسح فلتر التاريخ (عرض الكل)">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-
                 <button type="button" class="soc-action-btn btn-export" id="btnExportCsv" title="تصدير السجل إلى Excel">
                     <i class="fas fa-file-excel"></i> تصدير Excel
                 </button>
@@ -1779,6 +1737,9 @@
                     <i class="fas fa-trash-alt"></i> حذف كل السجلات
                 </button>
             </div>
+
+            <!-- اليوم المعروض من السجل (date-range.js) -->
+            <div id="socDay"></div>
         </div>
 
         <!-- حاوية وجدول السجلات الحية -->
@@ -1788,7 +1749,7 @@
             <div>
                 <strong>اليوم أكبر من نافذة البث الحي.</strong>
                 الجدول وأرقام «اليوم» تغطي آخر 500 حركة فقط، أي منذ الساعة <span id="socTruncationFrom">--</span>.
-                ما قبلها (ومنه أي محاولة اختراق مبكرة) لا يظهر هنا — اختر تاريخ اليوم من التقويم لجلب اليوم كاملاً.
+                ما قبلها (ومنه أي محاولة اختراق مبكرة) لا يظهر هنا — اضغط «اليوم» في شريط التاريخ لجلب اليوم كاملاً.
             </div>
         </div>
 
@@ -1907,14 +1868,13 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" integrity="sha384-5JqMv4L/Xa0hfvtF06qboNdhvuYXUku9ZrhZh3bSk8VXF0A/RuSLHpLsSV9Zqhl6" crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/ar.js" integrity="sha384-yZqNNZeGVo7J+Bv4HgUkz1jHmDHbupbt4fBAWj+MJyFAsVQqQ/VpRncxzdCgVPn4" crossorigin="anonymous"></script>
 
     <!-- Scripts -->
-    <script src="firebase-config.js?v=4125.0"></script>
+    <script src="firebase-config.js?v=4126.0"></script>
     <script src="validation.js?v=4079.0"></script>
-    <script src="ui.js?v=4125.0"></script>
-    <script src="security-monitor.js?v=4095.0"></script>
+    <script src="ui.js?v=4126.0"></script>
+    <script src="date-range.js?v=1.0"></script>
+    <script src="security-monitor.js?v=4096.0"></script>
 </body>
 
 </html>

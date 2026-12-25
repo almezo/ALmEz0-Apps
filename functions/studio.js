@@ -67,29 +67,22 @@ function validateProduct(p,sections={}){
    if(plan.originalPrice)check(/^[0-9]+(?:\.[0-9]{1,2})?\s*(?:د\.ل|LYD)?$/i.test(plan.originalPrice)&&parseFloat(plan.originalPrice)>Number(price[1]))
    if(plan.badge)check(typeof plan.badge==='string'&&plan.badge.length<=50)
    // عرض «أشهر إضافية» (offers.js): يجي بس مع عرض شغال
-   if(plan.bonusMonths!==undefined)check(Number.isInteger(plan.bonusMonths)&&plan.bonusMonths>=1&&plan.bonusMonths<=24&&typeof plan.offerId==='string')
+   if(plan.bonusMonths!==undefined)check(Number.isInteger(plan.bonusMonths)&&plan.bonusMonths>=1&&plan.bonusMonths<=24&&typeof (plan.bonusId||plan.offerId)==='string')
   }
  }
 }
 // خطط عليها عرض شغال (offers.js) والمسودة فيها نسخة من قبل أو أثناء العرض: نقارنوا ونكتبوا بالسعر الأساسي.
 // المالك ما بدّلش الخطة = العرض يبقى عليها؛ بدّل سعرها = سعره هو يمشي والعرض يتشال منها؛ عرض خلص = السعر الأساسي.
-const basePlan=x=>{if(!record(x))return x;const {offerId,offerEnd,...y}=x;if(offerId&&y.originalPrice){y.price=y.originalPrice;delete y.originalPrice}if(offerId)delete y.bonusMonths;return y}
+// وقد يجتمع على الخطة تخفيض وأشهر مجانية (offers.js): تغيير السعر يوقف التخفيض وحده، والأشهر المجانية تبقى.
+const {basePlan,keepOffers}=offers
 const basePlans=v=>Array.isArray(v)?v.map(basePlan):v
 function reconcilePlans(draft,live){
  const now=Array.isArray(live)?live:[]
  return draft.map(dp=>{
   if(!record(dp))return dp
   // المطابقة بالمدة الموحّدة (offers.normDur): تحويل «12 شهر (سنة)» إلى «12 شهر» ما يشيلش العرض الشغال
-  const lp=now.find(x=>record(x)&&x.offerId&&typeof x.duration==='string'&&offers.normDur(x.duration)===offers.normDur(dp.duration))
-  if(lp){
-   // عرض أشهر إضافية: السعر ما يتأثرش، فالعرض يبقى على الخطة ما دامت نفس المدة (حتى لو المالك بدّل السعر)
-   if(lp.bonusMonths){const b=basePlan(dp);return {...b,bonusMonths:lp.bonusMonths,offerId:lp.offerId,offerEnd:lp.offerEnd}}
-   if(dp.offerId===lp.offerId&&dp.price===lp.price&&dp.originalPrice===lp.originalPrice)return {...dp,offerEnd:lp.offerEnd}
-   const b=basePlan(dp)
-   if(!b.originalPrice&&b.price===lp.originalPrice)return {...b,price:lp.price,originalPrice:lp.originalPrice,offerId:lp.offerId,offerEnd:lp.offerEnd}
-   return b
-  }
-  return basePlan(dp)
+  const lp=now.find(x=>record(x)&&(x.offerId||x.bonusId)&&typeof x.duration==='string'&&offers.normDur(x.duration)===offers.normDur(dp.duration))
+  return lp?keepOffers(basePlan(dp),lp):basePlan(dp)
  })
 }
 function validate(content){
@@ -315,7 +308,7 @@ exports.studioSchedule=onSchedule({schedule:'every 5 minutes',timeZone:'Africa/T
 })
 exports.studioOffer=onCall(req=>offers.handle(req))
 // الاستوديو الجديد (2026-12-25): كل حفظ يظهر في الموقع فوراً، ومعه سجل وتراجع. studioPublish أعلاه للنسخ المثبتة القديمة
-const saveStudio=studioSaver({owner,check,record,isSec,safeName,safeImage,validateApps,renameLinks,basePlans,reconcilePlans,normDur:offers.normDur,FieldValue})
+const saveStudio=studioSaver({owner,check,record,isSec,safeName,safeImage,validateApps,renameLinks,basePlans,keepOffers,reconcilePlans,normDur:offers.normDur,FieldValue})
 exports.studioSave=onCall(async req=>{
  requireOwner(req)
  return saveStudio(getFirestore(),req.data)

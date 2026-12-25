@@ -20,7 +20,7 @@ const norm=v=>String(v==null?'':v).replace(/[\s\u00a0]+/g,' ').trim()
 const sum=v=>createHash('sha1').update(v).digest('hex').slice(0,16) // بصمة قصيرة لمفتاح السجل
 const cut=(v,n=40)=>{const t=norm(v);return t.length>n?t.slice(0,n-1)+'…':t}
 
-module.exports=({owner,check,record,isSec,safeName,safeImage,validateApps,renameLinks,basePlans,reconcilePlans,normDur,FieldValue})=>{
+module.exports=({owner,check,record,isSec,safeName,safeImage,validateApps,renameLinks,basePlans,keepOffers,reconcilePlans,normDur,FieldValue})=>{
  const idOk=v=>typeof v==='string'&&/^[\w-]{1,150}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v)
  const only=(x,keys)=>record(x)&&Object.keys(x).every(k=>keys.includes(k))
  const text=(v,max)=>typeof v==='string'&&v.length<=max
@@ -194,11 +194,11 @@ module.exports=({owner,check,record,isSec,safeName,safeImage,validateApps,rename
    const data={...trash.data.data}
    check(CATS[data.category]||isSec(data.category)&&record((s.content.sections||{})[data.category]),'قسم هذا المنتج محذوف. أضف القسم أولًا ثم أرجع المنتج')
    await freeName(s,String(data.name||''),id)
-   // عرض انتهى والمنتج في المحذوفات: السعر يرجع إلى الأصل
+   // عرض انتهى والمنتج في المحذوفات: السعر يرجع إلى الأصل، وتُزال الأشهر المجانية (كل عرض وحده إن كانا اثنين)
    if(Array.isArray(data.plans)){
     const live=new Set()
-    for(const oid of new Set(data.plans.map(x=>x&&x.offerId).filter(Boolean))){const o=await s.tx.get(s.db.doc('offers/'+oid));if(o.exists&&o.data().status==='active')live.add(oid)}
-    data.plans=data.plans.map(x=>x&&x.offerId&&!live.has(x.offerId)?basePlans([x])[0]:x)
+    for(const oid of new Set(data.plans.flatMap(x=>record(x)?[x.offerId,x.bonusId]:[]).filter(Boolean))){const o=await s.tx.get(s.db.doc('offers/'+oid));if(o.exists&&o.data().status==='active')live.add(oid)}
+    data.plans=data.plans.map(x=>record(x)&&(x.offerId||x.bonusId)?keepOffers(basePlans([x])[0],x,oid=>live.has(oid)):x)
    }
    s.create(d,data);s.remove(trash)
    return {line:'إرجاع منتج محذوف: '+data.name,undo:[{do:'product.del',id}],keys:['product:'+id]}

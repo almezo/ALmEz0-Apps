@@ -335,6 +335,15 @@ public final class BroadcastNotifier {
         return lastTs == 0 || ts >= lastTs;
     }
 
+    /** إشعار متكرر من نوع واحد: يزيل السابق من شريط الإشعارات قبل عرض الجديد. */
+    static void replacePrevious(Context context, String kind, String id) {
+        SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String prev = p.getString("tray_" + kind, "");
+        p.edit().putString("tray_" + kind, id).apply();
+        NotificationManager m = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (m != null && !prev.isEmpty()) m.cancel(prev.hashCode());
+    }
+
     public static void show(Context context, String id, String title, String message, String actionUrl) {
         show(context, id, title, message, actionUrl, "", "");
     }

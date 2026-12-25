@@ -62,6 +62,8 @@ public class PushService extends FirebaseMessagingService {
         if (BroadcastNotifier.markSeen(this, id, ts) && NotifPrefs.wants(this, type)) {
             // صورة مرفوعة من لوحة المدير (أكبر من حد FCM): تُجلب مرة واحدة هنا (خيط خلفي) لتظهر في المربع والشريط معاً
             if ("#doc".equals(image)) image = BroadcastNotifier.docImage(id);
+            // تذكير الخدمة للمناديب يُعاد كل نصف ساعة: لا يبقى في الشريط إلا آخره
+            if (d != null && "duty_remind".equals(d.get("kind"))) BroadcastNotifier.replacePrevious(this, "duty_remind", id);
             InAppBanner.setNextImage(image);
             BroadcastNotifier.show(this, id, title, body, actionUrl, type, image, ContentLink.fromMap(d));
         }

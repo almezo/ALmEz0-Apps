@@ -348,7 +348,7 @@ public final class Lang {
         put("قوائم التشغيل وسيرفراتي", "My playlists and servers");
         put("سيرفرات محفوظة", "saved servers");
         put("0 سيرفرات محفوظة", "0 saved servers");
-        put("سيرفر مارفل", "Marvel server");
+        put("سيرفر مارفل", "Marvel Server");
         put("تفعيل الحساب", "Activate account");
         put("حساب تجريبي", "Trial account");
         put("حساب نشط ✓", "Active account ✓");

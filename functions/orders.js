@@ -489,7 +489,7 @@ module.exports = function (deps) {
         const cust = o.customer || {};
         return {
             ref: o.ref, status: o.status, productId: o.productId, productName: o.productName, category: o.category,
-            duration: o.duration, planKey: o.planKey || "", priceNum: o.priceNum === undefined ? null : o.priceNum,
+            duration: o.duration, bonusMonths: o.bonusMonths || 0, planKey: o.planKey || "", priceNum: o.priceNum === undefined ? null : o.priceNum,
             priceText: o.priceText || "", currency: o.currency === "USD" ? "USD" : "LYD",
             method: o.method, methodLabel: o.methodLabel, createdAt: o.createdAt,
             linked: !!o.saleId,

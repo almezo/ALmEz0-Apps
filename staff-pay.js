@@ -113,11 +113,11 @@
         var top = el('div', 'pay-inbox-top');
         top.appendChild(ltr(o.ref));
         top.appendChild(el('span', 'pay-inbox-state', verifying ? '⏳ ينتظر التحقق' : '✅ تأكد الدفع'));
-        if (mine) top.appendChild(el('span', 'pay-inbox-mine', isShared(o) ? 'لمناوبتك' : 'على رقمك'));
+        if (mine) top.appendChild(el('span', 'pay-inbox-mine', isShared(o) ? (to.standby ? 'لك' : 'لمناوبتك') : 'على رقمك'));
         top.appendChild(el('span', 'pay-inbox-time', ago(verifying ? p.at : p.confirmAt)));
         c.appendChild(top);
 
-        c.appendChild(line('📦', (o.productName || '') + ' — ' + (o.duration || '') + (o.bonusMonths ? ' (+' + o.bonusMonths + ' شهر هدية)' : '')));
+        c.appendChild(line('📦', (o.productName || '') + ' — ' + (window.mzOrderDur || String)(o.duration || '', o.bonusMonths)));
         c.appendChild(line('💵', price(o) + ' — ' + (o.methodLabel || '') + (o.customerName ? ' — العميل: ' + o.customerName : '')));
 
         // الدفع وصل لوين
@@ -140,7 +140,7 @@
             who.appendChild(ltr(p.sender));
             c.appendChild(line('🔁', who));
         } else if (p.kind && to.kind !== 'manager') {
-            if (p.kind === 'cards') c.appendChild(line('🎫', 'كروت ' + (NETS[p.net] || '') + ' — صور الكروت على واتساب الصفحة (' + (to.uids && to.uids.length > 1 ? 'يشحنها أحد المناوبين على رقمه' : 'اشحنها على رقم المناوب') + ')'));
+            if (p.kind === 'cards') c.appendChild(line('🎫', 'كروت ' + (NETS[p.net] || '') + ' — صور الكروت على واتساب الصفحة (' + (to.uids && to.uids.length > 1 ? 'يشحنها أحد المناوبين على رقمه' : to.standby ? 'اشحنها على رقم المشرف' : 'اشحنها على رقم المناوب') + ')'));
             else {
                 var snd = el('span', '', 'تحويل رصيد من الرقم: ');
                 snd.appendChild(ltr(p.sender || '—'));

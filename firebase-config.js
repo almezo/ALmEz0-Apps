@@ -225,8 +225,9 @@ window.mzMonthsText = function (n) {
 /** عرض «أشهر إضافية» شغال الآن على الخطة: عدد الأشهر، أو 0 (عرض فات وقته = 0). */
 window.mzBonusMonths = function (plan) {
     var n = plan ? Number(plan.bonusMonths) : 0;
-    if (!(n > 0) || !plan.offerId) return 0;
-    var end = Number(plan.offerEnd);
+    // قد يجتمع على الباقة تخفيض وأشهر مجانية من عرضين: وقت الأشهر حينها في bonusEnd (functions/offers.js)
+    if (!(n > 0) || !(plan.bonusId || plan.offerId)) return 0;
+    var end = Number(plan.bonusId ? plan.bonusEnd : plan.offerEnd);
     return end && Date.now() >= end ? 0 : n;
 };
 
@@ -237,6 +238,12 @@ window.mzDurMonths = function (duration) {
     if (m) return Number(m[1]);
     if (/^شهر(?: واحد)?$/.test(t)) return 1;
     return /^شهر[اي]ن$/.test(t) ? 2 : 0;
+};
+
+/** مدة الطلب كما يراها المندوب والمدير، مع الأشهر المجانية: «12 شهر + 🎁 شهران مجانًا (المجموع 14 شهرًا)». */
+window.mzOrderDur = function (duration, bonus) {
+    var text = window.mzDur(duration), n = Number(bonus) || 0, base = window.mzDurMonths(duration);
+    return n > 0 ? text + ' + 🎁 ' + window.mzMonthsText(n) + ' مجانًا' + (base ? ' (المجموع ' + window.mzMonthsText(base + n) + ')' : '') : text;
 };
 
 /** مفتاح المدة: '1m' / '3m' / '6m' / '12m' / 'life' أو ''. */
@@ -3452,6 +3459,7 @@ window.MizoLedger = (function () {
 
         if (window.mzBroadcastAlreadySeen) window.mzBroadcastAlreadySeen(notif.id, notif.timestamp);
         if (accountSeen.indexOf(notif.id) === -1) accountSeen.push(notif.id);
+        if (notif.kind === 'duty_remind') return; // تذكير الخدمة: يظهر في كل أجهزة المندوب، ويُحذف بعد نصف ساعة
 
         // 2. المزامنة السحابية مع الحساب (حتى ما يظهرش في جهاز ثاني لنفس الحساب)
         var db = store();
@@ -3478,6 +3486,7 @@ window.MizoLedger = (function () {
     function markDisplayed(notif) {
         if (!notif || !notif.id) return;
         markDismissed(notif);
+        if (notif.kind === 'duty_remind') return;
         trackNotif(notif.id, 'seen');
         var db = store();
         var user = currentUser();
@@ -4033,7 +4042,7 @@ window.MizoLedger = (function () {
                 '<div class="mz-notif-body">' +
                 '<div class="mz-notif-title">' + esc(n.title || '') + '</div>' +
                 (n.image ? '<img class="mz-notif-img" src="' + esc(n.image) + '" alt="">' : '') +
-                '<div class="mz-notif-msg">' + esc(n.message || '') + '</div>' +
+                (n.message ? '<div class="mz-notif-msg">' + esc(n.message) + '</div>' : '') +
                 '<div class="mz-notif-time">' + esc(when) + (isNew ? ' • <span class="mz-notif-new">جديد</span>' : '') + '</div>' +
                 (link ? '<a class="mz-notif-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer" data-notif-open="1">فتح الرابط</a>' : '') +
                 '</div>' +
