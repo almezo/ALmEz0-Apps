@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/user-slash) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30.00dp"
+    android:height="24dp"
+    android:viewportWidth="640"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M39 5Q20 -7 5 9Q-7 28 9 43L601 507Q620 519 635 503Q647 484 631 469L353 252Q395 240 421 207Q447 173 448 128Q447 74 411 37Q374 1 320 0Q266 1 230 37Q194 72 192 125L39 5ZM264 304Q192 310 145 360Q98 409 96 482Q96 495 105 503Q113 512 126 512H514Q520 512 525 510L264 304Z"/>
+</vector>

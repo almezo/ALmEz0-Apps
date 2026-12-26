@@ -65,7 +65,7 @@ public final class AiAssistantDialog {
 
     private static final String PREF_HISTORY = "almezo_ai_history";
     private static final String KEY_SESSIONS = "sessions";
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("d/M HH:mm", Locale.getDefault());
+    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("d/M", Locale.US);
 
     /** سقف السجل: أحدث 30 محادثة، وآخر 80 رسالة في كل منها (كان السجل يكبر بلا حد). */
     private static final int MAX_SESSIONS = 30;
@@ -463,6 +463,7 @@ public final class AiAssistantDialog {
         }
 
         final boolean[] busy = {false};
+        final int[] asked = {0};
         final Sender sender = q -> {
             if (q == null || q.trim().isEmpty()) return;
             if (busy[0]) {
@@ -470,7 +471,10 @@ public final class AiAssistantDialog {
                 return;
             }
             busy[0] = true;
-            chatList.postDelayed(() -> busy[0] = false, 35000);
+            // احتياط فقط: الرد أو رسالة الخطأ يفتحان الإرسال دائماً. الطلب نفسه قد ينتظر دقيقة ونصفاً، وكان
+            // الإرسال يُفتح بعد 35 ثانية (ويغلقه مؤقّت سؤال أقدم أيضاً) فيختلط ردّان
+            final int turn = ++asked[0];
+            chatList.postDelayed(() -> { if (asked[0] == turn) busy[0] = false; }, 120_000);
             hideKeyboard.run();
 
             // حفظ السؤال في الجلسة النشطة أو إنشاء جلسة جديدة
@@ -667,8 +671,9 @@ public final class AiAssistantDialog {
             hideKeyboard.run();
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar");
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث الآن واسأل مساعد الميزو...");
+            // بالإنجليزية: الجهاز يستمع بالإنجليزية (كان يكتب الكلام الإنجليزي حروفاً عربية)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Lang.isEnglish(a) ? "en-US" : "ar");
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, Lang.t(a, "تحدث الآن واسأل مساعد الميزو..."));
             try {
                 a.startActivityForResult(intent, REQ_CODE_SPEECH);
             } catch (ActivityNotFoundException ex) {
@@ -764,11 +769,12 @@ public final class AiAssistantDialog {
                             RecyclerView chatList, StillShown stillShown, ReplyCallback callback) {
         messages.add(Message.user(query));
         // وضع الانتظار بدون نص ثابت، بل عبر مؤشر التحميل المتحرك على نمط جيميناي
-        messages.add(new Message(false, true, "", Collections.emptyList(), Collections.emptyList()));
+        final Message waiting = new Message(false, true, "", Collections.emptyList(), Collections.emptyList());
+        messages.add(waiting);
         adapter.notifyItemRangeInserted(messages.size() - 2, 2);
         chatList.scrollToPosition(messages.size() - 1);
 
-        Xtream.IO.execute(() -> {
+        Work.NET.execute(() -> {
             Message reply;
             try {
                 AiBrain.Reply r = brain.ask(query);
@@ -796,15 +802,20 @@ public final class AiAssistantDialog {
                 }
                 // انتقل المستخدم لمحادثة أخرى: الرد محفوظ في محادثته (callback) ولا يُعرض هنا
                 if (a.isFinishing() || !shown) return;
-                int last = messages.size() - 1;
-                if (last >= 0 && messages.get(last).pending) {
-                    messages.set(last, finalReply);
-                    adapter.notifyItemChanged(last);
+                int at = messages.indexOf(waiting); // نقاط هذا السؤال بعينه
+                if (at >= 0) {
+                    messages.set(at, finalReply);
+                    adapter.notifyItemChanged(at);
                 } else {
                     messages.add(finalReply);
-                    adapter.notifyItemInserted(messages.size() - 1);
+                    at = messages.size() - 1;
+                    adapter.notifyItemInserted(at);
                 }
-                chatList.scrollToPosition(messages.size() - 1);
+                // السؤال في أعلى القائمة وتحته أول الرد: الرد الطويل كان يظهر من آخره فيبحث القارئ عن بدايته.
+                // والرد القصير تملأ الرسائل السابقة ما فوقه كالعادة
+                RecyclerView.LayoutManager lm = chatList.getLayoutManager();
+                if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(Math.max(0, at - 1), 0);
+                else chatList.scrollToPosition(at);
             });
         });
     }
@@ -840,7 +851,7 @@ public final class AiAssistantDialog {
         public void onBindViewHolder(@NonNull HistoryHolder h, int position) {
             Session s = list.get(position);
             h.title.setText(s.title);
-            h.date.setText(DATE_FORMAT.format(new Date(s.createdAt)));
+            h.date.setText(DATE_FORMAT.format(new Date(s.createdAt)) + "  " + Ui.clock12(s.createdAt));
 
             boolean isActive = activeSession[0] != null && s.id.equals(activeSession[0].id);
             h.itemView.setActivated(isActive);
@@ -938,6 +949,7 @@ public final class AiAssistantDialog {
             if (m.isUser) {
                 h.userContainer.setVisibility(View.VISIBLE);
                 h.botContainer.setVisibility(View.GONE);
+                Lang.keep(h.userText, true);
                 h.userText.setText(m.text);
                 h.stopAnimation();
                 return;
@@ -1003,7 +1015,7 @@ public final class AiAssistantDialog {
                 poster.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 poster.setImageResource(R.drawable.fa_cart_shopping);
                 poster.setColorFilter(0xFFF59E0B);
-                title.setText(it.safeName());
+                Lang.title(title, it.safeName());
                 subtitle.setText(Lang.t(activity, "منتج في موقع الميزو"));
                 action.setText(Lang.t(activity, "صفحة المنتج"));
                 BaseActivity.applyFocusScale(card, 1.03f);
@@ -1017,7 +1029,7 @@ public final class AiAssistantDialog {
             // بطاقة قناة بلا شعار من السيرفر: نكمله من الفهرس المدمج مثل شبكة القنوات
             if (cardIcon == null || cardIcon.trim().isEmpty()) cardIcon = ChannelLogos.logoFor(it.safeName());
             Ui.loadImage(poster, cardIcon, Ui.logoPlaceholder());
-            title.setText(it.safeName());
+            Lang.title(title, it.safeName());
             String kind = isLive ? "قناة مباشرة" : "series".equals(c.type) ? "مسلسل" : "فيلم";
             subtitle.setText(it.rating > 0 && !isLive ? kind + "  •  " + Ui.ratingText(it.rating) : kind);
             action.setText(isLive ? "▶ تشغيل القناة" : "series".equals(c.type) ? "صفحة المسلسل" : "صفحة الفيلم");
@@ -1044,11 +1056,13 @@ public final class AiAssistantDialog {
                 i.putExtra("isTv", Store.isTvMode(activity));
             } else if ("series".equals(c.type)) {
                 i = new Intent(activity, SeriesDetailsActivity.class);
+                i.putExtra("rating", it.rating);
                 i.putExtra("id", it.id);
                 i.putExtra("name", it.safeName());
                 i.putExtra("cover", it.icon);
             } else {
                 i = new Intent(activity, MovieDetailsActivity.class);
+                i.putExtra("rating", it.rating);
                 i.putExtra("id", it.id);
                 i.putExtra("name", it.safeName());
                 i.putExtra("cover", it.icon);

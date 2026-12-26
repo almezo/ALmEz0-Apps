@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<!-- صفحة البداية في برنامج الكمبيوتر (طلب المالك 2026-12-26): أول ما يفتح العميل البرنامج يختار بين مشغل الميزو ومتجر
+     الميزو. نفس شكل شاشة البداية في أندرويد (MainActivity) ونصوصها. ملف خفيف بلا إنترنت: يظهر فوراً مهما كان النت -->
+<head>
+    <meta charset="UTF-8">
+    <base href="../">
+    <!-- الدخول والحسابات لا تضيع مع انقطاع الكهرباء: قبل قراءة ذاكرة الصفحة -->
+    <script src="mz-keep.js?v=1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مشغل الميزو</title>
+    <link rel="icon" type="image/x-icon" href="photo/logo.ico">
+    <style>
+        @font-face { font-family: MizoStart; font-weight: 500; src: url('electron/fonts/tajawal-500.ttf') format('truetype'); }
+        @font-face { font-family: MizoStart; font-weight: 900; src: url('electron/fonts/tajawal-900.ttf') format('truetype'); }
+
+        /* كل المقاسات بوحدة من مساحة النافذة: الشكل نفسه من شاشة صغيرة إلى 4K، وبالطول والعرض */
+        :root { --u: min(1vw, 1.72vh); --photo: url('photo/bg-wide.webp'); }
+        @media (min-width: 1921px), (min-width: 1200px) and (min-resolution: 1.5dppx) { :root { --photo: url('photo/bg-wide-2k.webp'); } }
+        @media (max-aspect-ratio: 13/8) { :root { --photo: url('photo/bg-tablet-wide.webp'); } }
+        @media (max-aspect-ratio: 11/10) { :root { --u: min(2.15vw, 1.36vh); --photo: url('photo/bg-tablet.webp'); } }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { height: 100%; }
+        body {
+            font-family: MizoStart, 'Segoe UI', Tahoma, sans-serif; font-weight: 500; color: #fff; background: #06080d;
+            overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default;
+        }
+        .photo { position: fixed; inset: 0; background: var(--photo) center / cover no-repeat; }
+        .photo::after {
+            content: ""; position: absolute; inset: 0;
+            background: linear-gradient(rgba(4, 6, 11, 0.85), rgba(4, 6, 11, 0.32) 50%, rgba(4, 6, 11, 0.9)), rgba(6, 10, 16, 0.6);
+        }
+        main { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: calc(2.4 * var(--u)); }
+
+        .brand { text-align: center; }
+        .brand img { width: calc(8.4 * var(--u)); height: calc(8.4 * var(--u)); object-fit: contain; display: block; margin: 0 auto; border-radius: calc(1.6 * var(--u)); box-shadow: 0 0 0 max(1px, calc(0.14 * var(--u))) rgba(34, 197, 94, 0.55), 0 calc(0.7 * var(--u)) calc(2.2 * var(--u)) rgba(0, 0, 0, 0.6); }
+        h1 { font-weight: 900; font-size: calc(3 * var(--u)); line-height: 1.35; margin-top: calc(1 * var(--u)); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7); }
+        .sub { font-size: calc(1.5 * var(--u)); color: #cbd5e1; margin-top: calc(0.2 * var(--u)); }
+
+        .cards { display: flex; gap: calc(2.4 * var(--u)); margin-top: calc(2.2 * var(--u)); }
+        .card {
+            position: relative; overflow: hidden; width: calc(38 * var(--u)); height: calc(20.5 * var(--u)); border-radius: calc(1.9 * var(--u));
+            border: 1px solid; color: #fff; font: inherit; text-align: start; cursor: pointer; outline: none;
+            box-shadow: 0 calc(1.2 * var(--u)) calc(3.2 * var(--u)) rgba(0, 0, 0, 0.45);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+        }
+        .card.player { background: linear-gradient(135deg, #17a34c, #0c6a35 50%, #053d1d); border-color: rgba(52, 211, 153, 0.35); }
+        .card.store { background: linear-gradient(135deg, #c98a12, #8a560b 50%, #432705); border-color: rgba(251, 191, 36, 0.35); }
+        .card:hover { transform: scale(1.025); filter: brightness(1.08); }
+        .card:focus-visible { transform: scale(1.045); box-shadow: 0 0 0 calc(0.3 * var(--u)) #fff, 0 calc(1.4 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.6); }
+        .card:active { transform: scale(0.985); filter: brightness(0.95); }
+        .card svg { fill: #fff; display: block; }
+        .chip { position: absolute; border-radius: 50%; background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.25); display: flex; align-items: center; justify-content: center; }
+        .icon { top: calc(1.7 * var(--u)); inset-inline-start: calc(2 * var(--u)); width: calc(5.4 * var(--u)); height: calc(5.4 * var(--u)); }
+        .icon svg { width: calc(2.4 * var(--u)); height: calc(2.4 * var(--u)); }
+        .mark { position: absolute; top: calc(0.6 * var(--u)); inset-inline-end: calc(1.2 * var(--u)); width: calc(12 * var(--u)); height: calc(12 * var(--u)); opacity: 0.09; }
+        .text { position: absolute; bottom: calc(1.6 * var(--u)); inset-inline: calc(2.1 * var(--u)) calc(6.4 * var(--u)); }
+        .text b { display: block; font-weight: 900; font-size: calc(2.55 * var(--u)); line-height: 1.35; white-space: nowrap; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+        .text span { display: block; font-size: calc(1.35 * var(--u)); line-height: 1.5; color: rgba(255, 255, 255, 0.85); margin-top: calc(0.2 * var(--u)); }
+        .go { bottom: calc(1.9 * var(--u)); inset-inline-end: calc(1.8 * var(--u)); width: calc(3.7 * var(--u)); height: calc(3.7 * var(--u)); }
+        .go svg { width: calc(1.45 * var(--u)); height: calc(1.45 * var(--u)); }
+        [dir="rtl"] .go svg { transform: scaleX(-1); }
+
+        .note { font-size: calc(1.3 * var(--u)); color: #cbd5e1; text-align: center; margin-top: calc(1.9 * var(--u)); padding: 0 calc(2 * var(--u)); }
+        .version { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; direction: ltr; font-size: 13px; color: rgba(203, 213, 225, 0.5); }
+        @media (max-aspect-ratio: 11/10) { .cards { flex-direction: column; } .card { height: calc(18 * var(--u)); } }
+
+        /* تصغير وإغلاق: البرنامج ملء الشاشة بلا شريط عنوان. مكانهما حسب لغة ويندوز كبقية صفحات البرنامج */
+        .win { position: fixed; top: 0; right: 0; display: flex; direction: ltr; z-index: 5; }
+        .win.left { right: auto; left: 0; flex-direction: row-reverse; }
+        .win button { width: 50px; height: 36px; border: 0; background: transparent; color: #cbd5e1; cursor: pointer; outline: none; display: flex; align-items: center; justify-content: center; }
+        .win button:hover, .win button:focus-visible { background: rgba(255, 255, 255, 0.18); color: #fff; }
+        .win .close:hover, .win .close:focus-visible { background: #e81123; }
+
+        .toast {
+            position: fixed; bottom: 54px; left: 50%; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: 6;
+            background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; padding: 12px 26px;
+            font-size: 17px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); transition: opacity 0.2s ease, transform 0.2s ease; white-space: nowrap;
+        }
+        .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+        .brand, .cards { animation: enter 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+        .cards { animation-delay: 0.07s; }
+        @keyframes enter { from { opacity: 0; transform: translateY(18px); } }
+        @media (prefers-reduced-motion: reduce) { .brand, .cards { animation: none; } .card { transition: none; } }
+    </style>
+</head>
+
+<body>
+    <div class="photo"></div>
+    <main>
+        <div class="brand">
+            <img src="photo/logo-clean.png" alt="ALmEz0">
+            <h1 data-en="Welcome to ALmEz0">أهلاً بك في الميزو</h1>
+            <p class="sub" data-en="Choose what to open">اختر ما تريد فتحه</p>
+        </div>
+        <!-- الأيقونات: Font Awesome Free 6.4.0 by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+        <div class="cards">
+            <button type="button" class="card player" id="openPlayer">
+                <svg class="mark" viewBox="0 0 384 512" aria-hidden="true"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg>
+                <i class="chip icon"><svg viewBox="0 0 384 512" aria-hidden="true"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></i>
+                <span class="text"><b data-en="Open ALmEz0 Player">فتح مشغل الميزو</b><span data-en="Live channels, movies and series">القنوات المباشرة والأفلام والمسلسلات</span></span>
+                <i class="chip go"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></i>
+            </button>
+            <button type="button" class="card store" id="openStore">
+                <svg class="mark" viewBox="0 0 576 512" aria-hidden="true"><path d="M0 24C0 10.7 10.7 0 24 0H69.500c22 0 41.500 12.800 50.600 32h411c26.300 0 45.500 25 38.600 50.400l-41 152.300c-8.500 31.400-37 53.300-69.500 53.300H170.700l5.400 28.500c2.200 11.300 12.100 19.500 23.600 19.500H488c13.300 0 24 10.700 24 24s-10.700 24-24 24H199.700c-34.600 0-64.300-24.600-70.700-58.500L77.400 54.500c-.7-3.800-4-6.500-7.900-6.500H24C10.700 48 0 37.300 0 24zM128 464a48 48 0 1 1 96 0 48 48 0 1 1 -96 0zm336-48a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></svg>
+                <i class="chip icon"><svg viewBox="0 0 576 512" aria-hidden="true"><path d="M0 24C0 10.7 10.7 0 24 0H69.500c22 0 41.500 12.800 50.600 32h411c26.300 0 45.500 25 38.600 50.400l-41 152.300c-8.500 31.400-37 53.300-69.500 53.300H170.700l5.400 28.500c2.200 11.300 12.100 19.500 23.600 19.500H488c13.300 0 24 10.700 24 24s-10.700 24-24 24H199.700c-34.600 0-64.300-24.600-70.700-58.500L77.400 54.500c-.7-3.800-4-6.500-7.900-6.500H24C10.700 48 0 37.300 0 24zM128 464a48 48 0 1 1 96 0 48 48 0 1 1 -96 0zm336-48a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></svg></i>
+                <span class="text"><b data-en="Open ALmEz0 Store">فتح متجر الميزو</b><span data-en="Server subscriptions, smart TV apps and offers">اشتراكات السيرفرات وتطبيقات الشاشات والعروض</span></span>
+                <i class="chip go"><svg viewBox="0 0 448 512" aria-hidden="true"><path d="M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"/></svg></i>
+            </button>
+        </div>
+        <p class="note" id="note" hidden data-en="First time? Sign in to your account or create a new one, then the player opens right away.">أول مرة؟ سجّل الدخول بحسابك أو أنشئ حسابًا جديدًا، ثم يفتح المشغل مباشرة.</p>
+    </main>
+    <div class="version" id="version"></div>
+    <div class="win" id="win">
+        <button type="button" id="winMin" title="تصغير إلى شريط المهام" data-en-title="Minimize"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="1" y="5.4" width="10" height="1.2" fill="currentColor"/></svg></button>
+        <button type="button" id="winClose" class="close" title="إغلاق البرنامج" data-en-title="Close"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1 1 L11 11 M11 1 L1 11" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>
+    </div>
+    <div class="toast" id="toast" role="status" data-en="Press again to exit">اضغط مرة أخرى للخروج من البرنامج</div>
+
+    <script>
+        (function () {
+            'use strict';
+            var api = window.electronAPI || {}, leaving = false, exitAt = 0, hide = 0;
+            function el(id) { return document.getElementById(id); }
+            function read(k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
+            function tab(k, v) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { } }
+
+            // لغة المشغل (player-lang.js)
+            if (read('mizo_player_lang') === 'en') {
+                document.documentElement.lang = 'en';
+                document.documentElement.dir = 'ltr';
+                document.querySelectorAll('[data-en]').forEach(function (x) { x.textContent = x.getAttribute('data-en'); });
+                document.querySelectorAll('[data-en-title]').forEach(function (x) { x.title = x.getAttribute('data-en-title'); });
+            }
+            document.querySelectorAll('.win button').forEach(function (b) { b.setAttribute('aria-label', b.title); });
+            if (api.appVersion) el('version').textContent = 'ALmEz0 ' + api.appVersion;
+
+            // البداية تُنهي تصفح المتجر وأي طلب «افتح المشغل بعد الدخول» متبقٍّ منه
+            tab('mz_site_mode', null);
+            tab('almezo_redirect_to_player', null);
+
+            /** نفس فحص player.html */
+            function signedIn() {
+                try { var u = JSON.parse(read('almezo_cached_user') || 'null'); return !!(u && (u.uid || u.phone || u.name)); } catch (e) { return false; }
+            }
+            if (!signedIn()) el('note').hidden = false;
+
+            function go(url) {
+                if (leaving) return;
+                leaving = true;
+                location.href = url;
+                setTimeout(function () { leaving = false; }, 3000);
+            }
+            el('openPlayer').onclick = function () {
+                // لم يسجّل الدخول: بوابة الدخول، وبعدها يفتح المشغل وحده
+                if (!signedIn()) { go('index.html?player=1'); return; }
+                tab('mizo_intro_pending', 'player'); // افتتاحية «مشغل الميزو» تظهر في صفحة المشغل وهي تُحمَّل
+                go('player.html');
+            };
+            el('openStore').onclick = function () {
+                tab('mizo_launch_intro', null); // افتتاحية «سيرفرات الميزو» فوق المتجر وهو يُحمَّل، في كل دخول
+                go('index.html?site=1');
+            };
+
+            // ------------------------------------------------ لوحة المفاتيح
+            var items = [el('openPlayer'), el('openStore'), el('winMin'), el('winClose')];
+            function middle(x) { var r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+            function move(dx, dy) {
+                var now = document.activeElement;
+                if (items.indexOf(now) < 0) { items[0].focus(); return; }
+                var a = middle(now), best = null, score = Infinity;
+                items.forEach(function (x) {
+                    if (x === now) return;
+                    var b = middle(x), along = (b.x - a.x) * dx + (b.y - a.y) * dy, aside = Math.abs((b.x - a.x) * dy) + Math.abs((b.y - a.y) * dx);
+                    if (along < 8 || (dx && aside > along)) return; // يميناً ويساراً: في الصف نفسه فقط
+                    if (along + aside * 0.5 < score) { score = along + aside * 0.5; best = x; }
+                });
+                if (best) best.focus();
+            }
+            function askExit() {
+                if (Date.now() - exitAt < 2000) { if (api.closeWindow) api.closeWindow(); return; }
+                exitAt = Date.now();
+                el('toast').classList.add('on');
+                clearTimeout(hide);
+                hide = setTimeout(function () { el('toast').classList.remove('on'); }, 2000);
+            }
+            window.addEventListener('keydown', function (e) {
+                var to = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+                if (to) { e.preventDefault(); move(to[0], to[1]); }
+                else if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') { e.preventDefault(); if (!e.repeat) askExit(); }
+            });
+            el('winMin').onclick = function () { if (api.minimizeWindow) api.minimizeWindow(); };
+            el('winClose').onclick = function () { if (api.closeWindow) api.closeWindow(); };
+            function place(locale) { el('win').classList.toggle('left', /^(ar|he|fa|ur|ps|sd|ug|yi)\b/i.test(String(locale || ''))); }
+            if (api.getSystemLocale) api.getSystemLocale().then(place, function () { place(navigator.language); }); else place(navigator.language);
+
+            items[0].focus();
+        })();
+    </script>
+</body>
+
+</html>

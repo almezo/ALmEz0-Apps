@@ -44,7 +44,17 @@ public final class Downloads {
 
     private static final int BUFFER = 64 * 1024;
     private static final long SPACE_MARGIN = 50L * 1024 * 1024;
-    private static final int MAX_AUTO_RETRIES = 3;
+    /**
+     * محاولات متتالية بلا أي تقدّم قبل إعلان الفشل: 10 لتعذّر الوصول (نحو 20 دقيقة)، و24 لرفض «مشغول»
+     * (الاشتراك مفتوح على جهاز آخر: نحو ساعتين). كانت 3 محاولات خلال نصف دقيقة، فانقطاع قصير للنت أثناء
+     * تنزيل موسم يُفشل كل حلقاته، ويلزم استئناف كل واحدة باليد. نفس القيم في electron/downloads.js.
+     */
+    private static final int MAX_NET_RETRIES = 10, MAX_BUSY_RETRIES = 24;
+    private static final int[] RETRY_SECONDS = {5, 10, 20, 40, 60, 120, 180, 300};
+    /** بلا إنترنت: انتظار بلا حد (ليس فشلاً)، ومحاولة كل دقيقتين احتياطاً لو أخطأ النظام في حالة الشبكة. */
+    private static final long OFFLINE_TRY_MS = 120_000;
+    private static final long NEXT_GAP_MS = 1500;
+    private static final String OFFLINE = "بانتظار عودة الإنترنت — يكمل وحده من حيث توقف";
 
     public static final class Item {
         public String id, kind, title, subtitle, poster, url, ext, contentKey, seriesId, accountId;
@@ -52,6 +62,8 @@ public final class Downloads {
         public long total, done, speed, createdAt;
         public int season, episode, dirIndex;
         transient int retries;
+        /** لا يُعاد قبل هذا الوقت (elapsedRealtime) بعد محاولة فاشلة. */
+        transient long notBefore;
 
         public boolean isActive() {
             return QUEUED.equals(state) || RUNNING.equals(state);
@@ -119,6 +131,7 @@ public final class Downloads {
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean playbackActive;
     private volatile HttpURLConnection activeConn;
+    private volatile boolean offline;
     private Item current;
     private Thread worker;
     private long lastNotify;
@@ -127,7 +140,18 @@ public final class Downloads {
     private Downloads(Context app) {
         this.app = app;
         this.prefs = app.getSharedPreferences("almezo_downloads", Context.MODE_PRIVATE);
+        Vpn.start(app);
         load();
+    }
+
+    /** VPN اشتغل أو توقف أو غيّر الدولة: الملف الذي ينتظر مهلته يجرّب الطريق الجديد الآن. */
+    static void routeChanged() {
+        Downloads d = instance;
+        if (d == null) return;
+        synchronized (d.lock) {
+            for (Item i : d.items) if (QUEUED.equals(i.state)) i.notBefore = 0;
+            d.lock.notifyAll();
+        }
     }
 
     // ------------------------------------------------------------------ الحفظ
@@ -146,10 +170,17 @@ public final class Downloads {
                 if (RUNNING.equals(i.state)) i.state = QUEUED;
                 File part = new File(i.file + ".part");
                 if (!DONE.equals(i.state) && part.exists()) i.done = part.length();
-                if (DONE.equals(i.state) && !new File(i.file).exists()) continue; // حُذف من خارج البرنامج
+                // حُذف من خارج البرنامج: يخرج من القائمة. أما بطاقة ذاكرة منزوعة الآن فملفاتها باقية عليها (كانت تختفي من القائمة للأبد)
+                if (DONE.equals(i.state) && !new File(i.file).exists() && !onMissingCard(i)) continue;
                 items.add(i);
             }
         } catch (Exception ignored) { }
+    }
+
+    /** الملف على بطاقة ذاكرة خارجية ليست في الجهاز الآن. */
+    static boolean onMissingCard(Item i) {
+        File dir = i.dirIndex > 0 && i.file != null ? new File(i.file).getParentFile() : null;
+        return dir != null && !dir.exists();
     }
 
     private void save() {
@@ -256,6 +287,10 @@ public final class Downloads {
         return playbackActive;
     }
 
+    public boolean isOffline() {
+        return offline;
+    }
+
     public boolean hasActiveWork() {
         synchronized (lock) {
             for (Item i : items) if (i.isActive()) return true;
@@ -274,6 +309,7 @@ public final class Downloads {
                     existing.state = QUEUED;
                     existing.error = "";
                     existing.retries = 0;
+                    existing.notBefore = 0;
                     existing.url = req.url; // قد يتغير الهوست أو كلمة المرور
                 }
                 save();
@@ -314,6 +350,7 @@ public final class Downloads {
                 i.state = QUEUED;
                 i.error = "";
                 i.retries = 0;
+                i.notBefore = 0;
             }
         }
         save();
@@ -341,25 +378,24 @@ public final class Downloads {
     }
 
     /** المشغل يبث من السيرفر: يتوقف التنزيل حتى لا يصبح للعميل اتصالان بالسيرفر. */
-    public void setPlaybackActive(boolean active) {
+    /**
+     * @return true لو كان هناك تنزيل جارٍ وقُطع اتصاله الآن: على المشغل أن ينتظر مهلة الإغلاق (ثانية ونصف)
+     * قبل أن يفتح اتصاله، فلا يلتقي اتصالان باللوحة.
+     */
+    public boolean setPlaybackActive(boolean active) {
         synchronized (lock) {
-            if (playbackActive == active) return;
+            if (playbackActive == active) return false;
             playbackActive = active;
             lock.notifyAll();
         }
-        // قطع اتصال التنزيل فوراً وانتظار إغلاقه قبل أن يفتح المشغل اتصاله، فلا يلتقي اتصالان
-        // باللوحة ولو لثانية. (كان التنزيل يتوقف عند وصول الدفعة التالية فقط، أي بعد فتح المشغل.)
+        // قطع اتصال التنزيل فوراً. كان انتظار إغلاقه هنا يجمّد الواجهة حتى 1.1 ثانية عند فتح المشغل؛
+        // الآن يعرف المشغل من القيمة المرتجعة أن عليه تأخير اتصاله، والواجهة تبقى حية.
         final HttpURLConnection conn = activeConn;
-        if (active && conn != null) {
-            Thread t = new Thread(conn::disconnect, "almezo-dl-abort");
-            t.start();
-            try {
-                t.join(800);
-                Thread.sleep(300); // مهلة قصيرة حتى يسجّل السيرفر إغلاق الاتصال قبل اتصال المشغل
-            } catch (InterruptedException ignored) { }
-        }
+        boolean cut = active && conn != null;
+        if (cut) new Thread(conn::disconnect, "almezo-dl-abort").start();
         notifyChanged(true);
         if (!active) startWork();
+        return cut;
     }
 
     /** بعد فتح البرنامج: ما بقي في الطابور يكمل (يُستدعى من الشاشات عند فتحها). */
@@ -405,27 +441,63 @@ public final class Downloads {
         notifyChanged(true);
     }
 
+    /** أول ملف في الطابور حان وقته: المتعثر ينتظر مهلته ولا يوقف ما بعده إن كان من سيرفر آخر. */
     private Item pickNext() {
-        for (Item i : items) if (QUEUED.equals(i.state)) return i;
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (Item i : items) if (QUEUED.equals(i.state) && i.notBefore <= now) return i;
         return null;
+    }
+
+    /** كم ننتظر حتى يحين أقرب ملف في الطابور. */
+    private long nextWait() {
+        long now = android.os.SystemClock.elapsedRealtime(), best = 60_000;
+        for (Item i : items) if (QUEUED.equals(i.state)) best = Math.min(best, i.notBefore - now);
+        return Math.max(50, best);
+    }
+
+    private long offlineTryAt;
+
+    /** هل ننتظر عودة الشبكة الآن؟ يُستدعى داخل القفل، ويحدّث نص الطابور عند تغيّر الحالة. */
+    private boolean waitForNetwork() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean off = !Work.online(app);
+        if (off != offline) {
+            offline = off;
+            if (off) offlineTryAt = now + OFFLINE_TRY_MS;
+            for (Item i : items) {
+                if (!QUEUED.equals(i.state)) continue;
+                if (off) i.error = OFFLINE;
+                else { if (OFFLINE.equals(i.error)) i.error = ""; i.notBefore = 0; } // عادت الشبكة: لا ننتظر بقية المهلة
+            }
+            notifyChanged(true);
+        }
+        if (!off) return false;
+        if (now < offlineTryAt) return true;
+        offlineTryAt = now + OFFLINE_TRY_MS;
+        return false;
     }
 
     private void loop() {
         while (true) {
             Item next;
             synchronized (lock) {
-                next = pickNext();
-                long waitUntil = System.currentTimeMillis() + 60_000;
-                while (next == null || playbackActive) {
-                    if (next == null && !hasActiveWork()) {
+                while (true) {
+                    if (!hasActiveWork()) {
                         worker = null;
                         current = null;
+                        offline = false;
                         notifyChanged(true);
                         return; // لا عمل: الخدمة تتوقف من نفسها عند الإشعار
                     }
-                    try { lock.wait(Math.max(1, waitUntil - System.currentTimeMillis())); } catch (InterruptedException e) { return; }
-                    next = pickNext();
-                    waitUntil = System.currentTimeMillis() + 60_000;
+                    long wait;
+                    if (playbackActive) wait = 60_000;
+                    else if (waitForNetwork()) wait = 5_000;
+                    else {
+                        next = pickNext();
+                        if (next != null) break;
+                        wait = nextWait();
+                    }
+                    try { lock.wait(wait); } catch (InterruptedException e) { worker = null; return; }
                 }
                 next.state = RUNNING;
                 next.error = "";
@@ -442,30 +514,117 @@ public final class Downloads {
                         next.state = QUEUED; // قُطع عمداً لأن المشاهدة بدأت: يكمل بعدها بلا عدّ محاولة
                         next.speed = 0;
                     } else if (items.contains(next) && RUNNING.equals(next.state)) {
-                        next.retries++;
                         next.speed = 0;
                         // رفض "مشغول" (403 وأخواتها) مؤقت: التنزيل يُستأنف بعد ثانية من إغلاق المشغل، واللوحة ذات
                         // الاتصال الواحد تبقى تحسب اتصال المشغل ثوانيَ، فكان يُعلَّم فاشلاً نهائياً برسالة مضلِّلة
-                        boolean busy = t instanceof HttpException && isBusyCode(((HttpException) t).code);
-                        if (next.retries <= MAX_AUTO_RETRIES && !(t instanceof SpaceException) && !(t instanceof DiskException) && (!(t instanceof HttpException) || busy)) {
-                            next.state = QUEUED; // انقطاع مؤقت: نعيد المحاولة من حيث توقف
-                            next.error = busy ? "السيرفر مشغول، إعادة المحاولة…" : "انقطع الاتصال، إعادة المحاولة…";
+                        int code = t instanceof HttpException ? ((HttpException) t).code : 0;
+                        boolean busy = isBusyCode(code) || t instanceof NotVideoException;
+                        boolean net = !busy && code == 0 && !(t instanceof SpaceException) && !(t instanceof DiskException);
+                        if (net && !Work.online(app)) {
+                            next.state = QUEUED; // انقطع الإنترنت كله: ليست محاولة فاشلة، والحلقة تنتظر عودته
+                            next.error = OFFLINE;
                         } else {
-                            next.state = FAILED;
-                            next.error = friendlyError(t);
+                            next.retries++;
+                            boolean over = (code == 401 || code == 403) && subscriptionOver(next);
+                            if (!over && next.retries <= (busy ? MAX_BUSY_RETRIES : net ? MAX_NET_RETRIES : 0)) {
+                                next.state = QUEUED; // انقطاع مؤقت: نعيد المحاولة من حيث توقف
+                                next.error = busy ? "السيرفر مشغول، إعادة المحاولة…" : "انقطع الاتصال، إعادة المحاولة…";
+                                holdBack(next);
+                            } else {
+                                next.state = FAILED;
+                                next.error = over ? "انتهى اشتراك هذا الحساب — جدّده ثم اضغط استئناف" : friendlyError(t);
+                            }
                         }
                     }
                 }
                 save();
                 notifyChanged(true);
-                if (next.retries > 0 && QUEUED.equals(next.state)) {
-                    try { Thread.sleep(5000L * next.retries); } catch (InterruptedException ignored) { }
-                }
             }
             synchronized (lock) {
                 current = null;
+                if (DONE.equals(next.state)) spaceOut(next);
             }
         }
+    }
+
+    /** اللوحة تبقى تحسب الاتصال المنتهي لحظات، والطلب الملاصق له يُرفض «مشغول»: مهلة قصيرة قبل الملف التالي من الحساب نفسه. */
+    private void spaceOut(Item i) {
+        long until = android.os.SystemClock.elapsedRealtime() + NEXT_GAP_MS;
+        for (Item o : items) {
+            if (QUEUED.equals(o.state) && i.accountId != null && i.accountId.equals(o.accountId)) o.notBefore = Math.max(o.notBefore, until);
+        }
+    }
+
+    /** مهلة متزايدة للملف المتعثر ولكل ما ينتظر من الحساب نفسه: السيرفر المتوقف لا يُسأل عن كل حلقة على حدة. */
+    private void holdBack(Item i) {
+        long until = android.os.SystemClock.elapsedRealtime()
+                + RETRY_SECONDS[Math.min(i.retries, RETRY_SECONDS.length) - 1] * 1000L;
+        for (Item o : items) {
+            if (o == i || (QUEUED.equals(o.state) && i.accountId != null && i.accountId.equals(o.accountId))) {
+                o.notBefore = Math.max(o.notBefore, until);
+            }
+        }
+    }
+
+    private Models.Account accountOf(Item i) {
+        if (i.accountId == null || i.accountId.isEmpty()) return null;
+        for (Models.Account a : new Store(app).accounts()) if (i.accountId.equals(a.id)) return a;
+        return null;
+    }
+
+    private boolean subscriptionOver(Item i) {
+        try {
+            Models.Account a = accountOf(i);
+            long exp = a == null ? 0 : ExpiryReminder.expMs(a.userInfoJson);
+            return exp > 0 && exp < System.currentTimeMillis();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** رابط الملف بالهوست وكلمة المرور الحاليين: التنزيل قد ينتظر أياماً، والمدير يغيّر هوست السيرفر. */
+    private String freshUrl(Item i) {
+        try {
+            Models.Account a = accountOf(i);
+            int at = i.contentKey == null ? -1 : i.contentKey.indexOf(':');
+            if (a == null || at < 0) return i.url;
+            i.url = new Xtream(app, a).streamUrl("episode".equals(i.kind) ? Models.SERIES : Models.VOD,
+                    i.contentKey.substring(at + 1), i.ext);
+        } catch (Throwable ignored) { }
+        return i.url;
+    }
+
+    private android.os.PowerManager.WakeLock wake;
+    private android.net.wifi.WifiManager.WifiLock wifi;
+    private long awakeAt;
+
+    /** أثناء التنزيل فقط: كان الجهاز ينام والشاشة مطفأة فيقف التنزيل أو يزحف. */
+    private void keepAwake(boolean on) {
+        try {
+            if (!on) {
+                if (wake != null && wake.isHeld()) wake.release();
+                if (wifi != null && wifi.isHeld()) wifi.release();
+                return;
+            }
+            awakeAt = android.os.SystemClock.elapsedRealtime();
+            if (wake == null) {
+                android.os.PowerManager pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                wake = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "almezo:download");
+                wake.setReferenceCounted(false);
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    wifi = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "almezo:download");
+                    wifi.setReferenceCounted(false);
+                }
+            }
+            wake.acquire(30 * 60_000L); // تتجدد كل 10 دقائق ما دام التنزيل يتقدّم
+            if (wifi != null && !wifi.isHeld()) wifi.acquire();
+        } catch (Throwable ignored) { }
+    }
+
+    /** السيرفر رد بصفحة أو رسالة بدل الفيديو (لوحات ترد 200 حين يكون الاشتراك مشغولاً): كانت تُحفظ «فيلماً» لا يعمل. */
+    private static final class NotVideoException extends IOException {
+        NotVideoException() { super("not video"); }
     }
 
     private static final class SpaceException extends IOException {
@@ -488,6 +647,7 @@ public final class Downloads {
 
     private static String friendlyError(Throwable t) {
         if (t instanceof SpaceException) return "المساحة غير كافية على الجهاز";
+        if (t instanceof NotVideoException) return "السيرفر أرسل رسالة بدل الفيديو — حاول لاحقاً";
         if (t instanceof DiskException) {
             String m = String.valueOf(t.getCause() != null ? t.getCause().getMessage() : "");
             if (m.contains("ENOSPC")) return "امتلأت الذاكرة — احذف ملفات ثم اضغط استئناف، وما تم تنزيله محفوظ";
@@ -510,6 +670,16 @@ public final class Downloads {
     }
 
     private void download(Item i) throws IOException {
+        keepAwake(true);
+        try {
+            downloadNow(i);
+        } finally {
+            activeConn = null;
+            keepAwake(false);
+        }
+    }
+
+    private void downloadNow(Item i) throws IOException {
         File target = new File(i.file);
         File part = new File(i.file + ".part");
         File parent = target.getParentFile();
@@ -519,19 +689,27 @@ public final class Downloads {
         synchronized (lock) {
             if (playbackActive) { i.state = QUEUED; return; } // بدأت المشاهدة قبل الاتصال
         }
-        HttpURLConnection c = open(i.url, have);
-        activeConn = c;
+        HttpURLConnection c = open(freshUrl(i), have, true);
         int code = c.getResponseCode();
-        if (code == 416 && have > 0 && i.total > 0 && have >= i.total) {
+        String range = c.getHeaderField("Content-Range");
+        if (code == 416 && have > 0) {
+            // «تجاوزت آخر الملف»: إما اكتمل، أو تغيّر على السيرفر وصار أصغر. كان بلا حجم معروف يدور إلى ما لا نهاية
+            long real = totalFromContentRange(range, i.total);
             c.disconnect();
-            finish(i, part, target);
-            return;
+            if (real > 0 && have == real) { i.total = real; finish(i, part, target); return; }
+            restart(i, part);
         }
         long total;
         boolean append;
         if (code == HttpURLConnection.HTTP_PARTIAL && have > 0) {
-            total = totalFromContentRange(c.getHeaderField("Content-Range"), have + c.getContentLengthLong());
+            total = totalFromContentRange(range, have + c.getContentLengthLong());
             append = true;
+            // جزء لا يبدأ من حيث توقفنا، أو ملف تغيّر حجمه على السيرفر: خلط الجزأين يُفسد الفيديو
+            long start = rangeStart(range);
+            if ((start >= 0 && start != have) || (i.total > 0 && total > 0 && total != i.total)) {
+                c.disconnect();
+                restart(i, part);
+            }
         } else if (code == HttpURLConnection.HTTP_OK) {
             total = c.getContentLengthLong(); // السيرفر تجاهل Range: نبدأ من الصفر
             have = 0;
@@ -539,6 +717,12 @@ public final class Downloads {
         } else {
             c.disconnect();
             throw new HttpException(code);
+        }
+
+        String kind = String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
+        if (total < 1024 * 1024 && (kind.contains("html") || kind.contains("json") || (kind.startsWith("text/") && total > 0))) {
+            c.disconnect();
+            throw new NotVideoException();
         }
 
         long needed = total > 0 ? total - have : 0;
@@ -581,7 +765,11 @@ public final class Downloads {
                         i.retries = 0; // يتقدّم: انقطاع لاحق يستحق محاولات جديدة
                     }
                 }
-                if (now - lastSave > 5000) { save(); lastSave = now; }
+                if (now - lastSave > 5000) {
+                    save();
+                    lastSave = now;
+                    if (android.os.SystemClock.elapsedRealtime() - awakeAt > 10 * 60_000L) keepAwake(true);
+                }
                 notifyChanged(false);
                 if (shouldStop(i)) break;
             }
@@ -598,6 +786,13 @@ public final class Downloads {
         }
         if (total > 0 && have < total) throw new IOException("incomplete");
         finish(i, part, target);
+    }
+
+    /** يبدأ الملف من أوله في المحاولة التالية (اتصال واحد في كل مرة، فلا نفتح الثاني هنا). */
+    private void restart(Item i, File part) throws IOException {
+        part.delete();
+        synchronized (lock) { i.total = 0; i.done = 0; }
+        throw new IOException("restart");
     }
 
     private void finish(Item i, File part, File target) {
@@ -646,7 +841,7 @@ public final class Downloads {
         if (dir != null) dir.mkdirs();
         HttpURLConnection c = null;
         try {
-            c = open(i.poster, 0);
+            c = open(i.poster, 0, false);
             if (c.getResponseCode() != HttpURLConnection.HTTP_OK) return;
             try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) {
                 byte[] buf = new byte[16 * 1024];
@@ -660,11 +855,19 @@ public final class Downloads {
         }
     }
 
-    /** اتصال واحد، مع تتبّع التحويلات يدوياً (http↔https لا يتبعها أندرويد تلقائياً). */
-    private static HttpURLConnection open(String url, long from) throws IOException {
+    /**
+     * اتصال واحد، مع تتبّع التحويلات يدوياً (http↔https لا يتبعها أندرويد تلقائياً).
+     * @param track اتصال ملف: يُسجَّل قبل أن يبدأ، فيقطعه فتح المشغل حتى لو كان السيرفر لم يرد بعد. كان يُسجَّل بعد
+     *              وصول الرد، ففتح المشغل في تلك الثواني يترك اتصالين باللوحة.
+     */
+    private HttpURLConnection open(String url, long from, boolean track) throws IOException {
         String u = url;
         for (int hop = 0; hop < 5; hop++) {
             HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+            if (track) {
+                activeConn = c;
+                synchronized (lock) { if (playbackActive) throw new IOException("playback"); }
+            }
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20_000);
             c.setReadTimeout(30_000);
@@ -682,6 +885,13 @@ public final class Downloads {
             return c;
         }
         throw new IOException("too many redirects");
+    }
+
+    /** أول بايت في الجزء المُرسل («bytes 100-200/300» ← 100)، أو -1. */
+    private static long rangeStart(String header) {
+        if (header == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*-").matcher(header);
+        try { return m.find() ? Long.parseLong(m.group(1)) : -1; } catch (Exception e) { return -1; }
     }
 
     private static long totalFromContentRange(String header, long fallback) {
@@ -772,7 +982,7 @@ public final class Downloads {
                 if (i.error != null && !i.error.isEmpty()) return i.error;
                 return "في قائمة الانتظار";
             case PAUSED: return "متوقف مؤقتاً";
-            case DONE: return "تم التنزيل — جاهز للمشاهدة بدون إنترنت";
+            case DONE: return onMissingCard(i) ? "بطاقة الذاكرة غير موصولة — الملف محفوظ عليها" : "تم التنزيل — جاهز للمشاهدة بدون إنترنت";
             case FAILED: return "فشل: " + i.error;
             default: return "";
         }

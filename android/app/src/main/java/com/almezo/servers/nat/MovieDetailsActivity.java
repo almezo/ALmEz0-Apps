@@ -66,7 +66,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         setContentView(R.layout.nat_activity_details);
         nav = new NavBar(this).backOnly(this);
 
-        ((TextView) findViewById(R.id.det_title)).setText(name);
+        Lang.title(findViewById(R.id.det_title), name);
         Ui.loadImage(findViewById(R.id.det_poster), cover, Ui.logoPlaceholder());
         showBackdrop(this, findViewById(R.id.det_backdrop), null, cover);
 
@@ -93,7 +93,8 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         trailer.setOnClickListener(v -> openTrailer());
 
         setupScrollAndRecommendations();
-        loadInfo();
+        showRating(this, listedRating(getIntent()), "...");
+        loadInfo(true);
     }
 
     private void setupScrollAndRecommendations() {
@@ -140,17 +141,31 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         fav.setColorFilter(store.isFavorite(Models.VOD, id) ? 0xFFE50914 : 0xFFCBD5E1);
     }
 
-    private void loadInfo() {
+    /** @param again فشل الطلب مرة (تعثر عابر من اللوحة) يُعاد وحده بعد 1.5 ثانية. زر المشاهدة يعمل في الحالتين. */
+    private void loadInfo(boolean again) {
         Xtream.IO.execute(() -> {
             JSONObject root = null;
             try { root = api.vodInfo(id); } catch (Exception ignored) { }
             final JSONObject r = root;
             ui.post(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
+                if (r == null && again && !api.resting()) { // بعد رفض صريح لا نكرر: التكرار يطيل الحظر
+                    ui.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) loadInfo(false); }, 1500);
+                    return;
+                }
                 findViewById(R.id.det_progress).setVisibility(View.GONE);
                 JSONObject info = r != null ? r.optJSONObject("info") : null;
                 if (r != null) bind(r);
-                else showBackdrop(this, findViewById(R.id.det_backdrop), null, cover);
+                else {
+                    showBackdrop(this, findViewById(R.id.det_backdrop), null, cover);
+                    noDetails(this, account != null ? account.id : null, Models.VOD, id, name,
+                            "تعذر تحميل تفاصيل الفيلم الآن، ويمكنك مشاهدته مباشرة.");
+                    final TextView plot = findViewById(R.id.det_plot);
+                    if (plot != null) PlayDoctor.explain(this, w -> {
+                        // قصة وصلت من المصدر الآخر (ContentMeta) أهم من الرسالة
+                        if (!isFinishing() && !isDestroyed() && !ContentMeta.PLOT_TAG.equals(plot.getTag())) plot.setText(FailPanel.lines(this, w));
+                    });
+                }
                 loadRecommendations(info != null ? info.optString("genre", "") : "",
                         info != null ? info.optString("country", "") : "");
             });
@@ -261,14 +276,10 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
 
         String rating = extractRating(info);
         if (rating.isEmpty()) rating = extractRating(data);
+        if (rating.isEmpty()) rating = listedRating(getIntent());
         // للبطاقات والترتيب بعد الرجوع للقائمة (MetaCache)
         MetaCache.save(this, account != null ? account.id : null, Models.VOD, id, ratingNumber(rating), MetaCache.validYear(rawYear));
-        TextView ratingView = findViewById(R.id.det_rating);
-        if (ratingView != null) {
-            String displayRating = (!rating.isEmpty() && !"0".equals(rating) && !"0.0".equals(rating)) ? rating : "N/A";
-            ratingView.setText("★  التقييم: " + displayRating);
-            ratingView.setVisibility(View.VISIBLE);
-        }
+        showRating(this, rating, "غير متوفر");
 
         String rawPlot = firstNonEmpty(
                 info.optString("plot"),
@@ -370,12 +381,12 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
                     int h = Integer.parseInt(parts[0].trim());
                     int m = Integer.parseInt(parts[1].trim());
                     if (h > 0 && m > 0) return h + " س " + m + " د";
-                    if (h > 0) return h + " ساعة";
-                    if (m > 0) return m + " دقيقة";
+                    if (h > 0) return Ui.arHours(h);
+                    if (m > 0) return Ui.arMin(m);
                 } else if (parts.length == 2) {
                     int m = Integer.parseInt(parts[0].trim());
                     if (m >= 60) return (m / 60) + " س " + (m % 60) + " د";
-                    if (m > 0) return m + " دقيقة";
+                    if (m > 0) return Ui.arMin(m);
                 }
             } catch (Exception ignored) {}
         }
@@ -390,9 +401,9 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
                 if (minutes >= 60) {
                     int h = minutes / 60;
                     int rem = minutes % 60;
-                    return rem > 0 ? (h + " س " + rem + " د") : (h + " ساعة");
+                    return rem > 0 ? (h + " س " + rem + " د") : Ui.arHours(h);
                 }
-                return minutes + " دقيقة";
+                return Ui.arMin(minutes);
             } catch (Exception ignored) {}
         }
         s = s.replaceAll("(?i)\\s*hours?", " س").replaceAll("(?i)\\s*h\\b", " س");
@@ -402,6 +413,24 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
 
     private void translatePlotToArabic(String rawPlot) {
         showArabicPlot(this, findViewById(R.id.det_plot), rawPlot, "لا يوجد وصف متاح لهذا الفيلم.");
+    }
+
+    /**
+     * لم تصل تفاصيل العمل من السيرفر: رسالة مكان القصة (كانت «جاري تحميل تفاصيل القصة...» تبقى للأبد)،
+     * ثم القصة والتقييم من TMDB بالاسم إن وُجدا.
+     */
+    static void noDetails(BaseActivity a, String acc, String type, String id, String name, String text) {
+        TextView plot = a.findViewById(R.id.det_plot);
+        if (plot != null) plot.setText(text);
+        String listed = listedRating(a.getIntent());
+        showRating(a, listed, "غير متوفر");
+        ContentMeta.enrichDetails(a, acc, type, id, name, null, 0, listed, "", a.findViewById(R.id.det_rating), plot);
+    }
+
+    /** سطر التقييم. أثناء التحميل يظهر تقييم القائمة أو «...»، فلا يومض «غير متوفر» قبل وصول التفاصيل. */
+    static void showRating(BaseActivity a, String rating, String none) {
+        TextView v = a.findViewById(R.id.det_rating);
+        if (v != null) v.setText("★  التقييم: " + (ratingNumber(rating) > 0 ? rating : none));
     }
 
     /**
@@ -420,7 +449,8 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
             return;
         }
         plotView.setText("جاري تعريب القصة...");
-        Xtream.IO.execute(() -> {
+        // ليست على Xtream.IO: الترجمة قد تنتظر 36 ثانية (جوجل محجوبة في بعض الشبكات) فتوقف القوائم والصفحات خلفها
+        Work.NET.execute(() -> {
             String translated = Translate.toArabic(plot);
             // لا نعرض قصة بغير العربية (طلب الإدارة): إن فشل التعريب تظهر رسالة بدل النص الأجنبي
             final String result = translated != null ? translated : Lang.t(a, "تعذّرت ترجمة القصة إلى العربية الآن.");
@@ -646,6 +676,12 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         }
     }
 
+    /** تقييم العمل كما جاء في القائمة: يظهر في صفحته إن لم تذكره بياناته (كان في البطاقة ويغيب عن الصفحة). */
+    static String listedRating(Intent i) {
+        float r = i != null ? i.getFloatExtra("rating", 0f) : 0f;
+        return r <= 0 || r > 10 ? "" : r == (int) r ? String.valueOf((int) r) : String.format(java.util.Locale.US, "%.1f", r);
+    }
+
     public static String extractRating(JSONObject o) {
         if (o == null) return "";
         String[] keys = {"rating", "vote_average", "rating_imdb", "imdb_rating", "tmdb_rating", "rating_5based", "score"};
@@ -686,7 +722,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
         @Override
         public void onBindViewHolder(@NonNull PopularHolder holder, int position) {
             Models.Item it = popularItems.get(position);
-            holder.title.setText(it.safeName());
+            Lang.title(holder.title, it.safeName());
             Ui.loadImage(holder.img, it.icon, Ui.logoPlaceholder());
 
             if (holder.rating != null) {
@@ -709,6 +745,7 @@ public class MovieDetailsActivity extends BaseActivity implements Downloads.List
                 i.putExtra("name", it.name);
                 i.putExtra("cover", it.icon);
                 i.putExtra("ext", it.extension);
+                i.putExtra("rating", it.rating);
                 startActivity(i);
                 finish();
             });

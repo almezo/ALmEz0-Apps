@@ -27,6 +27,11 @@
         <item name="android:windowAnimationStyle">@style/NatScreenAnim</item>
     </style>
 
+    <!-- شاشة البداية (أول ما يُفتح البرنامج): الخلفية والشعار يظهران قبل رسمها -->
+    <style name="NatTheme.Start" parent="NatTheme">
+        <item name="android:windowBackground">@drawable/nat_start_window</item>
+    </style>
+
     <!-- انتقالات الشاشات: الجديدة تظهر بتلاشٍ وتكبير خفيف فوق السابقة، وتختفي بعكسهما عند الرجوع -->
     <style name="NatScreenAnim" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/nat_screen_enter</item>

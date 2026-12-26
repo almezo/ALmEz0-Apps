@@ -48,11 +48,37 @@ public final class Ui {
         return String.format(Locale.US, "%02d:%02d %s", h, c.get(Calendar.MINUTE), period);
     }
 
+    /** وقت قصير بصيغة 12 ساعة: «9:30 م» وبالإنجليزية "9:30 PM" (دليل القنوات)، بتوقيت الجهاز. */
+    public static String clock12(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return clock12(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+    }
+
+    static String clock12(int h, int min) {
+        boolean en = Lang.englishNow();
+        int h12 = h % 12 == 0 ? 12 : h % 12;
+        return String.format(Locale.US, "%d:%02d", h12, min) + (h < 12 ? (en ? " AM" : " ص") : (en ? " PM" : " م"));
+    }
+
     /** "18/09/2026" */
     public static String dateText() {
         Calendar c = Calendar.getInstance();
         return String.format(Locale.US, "%02d/%02d/%d",
                 c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1, c.get(Calendar.YEAR));
+    }
+
+    /**
+     * العدد مع معدوده كما في الفصحى (نفس mzArCount في splayer.js): 1 ← one، 2 ← two، 3–10 ← few (جمع)،
+     * 11–99 ← many (مفرد منصوب)، 100 و101 و200 ← مفرد. مثال: arCount(n, "يوم", "يومان", "أيام", "يوماً").
+     */
+    public static String arCount(long n, String one, String two, String few, String many) {
+        if (n == 1) return one;
+        if (n == 2) return two;
+        long r = Math.abs(n) % 100;
+        if (n == 0 || (r >= 3 && r <= 10)) return n + " " + few;
+        // بعد المئة والمئتين: مفرد مجرور («100 يوم») أي صيغة many بلا تنوينها
+        return n + " " + (r >= 11 ? many : many.replace("ًا", "").replace("اً", ""));
     }
 
     /** دقائق بالعربي العادي: «دقيقة»، «دقيقتين»، «5 دقائق»، «20 دقيقة» (نفس mzArMinutes في splayer.js). */
@@ -62,15 +88,12 @@ public final class Ui {
             if (m >= 60) { long h = m / 60, mm = m % 60; return h + " h" + (mm < 5 ? "" : " " + mm + " min"); }
             return m + " min";
         }
-        if (m == 1) return "دقيقة";
-        if (m == 2) return "دقيقتين";
-        if (m <= 10) return m + " دقائق";
         if (m >= 60) {
             long h = m / 60, mm = m % 60;
-            String hs = h == 1 ? "ساعة" : h == 2 ? "ساعتين" : h + " ساعات";
-            return mm < 5 ? hs : hs + " و" + mm + " دقيقة";
+            String hs = arCount(h, "ساعة", "ساعتين", "ساعات", "ساعة");
+            return mm < 5 ? hs : hs + " و" + arCount(mm, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
         }
-        return m + " دقيقة";
+        return arCount(m, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
     }
 
     /** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق» (نفس mzArDuration في splayer.js). */
@@ -80,9 +103,16 @@ public final class Ui {
      */
     public static String enDuration(String s) {
         if (s == null || s.isEmpty() || !Lang.englishNow()) return s;
-        return s.replace("حلقة كاملة", "Full episode").replace(" دقيقة", " min").replace(" ساعة", " h")
+        return s.replace("حلقة كاملة", "Full episode").replace("دقيقتان", "2 min").replace(" دقائق", " min")
+                .replace("دقيقة واحدة", "1 min").replace("ساعة واحدة", "1 h").replace("ساعتان", "2 h").replace(" ساعات", " h")
+                .replace(" دقيقة", " min").replace(" ساعة", " h")
                 .replace(" س", " h").replace(" د", " min");
     }
+
+    /** مدة عمل بالدقائق وحدها: «45 دقيقة»، «5 دقائق»، «دقيقتان». */
+    static String arMin(int m) { return arCount(m, "دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة"); }
+
+    static String arHours(int h) { return arCount(h, "ساعة واحدة", "ساعتان", "ساعات", "ساعة"); }
 
     /** بالإنجليزية: النوع كما يرسله السيرفر (Drama، Action...) بدل الترجمة العربية. */
     public static String enGenre(String raw, String fallback) {
@@ -105,35 +135,25 @@ public final class Ui {
             if (es >= 60) { em++; es = 0; }
             return em + " min" + (es == 0 ? "" : " " + es + " s");
         }
-        if (sec < 60) return (sec < 10 ? sec : (sec + 4) / 5 * 5) + " ثانية";
+        if (sec < 60) return arCount(sec < 10 ? sec : (sec + 4) / 5 * 5, "ثانية", "ثانيتين", "ثوانٍ", "ثانية");
         long m = sec / 60, s = (sec % 60 + 5) / 10 * 10;
         if (s >= 60) { m++; s = 0; }
-        String ms = m == 1 ? "دقيقة" : m == 2 ? "دقيقتين" : m <= 10 ? m + " دقائق" : m + " دقيقة";
-        return s == 0 ? ms : ms + " و" + s + " ثانية";
+        String ms = arCount(m, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
+        return s == 0 ? ms : ms + " و" + arCount(s, "ثانية", "ثانيتين", "ثوانٍ", "ثانية");
     }
 
     /** نفس formatRelativeTimeArabic في splayer.js حرفياً. */
     public static String relativeArabic(long ts) {
-        if (ts <= 0) return "الآن";
+        if (ts <= 0) return "لم يتم بعد"; // كانت «الآن» لباقة لم تُحمَّل قط
         long diff = System.currentTimeMillis() - ts;
         if (diff < 5000) return "الآن";
         long seconds = diff / 1000;
         if (seconds < 60) return "منذ ثوانٍ";
         long minutes = diff / 60000;
-        if (minutes == 1) return "قبل دقيقة";
-        if (minutes == 2) return "قبل دقيقتين";
-        if (minutes >= 3 && minutes <= 10) return "قبل " + minutes + " دقائق";
-        if (minutes < 60) return "قبل " + minutes + " دقيقة";
+        if (minutes < 60) return "قبل " + arCount(minutes, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
         long hours = minutes / 60;
-        if (hours == 1) return "قبل ساعة";
-        if (hours == 2) return "قبل ساعتين";
-        if (hours >= 3 && hours <= 10) return "قبل " + hours + " ساعات";
-        if (hours < 24) return "قبل " + hours + " ساعة";
-        long days = hours / 24;
-        if (days == 1) return "قبل يوم";
-        if (days == 2) return "قبل يومين";
-        if (days >= 3 && days <= 10) return "قبل " + days + " أيام";
-        return "قبل " + days + " يوماً";
+        if (hours < 24) return "قبل " + arCount(hours, "ساعة", "ساعتين", "ساعات", "ساعة");
+        return "قبل " + arCount(hours / 24, "يوم", "يومين", "أيام", "يوماً");
     }
 
     private static volatile boolean imageLoaderReady = false;
@@ -448,7 +468,8 @@ public final class Ui {
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                     android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
-            lp.bottomMargin = Math.round(48 * d);
+            int keyboard = KeyboardLift.cover(decor);
+            lp.bottomMargin = keyboard > 0 ? keyboard + Math.round(12 * d) : Math.round(48 * d);
             decor.addView(tv, lp);
 
             tv.setAlpha(0f);

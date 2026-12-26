@@ -57,6 +57,20 @@ public final class DebugServers {
         return "http://127.0.0.1:8765/server_hosts";
     }
 
+    /** «هل الإنترنت يعمل؟» و«ما شركة الإنترنت؟» في فاحص السبب (المحاكي بلا إنترنت). */
+    public static String internetUrl() {
+        return "http://10.0.2.2:8765/generate_204";
+    }
+
+    public static String ispUrl() {
+        return "http://10.0.2.2:8765/isp";
+    }
+
+    /** دول VPN من سيرفر الاختبار: تصاريح لخوادم خروج محلية (player-lab/vpn). */
+    public static String vpnTicketUrl() {
+        return "http://10.0.2.2:8765/vpnTicket";
+    }
+
     public static String[] testServer() {
         return new String[]{"999", "http://10.0.2.2:8765", "سيرفر تجريبي"};
     }

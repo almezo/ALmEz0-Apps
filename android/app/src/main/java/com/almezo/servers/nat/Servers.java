@@ -124,6 +124,7 @@ public final class Servers {
                         .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                         .getString("hosts", null);
                 if (raw != null) LIVE = parse(new org.json.JSONObject(raw));
+                names = null;
             } catch (Throwable ignored) { }
             loaded = true;
         }
@@ -159,49 +160,90 @@ public final class Servers {
         final android.content.Context app = ctx.getApplicationContext();
         load(app);
         if (System.currentTimeMillis() - lastFetch < minGapMs) return;
+        new Thread(() -> fetch(app, onChanged), "server-hosts").start();
+    }
+
+    /** من خيط خلفي، قبل الحكم بأن السيرفر لا يعمل: أحدث قائمة (مرة في الدقيقة على الأكثر). */
+    static void refreshNow(android.content.Context app) {
+        load(app);
+        if (System.currentTimeMillis() - lastFetch >= 60_000L) { fetch(app, null); return; }
+        // جلب بدأه فشل آخر قبل لحظات: ننتظر نتيجته بدل الحكم قبلها
+        for (int i = 0; i < 40 && fetching.get(); i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    private static void fetch(android.content.Context app, Runnable onChanged) {
         if (!fetching.compareAndSet(false, true)) return;
         lastFetch = System.currentTimeMillis();
-        new Thread(() -> {
-            java.net.HttpURLConnection c = null;
-            try {
-                c = (java.net.HttpURLConnection) java.net.URI.create(docUrl()).toURL().openConnection();
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(12000);
-                c.setUseCaches(false);
-                if (c.getResponseCode() != 200) return; // لا وثيقة بعد (لم يحفظ المدير شيئاً) = لا تغيير
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                try (java.io.InputStream in = c.getInputStream()) {
-                    byte[] buf = new byte[4096];
-                    int n;
-                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
-                }
-                org.json.JSONObject doc = new org.json.JSONObject(
-                        new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
-                org.json.JSONObject f = doc.getJSONObject("fields").getJSONObject("hosts")
-                        .getJSONObject("mapValue").optJSONObject("fields");
-                if (f == null) return;
-                org.json.JSONObject flat = new org.json.JSONObject();
-                java.util.Iterator<String> it = f.keys();
-                while (it.hasNext()) {
-                    String code = it.next();
-                    org.json.JSONObject v = f.optJSONObject(code);
-                    if (v != null) flat.put(code, v.optString("stringValue", ""));
-                }
-                Map<String, String> next = parse(flat);
-                if (next.isEmpty()) return;
-                boolean changed = !next.equals(LIVE);
-                LIVE = next;
-                app.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-                        .edit().putString("hosts", new org.json.JSONObject(next).toString()).apply();
-                if (changed && onChanged != null) {
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(onChanged);
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (c != null) c.disconnect();
-                fetching.set(false);
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) java.net.URI.create(docUrl()).toURL().openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(12000);
+            c.setUseCaches(false);
+            if (c.getResponseCode() != 200) return; // لا وثيقة بعد (لم يحفظ المدير شيئاً) = لا تغيير
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
             }
-        }, "server-hosts").start();
+            org.json.JSONObject doc = new org.json.JSONObject(
+                    new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)).getJSONObject("fields");
+            Vpn.setReady(app, vpnCount(doc));
+            org.json.JSONObject f = doc.getJSONObject("hosts").getJSONObject("mapValue").optJSONObject("fields");
+            if (f == null) return;
+            org.json.JSONObject flat = new org.json.JSONObject();
+            java.util.Iterator<String> it = f.keys();
+            while (it.hasNext()) {
+                String code = it.next();
+                org.json.JSONObject v = f.optJSONObject(code);
+                if (v != null) flat.put(code, v.optString("stringValue", ""));
+            }
+            Map<String, String> next = parse(flat);
+            if (next.isEmpty()) return;
+            boolean changed = !next.equals(LIVE);
+            LIVE = next;
+            names = null;
+            app.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                    .edit().putString("hosts", new org.json.JSONObject(next).toString()).apply();
+            if (changed && onChanged != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(onChanged);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.disconnect();
+            fetching.set(false);
+        }
+    }
+
+    /** عدد دول VPN الجاهزة، تكتبه دالة الموقع في الوثيقة نفسها (vpn.n). */
+    private static int vpnCount(org.json.JSONObject fields) {
+        try {
+            return Integer.parseInt(fields.getJSONObject("vpn").getJSONObject("mapValue").getJSONObject("fields")
+                    .getJSONObject("n").getString("integerValue"));
+        } catch (Exception none) {
+            return 0;
+        }
+    }
+
+    private static volatile java.util.Set<String> names;
+
+    /** هل هذا المضيف أحد سيرفرات الاشتراكات (من قائمة المدير أو المكتوبة هنا)؟ */
+    static boolean isPanel(String host) {
+        java.util.Set<String> s = names;
+        if (s == null) {
+            s = new java.util.HashSet<>();
+            for (Server x : MAP.values()) s.add(name(x.host));
+            for (String x : LIVE.values()) s.add(name(x));
+            names = s;
+        }
+        return s.contains(host);
+    }
+
+    private static String name(String url) {
+        return url.replaceFirst("^https?://", "").replaceFirst("[:/].*$", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     /** نسخة التطوير وحدها تقرأ القائمة من سيرفر الاختبار المحلي (المحاكي بلا إنترنت). */

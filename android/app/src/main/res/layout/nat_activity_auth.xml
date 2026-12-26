@@ -272,6 +272,40 @@
                     android:scaleType="fitCenter"
                     android:src="@drawable/mz_palette"
                     app:tint="#FF8B5CF6" />
+
+                <!-- VPN قبل الدخول: حين يكون السيرفر محجوباً عن شبكة العميل فتسجيل الدخول نفسه لا يعمل -->
+                <LinearLayout
+                    android:id="@+id/auth_btn_vpn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/nat_btn_vpn"
+                    android:clickable="true"
+                    android:contentDescription="VPN"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="13dp"
+                    android:paddingEnd="14dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/auth_vpn_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="7dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/fa_shield_halved"
+                        app:tint="#FFCBD5E1" />
+
+                    <TextView
+                        style="@style/NatText.ExtraBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="VPN"
+                        android:textColor="#FFCBD5E1"
+                        android:textSize="14sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- زر أعلى يمين البطاقة: هوم في خطوة الكود، ورجوع لخطوة الكود في خطوة الدخول (AuthActivity) -->

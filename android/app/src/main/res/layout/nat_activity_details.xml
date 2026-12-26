@@ -213,7 +213,7 @@
                                 style="@style/NatText.ExtraBold"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="★  التقييم: N/A"
+                                android:text="★  التقييم: ..."
                                 android:textColor="@color/nat_gold"
                                 android:textSize="20sp" />
 
@@ -334,7 +334,7 @@
                                     style="@style/NatText.ExtraBold"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="الممثلين: "
+                                    android:text="الممثلون: "
                                     android:textColor="#FFCBD5E1"
                                     android:textSize="18sp" />
 

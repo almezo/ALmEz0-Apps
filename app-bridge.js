@@ -24,6 +24,15 @@
     }
     syncLocalizedManifest();
 
+    // بقية صفحات الموقع داخل البرنامج: ما يُحفظ فيها (دخول، خروج) يصل للنسخة المؤمَّنة أيضاً
+    if (isNative && !window.MizoKeep) {
+        try {
+            const keepScript = document.createElement('script');
+            keepScript.src = 'mz-keep.js?v=1';
+            document.head.appendChild(keepScript);
+        } catch (e) { }
+    }
+
     // تحميل نظام ذكاء الشاشات والتكيف التلقائي (Screen Intelligence Engine)
     if (!window.AlMeZ0Screen && typeof document !== 'undefined') {
         try {
@@ -234,7 +243,7 @@
         return _origWindowOpen.call(window, cleanUrl, target, features);
     };
 
-    document.addEventListener('DOMContentLoaded', function () {
+    function start() {
         const body = document.body;
         if (!body) return;
 
@@ -865,8 +874,13 @@
         // مراقب DOM فوري لرصد فتح أو إغلاق أي نافذة تلقائياً وعزل الخلفية فوراً
         var modalObserver = null;
         try {
-            modalObserver = new MutationObserver(function () {
-                syncModalState();
+            // شريط الفيديو يتغيّر عشرات المرات في الثانية ولا نافذة فيه: فحص النوافذ معه كان يأخذ 6% من المعالج
+            // طول الفيلم، حتى والأزرار مخفية
+            modalObserver = new MutationObserver(function (records) {
+                for (var i = 0; i < records.length; i++) {
+                    var t = records[i].target;
+                    if (!t.closest || !t.closest('.vjs-control-bar')) { syncModalState(); return; }
+                }
             });
             modalObserver.observe(document.body, {
                 childList: true,
@@ -912,7 +926,8 @@
 
         // حارس أمني دائم: منع تسرب التركيز إلى خارج النافذة نهائياً
         document.addEventListener('focusin', function (e) {
-            if (activeTrappedModal && document.body.contains(activeTrappedModal)) {
+            // نافذة أُخفيت للتو لا تمسك التركيز: الإغلاق نفسه يعيده إلى مكانه في الصفحة
+            if (activeTrappedModal && document.body.contains(activeTrappedModal) && activeTrappedModal.getClientRects().length) {
                 if (!activeTrappedModal.contains(e.target)) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
@@ -944,6 +959,21 @@
                 !!window.AndroidNativeBridge || window.location.protocol === 'file:';
             if (!inApp) return false;
             try { return sessionStorage.getItem('mz_site_mode') === '1'; } catch (err) { return false; }
+        }
+
+        /**
+         * صفحة البداية (مشغل الميزو أو متجر الميزو) في برنامج الكمبيوتر. في أندرويد شاشة أصلية (MainActivity) تحت هذه
+         * الصفحة: يكفي الرد 'exit' وهو يعود إليها.
+         */
+        function hasStartPage() {
+            return !!(window.electronAPI && window.electronAPI.isElectron) && window.location.protocol === 'file:';
+        }
+        function goToStart(e, fromNative) {
+            if (fromNative) return 'exit';
+            if (!hasStartPage()) return promptAppExit(e, false);
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            window.location.href = 'electron/start.html';
+            return true;
         }
 
         /**
@@ -1055,6 +1085,9 @@
                     btnLater.click();
                     return true;
                 }
+                // أثناء التنزيل يُغلق بزر الإلغاء وحده، ولا يصل الرجوع إلى ما خلف الصندوق
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                return true;
             }
 
             // التنبيهات الصغيرة (toast) لا تُعدّ نافذة: كانت ضغطة الرجوع الثانية تغلق تنبيه
@@ -1067,6 +1100,13 @@
                 return true;
             }
 
+            // نافذة صغيرة داخل المشغل (المعلومات، الصوت والترجمة، حفظ اللحظة، الحلقة التالية): يغلقها الرجوع هي لا الفيلم
+            if (typeof window.mzCloseInPlayer === 'function' && window.mzCloseInPlayer()) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                return true;
+            }
+
             var videoModal = document.getElementById('fullscreenVideoModal');
             if (videoModal && !videoModal.classList.contains('hidden')) {
                 if (typeof closeFullscreenPlayer === 'function') {
@@ -1074,6 +1114,26 @@
                     closeFullscreenPlayer();
                     return true;
                 }
+            }
+
+            if (typeof window.mzCloseMenu === 'function' && window.mzCloseMenu()) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                return true;
+            }
+
+            // صندوق التنزيل وصفحة التنزيلات: لا يراهما getOpenModal، فكان الرجوع يغادر صفحة الفيلم خلفهما
+            if (window.MizoDL && typeof window.MizoDL.back === 'function' && window.MizoDL.back()) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                return true;
+            }
+
+            // نافذة VPN (player-vpn.js)
+            if (window.MizoVpn && window.MizoVpn.back()) {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                return true;
             }
 
             var openModal = getOpenModal();
@@ -1164,6 +1224,11 @@
 
             if (isAlMeZ0PlayerEnv()) {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                // القناة بملء الشاشة: الرجوع يصغّرها أولاً، والرجوع التالي يغادر الشاشة
+                if (document.body.classList.contains('in-live-fullscreen') && typeof toggleLivePlayerFullscreen === 'function') {
+                    toggleLivePlayerFullscreen(false);
+                    return true;
+                }
                 var activeScreen = (typeof currentScreenId !== 'undefined') ? currentScreenId : sessionStorage.getItem('sp_current_screen');
 
                 if (activeScreen === 'movie-details-screen' || activeScreen === 'series-details-screen' || activeScreen === 'vod-details-screen') {
@@ -1193,8 +1258,17 @@
                     }
                 }
 
-                // الشاشة الأولى للمشغل (لوحة التحكم أو شاشة كود السيرفر): الخروج من البرنامج لا الموقع
-                if (activeScreen === 'dashboard-screen' || activeScreen === 'auth1-screen' || !activeScreen) {
+                // شاشة كود السيرفر: من يضيف حساباً آخر يعود لمشغله، وغيره لصفحة البداية (من لا اشتراك له يصل منها للمتجر)
+                if (activeScreen === 'auth1-screen') {
+                    if (typeof window.mzAuthed === 'function' && window.mzAuthed()) {
+                        showScreen('dashboard-screen');
+                        return true;
+                    }
+                    return goToStart(e, fromNative);
+                }
+
+                // لوحة المشغل: الخروج من البرنامج لا الموقع
+                if (activeScreen === 'dashboard-screen' || !activeScreen) {
                     return promptAppExit(e, fromNative);
                 }
 
@@ -1221,15 +1295,16 @@
                 return true;
             }
 
-            // الصفحة الرئيسية للموقع وقد فتحها العميل بزر الهوم من داخل البرنامج: الرجوع يعيده للمشغل
-            // (لا يغلق البرنامج وهو في الموقع). handlePlayerCardClick في index.html يُنهي وضع التصفح.
+            // داخل البرنامج: الرجوع من أولى صفحات المتجر، ومن بوابة الدخول، إلى صفحة البداية (المشغل أو المتجر)
+            if (fromNative) return 'exit';
+            if (hasStartPage()) return goToStart(e, false);
+
+            // نسخة بلا صفحة بداية: من المتجر إلى المشغل. handlePlayerCardClick في index.html يُنهي وضع التصفح.
             if (isAppSiteBrowsing() && typeof window.handlePlayerCardClick === 'function') {
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
                 window.handlePlayerCardClick(null);
                 return true;
             }
-
-            if (fromNative) return 'exit';
 
             var now = Date.now();
             if (now - lastBackPress < 2000) {
@@ -1329,13 +1404,18 @@
             }
         }, true);
         syncLocalizedManifest();
-    });
+    }
+
+    // صفحات أقسام المتجر تحمّل هذا الملف من ui.js، فيصل أحياناً بعد اكتمال الصفحة: كان زر الرجوع وأسهم الريموت
+    // وفتح واتساب خارج البرنامج تعمل فيها مرة ولا تعمل مرة. في المتصفح يبقى كما هو.
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else if (isNative) start();
 
     // =========================================================================
     // نظام فحص وتنبيه التحديثات الذكي داخل التطبيق (In-App Smart Updater)
     // =========================================================================
     // 4. رقم الإصدار الحالي للتطبيق
-    const CURRENT_APP_VERSION = '2.3.7';
+    const CURRENT_APP_VERSION = '2.3.8';
     const CURRENT_WINDOWS_VERSION = '1.4.6';
     // نسخة البرنامج لملاحظات العملاء (رأيك يهمنا في splayer.js)
     try { window.MZ_APP_VERSION = CURRENT_APP_VERSION; } catch (e) { }
@@ -1861,7 +1941,9 @@
         } else {
             // في التحديث الاختياري: زر Escape يغلق النافذة بسلاسة
             const onEsc = (e) => {
-                if (e.key === 'Escape' || e.keyCode === 27) {
+                if (!document.body.contains(overlay)) { window.removeEventListener('keydown', onEsc, true); return; }
+                // «لاحقاً» مخفي أثناء التنزيل: إخفاء الصندوق وقتها يُغلق البرنامج فجأة عند التثبيت
+                if ((e.key === 'Escape' || e.keyCode === 27) && btnLater && btnLater.offsetParent !== null) {
                     dismissUpdate();
                     window.removeEventListener('keydown', onEsc, true);
                 }
@@ -2630,7 +2712,7 @@
 
         // 3. Web Notification API (Browser)
         try {
-            if ('Notification' in window) {
+            if ('Notification' in window && !(window.electronAPI && typeof window.electronAPI.showNotification === 'function')) {
                 if (Notification.permission === 'granted') {
                     const n = new Notification(notif.title, {
                         body: notif.message,
@@ -2952,6 +3034,7 @@
         var rtl = /^(ar|he|fa|ur|ps|sd|ug|yi)\b/i.test(String(locale || ''));
         var bar = document.getElementById('mzWindowControls');
         if (bar) bar.classList.toggle('mz-left', rtl);
+        document.body.classList.toggle('mz-win-left', rtl); // رأس الصفحة يترك لها مكانها (style.css)
     }
 
     function build() {

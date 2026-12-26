@@ -115,32 +115,44 @@ public final class Store {
         sp.edit().putString("accounts", arr.toString()).apply();
     }
 
+    /*
+     * قفل واحد لكل كتابة على قائمة الحسابات: تحديث بيانات الاشتراك يجري في الخلفية، وكان حذف حساب أو
+     * إضافته في اللحظة نفسها يضيع (كل واحد يقرأ القائمة ثم يكتبها كاملة).
+     */
+    private static final Object ACC_LOCK = new Object();
+
     /** يحفظ الحساب (أو يحدّثه إن كان موجوداً) ويجعله النشط، كما يفعل saveAccountToStorage في الويب. */
     public void saveAndActivate(Models.Account acc) {
-        List<Models.Account> list = accounts();
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).id.equals(acc.id)) { list.remove(i); break; }
+        synchronized (ACC_LOCK) {
+            List<Models.Account> list = accounts();
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).id.equals(acc.id)) { list.remove(i); break; }
+            }
+            list.add(0, acc);
+            writeAccounts(list);
         }
-        list.add(0, acc);
-        writeAccounts(list);
         sp.edit().putString("active_id", acc.id).putBoolean("logged_out", false).apply();
     }
 
     /** يحدّث بيانات الاشتراك المحفوظة (user_info) لحساب، دون تغيير ترتيب الحسابات أو الحساب النشط. */
     public void updateUserInfo(String id, String userInfoJson) {
         if (id == null || userInfoJson == null) return;
-        List<Models.Account> list = accounts();
-        for (Models.Account a : list) {
-            if (id.equals(a.id)) { a.userInfoJson = userInfoJson; writeAccounts(list); return; }
+        synchronized (ACC_LOCK) {
+            List<Models.Account> list = accounts();
+            for (Models.Account a : list) {
+                if (id.equals(a.id)) { a.userInfoJson = userInfoJson; writeAccounts(list); return; }
+            }
         }
     }
 
     public void deleteAccount(String id) {
-        List<Models.Account> list = accounts();
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).id.equals(id)) { list.remove(i); break; }
+        synchronized (ACC_LOCK) {
+            List<Models.Account> list = accounts();
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).id.equals(id)) { list.remove(i); break; }
+            }
+            writeAccounts(list);
         }
-        writeAccounts(list);
         if (id.equals(sp.getString("active_id", ""))) sp.edit().remove("active_id").apply();
     }
 
@@ -153,6 +165,28 @@ public final class Store {
         String id = sp.getString("active_id", "");
         for (Models.Account a : accounts()) if (a.id.equals(id)) return a;
         return null;
+    }
+
+    private static String idsRaw;
+    private static java.util.Set<String> idsSet = new java.util.HashSet<>();
+
+    /**
+     * معرّف الحساب النشط بلا تحليل قائمة الحسابات من جديد (كانت تُحلَّل لكل بطاقة أثناء التمرير، ولكل
+     * نقطة استئناف). النص المحفوظ نفسه = القائمة نفسها.
+     */
+    public String activeId() {
+        if (sp.getBoolean("logged_out", false)) return null;
+        String id = sp.getString("active_id", "");
+        String raw = sp.getString("accounts", "[]");
+        synchronized (ACC_LOCK) {
+            if (!raw.equals(idsRaw)) {
+                java.util.Set<String> ids = new java.util.HashSet<>();
+                for (Models.Account a : accounts()) ids.add(a.id);
+                idsSet = ids;
+                idsRaw = raw;
+            }
+            return idsSet.contains(id) ? id : null;
+        }
     }
 
     public void logout() {
@@ -177,8 +211,8 @@ public final class Store {
     }
 
     private String scoped(String base, String type) {
-        Models.Account a = active();
-        return base + "_" + (a != null ? a.id : "none") + "_" + type;
+        String acc = activeId();
+        return base + "_" + (acc != null ? acc : "none") + "_" + type;
     }
 
     public List<String> favorites(String type) {
@@ -238,6 +272,24 @@ public final class Store {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * آخر حلقة وصل إليها العميل في المسلسل. done = شاهدها حتى آخرها وهي آخر حلقات موسمها (يكمل من الموسم التالي).
+     * في ملف نقاط الاستئناف وبصيغته، فيشملها حذف الأقدم.
+     */
+    public void rememberEpisode(String seriesId, String season, String episodeId, boolean done) {
+        if (seriesId == null || episodeId == null || episodeId.isEmpty()) return;
+        pos.edit().putString(scoped("pos", "last:" + seriesId),
+                episodeId + ";" + (season == null ? "" : season) + ";" + (done ? 1 : 0) + "|0|" + System.currentTimeMillis()).apply();
+    }
+
+    /** {رقم الحلقة في السيرفر، الموسم، "1" إن اكتملت} أو null. */
+    public String[] lastEpisode(String seriesId) {
+        String v = pos.getString(scoped("pos", "last:" + seriesId), null);
+        if (v == null) return null;
+        String[] p = v.split("\\|")[0].split(";", -1);
+        return p.length < 3 ? null : p;
     }
 
     public void clearPosition(String key) {

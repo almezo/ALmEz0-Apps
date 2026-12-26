@@ -31,8 +31,29 @@ public abstract class BaseActivity extends AppCompatActivity {
         super.attachBaseContext(AppScale.wrap(newBase));
     }
 
+    private static long lastStartAt;
+    private static String lastStartName = "";
+
+    /**
+     * نقرتان سريعتان على بطاقة أو زر كانتا تفتحان الشاشة مرتين: زر الرجوع يعيد الشاشة نفسها، والمشغل يفتح
+     * البث مرتين (اتصالان بالسيرفر). الشاشة نفسها لا تُفتح مرتين خلال 0.6 ثانية.
+     */
+    @Override
+    public void startActivityForResult(android.content.Intent intent, int requestCode, @Nullable Bundle options) {
+        android.content.ComponentName c = intent != null ? intent.getComponent() : null;
+        if (c != null && getPackageName().equals(c.getPackageName())) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (c.getClassName().equals(lastStartName) && now - lastStartAt < 600) return;
+            lastStartName = c.getClassName();
+            lastStartAt = now;
+        }
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
+        CrashGuard.install();
+        Vpn.start(this);
         Ui.initImageLoader(this);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -40,12 +61,41 @@ public abstract class BaseActivity extends AppCompatActivity {
         getWindow().setBackgroundDrawable(null);
     }
 
+    /**
+     * الشاشة تبقى مضاءة في القوائم ربع ساعة بعد آخر ضغطة، ثم يعود القرار لإعداد الجهاز. كانت مضاءة
+     * دائماً: هاتف نُسي على قائمة الأفلام يفرغ شحنه، وشاشة التلفزيون تعرض صورة ثابتة طول الليل.
+     */
+    private static final long AWAKE_MS = 15 * 60_000L;
+    private boolean awake = true;
+    private final Runnable letSleep = () -> {
+        awake = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    };
+
+    private void stayAwake() {
+        View v = getWindow().getDecorView();
+        v.removeCallbacks(letSleep);
+        v.postDelayed(letSleep, AWAKE_MS);
+        if (awake) return;
+        awake = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     private static long lastExitBackAt = 0;
 
     /**
-     * البرنامج مشغل الميزو فقط (لا صفحة رئيسية للموقع): الرجوع من الشاشة الأولى للمشغل يُظهر
-     * "اضغط مرة أخرى للخروج"، والضغطة الثانية خلال ثانيتين تغلق البرنامج كله (كل الشاشات،
-     * ومنها صفحة البوابة تحتها)، فلا تنكشف أي صفحة من الموقع.
+     * الرجوع قبل الدخول إلى المشغل (الافتتاحية، وشاشة كود السيرفر): إلى شاشة البداية. من لا اشتراك له يصل منها
+     * إلى المتجر. هي تحتنا في المكدس، إلا إن أزالها النظام: نفتحها.
+     */
+    protected void backToStart() {
+        if (isTaskRoot()) startActivity(new android.content.Intent(this, com.almezo.servers.MainActivity.class));
+        finish();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    /**
+     * الرجوع من لوحة المشغل أو من شاشة البداية يُظهر "اضغط مرة أخرى للخروج"، والضغطة الثانية خلال ثانيتين
+     * تغلق البرنامج كله (كل الشاشات).
      */
     protected void exitOnDoubleBack() {
         long now = android.os.SystemClock.elapsedRealtime();
@@ -88,7 +138,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) DisplayPolicy.interaction(this);
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) { DisplayPolicy.interaction(this); stayAwake(); }
         Fx.onTouch(getWindow().getDecorView(), ev);
         if (kbLift != null) kbLift.onInput(ev);
         return super.dispatchTouchEvent(ev);
@@ -103,6 +153,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (kbLift != null) kbLift.onKey(event);
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            stayAwake();
             int dir = Fx.directionOf(event.getKeyCode());
             if (dir != 0) DisplayPolicy.interaction(this);
             View focused = getCurrentFocus();
@@ -118,16 +169,19 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        stayAwake();
         BroadcastNotifier.setAppForeground(true);
-        InAppBanner.attach(this);
-        Prayer.attach(this);
+        if (insidePlayer()) {
+            InAppBanner.attach(this);
+            Prayer.attach(this);
+        }
         // إشعارات المدير تصل والمستخدم داخل المشغل الأصلي أيضاً، لا في صفحة الويب وحدها
         BroadcastNotifier.checkAsync(this);
         BroadcastNotifier.schedule(this);
         // الحظر الإداري يسري داخل المشغل الأصلي أيضاً، لا في صفحة الويب وحدها
         DeviceBan.checkAsync(this);
         // حضور المستخدم في صفحة "مستخدمو المشغل" لدى المدير
-        PlayerPresence.ping(this, true, "");
+        if (insidePlayer()) PlayerPresence.ping(this, true, "");
         enterImmersive();
         // ضغطة على إشعار ردّ الإدارة: صندوق الإشعارات فوق هذه الشاشة (فيه نص الرد كاملاً)
         if (opensContentLinks() && NotificationsDialog.takePendingOpen(this)) {
@@ -158,9 +212,13 @@ public abstract class BaseActivity extends AppCompatActivity {
     /** الافتتاحيات وشاشة الدخول عابرة: الفتح ينتظر أول شاشة حقيقية بحساب مفعّل. */
     protected boolean opensContentLinks() { return true; }
 
+    /** شاشة البداية وافتتاحية المتجر ليستا من شاشات المشغل: لا مربع إشعار ولا مواقيت ولا حضور فيهما. */
+    protected boolean insidePlayer() { return true; }
+
     @Override
     protected void onPause() {
         super.onPause();
+        getWindow().getDecorView().removeCallbacks(letSleep);
         BroadcastNotifier.setAppForeground(false);
         InAppBanner.detach(this);
         Prayer.detach(this);

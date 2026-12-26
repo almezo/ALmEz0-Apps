@@ -1037,6 +1037,7 @@ function prayerNotice(text,takbir) {
     try{adhanAudio?.pause()}catch{}
     unduck?.();
     const vids=[...document.querySelectorAll('video')].filter(v=>!v.paused&&!v.muted),before=vids.map(v=>v.volume);
+    window.mzVolumeDucked=true; // مستوى الصوت المنخفض مؤقت: لا يُحفظ (mzKeepVolume في splayer.js)
     vids.forEach(v=>v.volume=v.volume*.25);
     const audio=adhanAudio=new Audio('sounds/mz_takbir.ogg');
     let done=false;
@@ -1044,6 +1045,7 @@ function prayerNotice(text,takbir) {
         if(done)return;done=true;clearTimeout(guard);
         vids.forEach((v,i)=>{if(Math.abs(v.volume-before[i]*.25)<.001)v.volume=before[i]}); // لو الزبون غيّر الصوت بيده نخلّوه
         if(adhanAudio===audio)adhanAudio=null;if(unduck===back)unduck=null;
+        setTimeout(()=>{if(!unduck)window.mzVolumeDucked=false},200); // بعد وصول حدث تغيّر الصوت
     };
     const guard=setTimeout(()=>{try{audio.pause()}catch{}back()},15000); // احتياط: الصوت ما يتعلقش منخفض
     audio.onended=audio.onerror=back;

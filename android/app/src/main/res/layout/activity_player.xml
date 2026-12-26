@@ -72,11 +72,18 @@
             android:paddingEnd="24dp"
             android:gravity="center_vertical">
 
-            <!-- Left: Purple Round Back Button + Title -->
-            <LinearLayout
+            <!-- Left: Purple Round Back Button + Title. المساحة تنتهي عند الأزرار: العنوان الطويل يُختصر
+                 بدل أن يدخل تحتها (هاتف صغير مع شارة مباشر ومؤشر السرعة) -->
+            <FrameLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:layout_alignParentStart="true"
+                android:layout_marginEnd="12dp"
+                android:layout_toStartOf="@+id/player_top_actions">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -94,9 +101,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="14dp"
+                    android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:maxWidth="400dp"
+                    android:maxWidth="560dp"
                     android:text="ALmEz0 Player"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
@@ -135,9 +143,11 @@
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
+            </FrameLayout>
 
             <!-- Right: Cast, Lock, Settings Button -->
             <LinearLayout
+                android:id="@id/player_top_actions"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:layout_alignParentEnd="true"

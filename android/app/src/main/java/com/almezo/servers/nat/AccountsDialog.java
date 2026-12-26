@@ -47,7 +47,7 @@ public final class AccountsDialog {
         TextView countText = d.findViewById(R.id.dialog_playlists_count);
         RecyclerView list = d.findViewById(R.id.dialog_playlists_list);
 
-        countText.setText(accounts.size() + " سيرفرات محفوظة");
+        countText.setText(countLabel(accounts.size()));
 
         if (a instanceof BaseActivity) {
             BaseActivity ba = (BaseActivity) a;
@@ -70,6 +70,10 @@ public final class AccountsDialog {
 
         d.show();
         btnAdd.requestFocus();
+    }
+
+    private static String countLabel(int n) {
+        return Ui.arCount(n, "سيرفر واحد محفوظ", "سيرفران محفوظان", "سيرفرات محفوظة", "سيرفراً محفوظاً");
     }
 
     private static class PlaylistAdapter extends RecyclerView.Adapter<PlaylistAdapter.VH> {
@@ -149,22 +153,42 @@ public final class AccountsDialog {
             h.itemView.setOnClickListener(isActive ? null : activate);
             h.itemView.setClickable(!isActive);
 
-            h.btnDelete.setOnClickListener(v -> {
-                store.deleteAccount(acc.id);
-                list.remove(position);
-                notifyItemRemoved(position);
-                notifyItemRangeChanged(position, list.size());
-                TextView countTv = dialog.findViewById(R.id.dialog_playlists_count);
-                if (countTv != null) countTv.setText(list.size() + " سيرفرات محفوظة");
-                Ui.toast(activity, "تم حذف الحساب");
+            // الحذف بتأكيد: ضغطة واحدة بالخطأ من الريموت كانت تحذف الحساب وكلمة مروره بلا رجعة
+            h.btnDelete.setOnClickListener(v -> Ui.confirm(activity,
+                    Downloads.tr("حذف السيرفر المحفوظ", "Remove saved server"),
+                    "«" + Lang.t(activity, serverName) + "»"
+                            + (acc.username == null || acc.username.isEmpty() ? "" : " — " + acc.username) + "\n"
+                            + Downloads.tr("لإضافته من جديد ستحتاج إلى اسم المستخدم وكلمة المرور.",
+                                    "You will need the username and password to add it again."),
+                    Downloads.tr("حذف", "Remove"), () -> remove(acc)));
+        }
 
-                if (store.active() == null) {
-                    dialog.dismiss();
-                    Intent i = new Intent(activity, AuthActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    activity.startActivity(i);
-                    activity.finish();
-                }
+        private void remove(Models.Account acc) {
+            int at = -1;
+            for (int i = 0; i < list.size(); i++) if (list.get(i).id.equals(acc.id)) { at = i; break; }
+            if (at < 0) return;
+            store.deleteAccount(acc.id);
+            list.remove(at);
+            notifyItemRemoved(at);
+            TextView countTv = dialog.findViewById(R.id.dialog_playlists_count);
+            if (countTv != null) countTv.setText(countLabel(list.size()));
+            Ui.toast(activity, "تم حذف الحساب");
+
+            // شاشة الدخول لا حساب نشط فيها أصلاً: تبقى النافذة مفتوحة لاختيار سيرفر آخر من المحفوظة
+            if (list.isEmpty() || (!(activity instanceof AuthActivity) && store.active() == null)) {
+                dialog.dismiss();
+                Intent i = new Intent(activity, AuthActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                activity.startActivity(i);
+                activity.finish();
+                return;
+            }
+            // الريموت: الصف المحذوف كان يحمل التركيز
+            final int next = Math.min(at, list.size() - 1);
+            final RecyclerView rows = dialog.findViewById(R.id.dialog_playlists_list);
+            if (rows != null) rows.post(() -> {
+                RecyclerView.ViewHolder vh = rows.findViewHolderForAdapterPosition(next);
+                if (vh != null) vh.itemView.requestFocus();
             });
         }
 

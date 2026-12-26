@@ -9,4 +9,5 @@ package com.almezo.servers.nat;
  * هنا تُفتح مباشرة بتوجيه الجهاز الحالي: طولية على الهاتف، وأفقية على التلفاز، بلا أي دوران.
  */
 public class HomeIntroActivity extends IntroActivity {
+    @Override protected boolean insidePlayer() { return false; }
 }

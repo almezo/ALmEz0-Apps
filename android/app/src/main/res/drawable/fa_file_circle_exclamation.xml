@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/file-circle-exclamation) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27.00dp"
+    android:height="24dp"
+    android:viewportWidth="576"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0 64Q1 37 19 19Q37 1 64 0H224V128Q224 142 233 151Q242 160 256 160H384V199Q328 215 292 261Q257 306 256 368Q256 413 276 450Q296 487 330 511Q325 512 320 512H64Q37 511 19 493Q1 475 0 448V64ZM384 128H256V0L384 128ZM432 224Q471 224 504 243Q537 262 557 296Q576 330 576 368Q576 406 557 440Q537 474 504 493Q471 512 432 512Q393 512 360 493Q327 474 307 440Q288 406 288 368Q288 330 307 296Q327 262 360 243Q393 224 432 224ZM432 464Q454 462 456 440Q454 418 432 416Q410 418 408 440Q410 462 432 464ZM432 272Q417 273 416 288V368Q417 383 432 384Q447 383 448 368V288Q447 273 432 272Z"/>
+</vector>

@@ -53,8 +53,57 @@ db.enablePersistence({ synchronizeTabs: true }).catch(function (err) {
     }
 });
 
+// =============================================
+// نسخة من جلسة الدخول لا يمسحها ضيق التخزين
+// متصفح أندرويد (وصفحة الموقع داخل البرنامج) يمسح بيانات المواقع في IndexedDB وحده حين يقل الفراغ عن 10% من
+// ذاكرة الجهاز، وهناك يحفظ Firebase جلسة الدخول: فيُطلب من العميل تسجيل الدخول من جديد كل مرة وكأنه طُرد من
+// حسابه (شاشة 4GB بقي فيها 168MB، ديسمبر 2026). localStorage لا يُمسح معها: نحفظ نسخة هناك ونعيدها قبل أن يقرأ
+// Firebase جلسته. تسجيل الخروج، وانتهاء الجلسة الحقيقي في السيرفر، يمسحان النسخة.
+// =============================================
+var mzSession = (function () {
+    var KEY = 'mz_auth_copy', FB = 'firebase:authUser:' + firebaseConfig.apiKey + ':[DEFAULT]';
+    var last = null, triedAt = 0;
+    function read() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+    function clear() { last = null; try { localStorage.removeItem(KEY); } catch (e) { } }
+    // إن كانت الجلسة الأصلية موجودة يقدّمها Firebase ويمسح هذه وحده
+    try { if (read() && !localStorage.getItem(FB)) localStorage.setItem(FB, read()); } catch (e) { }
+    return {
+        clear: clear,
+        save: function (user) {
+            last = user;
+            try { var j = JSON.stringify(user.toJSON()); if (j !== read()) localStorage.setItem(KEY, j); } catch (e) { }
+        },
+        /**
+         * Firebase يقول «لا مستخدم» ولم يطلب أحد الخروج. مُسح التخزين والصفحة مفتوحة: الجلسة ما زالت صالحة في
+         * السيرفر فنعيدها. أُبطلت الجلسة فعلاً (كلمة مرور تغيّرت، حساب موقوف): ننادي ended. true = ننتظر النتيجة.
+         */
+        recover: function (ended) {
+            var user = last;
+            if (!read()) return false;
+            // النسخة أُعيدت مع فتح الصفحة ورفضها السيرفر، أو عادت المشكلة فوراً: لا نحاول بلا نهاية
+            if (!user || window.__almezo_explicit_logout || Date.now() - triedAt < 60000) { clear(); return false; }
+            triedAt = Date.now();
+            user.getIdToken(true).catch(function (e) {
+                if (!e || e.code !== 'auth/network-request-failed') throw e; // بلا إنترنت لا نحكم بانتهائها
+            }).then(function () {
+                if (!read() || auth.currentUser) return; // خرج، أو دخل من جديد أثناء الفحص
+                return auth.updateCurrentUser(user).catch(function (e) { console.warn('session restore:', e && e.code); });
+            }, function () { clear(); ended(); });
+            return true;
+        }
+    };
+})();
+
 var auth = firebase.auth();
 window.auth = auth;
+(function () {
+    if (typeof auth.signOut === 'function') {
+        var signOut = auth.signOut;
+        auth.signOut = function () { mzSession.clear(); return signOut.apply(auth, arguments); };
+    }
+    // مع كل تجديد للجلسة أيضاً: تغيير كلمة المرور يبدّل رمزها
+    if (typeof auth.onIdTokenChanged === 'function') auth.onIdTokenChanged(function (u) { if (u) mzSession.save(u); });
+})();
 
 // ضمان تثبيت الجلسة محلياً (LOCAL Persistence) ليعمل مع IndexedDB و LocalStorage كـ Fallback
 // خصوصاً على الشاشات الصينية ونسخ WebView القديمة
@@ -1266,7 +1315,8 @@ window.mzPanelGate = (function () {
     };
 })();
 
-auth.onAuthStateChanged(async function (firebaseUser) {
+auth.onAuthStateChanged(async function mzAuthChanged(firebaseUser, sessionEnded) {
+    if (!firebaseUser && sessionEnded !== true && mzSession.recover(function () { mzAuthChanged(null, true); })) return;
     if (firebaseUser) {
         __mzAuthInitialized = true;
         if (__mzEvictionTimer) {

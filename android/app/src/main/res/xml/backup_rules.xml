@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أندرويد 11 فما دون: رقم VPN العشوائي ونسخة ذاكرة الموقع يخصان هذا الجهاز وحده، فلا ينتقلان إلى جهاز آخر -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="almezo_vpn.xml" />
+    <exclude domain="sharedpref" path="almezo_site_keep.xml" />
+</full-backup-content>

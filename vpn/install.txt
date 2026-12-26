@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# خادم VPN لمشغل الميزو: تركيب أو تحديث بأمر واحد على أوبنتو أو ديبيان. الأمر الكامل يظهر في لوحة المدير:
+#   curl -fsSL https://almezo.store/vpn/install.txt | sudo bash -s -- <المفتاح>
+# وبلا مفتاح جديد:   ... | sudo bash -s -- update     (تحديث البرنامج وحده)
+#                    ... | sudo bash -s -- remove     (إزالته)
+set -euo pipefail
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+
+BASE="${MZ_BASE:-https://almezo.store/vpn}"
+NODE_DIST="${MZ_NODE_DIST:-https://nodejs.org/dist/latest-v24.x}"
+RELAY_SHA="2454ab840ceaf8cc034e2a27ef9bed11a856b239d7343f1300da52f988c236bd"
+DIR=/opt/almezo-vpn
+ETC=/etc/almezo-vpn
+UNIT=/etc/systemd/system/almezo-vpn.service
+TOKEN="${1:-}"
+PORT="${2:-443}"
+TMPD=""
+trap '[ -z "$TMPD" ] || rm -rf "$TMPD"' EXIT
+
+step() { printf '\n[%s/6] %s\n' "$1" "$2"; }
+die() { printf '\n[X] %s\n' "$1" >&2; exit 1; }
+
+main() {
+    [ "$(id -u)" = 0 ] || die "شغّل الأمر بصلاحية المدير: أضف كلمة sudo قبل bash."
+    command -v systemctl >/dev/null || die "هذا النظام غير مدعوم. اختر أوبنتو 24.04 أو ديبيان 12 عند إنشاء السيرفر."
+
+    if [ "$TOKEN" = remove ]; then
+        systemctl disable --now almezo-vpn 2>/dev/null || true
+        rm -f "$UNIT" /etc/sysctl.d/90-almezo-vpn.conf
+        rm -rf "$DIR" "$ETC"
+        systemctl daemon-reload
+        printf '\n[OK] أُزيل خادم VPN من هذا الجهاز. احذفه من لوحة المدير أيضاً.\n'
+        return
+    fi
+
+    step 1 "فحص النظام"
+    . /etc/os-release
+    case "${ID:-} ${ID_LIKE:-}" in *ubuntu*|*debian*) ;; *) die "هذا النظام غير مدعوم (${ID:-?}). اختر أوبنتو 24.04 أو ديبيان 12 عند إنشاء السيرفر." ;; esac
+    case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) die "نوع المعالج غير مدعوم: $(uname -m)." ;; esac
+    if [ "$TOKEN" = update ] || [ -z "$TOKEN" ]; then
+        [ -s "$ETC/config.json" ] || die "انسخ الأمر كاملاً مع المفتاح من لوحة المدير: مركز العملاء ← خوادم VPN."
+        TOKEN=""
+    else
+        [[ "$TOKEN" =~ ^[A-Za-z0-9_-]+$ && "${#TOKEN}" -ge 60 ]] || die "المفتاح ناقص. انسخ الأمر كاملاً من لوحة المدير."
+    fi
+    [[ "$PORT" =~ ^[0-9]{2,5}$ ]] || die "رقم المنفذ غير صحيح."
+
+    step 2 "الأدوات المطلوبة"
+    local need=()
+    command -v curl >/dev/null || need+=(curl)
+    command -v openssl >/dev/null || need+=(openssl)
+    command -v xz >/dev/null || need+=(xz-utils)
+    [ -e /etc/ssl/certs/ca-certificates.crt ] || need+=(ca-certificates)
+    if [ "${#need[@]}" -gt 0 ]; then
+        # في أول إقلاع يكون مدير الحزم مشغولاً بتحديثات النظام: ننتظره
+        apt-get -o DPkg::Lock::Timeout=300 update -qq
+        apt-get -o DPkg::Lock::Timeout=300 install -y -qq "${need[@]}" >/dev/null
+    fi
+
+    TMPD="$(mktemp -d)"
+    mkdir -p "$DIR" "$ETC"
+
+    step 3 "برنامج التشغيل"
+    local line file sha
+    curl -fsSL --retry 5 --retry-delay 3 -o "$TMPD/sums" "$NODE_DIST/SHASUMS256.txt" || die "تعذر الوصول إلى nodejs.org. تأكد من الإنترنت في السيرفر ثم أعد الأمر."
+    line="$(grep -E " node-v[0-9.]+-linux-$ARCH\.tar\.xz\$" "$TMPD/sums" | head -n1)"
+    sha="${line%% *}"; file="${line##* }"
+    [ "${#sha}" = 64 ] || die "تعذر قراءة قائمة إصدارات Node."
+    if [ "$(cat "$DIR/node.ver" 2>/dev/null || true)" != "$file" ] || [ ! -x "$DIR/node/bin/node" ]; then
+        curl -fsSL --retry 5 --retry-delay 3 -o "$TMPD/node.tar.xz" "$NODE_DIST/$file" || die "تعذر تنزيل Node. أعد الأمر بعد قليل."
+        printf '%s  %s\n' "$sha" "$TMPD/node.tar.xz" | sha256sum -c --status || die "ملف Node وصل تالفاً. أعد الأمر."
+        mkdir -p "$TMPD/node"
+        tar -xJf "$TMPD/node.tar.xz" -C "$TMPD/node" --strip-components=1
+        rm -rf "$DIR/node.new"; mkdir "$DIR/node.new" "$DIR/node.new/bin"
+        cp "$TMPD/node/bin/node" "$DIR/node.new/bin/node"
+        rm -rf "$DIR/node"; mv "$DIR/node.new" "$DIR/node"
+        printf '%s' "$file" > "$DIR/node.ver"
+    fi
+
+    step 4 "برنامج الخادم"
+    curl -fsSL --retry 5 --retry-delay 3 -o "$TMPD/relay.js" "$BASE/relay.js" || die "تعذر الوصول إلى موقع الميزو. أعد الأمر بعد قليل."
+    [ "$(sha256sum "$TMPD/relay.js" | cut -d' ' -f1)" = "$RELAY_SHA" ] || die "ملف الخادم في الموقع لا يطابق ملف التركيب. ارفع ملفي مجلد vpn معاً ثم أعد الأمر."
+    install -m 0644 "$TMPD/relay.js" "$DIR/relay.js"
+
+    step 5 "الشهادة والإعدادات"
+    if [ -n "$TOKEN" ]; then
+        # الشهادة تبقى نفسها عند إعادة التركيب: المشغلات تتعرف على الخادم من بصمتها
+        if [ ! -s "$ETC/key.pem" ] || [ ! -s "$ETC/cert.pem" ]; then
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -sha256 \
+                -subj "/CN=localhost" -keyout "$ETC/key.pem" -out "$ETC/cert.pem" 2>/dev/null
+        fi
+        MZ_TOKEN="$TOKEN" MZ_PORT="$PORT" MZ_ETC="$ETC" "$DIR/node/bin/node" -e '
+            const fs = require("fs"), e = process.env;
+            let t = null;
+            try { t = JSON.parse(Buffer.from(e.MZ_TOKEN, "base64url").toString("utf8")); } catch (x) { }
+            if (!t || !t.id || !t.secret || !/^https:/.test(t.hello || "")) process.exit(3);
+            fs.writeFileSync(e.MZ_ETC + "/config.json", JSON.stringify({ id: t.id, secret: t.secret, hello: t.hello, port: +e.MZ_PORT,
+                key: fs.readFileSync(e.MZ_ETC + "/key.pem", "utf8"), cert: fs.readFileSync(e.MZ_ETC + "/cert.pem", "utf8") }), { mode: 0o600 });
+        ' || die "المفتاح غير صحيح. انسخ الأمر كاملاً من لوحة المدير."
+    else
+        PORT="$("$DIR/node/bin/node" -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).port || 443' "$ETC/config.json")"
+    fi
+    id almezo-vpn >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin almezo-vpn
+    chown -R almezo-vpn:almezo-vpn "$ETC"
+    chmod 700 "$ETC"; chmod 600 "$ETC"/*
+
+    cat > "$UNIT" <<UNITFILE
+[Unit]
+Description=ALmEz0 VPN relay
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=$DIR/node/bin/node --max-old-space-size=384 $DIR/relay.js $ETC/config.json
+User=almezo-vpn
+Group=almezo-vpn
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+LimitNOFILE=65535
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNITFILE
+    # سرعة أعلى على المسافات البعيدة
+    cat > /etc/sysctl.d/90-almezo-vpn.conf <<'SYSCTL'
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+net.core.rmem_max=16777216
+net.core.wmem_max=16777216
+net.ipv4.tcp_rmem=4096 131072 16777216
+net.ipv4.tcp_wmem=4096 65536 16777216
+net.ipv4.tcp_slow_start_after_idle=0
+net.ipv4.tcp_mtu_probing=1
+SYSCTL
+    modprobe tcp_bbr 2>/dev/null || true
+    sysctl -q -p /etc/sysctl.d/90-almezo-vpn.conf 2>/dev/null || true
+    if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "^Status: active"; then ufw allow "$PORT/tcp" >/dev/null; fi
+
+    step 6 "التشغيل"
+    systemctl daemon-reload
+    systemctl stop almezo-vpn 2>/dev/null || true
+    if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
+        die "المنفذ $PORT يستعمله برنامج آخر على هذا السيرفر (مثل موقع ويب). استعمل سيرفراً جديداً فارغاً."
+    fi
+    local ok="" log="" since
+    since="@$(date +%s)"
+    systemctl enable --now almezo-vpn >/dev/null 2>&1 || true
+    for _ in $(seq 1 20); do
+        if curl -sk --max-time 3 "https://127.0.0.1:$PORT/" 2>/dev/null | grep -q "It works"; then ok=1; break; fi
+        sleep 1
+    done
+    [ -n "$ok" ] || { journalctl -u almezo-vpn -n 15 --no-pager >&2 || true; die "الخادم لم يبدأ. صوّر هذه الشاشة وأرسلها."; }
+    for _ in $(seq 1 25); do
+        log="$(journalctl -u almezo-vpn --since "$since" --no-pager 2>/dev/null | grep -oE "panel [0-9]{3}" | tail -n1 || true)"
+        [ -n "$log" ] && break
+        sleep 1
+    done
+    case "$log" in
+        "panel 200") printf '\n[OK] تم التركيب. الخادم ظاهر الآن في لوحة المدير، وتستطيع إغلاق هذه النافذة.\n' ;;
+        "panel 403") die "الموقع رفض المفتاح: الخادم حُذف من اللوحة أو تغيّر مفتاحه. انسخ الأمر الحالي من لوحة المدير وأعد التركيب." ;;
+        *) printf '\n[OK] الخادم يعمل، ولم يصل إلى موقع الميزو بعد. يعيد المحاولة وحده كل دقيقة، وسيظهر في لوحة المدير.\n' ;;
+    esac
+}
+
+# التنفيذ في آخر الملف: تنزيل انقطع في وسطه لا يشغّل نصف الأوامر
+main

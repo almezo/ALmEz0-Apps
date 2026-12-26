@@ -20,11 +20,24 @@ const MAX_SESSIONS = 20;
 const IP_DAILY_LIMIT = 400;
 /** أقل من كذا ثانية مشاهدة = تقليب قنوات، ما ينحسبش (إلا لو فشل التشغيل) */
 const MIN_PLAY_SEC = 20;
-/** أسباب المشاكل: device الجهاز ما يفكّش الصيغة، nosound بلا صوت، stuck ما طلعتش صورة */
-const WHYS = ["device", "file", "missing", "busy", "server", "net", "stuck"];
+/**
+ * أسباب المشاكل. device: الجهاز لا يدعم الصيغة، stuck: طال الفتح بلا صورة، file: ملف تالف، missing: غير موجود،
+ * stopped: السيرفر أنهى البث. والباقي من فاحص السبب في المشغلين (PlayDoctor في أندرويد وmzDiagnose في الكمبيوتر).
+ */
+const WHYS = ["device", "file", "missing", "busy", "server", "net", "stuck", "stopped", "item",
+    "offline", "unreach", "blocked", "vpn", "exit", "inuse", "expired", "disabled", "wrong"];
+/** سببها عند العميل أو في اشتراكه: تظهر في «لماذا لم يعمل؟» ولا تُحسب فشلاً على السيرفر. */
+const CUSTOMER_SIDE = ["offline", "vpn", "exit", "inuse", "expired", "disabled", "wrong"];
+/**
+ * بين شبكة العميل والسيرفر: يُحفظ معها اسم شركة الإنترنت (اسم الشركة وحده، بلا عنوان ولا عميل)، أو «VPN DE» لمن
+ * يمر عبر خادم VPN الميزو (رمز دولته). exit: خادم VPN نفسه لا يعمل.
+ */
+const NETWORK = ["blocked", "unreach", "vpn", "exit"];
 
 const codecName = (v) => String(v == null ? "" : v).toLowerCase().replace(/[^a-z0-9 .+-]/g, "").trim().slice(0, 20);
 const label = (v, max) => String(v == null ? "" : v).replace(/[^A-Za-z0-9 ._()+-]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+
+const ispName = (v) => String(v == null ? "" : v).replace(/[^\p{L}\p{N} .,&_()+-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
 
 function libyaDay(ms) {
     return new Date(ms + 2 * 3600 * 1000).toISOString().slice(0, 10);
@@ -68,8 +81,11 @@ function cleanSession(s) {
         title,
         play,
         failed,
-        soundOnly,
+        // السبب وحده يُسجَّل، ولا تُحسب مشاهدة
+        reasonOnly: soundOnly || (failed && CUSTOMER_SIDE.includes(why)),
         why,
+        code: why ? num(s.code, 999) : 0,
+        isp: NETWORK.includes(why) ? ispName(s.isp) : "",
         vc: codecName(s.vc),
         ac: codecName(s.ac),
         busy: s.busy === true,
@@ -114,11 +130,13 @@ module.exports = function (deps) {
         const add = (o, k, v) => { if (v) o[k] = (o[k] || 0) + v; };
         for (const s of sessions) {
             if (s.why) {
-                const row = { why: s.why, vc: s.vc, ac: s.ac, model, os };
+                // مشكلة الشبكة لا علاقة لها بالجهاز ولا بالصيغة: صف واحد لكل شركة إنترنت
+                const row = NETWORK.includes(s.why) ? { why: s.why, isp: s.isp } : { why: s.why, vc: s.vc, ac: s.ac, model, os };
+                if (s.code) row.code = String(s.code);
                 const fk = titleKey(Object.values(row).join("|"));
                 add(fail[fk] || (fail[fk] = row), "n", 1);
             }
-            if (s.soundOnly) continue;
+            if (s.reasonOnly) continue;
             const bk = s.kind + "_" + s.mode + "_" + device;
             const t = b[bk] || (b[bk] = {});
             add(t, "n", 1);
@@ -201,7 +219,7 @@ module.exports = function (deps) {
         // الأرقام بس (code/name/kind... نصوص ما تنجمعش)
         const sum = (into, o) => { for (const k of FIELDS) into[k] += Number(o && o[k]) || 0; };
         const total = zero();
-        const servers = {}, buckets = {}, channels = {}, nets = {}, vers = {}, perDay = {}, problems = {}, whys = {};
+        const servers = {}, buckets = {}, channels = {}, nets = {}, vers = {}, perDay = {}, problems = {}, whys = {}, isps = {};
         snap.forEach((docSnap) => {
             const v = docSnap.data() || {};
             const sk = v.serverCode || "unknown";
@@ -226,12 +244,20 @@ module.exports = function (deps) {
             for (const [fk, f] of Object.entries(v.fail || {})) {
                 const n = Number(f && f.n) || 0;
                 if (!n) continue;
+                const why = f.why || "unknown";
+                whys[why] = (whys[why] || 0) + n;
+                if (NETWORK.includes(why)) {
+                    const ik = (f.isp || "") + "|" + sk;
+                    const net = isps[ik] || (isps[ik] = { isp: f.isp || "", server: sk, blocked: 0, unreach: 0, vpn: 0, exit: 0, n: 0 });
+                    net[why] += n;
+                    net.n += n;
+                    continue;
+                }
                 const dev = String(docSnap.id).split("__").pop();
                 const pk = fk + "|" + dev;
-                const row = problems[pk] || (problems[pk] = { why: f.why || "unknown", vc: f.vc || "", ac: f.ac || "", model: f.model || "", os: f.os || "", device: dev, servers: {}, n: 0 });
+                const row = problems[pk] || (problems[pk] = { why, code: f.code || "", vc: f.vc || "", ac: f.ac || "", model: f.model || "", os: f.os || "", device: dev, servers: {}, n: 0 });
                 row.n += n;
                 row.servers[sk] = 1;
-                whys[row.why] = (whys[row.why] || 0) + n;
             }
             for (const [nk, t] of Object.entries(v.net || {})) {
                 const row = nets[nk] || (nets[nk] = { n: 0, play: 0, stalls: 0 });
@@ -252,7 +278,8 @@ module.exports = function (deps) {
         return {
             days, from, docs: snap.size, total,
             servers: Object.values(servers), buckets: Object.values(buckets),
-            perDay, nets, vers, worst, failing, whys, problems: problemList
+            perDay, nets, vers, worst, failing, whys, problems: problemList,
+            isps: Object.values(isps).sort((a, b) => b.n - a.n).slice(0, 40)
         };
     });
 

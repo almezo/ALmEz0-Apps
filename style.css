@@ -9178,6 +9178,12 @@ html:not(.mz-kbd):not([data-is-tv="true"]) select:focus-visible {
 .mz-win-btn:hover, .mz-win-btn:focus-visible { background: rgba(255, 255, 255, 0.14); color: #fff; outline: none; }
 .mz-win-btn.mz-win-close:hover, .mz-win-btn.mz-win-close:focus-visible { background: #e81123; color: #fff; }
 body.mz-desktop-fullscreen header, body.mz-desktop-fullscreen .main-header { padding-top: 4px; }
+/* في الشاشات الضيقة كانت تغطي جزءاً من زر الحساب: عرضها 142 بكسل، والباقي هامش الصفحة إن كفى */
+@media (min-width: 900px) {
+    body.mz-desktop-fullscreen { --mz-win-room: max(20px, calc(156px - max(0px, (100vw - 1200px) / 2))); }
+    body.mz-desktop-fullscreen .header-flex { padding-right: var(--mz-win-room); }
+    body.mz-desktop-fullscreen.mz-win-left .header-flex { padding-right: 20px; padding-left: var(--mz-win-room); }
+}
 
 /* ===== شعار مكعب الميزو في بطاقة المشغل ===== */
 /* الوهج الأخضر بالكود لا داخل الصورة: أنظف حواف، وحجم أقل، ويتفاعل مع التركيز */
@@ -11373,3 +11379,55 @@ html[data-site-performance="lite"] .mzs-sec.mzs-in { animation: none; }
     html.mzs-on .logo h1 { font-size: 0.76rem !important; }
     html.mzs-on .admin-home-btn { padding: 6px !important; font-size: 0.7rem !important; }
 }
+
+/* ===== خوادم VPN في مركز العملاء ===== */
+.mzvpn { padding: 4px 2px 14px; }
+.mzvpn-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 12px; border-radius: 14px; background: rgba(148,163,184,.08); border: 1px solid rgba(148,163,184,.22); }
+.mzvpn-head > i { font-size: 26px; color: #94a3b8; }
+.mzvpn-head > div { flex: 1; min-width: 0; }
+.mzvpn-head b { display: block; color: #fff; font-size: 1rem; }
+.mzvpn-head span { color: #94a3b8; font-size: .84rem; }
+.mzvpn-head.on { background: rgba(34,197,94,.09); border-color: rgba(34,197,94,.4); }
+.mzvpn-head.on > i { color: #4ade80; }
+.mzvpn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
+.mzvpn-card { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mzvpn-card.ok { border-color: rgba(34,197,94,.4); }
+.mzvpn-card.bad { border-color: rgba(239,68,68,.5); }
+.mzvpn-card.off { opacity: .72; }
+.mzvpn-top { display: flex; align-items: center; gap: 12px; }
+.mzvpn-flag { width: 44px; height: 33px; border-radius: 6px; object-fit: cover; flex: none; background: rgba(255,255,255,.1); box-shadow: 0 0 0 1px rgba(255,255,255,.18); }
+.mzvpn-name { flex: 1; min-width: 0; }
+.mzvpn-name b { display: block; color: #fff; font-size: 1.02rem; overflow-wrap: anywhere; }
+.mzvpn-name small { color: #94a3b8; font-size: .8rem; }
+.mzvpn-state { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; font-weight: 700; color: #cbd5e1; text-align: end; }
+.mzvpn-state i { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; flex: none; }
+.mzvpn-card.ok .mzvpn-state { color: #86efac; } .mzvpn-card.ok .mzvpn-state i { background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.2); }
+.mzvpn-card.wait .mzvpn-state { color: #fcd34d; } .mzvpn-card.wait .mzvpn-state i { background: #f59e0b; }
+.mzvpn-card.bad .mzvpn-state { color: #fca5a5; } .mzvpn-card.bad .mzvpn-state i { background: #ef4444; }
+.mzvpn-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.mzvpn-nums span { background: rgba(255,255,255,.045); border-radius: 10px; padding: 8px; text-align: center; font-size: .74rem; color: #94a3b8; }
+.mzvpn-nums b { display: block; color: #fff; font-size: .95rem; margin-bottom: 2px; }
+.mzvpn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mzvpn-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(148,163,184,.14); color: #cbd5e1; }
+.mzvpn-chip.ok { background: rgba(34,197,94,.14); color: #86efac; }
+.mzvpn-chip.blocked, .mzvpn-chip.down { background: rgba(239,68,68,.14); color: #fca5a5; }
+.mzvpn-test p { margin: 8px 0 0; font-size: .84rem; color: #fcd34d; line-height: 1.7; }
+.mzvpn-test p.bad { margin: 0; color: #fca5a5; }
+.mzvpn-test small { display: block; margin-top: 6px; color: #64748b; font-size: .75rem; }
+.mzvpn-acts, .mzvpn-edit { display: flex; flex-wrap: wrap; gap: 8px; }
+.mzvpn-edit input, .mzvpn-edit select { flex: 1 1 170px; min-width: 0; box-sizing: border-box; background: #131a2b; border: 1px solid rgba(255,255,255,.16); color: #fff; border-radius: 9px; padding: 9px 12px; font-family: inherit; font-size: .9rem; }
+.mzvpn .intel-mini-btn { padding: 8px 13px; font-weight: 700; }
+.mzvpn .intel-mini-btn:disabled { opacity: .55; cursor: default; }
+.mzvpn .intel-mini-btn.grey { border-color: rgba(148,163,184,.35); background: rgba(148,163,184,.12); color: #cbd5e1; }
+.mzvpn .intel-mini-btn.blue { border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.12); color: #7dd3fc; }
+.mzvpn .intel-mini-btn.red { border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.12); color: #fca5a5; }
+.mzvpn-steps { background: rgba(56,189,248,.06); border: 1px solid rgba(56,189,248,.28); border-radius: 12px; padding: 12px 14px; color: #e2e8f0; font-size: .88rem; line-height: 1.85; }
+.mzvpn-steps ol { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; }
+.mzvpn-steps details { margin: 10px 0; }
+.mzvpn-steps summary { cursor: pointer; color: #7dd3fc; font-weight: 700; }
+.mzvpn-steps p { margin: 6px 0; }
+.mzvpn-code { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 6px; }
+.mzvpn-code pre { width: 100%; box-sizing: border-box; margin: 0; padding: 10px 12px; background: #0b1020; border-radius: 9px; color: #a5f3fc; font-size: .76rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; text-align: left; user-select: all; }
+.mzvpn-warn { color: #fcd34d; font-size: .82rem; }
+.mzvpn-link { background: none; border: 0; padding: 0; color: #7dd3fc; font-family: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; }
+.mzvpn-add { margin-top: 14px; padding: 14px; border-radius: 14px; border: 1px dashed rgba(148,163,184,.35); }

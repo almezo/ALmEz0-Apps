@@ -8,6 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
+import com.almezo.servers.R;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -110,19 +112,24 @@ public final class Lang {
             }
         }
 
-        // نص يبدأ بعبارة معروفة ثم قيمة متغيّرة: "تم الاستئناف من 00:12"
-        for (Map.Entry<String, String> e : MAP.entrySet()) {
-            String k = e.getKey();
-            if (k.length() >= 6 && s.startsWith(k)) {
-                return e.getValue() + s.substring(k.length());
-            }
+        // نص طويل ليس في القاموس: قصة فيلم أو ردّ المساعد، لا عبارة من المشغل
+        if (s.length() > 160) return raw;
+
+        // نص يبدأ بعبارة معروفة ثم قيمة متغيّرة: "تم الاستئناف من 00:12". العبارة الأطول هي الأدق
+        String best = null;
+        for (String k : MAP.keySet()) {
+            if (k.length() >= 6 && (best == null || k.length() > best.length()) && s.startsWith(k)
+                    && isPhraseEnd(s, k)) best = k;
         }
-        // عبارات زمنية وقصيرة تظهر داخل نصوص مركّبة: "آخر تحديث: قبل يومين"
+        if (best != null) return MAP.get(best) + s.substring(best.length());
+
+        // عبارات زمنية وقصيرة تظهر داخل نصوص مركّبة. إن بقي في الناتج كلام عربي فالنص اسم أو جملة لا
+        // نعرفها: «ساعة ونص» كانت تصير «hour ونص»
         String sub = s;
         for (String k : INLINE) {
             if (sub.contains(k)) sub = sub.replace(k, MAP.get(k));
         }
-        if (!sub.equals(s)) return sub;
+        if (!sub.equals(s) && !hasArabic(sub)) return sub;
 
         // "5 حلقات" أو "3 مواسم"
         int sp = s.indexOf(' ');
@@ -132,6 +139,34 @@ public final class Lang {
             if (tail != null && head.matches("[0-9٠-٩]+")) return head + " " + tail;
         }
         return raw;
+    }
+
+    /**
+     * هل العبارة k كاملة في أول النص؟ «كوميديا» لا تبدأ بعبارة «كوميدي»، و«مغامرة في الصحراء» اسم
+     * فيلم لا عبارة «مغامرة» يتبعها متغير.
+     */
+    private static boolean isPhraseEnd(String s, String k) {
+        if (s.length() == k.length()) return true;
+        char last = k.charAt(k.length() - 1), next = s.charAt(k.length());
+        if (Character.isLetterOrDigit(last) && (Character.isLetter(next) || (next >= 0x064B && next <= 0x0652))) return false;
+        return k.indexOf(' ') >= 0 || last == ':' || !hasArabic(s.substring(k.length()));
+    }
+
+    /** نص جاء من السيرفر (اسم فيلم أو قناة أو قسم): لا يُترجم حتى لو طابق كلمة في القاموس («حرب»). */
+    public static void keep(TextView v, boolean on) {
+        if (v != null) v.setTag(R.id.mz_keep_text, on ? Boolean.TRUE : null);
+    }
+
+    /** يعرض اسماً من السيرفر كما هو؛ وفي «المسلسل - الحلقة 5» تُترجم كلمة الحلقة وحدها. */
+    public static void title(TextView v, String name) {
+        if (v == null) return;
+        keep(v, true);
+        v.setText(title(v.getContext(), name));
+    }
+
+    public static String title(Context c, String name) {
+        if (name == null || !isEnglish(c)) return name;
+        return name.replaceFirst(" - الحلقة ([0-9]+)$", " - Episode $1");
     }
 
     /** يطبّق اللغة على شجرة عناصر: النصوص والتلميحات والاتجاه. */
@@ -164,7 +199,7 @@ public final class Lang {
             CharSequence txt0 = tv.getText();
             if (txt0 instanceof String && txt0.length() > 1 && txt0.charAt(0) == '\u200F') tv.setText(txt0.toString().substring(1));
             CharSequence txt = tv.getText();
-            if (txt != null && txt.length() > 0 && hasArabic(txt)) {
+            if (txt != null && txt.length() > 0 && tv.getTag(R.id.mz_keep_text) == null && hasArabic(txt)) {
                 String out = translate(txt.toString());
                 if (!out.equals(txt.toString())) tv.setText(out);
             }
@@ -270,6 +305,14 @@ public final class Lang {
         put("مشغل الميزو", "ALmEz0 Player");
         put("مشغل الميزو - ALmEz0", "ALmEz0 Player");
         put("سيرفرات الميزو", "ALmEz0 Servers");
+        // شاشة البداية
+        put("أهلاً بك في الميزو", "Welcome to ALmEz0");
+        put("اختر ما تريد فتحه", "Choose what to open");
+        put("فتح مشغل الميزو", "Open ALmEz0 Player");
+        put("القنوات المباشرة والأفلام والمسلسلات", "Live channels, movies and series");
+        put("فتح متجر الميزو", "Open ALmEz0 Store");
+        put("اشتراكات السيرفرات وتطبيقات الشاشات والعروض", "Server subscriptions, smart TV apps and offers");
+        put("أول مرة؟ سجّل الدخول بحسابك أو أنشئ حسابًا جديدًا، ثم يفتح المشغل مباشرة.", "First time? Sign in or create an account, then the player opens right away.");
         // نافذة الإشعارات وإعداداتها
         put("الإشعارات", "Notifications");
         put("إعدادات الإشعارات", "Notification settings");
@@ -347,7 +390,17 @@ public final class Lang {
         put("قوائم التشغيل وتبديل السيرفر", "Playlists and switch server");
         put("قوائم التشغيل وسيرفراتي", "My playlists and servers");
         put("سيرفرات محفوظة", "saved servers");
-        put("0 سيرفرات محفوظة", "0 saved servers");
+        put("{n} سيرفرات محفوظة", "{n} saved servers");
+        put("سيرفر واحد محفوظ", "1 saved server");
+        put("سيرفران محفوظان", "2 saved servers");
+        put("{n} سيرفراً محفوظاً", "{n} saved servers");
+        put("منتهي", "Expired");
+        put("حساب منتهي الصلاحية", "Expired account");
+        put("محظور", "Banned");
+        put("موقوف", "Suspended");
+        put("حساب غير نشط", "Inactive account");
+        put("غير معروف للسيرفر", "Unknown to the server");
+        put("غير متوفر", "Not available");
         put("سيرفر مارفل", "Marvel Server");
         put("تفعيل الحساب", "Activate account");
         put("حساب تجريبي", "Trial account");
@@ -378,9 +431,8 @@ public final class Lang {
         // المحتوى والتفاصيل
         put("القصة", "Storyline");
         put("المخرج:", "Director: ");
-        put("الممثلين:", "Cast: ");
+        put("الممثلون:", "Cast: ");
         put("★ التقييم:", "★ Rating:");
-        put("★ التقييم: N/A", "★ Rating: N/A");
         put("الحلقات والمواسم", "Episodes and seasons");
         put("الحلقة", "Episode");
         put("· الحلقة", "· Episode");
@@ -468,10 +520,8 @@ public final class Lang {
         put("تم فتح قفل الشاشة", "Screen unlocked");
         put("لا توجد ترجمة لهذا الفيديو", "No subtitles for this video");
         put("رابط الفيديو غير صالح", "Invalid video link");
-        put("حدث خطأ أثناء تشغيل الوسائط", "An error occurred while playing the media");
         put("خطأ في تشغيل الوسائط:", "Media playback error:");
         put("تعذر تشغيل الفيديو:", "Could not play the video:");
-        put("تعذر استكمال البث من السيرفر", "Could not resume the stream from the server");
         put("تعذر فتح الرابط", "Could not open the link");
         put("تعذر فتح المصدر", "Could not open the source");
         put("لا يوجد تطبيق لتشغيل الإعلان على هذا الجهاز", "No app on this device can play the trailer");
@@ -533,11 +583,9 @@ public final class Lang {
                 "— one download at a time so the server does not block the connection");
 
         // أخطاء الاتصال
-        put("تعذر الاتصال بالسيرفر، تأكد من الاتصال أو البيانات",
-                "Could not connect to the server. Check your connection or details");
         put("تعذّر الاتصال بالسيرفر", "Could not connect to the server");
-        put("تعذر تحميل المحتوى من السيرفر، تحقق من الاتصال وحاول مجدداً",
-                "Could not load content from the server. Check your connection and try again");
+        put("تعذر تحميل المحتوى من السيرفر، أعد المحاولة بعد قليل",
+                "Could not load the content from the server. Try again in a little while");
         put("تعذر تحميل حلقات المسلسل", "Could not load the series episodes");
         put("تعذر التحديث - تُعرض آخر نسخة محفوظة", "Could not refresh — showing the last saved copy");
         put("تعذر تحديث باقة", "Could not refresh");
@@ -546,6 +594,19 @@ public final class Lang {
         put("جاري تحديث باقة", "Refreshing");
         put("، يرجى الانتظار...", ", please wait...");
         put("آخر تحديث:", "Last update:");
+        put("لم يتم بعد", "not yet");
+        put("تعذر التحديث - اضغط زر التحديث للمحاولة", "Could not refresh — press the refresh button to try again");
+        put("التحديث مستمر — اضغط لفتح النسخة المحفوظة", "Still refreshing — press to open the saved copy");
+        put("لا يوجد اتصال بالإنترنت — يُعاد التحميل وحده فور عودته", "No internet connection — it reloads by itself when it is back");
+        put("لا يوجد اتصال بالإنترنت", "No internet connection");
+        put("تعذر تحميل حلقات المسلسل من السيرفر", "Could not load the episodes from the server");
+        put("لا توجد حلقات لهذا المسلسل في السيرفر حتى الآن", "This series has no episodes on the server yet");
+        put("تعذر تحميل تفاصيل المسلسل الآن.", "Could not load the series details right now.");
+        put("تعذر تحميل تفاصيل الفيلم الآن، ويمكنك مشاهدته مباشرة.", "Could not load the movie details right now. You can still watch it.");
+        put("بانتظار عودة الإنترنت — يكمل وحده من حيث توقف", "Waiting for the internet — it continues from where it stopped");
+        put("بطاقة الذاكرة غير موصولة — الملف محفوظ عليها", "The memory card is not connected — the file is saved on it");
+        put("السيرفر أرسل رسالة بدل الفيديو — حاول لاحقاً", "The server sent a message instead of the video — try again later");
+        put("انتهى اشتراك هذا الحساب — جدّده ثم اضغط استئناف", "This account's subscription has ended — renew it, then press Resume");
         put("السيرفر رفض التنزيل (", "The server refused the download (");
         put("خطأ من السيرفر (", "Server error (");
         put("فشل:", "Failed:");
@@ -661,12 +722,9 @@ public final class Lang {
         put("📶  هل يتقطع البث؟ اضغط هنا لتفعيل وضع الإنترنت الضعيف", "📶  Is the stream cutting out? Tap here to turn on weak internet mode");
         put("تم تفعيل وضع الإنترنت الضعيف لهذه المشاهدة — يعود إلى الوضع العادي تلقائيًا عند الخروج من المشغل", "Weak internet mode is on for this viewing — it goes back to normal when you leave the player");
         put("انقطع الاتصال، جاري إعادة الاتصال تلقائياً...", "Connection lost, reconnecting automatically...");
-        put("انقطع الإنترنت ولم يعد — اضغط تشغيل بعد عودته لتكمل من الموضع نفسه", "The internet is still down — press play when it is back to continue from the same spot");
         put("⚠️  تعذّر التشغيل؟ أبلغنا بالمشكلة", "⚠️  Could not play? Tell us about the problem");
         put("انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل", "Your subscription on this server has ended — renew it, then play again");
         put("في السيرفر عطل مؤقت ({n})، جرّب بعد قليل", "The server has a temporary fault ({n}), try again shortly");
-        put("السيرفر ما زال مشغولاً بالقناة السابقة، اضغط تشغيل بعد لحظات", "The server is still busy with the previous channel, press play in a moment");
-        put("السيرفر ما زال مشغولاً بالحلقة السابقة، اضغط تشغيل بعد لحظات", "The server is still busy with the previous episode, press play in a moment");
         put("آخر قناة: {s}", "Last channel: {s}");
         put("آخر قناة", "Last channel");
         put("لا توجد قناة سابقة بعد", "No previous channel yet");
@@ -696,6 +754,11 @@ public final class Lang {
         put("تجديد الاشتراك", "Renew subscription");
         put("جدول المباريات", "Match schedule");
         put("قياس السرعة", "Speed test");
+        put("VPN الميزو", "ALmEz0 VPN");
+        put("يفتح سيرفرك في البلدان وعلى الشبكات التي تمنعه", "Opens your server in countries and on networks that block it");
+        put("غير متصل", "Not connected");
+        put("اختر الدولة", "Choose a country");
+        put("يمر عبر VPN سيرفر اشتراكك وحده، ولا يتغير شيء في بقية تطبيقات جهازك.", "Only your subscription server goes through the VPN. Nothing changes in the other apps on your device.");
         put("رأيك يهمنا", "Your feedback");
         put("تغيير اللغة", "Change language");
         put("الثيمات", "Themes");

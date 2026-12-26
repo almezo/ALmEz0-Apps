@@ -343,7 +343,7 @@ public final class TvHome {
             List<Models.Item> fresh = new ArrayList<>();
             for (Models.Item it : items) {
                 if (it == null || it.id == null || it.name == null || it.added <= 0) continue;
-                if (adultCats.contains(it.categoryId) || adult(it.name)) continue;
+                if (it.inAny(adultCats) || adult(it.name)) continue;
                 if (it.icon == null || !it.icon.startsWith("http")) continue;
                 fresh.add(it);
             }
@@ -559,6 +559,8 @@ public final class TvHome {
     static void setPendingMatches(Context c) {
         sp(c).edit().putLong("pending_matches", System.currentTimeMillis()).apply();
     }
+
+    public static long pendingAt(Context c) { return sp(c).getLong("pending_matches", 0); }
 
     static boolean takePendingMatches(Context c) {
         long at = sp(c).getLong("pending_matches", 0);

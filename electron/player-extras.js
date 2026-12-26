@@ -153,6 +153,51 @@ function verify(payload, key) {
     if(result.schema!==1||!Number.isSafeInteger(result.version)||!Array.isArray(result.items)||result.items.length>120) throw Error('manifest');
     return result;
 }
+/**
+ * الشبكة التي عليها الجهاز الآن: عناوينه فيها (تبقى في الجهاز ولا تُرسل لأي مكان)، وهل يعمل عليه برنامج VPN.
+ * بها يعرف المشغل أن الشبكة تبدّلت بعد رفض السيرفر فيعيد المحاولة، وأن الرفض قد يكون لعنوان VPN.
+ */
+const VPN_NAME=/vpn|nordlynx|proton|wireguard|^wg\d|\btap\b|tap-|outline|cloudflarewarp|windscribe|mullvad|surfshark|psiphon|^u?tun\d|hide\.?me|cyberghost|^ppp\d/i;
+function network() {
+    const print=[];
+    let vpn=false;
+    for(const [name,list] of Object.entries(require('node:os').networkInterfaces())) {
+        for(const a of list||[]) {
+            if(a.internal||(a.family!=='IPv4'&&a.family!==4)||a.address.startsWith('169.254.')) continue;
+            print.push(a.address);
+            if(VPN_NAME.test(name)) vpn=true;
+        }
+    }
+    return {print:print.sort().join(','),vpn};
+}
+/** مسار VLC المثبت على الجهاز، أو فارغ. */
+async function findVlc() {
+    if(process.platform==='darwin') return fs.access('/Applications/VLC.app/Contents/MacOS/VLC').then(()=>'/Applications/VLC.app/Contents/MacOS/VLC',()=>'');
+    if(process.platform!=='win32') return '';
+    const dirs=[process.env.ProgramW6432,process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean).map(d=>path.join(d,'VideoLAN','VLC'));
+    // مجلد اختاره العميل بنفسه أثناء التثبيت: من سجل ويندوز
+    for(const key of ['HKLM\\SOFTWARE\\VideoLAN\\VLC','HKLM\\SOFTWARE\\WOW6432Node\\VideoLAN\\VLC']) {
+        const out=await new Promise(done=>require('node:child_process').execFile('reg',['query',key,'/v','InstallDir'],
+            {timeout:5000,windowsHide:true},(e,text)=>done(String(text||''))));
+        const m=/InstallDir\s+REG_SZ\s+(.+)/.exec(out);
+        if(m) dirs.push(m[1].trim());
+    }
+    for(const d of dirs) {
+        const exe=path.join(d,'vlc.exe');
+        if(await fs.access(exe).then(()=>true,()=>false)) return exe;
+    }
+    return '';
+}
+/** يشغّل رابط الفيديو في VLC مباشرة. false = VLC غير مثبت. الروابط http(s) وحدها، بلا أي سطر أوامر. */
+async function openInVlc(url) {
+    if(!/^https?:\/\/[^\s"]+$/i.test(String(url))) throw Error('url');
+    const exe=await findVlc();
+    if(!exe) return false;
+    // سيرفر الاشتراك عبر VPN إن كان يعمل: VLC برنامج آخر لا يعرفه
+    const door=require('./vpn').proxyFor(String(url));
+    require('node:child_process').spawn(exe,[...(door?['--http-proxy='+door]:[]),String(url)],{detached:true,stdio:'ignore',shell:false}).on('error',()=>{}).unref();
+    return true;
+}
 // كل صور الثيم: خلفيات، صور البطاقات، الشعار، والصورة المصغّرة
 const assets=t=>[...t.full,...t.lite,...(t.cards?[...t.cards.full,...t.cards.lite]:[]),t.logo,t.thumb].filter(Boolean);
 function service(dir,local) {
@@ -191,6 +236,8 @@ function service(dir,local) {
         if(op==='weather') return forecast(arg);
         if(op==='auto') return await device().catch(()=>null)||locate();
         if(op==='device') return device();
+        if(op==='net') return network();
+        if(op==='vlc') return openInVlc(arg);
         if(op==='catalog') return catalog(arg===true);
         if(op==='installed') return (await fs.readdir(dir).catch(()=>[])).filter(x=>hash.test(x));
         // «ثيم من صورتك»: صورة WebP بناها البرنامج من صورة العميل، تتحفظ باسم بصمتها (في الجهاز بس)

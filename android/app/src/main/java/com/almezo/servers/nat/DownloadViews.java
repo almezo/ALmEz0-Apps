@@ -13,6 +13,8 @@ import com.almezo.servers.R;
 import com.bumptech.glide.Glide;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /** يملأ بطاقة التنزيل (صفحة التنزيلات وصندوق التنزيل) ويربط أزرارها، وتشغيل الملف المحلي. */
 public final class DownloadViews {
@@ -39,7 +41,7 @@ public final class DownloadViews {
                 Ui.loadImage(poster, i.poster, Ui.logoPlaceholder());
             }
         }
-        title.setText(i.title);
+        Lang.title(title, i.title);
         sub.setText(Lang.t(a, i.subtitle == null || i.subtitle.isEmpty()
                 ? ("episode".equals(i.kind) ? Downloads.tr("حلقة", "Episode") : Downloads.tr("فيلم", "Movie")) : i.subtitle));
 
@@ -102,15 +104,46 @@ public final class DownloadViews {
                 }));
     }
 
+    private static PlayQueue.Entry entry(Downloads.Item i) {
+        // رقم المحتوى في السيرفر بلا بادئته («ep:123» ← 123): كان معرّف التنزيل نفسه، فاللحظة المحفوظة من ملف
+        // منزّل لا تعمل بعد حذفه
+        String key = i.contentKey == null ? "" : i.contentKey;
+        return new PlayQueue.Entry(android.net.Uri.fromFile(new File(i.file)).toString(), i.title, i.poster,
+                i.contentKey, key.substring(key.indexOf(':') + 1), "episode".equals(i.kind) ? Models.SERIES : Models.VOD);
+    }
+
+    /** الحلقات المنزّلة من المسلسل نفسه بترتيبها: تنتهي حلقة فتبدأ التي بعدها بلا إنترنت. */
+    private static List<Downloads.Item> sameSeries(Activity a, Downloads.Item i) {
+        List<Downloads.Item> out = new ArrayList<>();
+        if ("episode".equals(i.kind) && i.seriesId != null && !i.seriesId.isEmpty()) {
+            for (Downloads.Item e : Downloads.get(a).all()) {
+                if (Downloads.DONE.equals(e.state) && "episode".equals(e.kind) && i.seriesId.equals(e.seriesId)
+                        && String.valueOf(i.accountId).equals(String.valueOf(e.accountId)) && new File(e.file).exists()) out.add(e);
+            }
+            java.util.Collections.sort(out, (x, y) -> x.season != y.season ? Integer.compare(x.season, y.season) : Integer.compare(x.episode, y.episode));
+        }
+        if (!out.contains(i)) { out.clear(); out.add(i); }
+        return out;
+    }
+
     /** تشغيل ملف منزّل بالمشغل نفسه، بنفس مفتاح المحتوى فيُستأنف من حيث توقف. */
     public static void playLocal(Activity a, Downloads.Item i) {
         File f = new File(i.file);
         if (!f.exists()) {
-            Ui.toast(a, "الملف غير موجود على الجهاز");
+            Ui.toast(a, Downloads.onMissingCard(i) ? "بطاقة الذاكرة غير موصولة — الملف محفوظ عليها" : "الملف غير موجود على الجهاز");
             return;
         }
-        PlayQueue.single(new PlayQueue.Entry(android.net.Uri.fromFile(f).toString(), i.title, i.poster,
-                i.contentKey, i.id, "episode".equals(i.kind) ? Models.SERIES : Models.VOD));
+        List<PlayQueue.Entry> list = new ArrayList<>();
+        int at = 0;
+        for (Downloads.Item e : sameSeries(a, i)) {
+            if (e == i) at = list.size();
+            list.add(entry(e));
+        }
+        PlayQueue.set(list, at);
+        // آخر حلقة وصل إليها تُحفظ لصفحة المسلسل أيضاً (بشرط أن يكون التنزيل للحساب المفتوح)
+        if (i.seriesId != null && !i.seriesId.isEmpty() && i.accountId != null && i.accountId.equals(new Store(a).activeId())) {
+            PlayQueue.ofSeries(i.seriesId, i.season > 0 ? String.valueOf(i.season) : "");
+        }
         Intent in = new Intent(a, PlayerActivity.class);
         in.putExtra("queue", true);
         in.putExtra("videoUrl", android.net.Uri.fromFile(f).toString());

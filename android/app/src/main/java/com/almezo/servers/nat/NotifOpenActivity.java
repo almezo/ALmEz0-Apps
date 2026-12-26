@@ -42,7 +42,7 @@ public class NotifOpenActivity extends Activity {
         ContentLink link = opened ? null : ContentLink.fromIntent(in);
         if (link != null) ContentLink.setPending(this, link);
         if (!opened && !bringAppToFront(this)) {
-            // البرنامج غير مفتوح: يبدأ من البوابة ثم المشغل
+            // البرنامج غير مفتوح: شاشة البداية، وهي تفتح المشغل مباشرة إن كانت ضغطة تنتظره
             Intent main = new Intent(this, MainActivity.class);
             main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(main);

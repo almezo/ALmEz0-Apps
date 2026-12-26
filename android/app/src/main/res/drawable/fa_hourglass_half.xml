@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/hourglass-half) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18.00dp"
+    android:height="24dp"
+    android:viewportWidth="384"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32 0Q18 0 9 9Q0 18 0 32Q0 46 9 55Q18 64 32 64V75Q33 141 79 188L147 256L79 324Q33 371 32 437V448Q18 448 9 457Q0 466 0 480Q0 494 9 503Q18 512 32 512H64H320H352Q366 512 375 503Q384 494 384 480Q384 466 375 457Q366 448 352 448V437Q351 371 305 324L237 256L305 188Q351 141 352 75V64Q366 64 375 55Q384 46 384 32Q384 18 375 9Q366 0 352 0H320H64H32ZM96 75V64H288V75Q288 104 272 128H112Q96 104 96 75ZM112 384Q117 376 124 369L192 301L260 369Q267 376 272 384H112Z"/>
+</vector>

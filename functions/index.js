@@ -2091,6 +2091,12 @@ const contentMetaMod = require("./contentmeta")({ logger, logClientIp, logEnforc
 Object.assign(exports, contentMetaMod.functions);
 
 // =============================================
+// خوادم VPN للمشغل: تصاريح العملاء، نبض الخوادم، وإدارتها (مركز العملاء ← «خوادم VPN») — vpn.js
+// =============================================
+const vpnMod = require("./vpn")({ AI_ADMIN_UID, logger, logClientIp, logEnforceQuota });
+Object.assign(exports, vpnMod.functions);
+
+// =============================================
 // اختبار هوست سيرفر IPTV من السيرفر (زر «اختبار» في جدول الهوستات)
 // =============================================
 // كان الزر يفتح الرابط في المتصفح فقط. هنا طلب واحد هادئ لصفحة player_api.php بلا بيانات دخول

@@ -128,7 +128,7 @@ public final class UpdateDialog {
     }
 
     /** الشاشة الرئيسية تتسكر (onDestroy): الصندوق اللي فوقها يتسكر معاها ويرجع يطلع في الشاشة الجديدة. */
-    static void hostDestroyed(Activity a) {
+    public static void hostDestroyed(Activity a) {
         if (showing == null || a == null) return;
         Activity owner = null;
         android.content.Context c = showing.getContext();
@@ -181,6 +181,8 @@ public final class UpdateDialog {
             new Handler(Looper.getMainLooper()).post(() -> {
                 welcomeBusy = false;
                 if (a.isFinishing() || a.isDestroyed()) return;  // يُعاد المحاولة عند الرجوع للشاشة
+                // شاشة البداية والعميل فتح المشغل منها: لا يُعرض خلفه، بل في رئيسية المشغل
+                if (a instanceof com.almezo.servers.MainActivity && !a.hasWindowFocus()) return;
                 p.edit().putLong("seen_code", code).remove("pend_ver").remove("pend_notes").apply();
                 showUpdated(a, name, fn);
             });

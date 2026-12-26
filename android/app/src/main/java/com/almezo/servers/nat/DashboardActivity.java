@@ -25,9 +25,21 @@ public class DashboardActivity extends BaseActivity {
     public static final String EXTRA_ACCOUNT_CHANGED = "account_changed";
     /** فتح عادي للمشغل: لا نرهق السيرفر بتحديث إجباري إن كانت الباقات حديثة. */
     private static final long OPEN_REFRESH_AFTER_MS = 2L * 60 * 60 * 1000;
-    /** خيوط مستقلة لتحديث الفتح حتى لا تنتظر شاشات التصفح انتهاءه */
-    /** خيط واحد: الباقات الثلاث تُحدَّث واحدة تلو الأخرى، فلا نرهق لوحة السيرفر بطلبات متوازية. */
-    private static final java.util.concurrent.ExecutorService OPEN_REFRESH = java.util.concurrent.Executors.newSingleThreadExecutor();
+    /**
+     * خيط واحد لتحديث الباقات (واحدة تلو الأخرى، فلا نرهق لوحة السيرفر بطلبات متوازية)، ومستقل عن خيوط
+     * التصفح. الانتقال لحساب آخر يترك طابور الحساب القديم: كان الحساب الجديد ينتظر مهلة سيرفر متوقف.
+     */
+    private static java.util.concurrent.ExecutorService openRefresh;
+    private static String openRefreshAcc;
+
+    private static synchronized java.util.concurrent.ExecutorService refresher(String accId) {
+        if (openRefresh == null || !accId.equals(openRefreshAcc)) {
+            if (openRefresh != null) openRefresh.shutdownNow();
+            openRefresh = java.util.concurrent.Executors.newSingleThreadExecutor();
+            openRefreshAcc = accId;
+        }
+        return openRefresh;
+    }
 
     private Store store;
     private Models.Account account;
@@ -35,11 +47,19 @@ public class DashboardActivity extends BaseActivity {
     private View cardLive, cardMovies, cardSeries;
     /** الباقات الجاري تحديثها الآن (حتى لا يكتب مؤقّت الحالة فوق "جاري التحديث...") */
     private final java.util.Set<String> refreshing = new java.util.HashSet<>();
+    /** بعد هذه المدة من التحديث تُفتح البطاقة بالنسخة المحفوظة بدل أن ينتظر العميل سيرفراً بطيئاً. */
+    private static final long SLOW_REFRESH_MS = 8000;
+    private final java.util.Map<String, Long> refreshFrom = new java.util.HashMap<>();
+    /** باقات فشل تحديثها: نصها يبقى حتى ينجح تحديث (كان يُستبدل فوراً بوقت آخر تحديث)، وتُعاد بهدوء. */
+    private final java.util.Map<String, String> failed = new java.util.HashMap<>();
+    private long quietRetryAt;
+    private boolean sawOffline;
 
     private final Runnable statusTicker = new Runnable() {
         @Override
         public void run() {
             updateStatuses();
+            retryFailed();
             ui.postDelayed(this, 15000);
         }
     };
@@ -103,6 +123,15 @@ public class DashboardActivity extends BaseActivity {
             matchesBtn.setOnClickListener(v -> MatchesDialog.show(this));
         }
 
+        // زر VPN: يظهر حين يضيف المدير دولاً تعمل
+        View vpnBtn = findViewById(R.id.dash_btn_vpn);
+        applyFocusScale(vpnBtn, 1.08f);
+        vpnUnbind = VpnDialog.bind(this, vpnBtn, findViewById(R.id.dash_vpn_icon), 0xFFFFFFFF);
+        vpnWas = Vpn.state();
+        Vpn.watch(vpnWatch);
+        View.OnLayoutChangeListener fit = (v, l, t, r, b, ol, ot, or, ob) -> fitFoot();
+        for (View v : new View[]{findViewById(R.id.dash_rights), (View) vpnBtn.getParent(), (View) findViewById(R.id.dash_btn_ai).getParent()}) v.addOnLayoutChangeListener(fit);
+
         // زر قياس سرعة الإنترنت (Speed Test)
         View speedBtn = findViewById(R.id.dash_btn_speed);
         if (speedBtn != null) {
@@ -139,7 +168,7 @@ public class DashboardActivity extends BaseActivity {
         fitCardsWidth();
         setupFooter();
         cardLive.requestFocus();
-        Fx.enter(cardLive, cardMovies, cardSeries, aiBtn, speedBtn, feedbackBtn, langBtn);
+        Fx.enter(cardLive, cardMovies, cardSeries, aiBtn, vpnBtn, speedBtn, feedbackBtn, langBtn);
         boolean accountChanged = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_ACCOUNT_CHANGED, false);
         boolean freshOpen = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_FRESH_OPEN, false);
         if (accountChanged || (freshOpen && packagesStale())) refreshAllOnOpen();
@@ -191,7 +220,7 @@ public class DashboardActivity extends BaseActivity {
         ((TextView) card.findViewById(R.id.card_subtitle)).setText(subtitle);
         applyFocusScale(card, 1.035f);
         card.setOnClickListener(v -> {
-            if (refreshing.contains(type)) {
+            if (refreshing.contains(type) && !savedReady(type)) {
                 toast("جاري تحديث باقة " + title + "، يرجى الانتظار...");
                 return;
             }
@@ -218,47 +247,134 @@ public class DashboardActivity extends BaseActivity {
             View card = cardFor(t);
             TextView status = card.findViewById(R.id.card_status);
             if (refreshing.contains(t)) continue;
-            status.setText("آخر تحديث: " + Ui.relativeArabic(store.lastUpdated(t)));
+            String bad = failed.get(t);
+            status.setText(bad != null ? bad : "آخر تحديث: " + Ui.relativeArabic(store.lastUpdated(t)));
         }
     }
 
-    /** تحديث فعلي من السيرفر (تجاوز الكاش) للأقسام والقوائم معاً، مع حجب البطاقة وعرض مؤشر التحميل والتنبيه بعد الانتهاء. */
-    private void refreshType(View card, String type, String name) {
+    /** طال التحديث وعلى الجهاز نسخة محفوظة: البطاقة تفتح بها، والتحديث يكمل وراءها. */
+    private boolean savedReady(String type) {
+        Long from = refreshFrom.get(type);
+        return from != null && android.os.SystemClock.elapsedRealtime() - from >= SLOW_REFRESH_MS
+                && new Xtream(this, account).hasSaved(type);
+    }
+
+    /**
+     * بعد فشل التحديث (الجهاز اشتغل قبل الشبكة، أو تعطل السيرفر دقائق): محاولة هادئة بلا حجب للبطاقات،
+     * فور عودة الشبكة ثم كل 3 دقائق.
+     */
+    private void retryFailed() {
+        if (failed.isEmpty() || !refreshing.isEmpty()) return;
+        if (!Work.online(this)) { sawOffline = true; return; }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!sawOffline && now - quietRetryAt < 3 * 60_000L) return;
+        sawOffline = false;
+        quietRetryAt = now;
+        quietRefresh(new java.util.HashSet<>(failed.keySet()));
+    }
+
+    /**
+     * أيقونات التواصل وسطر الحقوق في وسط الشاشة ما دام السطر لا يلمس أزرار الجانبين. مع زر VPN يضيق الفراغ:
+     * يتوسطه السطر، ويصغر بقدر ما يلزم.
+     */
+    private void fitFoot() {
+        View foot = findViewById(R.id.dash_foot), rights = findViewById(R.id.dash_rights);
+        View a = (View) findViewById(R.id.dash_btn_ai).getParent(), b = (View) findViewById(R.id.dash_btn_vpn).getParent();
+        if (foot.getWidth() == 0 || rights.getWidth() == 0 || a.getWidth() == 0 || b.getWidth() == 0) return;
+        View left = a.getLeft() < b.getLeft() ? a : b, right = left == a ? b : a;
+        float space = 14 * getResources().getDisplayMetrics().density, from = left.getRight() + space, to = right.getLeft() - space;
+        float s = Math.max(0.6f, Math.min(1f, (to - from) / rights.getWidth())), half = rights.getWidth() * s / 2, mid = foot.getWidth() / 2f;
+        float at = Math.max(from + half, Math.min(to - half, mid));
+        rights.setScaleX(s);
+        rights.setScaleY(s);
+        foot.setTranslationX(at - mid);
+    }
+
+    private Runnable vpnUnbind;
+    private int vpnWas;
+    /** تغيّر الطريق إلى السيرفر: الباقات التي لم تصل تُطلب الآن، لا بعد ثلاث دقائق. */
+    private final Runnable vpnWatch = () -> {
+        int s = Vpn.state();
+        if (s == vpnWas) return;
+        vpnWas = s;
+        if (s != Vpn.ON && s != Vpn.OFF || isFinishing()) return;
+        sawOffline = true;
+        retryFailed();
+    };
+
+    private void refreshType(View card, String type, String name) { refreshType(card, type, name, null); }
+
+    /**
+     * تحديث فعلي من السيرفر (تجاوز الكاش) للأقسام والقوائم معاً، مع حجب البطاقة وعرض مؤشر التحميل والتنبيه بعد الانتهاء.
+     * @param down مشترك بين باقات الفتح الثلاث: السيرفر الذي لا يرد على الأولى لا يُنتظر مرتين أخريين.
+     */
+    private void refreshType(View card, String type, String name, @Nullable java.util.concurrent.atomic.AtomicBoolean down) {
         final View overlay = card.findViewById(R.id.card_overlay);
         final View icon = card.findViewById(R.id.card_refresh);
         final TextView status = card.findViewById(R.id.card_status);
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
         refreshing.add(type);
+        refreshFrom.put(type, android.os.SystemClock.elapsedRealtime());
         if (status != null) status.setText("جاري تحديث الباقة...");
+        ui.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || status == null || !refreshing.contains(type) || !savedReady(type)) return;
+            status.setText("التحديث مستمر — اضغط لفتح النسخة المحفوظة");
+        }, SLOW_REFRESH_MS + 50);
         if (icon != null) {
             icon.animate().rotationBy(360f * 40).setDuration(40_000).setInterpolator(new android.view.animation.LinearInterpolator()).start();
         }
         final Xtream api = new Xtream(this, account);
-        OPEN_REFRESH.execute(() -> {
+        refresher(account.id).execute(() -> {
             int count = -1;
-            try {
-                api.categories(type, true);
-                List<Models.Item> items = api.streams(type, true);
-                count = items.size();
-            } catch (Exception ignored) { }
+            final boolean skipped = down != null && down.get();
+            if (!skipped) {
+                try {
+                    api.categories(type, true);
+                    List<Models.Item> items = api.streams(type, true);
+                    count = items.size();
+                    store.setLastUpdated(type, System.currentTimeMillis()); // يُسجَّل حتى لو أُغلقت الشاشة قبل نهاية التحديث
+                } catch (Exception e) {
+                    if (down != null && Xtream.down(e)) down.set(true);
+                }
+            }
             final int finalCount = count;
+            final String failText = count >= 0 ? null : api.hasSaved(type)
+                    ? "تعذر التحديث - تُعرض آخر نسخة محفوظة" : "تعذر التحديث - اضغط زر التحديث للمحاولة";
             ui.post(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
                 refreshing.remove(type);
+                refreshFrom.remove(type);
                 if (icon != null) {
                     icon.animate().cancel();
                     icon.animate().rotation(0).setDuration(250).start();
                 }
                 if (overlay != null) overlay.setVisibility(View.GONE);
                 if (finalCount >= 0) {
-                    store.setLastUpdated(type, System.currentTimeMillis());
+                    failed.remove(type);
                     toast("تم تحديث باقة " + name + " بنجاح (" + finalCount + " عنصر)");
                 } else {
-                    toast("تعذر تحديث باقة " + name);
-                    if (status != null) status.setText("تعذر التحديث - تُعرض آخر نسخة محفوظة");
+                    failed.put(type, failText);
+                    quietRetryAt = android.os.SystemClock.elapsedRealtime();
+                    if (!Work.online(this)) sawOffline = true;
+                    if (!skipped) {
+                        toast("تعذر تحديث باقة " + name);
+                        explainFailure();
+                    }
                 }
                 updateStatuses();
             });
+        });
+    }
+
+    private long explainedAt;
+
+    /** سبب فشل التحديث في رسالة واحدة (رفض الشبكة أو سيرفر متوقف أو اشتراك منتهٍ)، لا رسالة لكل باقة. */
+    private void explainFailure() {
+        final long now = android.os.SystemClock.elapsedRealtime();
+        if (explainedAt != 0 && now - explainedAt < 60_000L) return;
+        explainedAt = now;
+        PlayDoctor.explain(this, r -> {
+            if (!isFinishing() && !isDestroyed()) Ui.toast(this, FailPanel.words(r, FailPanel.LOGIN, Lang.isEnglish(this))[0]);
         });
     }
 
@@ -277,11 +393,12 @@ public class DashboardActivity extends BaseActivity {
     }
 
     private void refreshAllOnOpen() {
+        final java.util.concurrent.atomic.AtomicBoolean down = new java.util.concurrent.atomic.AtomicBoolean();
         for (String t : new String[]{Models.LIVE, Models.VOD, Models.SERIES}) {
             View card = cardFor(t);
             TextView tv = card.findViewById(R.id.card_title);
             String title = tv != null ? tv.getText().toString() : "";
-            refreshType(card, t, title);
+            refreshType(card, t, title, down);
         }
     }
 
@@ -290,28 +407,45 @@ public class DashboardActivity extends BaseActivity {
 
     /**
      * تحديث هادئ في الخلفية للباقات الأقدم من 12 ساعة، حين لا يمر العميل بالتحديث الكامل عند الفتح
-     * (رجوع من الرئيسية، أو بقاء البرنامج مفتوحاً أياماً). متسلسل على OPEN_REFRESH بخيط واحد، فلا يزيد
+     * (رجوع من الرئيسية، أو بقاء البرنامج مفتوحاً أياماً). متسلسل على refresher بخيط واحد، فلا يزيد
      * الاتصالات المتوازية بلوحة السيرفر عن الحد المتفق عليه.
      */
     private java.util.Set<String> quietRefreshStale() {
         final java.util.Set<String> scheduled = new java.util.HashSet<>();
         final long now = System.currentTimeMillis();
-        final Xtream api = new Xtream(this, account);
         for (final String t : new String[]{Models.LIVE, Models.VOD, Models.SERIES}) {
             long last = store.lastUpdated(t);
             if (last > 0 && now - last < QUIET_REFRESH_AFTER_MS) continue;
             if (refreshing.contains(t)) continue;
             scheduled.add(t);
-            OPEN_REFRESH.execute(() -> {
+        }
+        quietRefresh(scheduled);
+        return scheduled;
+    }
+
+    private void quietRefresh(java.util.Set<String> types) {
+        final Xtream api = new Xtream(this, account);
+        if (api.resting()) return; // السيرفر رفض هذه الشبكة قبل قليل: التكرار يطيل الحظر
+        final java.util.concurrent.atomic.AtomicBoolean down = new java.util.concurrent.atomic.AtomicBoolean();
+        for (final String t : new String[]{Models.LIVE, Models.VOD, Models.SERIES}) {
+            if (!types.contains(t)) continue;
+            refresher(account.id).execute(() -> {
+                if (down.get()) return;
                 try {
                     api.categories(t, true);
                     api.streams(t, true);
                     store.setLastUpdated(t, System.currentTimeMillis());
-                } catch (Exception ignored) { }
-                ui.post(() -> { if (!isFinishing()) updateStatuses(); });
+                } catch (Exception e) {
+                    if (Xtream.down(e)) down.set(true);
+                    return;
+                }
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    failed.remove(t);
+                    updateStatuses();
+                });
             });
         }
-        return scheduled;
     }
 
     /** تحميل مسبق هادئ للقوائم الثلاث (من الكاش إن كان صالحاً) لتُفتح الشاشات فوراً. */
@@ -378,7 +512,7 @@ public class DashboardActivity extends BaseActivity {
      * برسالة جاهزة فيها اسم المستخدم والسيرفر. الاشتراك غير المحدود أو بلا تاريخ لا يُظهر شيئاً.
      */
     /** آخر تحديث لبيانات الاشتراك من السيرفر في هذه الجلسة (التاريخ المحفوظ قد يكون من قبل التجديد). */
-    private static long expiryInfoCheckedAt = 0L;
+    private static long expiryInfoCheckedAt = 0L, expiryInfoFailedAt = 0L;
     private static String expiryInfoAccId = "";
 
     private void updateExpiryBar() {
@@ -389,15 +523,19 @@ public class DashboardActivity extends BaseActivity {
         // بطلب واحد كل 30 دقيقة قبل إظهار الشريط
         if (acc != null && (!acc.id.equals(expiryInfoAccId) || System.currentTimeMillis() - expiryInfoCheckedAt > 30 * 60_000L)) {
             bar.setVisibility(View.GONE);
+            if (acc.id.equals(expiryInfoAccId) && System.currentTimeMillis() - expiryInfoFailedAt < 2 * 60_000L) return;
             final Models.Account target = acc;
             expiryInfoAccId = acc.id;
             expiryInfoCheckedAt = System.currentTimeMillis();
             Xtream.IO.execute(() -> {
                 try {
                     org.json.JSONObject fresh = new Xtream(this, target).accountInfo().optJSONObject("user_info");
-                    if (fresh != null) store.updateUserInfo(target.id, fresh.toString());
-                } catch (Exception ignored) {
-                    expiryInfoCheckedAt = 0L; // بلا اتصال: يُعاد التأكد في الظهور التالي، ولا يظهر شريط غير مؤكد
+                    // رد «غير معروف» (auth=0) ليس بيانات اشتراك: كان يمسح التاريخ السليم المحفوظ
+                    if (fresh != null && fresh.optInt("auth", 1) != 0) store.updateUserInfo(target.id, fresh.toString());
+                } catch (Exception e) {
+                    // بلا اتصال: لا يظهر شريط غير مؤكد، ويُعاد التأكد بعد دقيقتين (لا مع كل رجوع للرئيسية)
+                    expiryInfoCheckedAt = 0L;
+                    expiryInfoFailedAt = System.currentTimeMillis();
                     return;
                 }
                 ui.post(() -> { if (!isFinishing()) updateExpiryBar(); });
@@ -419,13 +557,13 @@ public class DashboardActivity extends BaseActivity {
         String text;
         if (msLeft <= 0) text = en ? "Your " + serverName + " subscription has expired" : "انتهى اشتراكك في " + serverName;
         else if (days <= 1) text = en ? "Your " + serverName + " subscription ends within a day" : "اشتراكك في " + serverName + " ينتهي خلال يوم";
-        else text = en ? "Your " + serverName + " subscription ends in " + days + " days" : "اشتراكك في " + serverName + " ينتهي بعد " + days + (days <= 10 ? " أيام" : " يوماً");
+        else text = en ? "Your " + serverName + " subscription ends in " + days + " days" : "اشتراكك في " + serverName + " ينتهي بعد " + Ui.arCount(days, "يوم", "يومين", "أيام", "يوماً");
         ((android.widget.TextView) findViewById(R.id.dash_expiry_text)).setText(text);
         ((android.widget.TextView) findViewById(R.id.dash_expiry_renew_label)).setText(en ? "Renew" : "تجديد الاشتراك");
 
         View renew = findViewById(R.id.dash_expiry_renew);
         applyFocusScale(renew, 1.06f);
-        final String msg = "مرحباً، أريد تجديد اشتراكي في " + serverName + " — اسم المستخدم: " + acc.username;
+        final String msg = ExpiryReminder.renewMessage(serverName, acc.username, msLeft <= 0);
         renew.setOnClickListener(v -> open("https://wa.me/218945772649?text=" + Uri.encode(msg)));
         bar.setVisibility(View.VISIBLE);
     }
@@ -545,6 +683,8 @@ public class DashboardActivity extends BaseActivity {
     protected void onDestroy() {
         // صندوق التحديث مفتوح والنظام سكّر الشاشة: يتسكر معاها ويرجع يطلع في الشاشة الجديدة (كان يقعد «مفتوح» للأبد)
         UpdateDialog.hostDestroyed(this);
+        if (vpnUnbind != null) vpnUnbind.run();
+        Vpn.unwatch(vpnWatch);
         super.onDestroy();
     }
 

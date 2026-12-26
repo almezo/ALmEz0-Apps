@@ -34,9 +34,9 @@
         'ي-أ': 'Z-A',
         'المصدر: TMDB': 'Source: TMDB',
         '▶ شغّل الآن': '▶ Play now',
-    'الأعلى تقييماً': 'Highest rated',
+        'الأعلى تقييماً': 'Highest rated',
         'الأحدث إصداراً': 'Newest release',
-        'جاري تعريب القصة...': 'Translating the story...',
+        'جاري تعريب القصة...': 'Loading the story...',
         'تعذّرت ترجمة القصة إلى العربية الآن.': 'The story could not be translated right now.',
         'عرض الكل': 'View all',
         'الرجوع': 'Back',
@@ -58,7 +58,6 @@
         'فحص قدرة الاتصال وتحديد جودة البث الموصى بها لمشغل الميزو': 'Check connection speed and recommended streaming quality',
         'سرعة التحميل': 'Download Speed',
         'سرعة الاستجابة (Ping)': 'Latency (Ping)',
-        'تقلب الاتصال (Jitter)': 'Jitter',
         'التحميل': 'Download',
         'الاستجابة': 'Ping',
         'التقلب': 'Jitter',
@@ -68,7 +67,6 @@
         'في انتظار الفحص...': 'Awaiting test...',
         'اضغط على زر الفحص لمعرفة جودة البث الأنسب لسرعتك الحالية.': 'Press Start Test to check your streaming capability.',
         'جاري الفحص...': 'Testing...',
-        'اكتمل الفحص بنجاح': 'Test Completed',
 
         // البحث
         'بحث في الأفلام والمسلسلات': 'Search movies and series',
@@ -91,7 +89,6 @@
         'قوائم التشغيل والسيرفرات': 'Playlists and servers',
         'قوائم التشغيل وتبديل السيرفر': 'Playlists and switch server',
         'الحسابات المحفوظة وتبديل السيرفر': 'Saved accounts and switch server',
-        '0 سيرفرات محفوظة': '0 saved servers',
 
         // الملف الشخصي
         'الملف الشخصي': 'Profile',
@@ -109,11 +106,10 @@
         'القصة': 'Storyline',
         'التقييم:': 'Rating:',
         'المخرج:': 'Director:',
-        'الممثلين:': 'Cast:',
+        'الممثلون:': 'Cast:',
         'الحلقات والمواسم': 'Episodes and seasons',
         'شاهد الآن': 'Watch now',
         'شاهد القنوات مباشرة': 'Watch channels live',
-        'اختر قناة للمشاهدة': 'Choose a channel to watch',
         'اسم القناة': 'Channel name',
         'جاري تشغيل القناة...': 'Starting channel...',
         'أفلام رائجة للمشاهدة الآن': 'Trending movies to watch now',
@@ -158,13 +154,8 @@
         'تم استكمال المشاهدة من حيث توقفت': 'Resumed from where you stopped',
         'تم تسجيل الخروج من السيرفر بنجاح': 'Signed out of the server successfully',
         'جاري التحديث...': 'Refreshing...',
-        'جاري ترجمة القصة...': 'Translating the storyline...',
         'لا توجد قصة متاحة.': 'No storyline available.',
         'بيانات الحلقة غير صالحة': 'Invalid episode data',
-        'جاري استكمال البث وتجاوز انقطاع التقديم...': 'Resuming the stream...',
-        'جاري فتح الرابط في VLC Player...': 'Opening in VLC Player...',
-        'جاري فتح الرابط في MX Player...': 'Opening in MX Player...',
-        'جاري فتح الرابط في PotPlayer...': 'Opening in PotPlayer...',
         'حذف السيرفر': 'Delete server',
         'تنبيه أمني': 'Security notice',
         'حسناً، فهمت': 'OK, got it',
@@ -188,8 +179,6 @@
         'إظهار في المجلد': 'Show in folder',
         'تكبير / استعادة الحجم': 'Maximize / restore',
         'تكبير': 'Maximize',
-        'المصدر: TMDB': 'Source: TMDB',
-        'جاري تعريب القصة...': 'Loading the story...',
         'شاشة أندرويد ورسيفر': 'Android TV & receiver',
         'هاتف وتابلت (لمس)': 'Phone & tablet (touch)',
         'كمبيوتر ولابتوب': 'Computer & laptop',
@@ -222,6 +211,8 @@
         'سيرفر ميزو': 'ALmEz0 Server',
         'سيرفر ({s})': 'Server ({s})',
         'المتجر': 'Store',
+        'الرجوع للمشغل': 'Back to the player',
+        'اضغط مرة أخرى للخروج من البرنامج': 'Press again to exit',
         'الرجوع للشاشة الرئيسية للمشغل': 'Back to the player home',
         'تم بنجاح': 'Done',
         'معلومة': 'Info',
@@ -234,13 +225,11 @@
         'تم حذف السيرفر بنجاح': 'Server deleted',
         'تم الدخول بنجاح إلى: {s}': 'Signed in to: {s}',
         'أدخل كود السيرفر الجديد لإضافته كقائمة تشغيل إضافية': 'Enter the new server code to add it as another playlist',
-        '{n} سيرفر(ات) محفوظة': '{n} saved server(s)',
         'إدارة وتغيير سيرفرات IPTV المحفوظة بسهولة دون الحاجة لإعادة كتابة البيانات': 'Manage and switch your saved IPTV servers without typing your details again',
         'لا توجد سيرفرات أو قوائم تشغيل محفوظة حالياً': 'No saved servers or playlists yet',
         'اضغط على زر "إضافة سيرفر جديد" لإدخال بيانات اشتراكك وحفظه للرجوع إليه في أي وقت.': 'Press "Add new server" to enter your subscription details and save them for later.',
         'متصل حالياً': 'Connected now',
         'آخر استخدام': 'Last used',
-        'آخر استخدام: {s}': 'Last used: {s}',
         'متصل حالياً (فتح اللوحة)': 'Connected now (open)',
         'التبديل لهذا السيرفر': 'Switch to this server',
         'دخول للسيرفر': 'Sign in',
@@ -254,9 +243,6 @@
         'حدث خطأ في بيانات السيرفر، يرجى إعادة إدخال الكود': 'Server details error. Please enter the code again',
         'جاري تسجيل الدخول...': 'Signing in...',
         'بيانات الدخول غير صحيحة، يرجى التحقق من اسم المستخدم وكلمة المرور': 'Wrong sign-in details. Please check the username and password',
-        'تعذر الاتصال بالسيرفر، تأكد من الاتصال أو البيانات': 'Could not reach the server. Check your connection or your details',
-        'انقطع الاتصال بالإنترنت.. تم إيقاف الطلبات لحماية حسابك من الحظر': 'Internet connection lost. Requests were paused to protect your account from being blocked',
-        'تم رصد تبديل شبكة الإنترنت.. جاري ضبط الاتصال وتفادي تعارض الحساب بأمان': 'Network change detected. Adjusting the connection safely to avoid an account conflict',
         'قناة': 'Channel',
         'محتوى': 'Content',
         'بث مباشر': 'Live',
@@ -267,15 +253,7 @@
         'أفلام': 'Movies',
         'جاري تشغيل {s}...': 'Playing {s}...',
         '⭐ أعدناك إلى لحظتك المحفوظة': '⭐ Back to your saved moment',
-        'جاري الرندرة...': 'Rendering...',
-        'معلومات الفيديو والبث': 'Video & stream info',
-        'دقة المصدر الأصلية:': 'Source resolution:',
-        'دقة العرض الحالية:': 'Display resolution:',
-        'معدل سلاسة الإطارات:': 'Frame rate:',
-        'ترميز الفيديو:': 'Video codec:',
-        'الترجمة والصوتيات': 'Subtitles & audio',
-        'استخدم أيقونة (CC) بجانب الزر لاختيار الترجمة': 'Use the (CC) icon next to this button to choose subtitles',
-        'لا توجد ملفات ترجمة مدمجة في هذا البث': 'This stream has no built-in subtitles',
+        'الصوت والترجمة': 'Audio & subtitles',
         'تغيير الأبعاد': 'Aspect ratio',
         'تناسب أصلي (Fit)': 'Original (Fit)',
         '16:9 (عريضة)': '16:9 (wide)',
@@ -286,15 +264,9 @@
         'ملء الشاشة': 'Fullscreen',
         'تصغير الشاشة': 'Exit fullscreen',
         'انقطع الاتصال، جاري إعادة الاتصال تلقائياً...': 'Connection lost, reconnecting automatically...',
-        'انقطع الإنترنت ولم يعد — أغلق المشغل وأعد تشغيله بعد عودته، وسيكمل من الموضع نفسه': 'The internet is still down — close the player and reopen it when it is back; it will continue from the same spot',
-        'انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل': 'Your subscription on this server has ended — renew it, then play again',
-        'في السيرفر عطل مؤقت ({n})، جاري إعادة المحاولة...': 'The server has a temporary fault ({n}), retrying...',
-        'السيرفر ما زال مشغولاً بالحلقة السابقة، جاري إعادة المحاولة...': 'The server is still busy with the previous episode, retrying...',
-        'تم استنفاد جميع المحاولات والروابط.': 'All attempts and links were tried.',
         'تعذر تشغيل هذا المقطع داخل المشغل المدمج': 'This video could not be played in the built-in player',
         'لم يتمكن المشغل الداخلي من قراءة هذا الملف من السيرفر، يمكنك تجربة تشغيله في مشغل خارجي.': 'The built-in player could not read this file from the server. You can try an external player.',
         'تشغيل عبر مشغل خارجي (VLC)': 'Play in an external player (VLC)',
-        '⚠️ أبلغ عن المشكلة': '⚠️ Report the problem',
         'لا تفتح': 'Won\'t open',
         'هل أنت متأكد أنك تريد تسجيل الخروج من السيرفر الحالي؟': 'Are you sure you want to sign out of the current server?',
         'نعم، خروج': 'Yes, sign out',
@@ -306,9 +278,6 @@
         'حساب منتهي الصلاحية': 'Expired account',
         'معطل': 'Disabled',
         'حساب غير نشط': 'Inactive account',
-        'Video.js (ممتاز للبث والأفلام)': 'Video.js (great for live and movies)',
-        'hls.js (مخصص للبث المباشر فقط)': 'hls.js (live TV only)',
-        'تم اختيار: {s}': 'Selected: {s}',
         'منذ ثوانٍ': 'Seconds ago',
         'قبل دقيقة': 'A minute ago',
         'قبل دقيقتين': '2 minutes ago',
@@ -328,16 +297,11 @@
         'تعذر تحديث باقة {s}': 'Could not update the {s} list',
         'الكل': 'All',
         '⭐ لحظاتي': '⭐ My moments',
-        'فشل في تحميل الأقسام': 'Failed to load categories',
         'حديث': 'New',
         'جاري تحميل {s}...': 'Loading {s}...',
-        'تعذر تحميل المحتوى حالياً': 'Could not load the content right now',
         'إعادة المحاولة': 'Retry',
         'اختر قناة لبدء المشاهدة': 'Choose a channel to start watching',
         'جاري تحميل الحلقات...': 'Loading episodes...',
-        'لا توجد حلقات متاحة لهذا المسلسل': 'No episodes are available for this series',
-        'لا توجد حلقات في هذا الموسم': 'No episodes in this season',
-        'فشل تحميل بيانات المسلسل': 'Failed to load the series details',
         'الحلقة {n}': 'Episode {n}',
         'حلقة {n}': 'Episode {n}',
         'موسم {n}': 'Season {n}',
@@ -468,7 +432,51 @@
         'صفحة الفيلم': 'Movie page',
         'صفحة المسلسل': 'Series page',
         'جارٍ الاتصال': 'Connecting',
-        'جارٍ الاتصال بالسيرفر': 'Connecting to the server'
+        'جارٍ الاتصال بالسيرفر': 'Connecting to the server',
+
+        // السيرفرات المحفوظة والقوائم والتنزيلات
+        'لا توجد سيرفرات محفوظة': 'No saved servers',
+        'سيرفر واحد محفوظ': '1 saved server',
+        'سيرفران محفوظان': '2 saved servers',
+        '{n} سيرفرات محفوظة': '{n} saved servers',
+        '{n} سيرفراً محفوظاً': '{n} saved servers',
+        '{n} سيرفر محفوظ': '{n} saved servers',
+        'حذف السيرفر المحفوظ': 'Delete the saved server',
+        'هل أنت متأكد من رغبتك في حذف {s} من قوائم التشغيل؟ لإضافته من جديد ستحتاج إلى اسم المستخدم وكلمة المرور.': 'Are you sure you want to delete {s} from your playlists? To add it again you will need the username and password.',
+        'سيرفر': 'Server',
+        'محظور': 'Banned',
+        'موقوف': 'Suspended',
+        'لم يتم بعد': 'Not yet',
+        'اشتراكك في {s} ينتهي بعد يومين': 'Your {s} subscription ends in 2 days',
+        'التحديث مستمر — اضغط لفتح النسخة المحفوظة': 'Still refreshing — press to open the saved copy',
+        'تعذر التحديث - تُعرض آخر نسخة محفوظة': 'Could not refresh — showing the last saved copy',
+        'تعذر التحديث - اضغط زر التحديث للمحاولة': 'Could not refresh — press the refresh button to try again',
+        'آخر القنوات المشاهدة': 'Recently watched channels',
+        'جاري تحميل القصة...': 'Loading the story...',
+        'تعذر تحميل تفاصيل الفيلم الآن، ويمكنك مشاهدته مباشرة.': 'Could not load the movie details right now. You can still watch it.',
+        'تعذر تحميل تفاصيل المسلسل الآن.': 'Could not load the series details right now.',
+        'لا توجد حلقات لهذا المسلسل في السيرفر حتى الآن': 'This series has no episodes on the server yet',
+        '{s} - الحلقة {n}': '{s} - Episode {n}',
+        'في قائمة الانتظار': 'Queued',
+        'متوقف مؤقتاً': 'Paused',
+        'متوقف أثناء المشاهدة — يُستكمل بعد إغلاق المشغل': 'Paused while you watch — it continues after you close the player',
+        'تم التنزيل — جاهز للمشاهدة بدون إنترنت': 'Downloaded — ready to watch offline',
+        'فشل: {s}': 'Failed: {s}',
+        'الملف غير موجود في مكانه — أوصل القرص الذي حُفظ عليه': 'The file is not in its place — connect the drive it was saved on',
+        'بانتظار عودة الإنترنت — يكمل وحده من حيث توقف': 'Waiting for the internet — it continues from where it stopped',
+        'السيرفر مشغول، إعادة المحاولة…': 'The server is busy, retrying…',
+        'انقطع الاتصال، إعادة المحاولة…': 'Connection lost, retrying…',
+        'انتهى اشتراك هذا الحساب — جدّده ثم اضغط استئناف': 'This account\'s subscription has ended — renew it, then press Resume',
+        'السيرفر أرسل رسالة بدل الفيديو — حاول لاحقاً': 'The server sent a message instead of the video — try again later',
+        'السيرفر رفض التنزيل ({n}) — قد يكون مشغولاً باتصال آخر أو انتهى الاشتراك': 'The server refused the download ({n}) — it may be busy with another connection, or the subscription ended',
+        'خطأ من السيرفر ({n})': 'Server error ({n})',
+        'الملف غير موجود على السيرفر': 'The file is not on the server',
+        'تعذّر الاتصال بالسيرفر': 'Could not connect to the server',
+        'تعذّر حفظ الملف': 'Could not save the file',
+        'المساحة غير كافية على الجهاز': 'Not enough space on the device',
+        'امتلأ القرص — احذف ملفات ثم اضغط استئناف، وما تم تنزيله محفوظ': 'The disk is full — delete some files, then press Resume; what was downloaded is kept',
+        'لا يمكن الكتابة في مكان الحفظ — غيّر مكان التنزيل': 'Cannot write to the save location — change the download location',
+        'تعذّرت الكتابة في مكان الحفظ (هل فُصل الفلاش أو القرص؟) — ما تم تنزيله محفوظ': 'Could not write to the save location (was the USB drive or disk unplugged?) — what was downloaded is kept'
     };
 
     // نصوص المشغل الديناميكية (رسائل وتنبيهات يبنيها splayer.js)
@@ -539,22 +547,26 @@
     function isEnglish() { return current() === 'en'; }
 
     /** ترجمة نص واحد: يعيد النص كما هو إن لم يكن في القاموس (أسماء الأفلام والقنوات مثلاً). */
-    function t(text, depth) {
+    function t(text, depth, name) {
         var n = norm(text);
         if (!n || !AR_RE.test(n)) return text;
-        var hit = lookup[n];
-        if (hit) return hit;
-        // نص يحوي رقماً متغيراً: "5 حلقات" ← "5 Episodes"
-        var m = n.match(/^(\d+)\s+(.+)$/);
-        if (m && lookup[m[2]]) return m[1] + ' ' + lookup[m[2]];
-        if ((depth || 0) > 1) return text;
+        if (!name) {
+            var hit = lookup[n];
+            if (hit) return hit;
+            // نص يحوي رقماً متغيراً: "5 حلقات" ← "5 Episodes"
+            var m = n.match(/^(\d+)\s+(.+)$/);
+            if (m && lookup[m[2]]) return m[1] + ' ' + lookup[m[2]];
+            if ((depth || 0) > 1) return text;
+        }
         for (var i = 0; i < templates.length; i++) {
-            var tp = templates[i], mm = n.match(tp.re);
+            var tp = templates[i];
+            if (name && !/حلقة|موسم/.test(tp.re.source)) continue;
+            var mm = n.match(tp.re);
             if (!mm) continue;
             var k = 0, vals = mm.slice(1);
             return tp.out.replace(/\{(n|s)\}/g, function () {
                 var v = vals[k++];
-                return v == null ? '' : t(v, (depth || 0) + 1);
+                return v == null ? '' : name ? v : t(v, (depth || 0) + 1);
             });
         }
         return text;
@@ -563,9 +575,14 @@
     // ---------------------------------------------------------------- التطبيق على الصفحة
     var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1 };
 
-    function translateNode(node) {
+    // أسماء الأفلام والمسلسلات والقنوات: تبقى كما هي وإن طابقت كلمة في القاموس («الصوت»، «خطأ»)، ولا يُترجم فيها إلا «الحلقة 5»
+    var NAMES = '.vod-title, .movie-main-title, .vjs-custom-title, .mz-next-name, .mdl-title, .ai-card-name, .ai-channel-name, .ai-history-item-title';
+    function isName(el) { return !!(el && el.closest && el.closest(NAMES)); }
+
+    function translateNode(node, name) {
+        if (name === undefined) name = isName(node.nodeType === 1 ? node : node.parentElement);
         if (node.nodeType === 3) {
-            var out = t(node.nodeValue);
+            var out = t(node.nodeValue, 0, name);
             if (out !== node.nodeValue && norm(out) !== norm(node.nodeValue)) {
                 // نحافظ على المسافات المحيطة بالنص الأصلي
                 node.nodeValue = node.nodeValue.replace(norm(node.nodeValue), norm(out));
@@ -576,10 +593,13 @@
         ['title', 'placeholder', 'aria-label', 'alt', 'data-label'].forEach(function (attr) {
             var v = node.getAttribute && node.getAttribute(attr);
             if (!v) return;
-            var tr = t(v);
+            var tr = t(v, 0, name);
             if (tr !== v) node.setAttribute(attr, tr);
         });
-        for (var i = 0; i < node.childNodes.length; i++) translateNode(node.childNodes[i]);
+        for (var i = 0; i < node.childNodes.length; i++) {
+            var c = node.childNodes[i];
+            translateNode(c, name || (c.nodeType === 1 && !!c.matches && c.matches(NAMES)));
+        }
     }
 
     var observer = null;
@@ -596,7 +616,7 @@
                 if (mu.type === 'attributes' && mu.target && mu.target.getAttribute) {
                     var v = mu.target.getAttribute(mu.attributeName);
                     if (v && AR_RE.test(v)) {
-                        var tv = t(v);
+                        var tv = t(v, 0, isName(mu.target));
                         if (tv !== v) mu.target.setAttribute(mu.attributeName, tv);
                     }
                 }

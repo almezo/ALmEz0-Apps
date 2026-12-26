@@ -296,9 +296,13 @@ public final class BroadcastNotifier {
             }
             // من الأقدم للأحدث، فيظهر آخر إشعار في أعلى الشريط
             Collections.reverse(fresh);
-            for (JSONObject n : fresh) {
+            // أول فحص بعد التثبيت: أحدث إشعار وحده يظهر، وما قبله في صندوق الإشعارات (كانت تصل خمسة دفعة واحدة)
+            final boolean first = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_TS, 0) == 0;
+            for (int i = 0; i < fresh.size(); i++) {
+                JSONObject n = fresh.get(i);
                 // نوع أطفأه العميل من إعدادات الإشعارات: يُسجَّل معروضاً (يبقى في صندوق الإشعارات) ولا يظهر
                 if (markSeen(context, n.getString("id"), n.getLong("ts"))
+                        && (!first || i == fresh.size() - 1)
                         && NotifPrefs.wants(context, n.optString("type", ""))) {
                     InAppBanner.setNextImage(n.optString("image", ""));
                     show(context, n.getString("id"), n.getString("title"), n.getString("message"), n.getString("url"),

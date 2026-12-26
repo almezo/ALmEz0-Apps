@@ -43,17 +43,29 @@
 
     // ------------------------------------------------------------------ البيانات
 
+    /** طلب واحد بمهلة 15 ثانية: اتصال معلّق كان يُبقي «جاري تحميل الجدول» ويمنع كل محاولة بعده. */
+    function getDoc() {
+        var stop = window.AbortController ? new AbortController() : null;
+        return new Promise(function (resolve, reject) {
+            var t = setTimeout(function () { reject(new Error('timeout')); if (stop) stop.abort(); }, 15000);
+            fetch(DOC_URL, stop ? { cache: 'no-store', signal: stop.signal } : { cache: 'no-store' }).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            }).then(function (d) { clearTimeout(t); resolve(d); }, function (e) { clearTimeout(t); reject(e); });
+        });
+    }
+
     function load(force) {
         if (!force && schedule && Date.now() - loadedAt < 4 * 60 * 1000) return Promise.resolve(schedule);
         if (loading) return loading;
-        loading = fetch(DOC_URL, { cache: 'no-store' }).then(function (r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
+        loading = getDoc().catch(function () {
+            return new Promise(function (r) { setTimeout(r, 1500); }).then(getDoc);
         }).then(function (doc) {
             var raw = doc && doc.fields && doc.fields.json && doc.fields.json.stringValue;
             var s = raw ? JSON.parse(raw) : null;
-            if (s && s.days) { schedule = s; loadedAt = Date.now(); }
+            if (s && s.days) { schedule = s; loadedAt = Date.now(); syncReminders(); }
             loading = null;
+            if (!schedule) throw new Error('empty');
             return schedule;
         }).catch(function (e) {
             loading = null;
@@ -101,6 +113,22 @@
         }
     }
 
+    /**
+     * التذكير يتبع الجدول الحالي: قد يتغيّر موعد المباراة أو قناتها بعد ضبطه، أو تؤجَّل أو تُلغى.
+     * (نفس MatchReminder.sync في أندرويد)
+     */
+    function syncReminders() {
+        var r = reminders(), changed = false;
+        Object.keys(r).forEach(function (id) {
+            var m = findById(id), x = r[id];
+            if (!m || !x) return;
+            if (/POSTPONED|CANCEL|ABANDON/.test(String(m.stn || ''))) { delete r[id]; changed = true; return; }
+            if (m.ko && m.ko !== x.ko) { x.ko = m.ko; changed = true; }
+            if (m.ch && m.ch !== x.ch) { x.ch = m.ch; changed = true; }
+        });
+        if (changed) saveReminders(r);
+    }
+
     function askNotifPermission() {
         try {
             if (window.electronAPI) return;
@@ -142,7 +170,23 @@
         toast(title + ' — ' + msg, 'info', 9000);
     }
 
+    var checking = false;
     function checkReminders() {
+        if (checking) return;
+        var all = reminders(), t = Date.now();
+        var due = Object.keys(all).some(function (id) {
+            var x = all[id];
+            return x && x.ko && t >= x.ko - REMIND_BEFORE && t <= x.ko + 30 * 60 * 1000;
+        });
+        // قبل الإرسال: الموعد الحالي (بلا إنترنت يُرسل بالموعد المحفوظ)
+        if (due && t - loadedAt > 10 * 60 * 1000) {
+            checking = true;
+            var go = function () { checking = false; sendDue(); };
+            load(true).then(go, go);
+        } else sendDue();
+    }
+
+    function sendDue() {
         var r = reminders(), now = Date.now(), changed = false;
         Object.keys(r).forEach(function (id) {
             var x = r[id];
@@ -257,6 +301,11 @@
         } catch (e) { }
     }
 
+    // الاستراحة وحدها: STATUS_FIRST_HALF وSTATUS_SECOND_HALF هما اللعب نفسه رغم وجود كلمة HALF فيهما
+    function isHalfTime(m) {
+        return /HALF_?TIME/.test(String(m.stn || '')) || m.det === 'HT';
+    }
+
     function statusHtml(m) {
         var now = Date.now();
         var stn = String(m.stn || '');
@@ -266,7 +315,7 @@
         if (/POSTPONED/.test(stn)) return '<div class="mzm-time mzm-word">' + L('مؤجلة', 'Postponed') + '</div>';
         if (/CANCEL|ABANDON/.test(stn)) return '<div class="mzm-time mzm-word">' + L('ألغيت', 'Cancelled') + '</div>';
         if (m.st === 'in') {
-            var clk = /HALF|HT/.test(stn) || m.det === 'HT' ? L('استراحة', 'HT') : (m.clk || L('مباشر', 'LIVE'));
+            var clk = isHalfTime(m) ? L('استراحة', 'HT') : (m.clk || L('مباشر', 'LIVE'));
             return '<div class="mzm-score">' + score + '</div><span class="mzm-pill live"><span class="mzm-dot"></span>' + esc(clk) + '</span>';
         }
         if (m.st === 'post') {
@@ -274,8 +323,8 @@
         }
         var left = m.ko - now, sub = '';
         if (left > 0 && left < 12 * 3600 * 1000) {
-            var h = Math.floor(left / 3600000), mi = Math.floor((left % 3600000) / 60000);
-            sub = L('بعد ', 'in ') + (h ? h + L('س ', 'h ') : '') + mi + L('د', 'm');
+            var mins = Math.ceil(left / 60000), h = Math.floor(mins / 60), mi = mins % 60;
+            sub = L('بعد ', 'in ') + (h ? h + L('س', 'h') : '') + (h && mi ? ' ' : '') + (mi || !h ? mi + L('د', 'm') : '');
         } else if (left <= 0 && left > -3 * 3600 * 1000) {
             sub = L('تبدأ الآن', 'Starting');
         }
@@ -309,14 +358,15 @@
             (rem ? L('سيتم تذكيرك ✓', 'Reminder set ✓') : L('ذكّرني', 'Remind me')) + '</button>';
         var side = (meta ? '<div class="mzm-meta' + (hot ? ' hot' : '') + '">' + meta + '</div>' : '') +
             (btns ? '<div class="mzm-actions">' + btns + '</div>' : '');
-        return '<div class="mzm-card' + (m.st === 'in' ? ' is-live' : '') + (hot ? ' is-hot' : '') + '"' + (btns ? '' : ' tabindex="0"') + '>' +
+        return '<div class="mzm-card' + (m.st === 'in' ? ' is-live' : '') + (hot ? ' is-hot' : '') + '" data-id="' + esc(m.id) + '"' + (btns ? '' : ' tabindex="0"') + '>' +
             '<div class="mzm-row">' + teamHtml(m.h, true, hl) + '<div class="mzm-mid">' + statusHtml(m) + '</div>' + teamHtml(m.a, false, al) + '</div>' +
             '<div class="mzm-side' + (side ? ' has-content' : '') + '">' + side + '</div>' +
             '</div>';
     }
 
     function leagueHtml(name, logo, count, live) {
-        var cnt = isEn() ? count + (count === 1 ? ' match' : ' matches') : (count === 1 ? 'مباراة واحدة' : count === 2 ? 'مباراتان' : count + ' مباريات');
+        var cnt = isEn() ? count + (count === 1 ? ' match' : ' matches') : (typeof mzArCount === 'function'
+            ? mzArCount(count, 'مباراة واحدة', 'مباراتان', 'مباريات', 'مباراة') : count + ' مباريات');
         var icon = live ? '<span class="mzm-dot"></span>' :
             (logo ? '<img class="mzm-lg-logo" src="' + esc(logo) + '" alt="" onerror="this.remove()">' : '<i class="fas fa-futbol"></i>');
         return '<div class="mzm-league' + (live ? ' mzm-league-live' : '') + '">' + icon +
@@ -394,16 +444,27 @@
         el.textContent = L('بتوقيت ليبيا', 'Libya time (UTC+2)');
     }
 
+    var tabsDay = null;
+    /** أمس واليوم وغداً: تُعاد إن دخل يوم جديد والمشغل مفتوح (كانت تبقى على أيام أول فتح). */
+    function syncDays() {
+        var today = libyaDay(Date.now()), box = document.querySelector('#mzMatchesModal .mzm-days');
+        if (!box || tabsDay === today) return;
+        var held = document.activeElement && box.contains(document.activeElement);
+        if (!activeDay || activeDay === tabsDay || activeDay < addDays(today, -1)) activeDay = today;
+        tabsDay = today;
+        box.innerHTML = [[-1, L('أمس', 'Yesterday')], [0, L('اليوم', 'Today')], [1, L('غداً', 'Tomorrow')]].map(function (d) {
+            var day = addDays(today, d[0]);
+            return '<button type="button" class="mzm-tab" data-day="' + day + '"><b>' + d[1] + '</b><small>' + dayLabel(day) + '</small></button>';
+        }).join('');
+        if (held) { var tab = box.querySelector('[data-day="' + activeDay + '"]'); if (tab) tab.focus(); }
+    }
+
     function buildModal() {
         if (document.getElementById('mzMatchesModal')) return;
-        var today = libyaDay(Date.now());
         var m = document.createElement('div');
         m.id = 'mzMatchesModal';
         m.className = 'mzm-overlay';
         m.setAttribute('dir', isEn() ? 'ltr' : 'rtl');
-        var dayBtn = function (day, label) {
-            return '<button type="button" class="mzm-tab" data-day="' + day + '"><b>' + label + '</b><small>' + dayLabel(day) + '</small></button>';
-        };
         m.innerHTML =
             '<div class="mzm-card-wrap">' +
             '  <div class="mzm-head">' +
@@ -413,7 +474,7 @@
             '    <button type="button" class="mzm-close" id="mzmClose" aria-label="close"><i class="fas fa-times"></i></button>' +
             '  </div>' +
             '  <div class="mzm-bar">' +
-            '    <div class="mzm-days">' + dayBtn(addDays(today, -1), L('أمس', 'Yesterday')) + dayBtn(today, L('اليوم', 'Today')) + dayBtn(addDays(today, 1), L('غداً', 'Tomorrow')) + '</div>' +
+            '    <div class="mzm-days"></div>' +
             '    <div class="mzm-filters">' +
             '      <button type="button" class="mzm-filter f-star" id="mzmFStar"></button>' +
             '      <button type="button" class="mzm-filter f-all" id="mzmFAll"></button>' +
@@ -432,6 +493,7 @@
             if (t.id === 'mzmFAll') { onlyStar = false; renderList(); t.focus(); return; }
             if (t.id === 'mzmLiveChip') { activeDay = libyaDay(Date.now()); onlyStar = false; renderList(); t.focus(); return; }
             var act = t.getAttribute('data-act');
+            if (act === 'again') { openModal(); return; }
             var match = shown[Number(t.getAttribute('data-i'))];
             if (!match) return;
             if (act === 'watch') watch(match);
@@ -453,6 +515,7 @@
         m.setAttribute('dir', isEn() ? 'ltr' : 'rtl');
         activeDay = libyaDay(Date.now());
         m.classList.add('open');
+        syncDays();
         renderList();
         updatedText();
         var focusFirst = function () {
@@ -466,24 +529,27 @@
             renderList(); updatedText(); paintBadge();
         }).catch(function () {
             var box = document.getElementById('mzmList');
-            if (box && !schedule) box.innerHTML = '<div class="mzm-empty">' + L('تعذر تحميل الجدول، تحقق من الاتصال', 'Could not load the schedule') + '</div>';
+            if (box && !schedule) box.innerHTML = '<button type="button" class="mzm-empty mzm-again" data-act="again">' +
+                L('تعذر تحميل جدول المباريات، تحقق من الاتصال.<br>اضغط هنا للمحاولة مرة أخرى', 'Could not load the schedule, check your connection.<br>Press here to try again') + '</button>';
         });
         clearInterval(refreshTimer);
         // تحديث النتائج والعدّاد كل دقيقة والنافذة مفتوحة
         refreshTimer = setInterval(function () {
             if (!m.classList.contains('open')) { clearInterval(refreshTimer); return; }
-            var focusedAct = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-act') : null;
-            var focusedI = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-i') : null;
             load(true).then(function () {
                 if (!m.classList.contains('open')) return;
-                var scroll = document.getElementById('mzmList').scrollTop;
-                var inList = document.activeElement && document.getElementById('mzmList').contains(document.activeElement);
-                if (inList) return; // لا نعيد الرسم والعميل يتنقل داخل القائمة بالريموت
+                var box = document.getElementById('mzmList'), scroll = box.scrollTop;
+                // العميل داخل القائمة: يبقى على مباراته نفسها (كانت النتائج لا تتحدث ما دام فيها)
+                var cur = document.activeElement, card = cur && box.contains(cur) ? cur.closest('.mzm-card') : null;
+                var id = card ? card.getAttribute('data-id') : '', act = card && cur !== card ? cur.getAttribute('data-act') : '';
+                syncDays();
                 renderList();
-                document.getElementById('mzmList').scrollTop = scroll;
-                if (focusedAct && focusedI) {
-                    var el = document.querySelector('#mzmList [data-act="' + focusedAct + '"][data-i="' + focusedI + '"]');
-                    if (el) el.focus();
+                box.scrollTop = scroll;
+                if (id) {
+                    var same = [].filter.call(box.querySelectorAll('.mzm-card'), function (c) { return c.getAttribute('data-id') === id; })[0];
+                    var el = same && (act && same.querySelector('[data-act="' + act + '"]') || same.querySelector('button') || same);
+                    if (el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }
+                    else { var tab = m.querySelector('.mzm-tab.active'); if (tab) tab.focus(); }
                 }
                 paintBadge();
             }).catch(function () { });
@@ -598,7 +664,7 @@
         var st;
         if (/POSTPONED/.test(stn)) st = L('⏸ المباراة مؤجلة', '⏸ Postponed');
         else if (/CANCEL|ABANDON/.test(stn)) st = L('✖ المباراة ألغيت', '✖ Cancelled');
-        else if (m.st === 'in') st = '<span class="mzm-dot"></span> ' + (/HALF|HT/.test(stn) || m.det === 'HT' ? L('استراحة بين الشوطين', 'Half time') : L('المباراة جارية', 'Match in progress'));
+        else if (m.st === 'in') st = '<span class="mzm-dot"></span> ' + (isHalfTime(m) ? L('استراحة بين الشوطين', 'Half time') : L('المباراة جارية', 'Match in progress'));
         else if (m.st === 'post') st = L('✅ المباراة انتهت', '✅ Full time');
         else {
             var left = m.ko - now;

@@ -31,14 +31,14 @@ import java.util.concurrent.TimeUnit;
  * - التصنيف: يُفهم بالعربية والإنجليزية ("Action, Drama" = "أكشن، دراما")، ويُقدَّم العمل الذي
  *   يشترك في كل تصنيفات العمل المفتوح على من يشترك في بعضها، ولا يظهر عمل بلا أي تصنيف مشترك.
  * - البلد/اللغة: عمل أمريكي لا يقترح إلا أعمالاً أمريكية، والعربي عربية، وهكذا.
- * - قائمة الأفلام في Xtream لا تحمل التصنيف ولا البلد، فنجلبهما من get_vod_info لعدد محدود من
+ * - قائمة الأفلام في Xtream لا تحمل التصنيف ولا البلد، فنأخذهما من TMDB عبر سيرفرنا لعدد محدود من
  *   المرشحين (نفس القسم أولاً، ثم الأحدث)، ونحفظهما على القرص حتى لا يُعاد طلبهما لاحقاً.
  */
 public final class Related {
 
     /** خيطان: البوابة المركزية في Xtream تكبح المعدل أصلاً، وهذا يقلّل الطلبات المعلّقة. */
     private static final ExecutorService META_IO = Executors.newFixedThreadPool(2);
-    private static final int BATCH = 16;
+    private static final int BATCH = 20;
     /** خيط شريط «الرائجة» في صفحتي الفيلم والمسلسل (بعيداً عن Xtream.IO). */
     public static final ExecutorService RECS = Executors.newSingleThreadExecutor();
     private static final Map<String, Map<String, String[]>> META = new HashMap<>();
@@ -59,7 +59,8 @@ public final class Related {
     /**
      * ملاحظة المجرّبين 2026-12-24 («يعطّل بش تطلع الرائجة»): كانت تنتظر حتى 32 طلب get_vod_info من سيرفر
      * الـ IPTV واحداً بعد الآخر. الآن: (1) قائمة فورية من المحفوظ، (2) نوع العمل وبلده من TMDB لأول 40 مرشحاً
-     * بطلبين لسيرفرنا (contentMeta، ذاكرة مشتركة لكل العملاء)، (3) سيرفر الـ IPTV فقط لما لم يجده TMDB.
+     * بطلبين لسيرفرنا (contentMeta، ذاكرة مشتركة لكل العملاء). لا طلب واحد لسيرفر الـ IPTV: تلك الطلبات كانت
+     * تصل مع ضغطة «تشغيل» نفسها، ومثل هذه الرشقة هي ما يجعل السيرفر يحظر شبكة العميل.
      */
     public static List<Models.Item> similar(Context ctx, Xtream api, String accountId, String type,
                                             String currentId, String currentGenre, String currentCountry, int limit, Early early) {
@@ -112,15 +113,17 @@ public final class Related {
             return out;
         }
 
-        // سقف 32 طلب معلومات لأول فتح لصفحة الفيلم (كان 64): الكاش يكمل الباقي مع الزيارات التالية،
-        // ولوحة السيرفر لا تُثقل بعشرات الطلبات لحظة يضغط العميل تشغيل
-        return rankByGenre(ctx, api, accountId, type, pool, curGenres, curCountry, cat, limit, BATCH * 2);
+        // المطابق من المعروف نوعه، ثم أعمال القسم نفسه حتى يكتمل العدد
+        return quick(pool, curGenres, curCountry, cat, limit, meta);
     }
 
+    /** أقصى عدد طلبات لسؤال واحد لمساعد الميزو: من سيرفرنا (كل طلب 20 عملاً)، ومن سيرفر الـ IPTV (كان حتى 64). */
+    private static final int CLOUD_CALLS = 4, PANEL_CALLS = 8;
+
     /**
-     * يرتّب المرشحين (بترتيبهم المعطى) حسب التطابق مع التصنيفات والبلد المطلوبة، ويجلب تصنيف
-     * وبلد من لا يحملهما على دفعات حتى يكتمل العدد أو يُستنفد حد الفحص. يُستدعى من خيط خلفي.
-     * يُستخدم لشريط "الرائجة" ولاقتراحات مساعد الميزو ("فيلم رعب أمريكي" مثلاً).
+     * يرتّب المرشحين (بترتيبهم المعطى) حسب التطابق مع التصنيفات والبلد المطلوبة، ويجلب تصنيف وبلد من لا
+     * يحملهما على دفعات حتى يكتمل العدد أو يُستنفد حد الفحص: من TMDB أولاً، ثم عدد قليل من سيرفر الـ IPTV.
+     * يُستدعى من خيط خلفي. لاقتراحات مساعد الميزو ("فيلم رعب أمريكي" مثلاً).
      */
     public static List<Models.Item> rankByGenre(Context ctx, Xtream api, String accountId, String type,
                                                 List<Models.Item> pool, Set<String> wantGenres, String wantCountry,
@@ -130,10 +133,11 @@ public final class Related {
         }
         Map<String, String[]> meta = metaFor(ctx, accountId, type);
         List<Scored> matches = new ArrayList<>();
-        int checked = 0;
+        int checked = 0, cloud = CLOUD_CALLS, panel = api.resting() ? 0 : PANEL_CALLS;
         for (int start = 0; start < pool.size() && checked < maxChecks; start += BATCH) {
             List<Models.Item> batch = pool.subList(start, Math.min(pool.size(), start + BATCH));
-            fetchMissing(api, type, batch, meta, wantCountry != null);
+            if (cloud > 0 && fromCloud(ctx, accountId, type, batch, meta, wantCountry != null)) cloud--;
+            panel -= fetchMissing(api, type, batch, meta, wantCountry != null, panel);
             checked += batch.size();
             for (Models.Item it : batch) {
                 float score = score(it, meta.get(it.id), wantGenres, wantCountry, preferCategory);
@@ -211,11 +215,14 @@ public final class Related {
         boolean series = Models.SERIES.equals(type);
         List<org.json.JSONObject> want = new ArrayList<>();
         String curKey = null;
+        String[] cur = null;
         if (needCurrent && current != null) {
             String[] known = meta.get(current.id);
-            if (known != null && known[0] != null && !known[0].isEmpty()) return known;
-            org.json.JSONObject o = ContentMeta.itemJson(current.id, series, null, current.name, current.year);
-            if (o != null) { want.add(o); curKey = current.id; }
+            if (known != null && known[0] != null && !known[0].isEmpty()) cur = known;
+            else {
+                org.json.JSONObject o = ContentMeta.itemJson(current.id, series, null, current.name, current.year);
+                if (o != null) { want.add(o); curKey = current.id; }
+            }
         }
         for (Models.Item it : pool) {
             if (want.size() >= 40) break;
@@ -223,26 +230,52 @@ public final class Related {
             org.json.JSONObject o = ContentMeta.itemJson(it.id, series, null, it.name, it.year);
             if (o != null) want.add(o);
         }
-        if (want.isEmpty()) return null;
+        if (want.isEmpty()) return cur;
         boolean any = false;
-        String[] cur = null;
         for (int i = 0; i < want.size(); i += 20) {
-            org.json.JSONArray arr = new org.json.JSONArray();
-            for (int j = i; j < Math.min(want.size(), i + 20); j++) arr.put(want.get(j));
-            Map<String, ContentMeta.Meta> got = ContentMeta.fetchSync(arr);
-            if (got == null) break; // سيرفرنا غير متاح: يكمل الطريق القديم (سيرفر الـ IPTV) كما كان
-            for (Map.Entry<String, ContentMeta.Meta> e : got.entrySet()) {
-                ContentMeta.Meta m = e.getValue();
-                if (m.r > 0 || m.y > 0) MetaCache.save(ctx, accountId, type, e.getKey(), m.r, m.y);
-                if (m.g.isEmpty()) continue;
-                String[] v = new String[]{m.g, m.c};
-                meta.put(e.getKey(), v);
-                if (e.getKey().equals(curKey)) cur = v;
-                any = true;
-            }
+            Boolean got = ask(ctx, accountId, type, want.subList(i, Math.min(want.size(), i + 20)), meta);
+            if (got == null) break; // سيرفرنا غير متاح: يكفي المحفوظ وقسم العمل نفسه
+            any |= got;
+            if (cur == null && curKey != null) cur = meta.get(curKey);
         }
         if (any) saveMeta(ctx, accountId, type, meta);
         return cur;
+    }
+
+    /** طلب واحد لسيرفرنا (حتى 20 عملاً): النوع والبلد إلى meta، والتقييم والسنة إلى MetaCache. null = لم يرد. */
+    private static Boolean ask(Context ctx, String accountId, String type, List<org.json.JSONObject> items, Map<String, String[]> meta) {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (org.json.JSONObject o : items) arr.put(o);
+        Map<String, ContentMeta.Meta> got = ContentMeta.fetchSync(arr);
+        if (got == null) return null;
+        boolean any = false;
+        for (Map.Entry<String, ContentMeta.Meta> e : got.entrySet()) {
+            ContentMeta.Meta m = e.getValue();
+            if (m.r > 0 || m.y > 0) MetaCache.save(ctx, accountId, type, e.getKey(), m.r, m.y);
+            if (m.g.isEmpty()) continue;
+            meta.put(e.getKey(), new String[]{m.g, m.c});
+            any = true;
+        }
+        return any;
+    }
+
+    private static boolean unknown(Models.Item it, Map<String, String[]> meta, boolean needCountry) {
+        // التصنيف موجود في القائمة نفسها ولا حاجة للبلد: لا داعي لطلب إضافي
+        return !meta.containsKey(it.id) && (needCountry || it.genre == null || it.genre.trim().isEmpty());
+    }
+
+    /** يكمل ما ينقص الدفعة من TMDB. true = أُرسل طلب. */
+    private static boolean fromCloud(Context ctx, String accountId, String type, List<Models.Item> batch,
+                                     Map<String, String[]> meta, boolean needCountry) {
+        List<org.json.JSONObject> want = new ArrayList<>();
+        for (Models.Item it : batch) {
+            if (want.size() >= 20 || !unknown(it, meta, needCountry)) continue;
+            org.json.JSONObject o = ContentMeta.itemJson(it.id, Models.SERIES.equals(type), null, it.name, it.year);
+            if (o != null) want.add(o);
+        }
+        if (want.isEmpty()) return false;
+        ask(ctx, accountId, type, want, meta);
+        return true;
     }
 
     private static final class Scored {
@@ -330,13 +363,12 @@ public final class Related {
 
     // ------------------------------------------------------------------ بيانات المرشحين
 
-    /** يجلب التصنيف والبلد للعناصر التي لا تحملهما، بالتوازي وبمهلة محدودة. */
-    private static void fetchMissing(Xtream api, String type, List<Models.Item> batch, Map<String, String[]> meta, boolean needCountry) {
+    /** يجلب من سيرفر الـ IPTV تصنيف وبلد ما لم يُعرف، بحد أقصى max طلباً وبمهلة محدودة. يرجع عدد الطلبات. */
+    private static int fetchMissing(Xtream api, String type, List<Models.Item> batch, Map<String, String[]> meta, boolean needCountry, int max) {
         List<Callable<Void>> jobs = new ArrayList<>();
         for (Models.Item it : batch) {
-            if (meta.containsKey(it.id)) continue;
-            // التصنيف موجود في القائمة نفسها ولا حاجة للبلد: لا داعي لطلب إضافي
-            if (it.genre != null && !it.genre.trim().isEmpty() && !needCountry) continue;
+            if (jobs.size() >= max) break;
+            if (!unknown(it, meta, needCountry)) continue;
             final String id = it.id;
             jobs.add(() -> {
                 try {
@@ -349,12 +381,13 @@ public final class Related {
                 return null;
             });
         }
-        if (jobs.isEmpty()) return;
+        if (jobs.isEmpty()) return 0;
         try {
             META_IO.invokeAll(jobs, 12, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        return jobs.size();
     }
 
     private static File metaFile(Context ctx, String accountId, String type) {

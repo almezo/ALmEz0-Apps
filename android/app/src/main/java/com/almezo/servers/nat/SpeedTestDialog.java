@@ -512,14 +512,15 @@ public final class SpeedTestDialog {
         try {
             JSONArray arr = new JSONArray(new Store(a).getString(HISTORY_KEY, "[]"));
             if (arr.length() == 0) { ui.history.setVisibility(View.GONE); return; }
-            SimpleDateFormat f = new SimpleDateFormat("d/M HH:mm", Locale.US);
+            SimpleDateFormat f = new SimpleDateFormat("d/M", Locale.US);
             StringBuilder sb = new StringBuilder(en ? "Recent tests:  " : "آخر الفحوصات:  ");
             for (int i = 0; i < Math.min(3, arr.length()); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 if (i > 0) sb.append("  •  ");
                 // كل قراءة معزولة باتجاه LTR (LRI...PDI): خلط الأرقام والإنجليزية في سطر عربي يبعثر ترتيبها
                 sb.append('\u2066').append(String.format(Locale.US, "%.1f\u00A0Mbps", o.optDouble("s")))
-                        .append("\u00A0(").append(f.format(new Date(o.optLong("t")))).append(')').append('\u2069');
+                        .append("\u00A0(").append(f.format(new Date(o.optLong("t")))).append('\u00A0')
+                        .append(com.almezo.servers.nat.Ui.clock12(o.optLong("t")).replace(' ', '\u00A0')).append(')').append('\u2069');
             }
             ui.history.setText(sb.toString());
             ui.history.setVisibility(View.VISIBLE);

@@ -19,8 +19,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     platform: process.platform,
     isElectron: true,
     playerExtras: (op, arg) => ipcRenderer.invoke('player-extras', op, arg),
+    // سبب رفض السيرفر: بصمة الشبكة وهل يعمل VPN؛ وفتح الملف في VLC المثبت (electron/player-extras.js)
+    netInfo: () => ipcRenderer.invoke('player-extras', 'net'),
+    openInVlc: (url) => ipcRenderer.invoke('player-extras', 'vlc', url),
+    // VPN لسيرفر الاشتراك (electron/vpn.js وplayer-vpn.js): get / connect / another / off / look / hosts / ready / checked / net
+    vpn: (op, arg) => ipcRenderer.invoke('vpn', op, arg),
+    onVpnState: (cb) => { ipcRenderer.removeAllListeners('vpn-state'); ipcRenderer.on('vpn-state', (e, v) => cb(v)); },
+    onVpnCheck: (cb) => { ipcRenderer.removeAllListeners('vpn-check'); ipcRenderer.on('vpn-check', (e, n) => cb(n)); },
     // التنزيل المسبق في وضع النت الضعيف (electron/readahead.js): info / duration / stats / release
     readAhead: (op, arg) => ipcRenderer.invoke('readahead', op, arg),
+    // نسخة مؤمَّنة من ذاكرة الصفحة (mz-keep.js و electron/site-keep.js). load تنتظر الرد: تُقرأ قبل أي ملف آخر
+    keep: {
+        load: () => ipcRenderer.sendSync('keep-load'),
+        save: (text) => ipcRenderer.send('keep-save', text)
+    },
     appVersion: appVersion,
     deviceId: deviceId,
     setFullScreen: (enabled) => ipcRenderer.send('set-fullscreen', enabled),
@@ -64,6 +76,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         resume: (id) => ipcRenderer.invoke('downloads-resume', id),
         remove: (id) => ipcRenderer.invoke('downloads-remove', id),
         setPlaybackActive: (active) => ipcRenderer.invoke('downloads-playback', !!active),
+        // روابط ما لم يكتمل بعد بعنوان السيرفر وكلمة المرور الحاليين: [{ id, url, exp }]
+        refreshUrls: (list) => ipcRenderer.invoke('downloads-urls', list),
         chooseFolder: () => ipcRenderer.invoke('downloads-choose-folder'),
         openFolder: () => ipcRenderer.invoke('downloads-open-folder'),
         showFile: (id) => ipcRenderer.invoke('downloads-show-file', id),

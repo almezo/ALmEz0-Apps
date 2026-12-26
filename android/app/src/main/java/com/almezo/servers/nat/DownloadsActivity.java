@@ -69,11 +69,13 @@ public class DownloadsActivity extends BaseActivity implements Downloads.Listene
 
     private void refresh() {
         List<Downloads.Item> all = dl.all();
-        // النشطة أولاً ثم المتوقفة ثم المكتملة، والأحدث أولاً داخل كل مجموعة
+        // النشطة أولاً ثم المتوقفة ثم المكتملة، والأحدث أولاً داخل كل مجموعة. الحالة تتغير من خيط التنزيل أثناء
+        // الترتيب، فتُقرأ مرة واحدة قبله (تغيّرها في منتصفه يُسقط الشاشة)
+        final java.util.Map<Downloads.Item, Integer> ranks = new java.util.IdentityHashMap<>();
+        for (Downloads.Item i : all) ranks.put(i, rank(i));
         all.sort((x, y) -> {
-            int rx = rank(x), ry = rank(y);
-            if (rx != ry) return Integer.compare(rx, ry);
-            return Long.compare(y.createdAt, x.createdAt);
+            int c = Integer.compare(ranks.get(x), ranks.get(y));
+            return c != 0 ? c : Long.compare(y.createdAt, x.createdAt);
         });
         boolean sameIds = all.size() == shown.size();
         for (int n = 0; sameIds && n < all.size(); n++) sameIds = all.get(n).id.equals(shown.get(n).id);
@@ -90,17 +92,25 @@ public class DownloadsActivity extends BaseActivity implements Downloads.Listene
             if (Downloads.DONE.equals(i.state)) { done++; used += i.total; }
             else if (i.isActive()) active++;
         }
-        String summary = Downloads.tr(done + " ملف جاهز للمشاهدة بدون إنترنت (", done + (done == 1 ? " file" : " files") + " ready to watch offline (")
+        String summary = Downloads.tr(Ui.arCount(done, "ملف جاهز", "ملفان جاهزان", "ملفات جاهزة", "ملفًا جاهزًا") + " للمشاهدة بدون إنترنت (", done + (done == 1 ? " file" : " files") + " ready to watch offline (")
                 + Downloads.ltr(Downloads.formatBytes(used)) + ")";
         if (active > 0) summary += "   ·   " + active + Downloads.tr(" قيد التنزيل أو الانتظار", " downloading or queued");
         if (dl.isPlaybackActive() && active > 0) summary += Downloads.tr("   ·   متوقف أثناء المشاهدة", "   ·   Paused while watching");
         ((TextView) findViewById(R.id.dl_summary)).setText(summary);
 
+        // المساحة المتاحة تُقرأ من القرص كل 5 ثوانٍ، لا مع كل تحديث للتقدّم (مرتين في الثانية)
+        long now = android.os.SystemClock.elapsedRealtime();
         int idx = dl.storageIndex();
+        if (idx == storageShown && now - storageAt < 5000) return;
+        storageShown = idx;
+        storageAt = now;
         File dir = dl.storageDirs().get(idx);
         ((TextView) findViewById(R.id.dl_storage_text)).setText(
                 Downloads.storageLabel(idx) + Downloads.tr(" · متاح ", " · Free ") + Downloads.ltr(Downloads.formatBytes(Downloads.freeBytes(dir))));
     }
+
+    private int storageShown = -1;
+    private long storageAt;
 
     private static int rank(Downloads.Item i) {
         if (Downloads.RUNNING.equals(i.state)) return 0;

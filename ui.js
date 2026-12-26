@@ -12,8 +12,10 @@
 // تحميل جسر المنصات (App Bridge) تلقائياً لدعم تطبيقات الجوال والكمبيوتر
 if (!window.AlMeZ0App) {
     (function () {
+        // بنفس رقم نسخة هذا الملف، وإلا بقيت في المتصفح نسخة قديمة منه
+        var v = /\?v=[\w.]+/.exec((document.currentScript && document.currentScript.src) || '');
         var s = document.createElement('script');
-        s.src = 'app-bridge.js';
+        s.src = 'app-bridge.js' + (v ? v[0] : '');
         document.head.appendChild(s);
     })();
 }
@@ -1954,6 +1956,9 @@ window.openUsersIntelModal = function () {
                     <button type="button" class="intel-tab-btn" id="tabBtnHosts" onclick="openServerHostsTab()">
                         <i class="fas fa-server"></i> هوستات السيرفرات
                     </button>
+                    <button type="button" class="intel-tab-btn" id="tabBtnVpn" onclick="openVpnServersTab()">
+                        <i class="fas fa-shield-halved"></i> خوادم VPN
+                    </button>
                     <button type="button" class="intel-tab-btn" id="tabBtnHealth" onclick="openDataHealthTab()">
                         <i class="fas fa-heartbeat"></i> سلامة البيانات
                     </button>
@@ -2010,7 +2015,7 @@ window.openUsersIntelModal = function () {
             clearTimeout(usersIntelSearchTimer);
             usersIntelSearchTimer = setTimeout(() => {
                 usersIntelShowLimit = USERS_INTEL_PAGE;
-                if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health' || usersIntelActiveTab === 'stream') switchUsersIntelTab('customers');
+                if (['notifs', 'hosts', 'vpn', 'health', 'stream'].includes(usersIntelActiveTab)) switchUsersIntelTab('customers');
                 else renderUsersIntelContent();
             }, 200);
         });
@@ -2051,6 +2056,7 @@ window.openUsersIntelModal = function () {
     if (usersIntelCustomersCache.length || usersIntelPlayerDocsCache.length) {
         if (usersIntelActiveTab === 'notifs') openNotificationsReport();
         else if (usersIntelActiveTab === 'hosts') openServerHostsTab();
+        else if (usersIntelActiveTab === 'vpn') openVpnServersTab();
         else if (usersIntelActiveTab === 'health') openDataHealthTab();
         else if (usersIntelActiveTab === 'stream') openStreamStatsTab();
         else renderUsersIntelContent();
@@ -2614,7 +2620,7 @@ async function mzWriteServerHosts(changes, title) {
         });
         if (!entries.length) { written = null; return; }
         const oldLog = Array.isArray(latest.log) ? latest.log : [];
-        written = { hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) };
+        written = Object.assign({}, latest, { hosts: hosts, updatedAt: now, log: entries.concat(oldLog).slice(0, MZ_HOSTS_LOG_MAX) });
         tx.set(ref, written);
     });
     if (!entries.length || !written) return 0;
@@ -2693,6 +2699,258 @@ window.revertServerHost = async function (index) {
 };
 
 // ==========================================
+// خوادم VPN للمشغل (المدير العام فقط): دالة vpnAdmin في functions/vpn.js
+// ==========================================
+// كل خادم سيرفر صغير يستأجره المالك في بلد لا يمنع البث ويُركَّب بأمر واحد (vpn/install.txt). زر VPN في المشغل
+// يبقى مخفياً عند العملاء حتى يعمل أول خادم هنا. المفاتيح السرية عند الدالة وحدها، ولا تظهر إلا داخل أمر التركيب.
+const MZ_VPN_COUNTRIES = ('DE NL FR GB FI SE CH AT BE LU IE IT ES PT PL CZ HU RO BG GR CY MT TR DK NO IS EE LV LT MD RS UA RU ' +
+    'US CA BR ZA EG TN MA AE QA BH SA IN SG HK JP KR AU').split(' ');
+let mzVpnList = null;      // القائمة كما وصلت آخر مرة
+let mzVpnSetup = null;     // { id, token } خطوات التركيب المفتوحة
+let mzVpnEditing = '';     // رقم الخادم الذي يُعدَّل اسمه
+let mzVpnTimer = 0;
+
+function mzVpnCountry(code) {
+    try { return new Intl.DisplayNames(['ar'], { type: 'region' }).of(code) || code; } catch (e) { return code; }
+}
+function mzVpnFlag(code) {
+    const c = String(code || '').toLowerCase();
+    return MZ_VPN_COUNTRIES.includes(c.toUpperCase()) ? `<img class="mzvpn-flag" src="photo/flags/${c}.webp" alt="">` : '<span class="mzvpn-flag"></span>';
+}
+function mzVpnSize(bytes) {
+    const gb = (Number(bytes) || 0) / 1073741824;
+    return gb >= 1000 ? (gb / 1024).toFixed(1) + ' تيرابايت' : gb >= 1 ? (gb >= 10 ? Math.round(gb) : gb.toFixed(1)) + ' جيجابايت' : Math.round(gb * 1024) + ' ميجابايت';
+}
+async function mzVpnCall(data, ms) {
+    if (typeof functions === 'undefined' || !functions) throw new Error('تعذر الاتصال بالسيرفر، أعد فتح الصفحة');
+    const r = await functions.httpsCallable('vpnAdmin', { timeout: ms || 30000 })(data);
+    return (r && r.data) || {};
+}
+function mzVpnError(e) {
+    const m = String((e && e.message) || '');
+    return /[\u0600-\u06FF]/.test(m) ? m : e && /not-found|internal|unavailable/.test(String(e.code || '')) ? 'الخدمة غير جاهزة بعد (دالة vpnAdmin لم تُرفع)' : 'تعذر الاتصال، أعد المحاولة';
+}
+
+window.openVpnServersTab = async function () {
+    const box = document.getElementById('usersIntelBody');
+    if (!box) return;
+    usersIntelActiveTab = 'vpn';
+    document.querySelectorAll('.intel-tab-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('tabBtnVpn');
+    if (btn) btn.classList.add('active');
+    const toolbar = document.querySelector('#usersIntelModalOverlay .users-intel-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
+    box.scrollTop = 0;
+    if (mzVpnList) renderVpnServersTab(); else box.innerHTML = '<div class="intel-loading">جاري جلب خوادم VPN...</div>';
+    await mzVpnRefresh(true);
+};
+
+/** يجلب القائمة من جديد. والخادم الذي ينتظر التركيب يُراقَب كل 15 ثانية حتى يظهر متصلاً وحده. */
+async function mzVpnRefresh(loud) {
+    clearTimeout(mzVpnTimer);
+    try {
+        const r = await mzVpnCall({ action: 'list' });
+        const before = JSON.stringify(mzVpnList);
+        const was = (mzVpnList || []).find(s => mzVpnSetup && s.id === mzVpnSetup.id);
+        mzVpnList = Array.isArray(r.servers) ? r.servers : [];
+        const now = mzVpnSetup && mzVpnList.find(s => s.id === mzVpnSetup.id);
+        if (now && now.up && was && !was.up) {
+            mzVpnSetup = null;
+            showToast('✅ خادم ' + (now.name || mzVpnCountry(now.country)) + ' متصل الآن', 'success', 6000);
+        }
+        // لا نعيد الرسم إلا إن تغيّر شيء: المدير قد يكون يكتب اسماً أو ينسخ الأمر
+        if (usersIntelActiveTab === 'vpn' && (loud || before !== JSON.stringify(mzVpnList)) && !(mzVpnEditing && !loud)) renderVpnServersTab();
+    } catch (e) {
+        const box = document.getElementById('usersIntelBody');
+        if (loud && usersIntelActiveTab === 'vpn' && box && !mzVpnList) {
+            box.innerHTML = `<div class="intel-empty">${escNotifH(mzVpnError(e))}<br><button type="button" class="intel-mini-btn" style="margin-top:12px" onclick="openVpnServersTab()">إعادة المحاولة</button></div>`;
+        }
+    }
+    const waiting = (mzVpnList || []).some(s => s.active && !s.up);
+    if (usersIntelActiveTab === 'vpn' && usersIntelModalOpen && waiting) mzVpnTimer = setTimeout(() => mzVpnRefresh(false), 15000);
+}
+
+function mzVpnState(s) {
+    if (!s.active) return ['off', 'موقوف'];
+    if (s.up) return ['ok', 'متصل'];
+    if (!s.host) return ['wait', 'بانتظار التركيب'];
+    return ['bad', 'لا يرد' + (s.lastSeen ? ' (آخر اتصال ' + formatIntelRelativeTime(s.lastSeen) + ')' : '')];
+}
+
+function mzVpnCard(s) {
+    const st = mzVpnState(s), x = s.stats || {}, t = s.test, id = intelJsArg(s.id), country = mzVpnCountry(s.country);
+    const title = s.name || country, sub = [s.name && s.name !== country ? country : '', s.city].filter(Boolean).join('، ');
+    const short = c => { const a = MZ_ADMIN_SERVERS.find(y => y.code === c); return a ? a.name.replace('سيرفر ', '') : c; };
+    const WORD = { ok: 'يعمل', blocked: 'يرفض هذا الخادم', down: 'لا يرد', odd: 'رد غير معروف' };
+    const chips = t && t.ok ? (t.sites || []).map(y => `<span class="mzvpn-chip ${y.state}" title="${escNotifH(WORD[y.state] || '')}${y.status ? ' (' + y.status + ')' : ''}"><i class="fas fa-${y.state === 'ok' ? 'check' : y.state === 'blocked' ? 'ban' : 'xmark'}"></i> ${escNotifH(short(y.code))}</span>`).join('') : '';
+    const refused = t && t.ok ? (t.sites || []).filter(y => y.state === 'blocked') : [];
+    return `<div class="mzvpn-card ${st[0]}" data-vpn="${escNotifH(s.id)}">
+        <div class="mzvpn-top">
+            ${mzVpnFlag(s.country)}
+            <div class="mzvpn-name"><b>${escNotifH(title)}</b>${sub ? `<small>${escNotifH(sub)}</small>` : ''}</div>
+            <span class="mzvpn-state"><i></i>${escNotifH(st[1])}</span>
+        </div>
+        ${s.up ? `<div class="mzvpn-nums">
+            <span><b>${Number(x.devices) || 0}</b>جهاز الآن</span>
+            <span><b>${Number(x.dayDevices) || 0}</b>جهاز اليوم</span>
+            <span><b>${escNotifH(mzVpnSize(x.dayBytes))}</b>استهلاك اليوم</span>
+            <span><b>${Math.min(100, Math.round((Number(x.load) || 0) * 100))}%</b>ضغط المعالج</span>
+        </div>` : ''}
+        ${t ? `<div class="mzvpn-test">${t.ok ? `<div class="mzvpn-chips">${chips}</div>${refused.length ? `<p>${refused.length === 1 ? 'سيرفر ' + escNotifH(short(refused[0].code)) + ' يرفض' : 'بعض السيرفرات ترفض'} عنوان هذا الخادم. اطلب من صاحب السيرفر السماح للعنوان <span dir="ltr">${escNotifH(s.host)}</span>، أو جرّب دولة أخرى.</p>` : ''}`
+        : `<p class="bad">${escNotifH(t.message || '')}</p>`}<small>آخر فحص: ${escNotifH(formatIntelRelativeTime(t.at))}</small></div>` : ''}
+        ${mzVpnEditing === s.id ? `<div class="mzvpn-edit">
+            <input type="text" id="mzVpnEditName" maxlength="40" placeholder="الاسم عند العميل: ${escNotifH(country)}" value="${escNotifH(s.name)}">
+            <input type="text" id="mzVpnEditCity" maxlength="40" placeholder="المدينة (اختياري)" value="${escNotifH(s.city)}">
+            <button type="button" class="intel-mini-btn" onclick="mzVpnSaveEdit(${id}, this)">حفظ</button>
+            <button type="button" class="intel-mini-btn grey" onclick="mzVpnEdit('')">إلغاء</button>
+        </div>` : ''}
+        ${mzVpnSetup && mzVpnSetup.id === s.id ? mzVpnSteps(s) : ''}
+        <div class="mzvpn-acts">
+            ${s.host ? `<button type="button" class="intel-mini-btn" onclick="mzVpnTest(${id}, this)"><i class="fas fa-stethoscope"></i> فحص</button>` : ''}
+            <button type="button" class="intel-mini-btn blue" onclick="mzVpnShowSetup(${id}, this)"><i class="fas fa-terminal"></i> ${s.host ? 'إعادة التركيب' : 'خطوات التركيب'}</button>
+            <button type="button" class="intel-mini-btn grey" onclick="mzVpnEdit(${id})"><i class="fas fa-pen"></i> تعديل الاسم</button>
+            <button type="button" class="intel-mini-btn grey" onclick="mzVpnToggle(${id}, ${s.active ? 'false' : 'true'}, this)"><i class="fas fa-power-off"></i> ${s.active ? 'إيقاف' : 'تشغيل'}</button>
+            <button type="button" class="intel-mini-btn red" onclick="mzVpnRemove(${id}, this)"><i class="fas fa-trash"></i> حذف</button>
+        </div>
+    </div>`;
+}
+
+function mzVpnSteps(s) {
+    const cmd = 'curl -fsSL https://almezo.store/vpn/install.txt | sudo bash -s -- ' + mzVpnSetup.token;
+    const cloud = '#!/bin/bash\n' + cmd.replace('sudo ', '');
+    const copy = (text, label) => `<div class="mzvpn-code"><pre dir="ltr">${escNotifH(text)}</pre><button type="button" class="intel-mini-btn" data-copy="${escNotifH(text)}" onclick="mzVpnCopy(this)"><i class="fas fa-copy"></i> ${label}</button></div>`;
+    return `<div class="mzvpn-steps">
+        <ol>
+            <li>افتح موقع الشركة التي تستأجر منها، وأنشئ سيرفراً جديداً في <b>${escNotifH(mzVpnCountry(s.country))}</b>. اختر النظام <b dir="ltr">Ubuntu 24.04</b>، وأصغر حجم يكفي للبداية.</li>
+            <li>في صفحة الإنشاء ابحث عن خانة اسمها <b dir="ltr">Cloud config</b> أو <b dir="ltr">User data</b>، والصق فيها هذا النص كما هو:${copy(cloud, 'نسخ النص')}</li>
+            <li>اضغط إنشاء، وانتظر من دقيقتين إلى خمس دقائق. يتحول الخادم هنا إلى «متصل» وحده، ثم اضغط «فحص».</li>
+        </ol>
+        <details><summary>السيرفر موجود من قبل، أو لم تجد الخانة؟</summary>
+            <p>افتح شاشة الأوامر في السيرفر (<span dir="ltr">Console</span>)، والصق هذا السطر، ثم اضغط Enter:</p>${copy(cmd, 'نسخ الأمر')}
+        </details>
+        <p class="mzvpn-warn"><i class="fas fa-key"></i> في النص مفتاح هذا الخادم وحده. لا ترسله لأحد.
+            <button type="button" class="mzvpn-link" onclick="mzVpnRotate(${intelJsArg(s.id)}, this)">أرسلته لأحد بالخطأ؟ أصدر مفتاحاً جديداً</button></p>
+        <button type="button" class="intel-mini-btn grey" onclick="mzVpnHideSetup()">إخفاء الخطوات</button>
+    </div>`;
+}
+
+function renderVpnServersTab() {
+    const box = document.getElementById('usersIntelBody');
+    if (!box || !mzVpnList) return;
+    const list = mzVpnList, ready = list.filter(s => s.active && s.up).length, used = new Set(list.map(s => s.country));
+    const opt = c => `<option value="${c}">${escNotifH(mzVpnCountry(c))}${used.has(c) ? ' (مضافة)' : ''}</option>`;
+    box.innerHTML = `<div class="mzvpn">
+        <div class="mzvpn-head ${ready ? 'on' : ''}">
+            <i class="fas fa-shield-halved"></i>
+            <div>
+                <b>${ready ? `الدول الجاهزة الآن: ${ready}` : 'لا توجد دولة جاهزة بعد'}</b>
+                <span>${ready ? 'زر VPN ظاهر في مشغل الميزو على الأندرويد والكمبيوتر.' : 'زر VPN مخفي عند العملاء، ويظهر وحده بعد أن يعمل أول خادم هنا.'}</span>
+            </div>
+            <button type="button" class="intel-mini-btn grey" onclick="mzVpnRefresh(true)"><i class="fas fa-rotate"></i> تحديث</button>
+        </div>
+        <p class="intel-note" style="margin:0 0 12px;">يوصل زر VPN العميل إلى سيرفره من دولة أخرى، لمن تمنع شركة الإنترنت عنده البث أو يُرفض عنوانه.
+            كل دولة تحتاج سيرفراً صغيراً تستأجره أنت، ويُركَّب بنسخة واحدة ولصقة واحدة.</p>
+        ${list.length ? `<div class="mzvpn-grid">${list.map(mzVpnCard).join('')}</div>` : ''}
+        <div class="mzvpn-add">
+            <h4 class="intel-sub-title" style="margin-top:0">إضافة دولة</h4>
+            <div class="mzvpn-edit">
+                <select id="mzVpnNewCountry"><option value="">اختر الدولة</option>${MZ_VPN_COUNTRIES.map(opt).join('')}</select>
+                <input type="text" id="mzVpnNewCity" maxlength="40" placeholder="المدينة (اختياري)">
+                <button type="button" class="intel-mini-btn" onclick="mzVpnAdd(this)"><i class="fas fa-plus"></i> إضافة</button>
+            </div>
+        </div>
+    </div>`;
+}
+
+/** ينفّذ أمراً والزر معطّل، ويعرض القائمة الجديدة. */
+async function mzVpnDo(btn, data, ms) {
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>'; }
+    try {
+        const r = await mzVpnCall(data, ms);
+        if (Array.isArray(r.servers)) mzVpnList = r.servers;
+        return r;
+    } catch (e) {
+        showToast('⚠️ ' + mzVpnError(e), 'error', 6000);
+        return null;
+    } finally {
+        if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; }
+    }
+}
+window.mzVpnRefresh = mzVpnRefresh;
+window.mzVpnAdd = async function (btn) {
+    const country = document.getElementById('mzVpnNewCountry').value, city = document.getElementById('mzVpnNewCity').value.trim();
+    if (!country) return showToast('اختر الدولة أولاً', 'info', 3000);
+    const r = await mzVpnDo(btn, { action: 'add', country, city });
+    if (!r) return;
+    mzVpnSetup = { id: r.id, token: r.token };
+    renderVpnServersTab();
+    const card = document.querySelector(`[data-vpn="${r.id}"]`);
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    mzVpnRefresh(false);
+};
+window.mzVpnShowSetup = async function (id, btn) {
+    const r = await mzVpnDo(btn, { action: 'token', id });
+    if (!r) return;
+    mzVpnSetup = { id, token: r.token };
+    renderVpnServersTab();
+    mzVpnRefresh(false);
+};
+window.mzVpnHideSetup = function () { mzVpnSetup = null; renderVpnServersTab(); };
+window.mzVpnEdit = function (id) {
+    mzVpnEditing = id;
+    renderVpnServersTab();
+    const i = document.getElementById('mzVpnEditName');
+    if (i) i.focus();
+};
+window.mzVpnSaveEdit = async function (id, btn) {
+    const r = await mzVpnDo(btn, { action: 'edit', id, name: document.getElementById('mzVpnEditName').value, city: document.getElementById('mzVpnEditCity').value });
+    if (!r) return;
+    mzVpnEditing = '';
+    renderVpnServersTab();
+};
+window.mzVpnToggle = async function (id, on, btn) {
+    const s = (mzVpnList || []).find(x => x.id === id), name = s ? s.name || mzVpnCountry(s.country) : '';
+    if (!on && s && s.up && !await showConfirm(`إيقاف ${name}؟ ينقطع البث عمن يستعمله الآن، ويختار له المشغل دولة أخرى إن وُجدت.`, { title: 'إيقاف خادم VPN', okText: 'نعم، أوقفه', danger: true })) return;
+    if (await mzVpnDo(btn, { action: 'edit', id, active: on })) renderVpnServersTab();
+};
+window.mzVpnRemove = async function (id, btn) {
+    const s = (mzVpnList || []).find(x => x.id === id), name = s ? s.name || mzVpnCountry(s.country) : '';
+    if (!await showConfirm(`حذف خادم ${name}؟ يختفي من المشغل عند كل العملاء.\n\nالسيرفر نفسه يبقى مستأجراً: ألغه من موقع الشركة أيضاً حتى لا تدفع عنه.`, { title: 'حذف خادم VPN', okText: 'نعم، احذف', danger: true })) return;
+    if (!await mzVpnDo(btn, { action: 'remove', id })) return;
+    if (mzVpnSetup && mzVpnSetup.id === id) mzVpnSetup = null;
+    renderVpnServersTab();
+};
+window.mzVpnRotate = async function (id, btn) {
+    if (!await showConfirm('إصدار مفتاح جديد؟ يتوقف الخادم عن العمل حتى تعيد تركيبه بالنص الجديد.', { title: 'مفتاح جديد', okText: 'نعم، أصدر مفتاحاً', danger: true })) return;
+    const r = await mzVpnDo(btn, { action: 'rotate', id });
+    if (!r) return;
+    mzVpnSetup = { id, token: r.token };
+    renderVpnServersTab();
+};
+window.mzVpnTest = async function (id, btn) {
+    const r = await mzVpnDo(btn, { action: 'test', id }, 60000);
+    if (!r || !r.test) return;
+    const s = (mzVpnList || []).find(x => x.id === id);
+    if (s) s.test = r.test;
+    renderVpnServersTab();
+};
+window.mzVpnCopy = async function (btn) {
+    const text = btn.getAttribute('data-copy') || '';
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+        const a = document.createElement('textarea');
+        a.value = text;
+        a.style.cssText = 'position:fixed;opacity:0';
+        btn.parentNode.appendChild(a);
+        a.select();
+        try { ok = document.execCommand('copy'); } catch (x) { }
+        a.remove();
+    }
+    showToast(ok ? '✅ نُسخ النص' : 'تعذر النسخ، حدد النص وانسخه بنفسك', ok ? 'success' : 'error', 2500);
+};
+
+// ==========================================
 // جودة البث: أرقام حقيقية من مشغلات العملاء (adminStreamStats)
 // ==========================================
 let mzStreamStatsLast = null;
@@ -2762,7 +3020,7 @@ function renderStreamStats(r) {
         </div>
         <div style="color:#94a3b8; font-size:0.75rem; margin-bottom:10px;">من ${esc(r.from || '')} · تُحسب كل مشاهدة تزيد على 20 ثانية (ولا يُحسب تقليب القنوات) · بلا أسماء عملاء</div>`;
 
-    if (!T.n) {
+    if (!T.n && !Object.keys(r.whys || {}).length) {
         box.innerHTML = html + '<div class="intel-empty">لا توجد أرقام بعد في هذه الفترة.<br><span style="font-size:0.8rem;">تبدأ الأرقام بالوصول بعد أن يحدّث العملاء إلى النسخة الجديدة ويشاهدوا.</span></div>';
         return;
     }
@@ -2828,6 +3086,10 @@ function renderStreamStats(r) {
         device: ['📵 الجهاز لا يدعم الصيغة', '#fbbf24'],
         nosound: ['🔇 صورة بلا صوت (الجهاز لا يدعم صيغة الصوت)', '#fbbf24'], missing: ['🗑️ الملف غير موجود على السيرفر', '#f87171'],
         file: ['💔 ملف تالف على السيرفر', '#f87171'], server: ['🖥️ عطل من السيرفر', '#f87171'], busy: ['⏳ السيرفر رفض (مشغول أو اشتراك منتهي)', '#f87171'],
+        item: ['🚫 السيرفر يرفض هذا المحتوى وحده', '#f87171'], stopped: ['📡 السيرفر أوقف البث', '#f87171'],
+        blocked: ['🛡️ السيرفر يرفض شبكة العميل', '#fb923c'], unreach: ['🔌 السيرفر لا يرد على شبكة العميل', '#fb923c'],
+        vpn: ['🛡️ السيرفر يرفض VPN العميل', '#60a5fa'], exit: ['🌐 خادم VPN الميزو لا يعمل', '#fb923c'], inuse: ['👥 الاشتراك مفتوح على جهاز آخر', '#60a5fa'], expired: ['📅 اشتراك منتهٍ', '#60a5fa'],
+        disabled: ['⛔ السيرفر أوقف الاشتراك', '#60a5fa'], wrong: ['🔑 السيرفر لم يتعرف على الحساب', '#60a5fa'], offline: ['📶 لا إنترنت عند العميل', '#60a5fa'],
         net: ['📶 انقطاع الإنترنت', '#60a5fa'], stuck: ['⌛ لم تظهر الصورة (طال الفتح)', '#cbd5e1'], unknown: ['❔ غير معروف (نسخة قديمة أو برنامج الكمبيوتر)', '#94a3b8']
     };
     const whyCell = (w) => { const x = WHY[w] || WHY.unknown; return `<span style="color:${x[1]}; font-weight:700;">${x[0]}</span>`; };
@@ -2836,7 +3098,17 @@ function renderStreamStats(r) {
         <div style="display:flex; flex-wrap:wrap; gap:6px 16px; font-size:0.82rem; margin-bottom:10px;">${whys.map(([w, n]) => `<span>${whyCell(w)}: <b style="color:#fff;">${Number(n) || 0}</b></span>`).join('')}</div>` +
         table(['السبب', 'صيغة الفيديو', 'صيغة الصوت', 'الجهاز', 'أندرويد', 'مرات', 'السيرفرات'],
             (r.problems || []).map(p => `<tr><td>${whyCell(p.why)}</td><td dir="ltr">${esc(p.vc || '—')}</td><td dir="ltr">${esc(p.ac || '—')}</td><td><span dir="ltr">${esc(p.model || '—')}</span> <span style="color:#64748b; font-size:0.7rem;">${esc(DEV[p.device] || p.device || '')}</span></td><td dir="ltr">${esc(p.os || '—')}</td><td style="font-weight:700; color:#fff;">${Number(p.n) || 0}</td><td dir="ltr" style="font-size:0.72rem;">${esc((p.servers || []).join(', '))}</td></tr>`)),
-        'الأصفر = المشكلة من جهاز العميل لا من السيرفر. الأحمر = من السيرفر. و«صورة بلا صوت» لا تُحسب في نسبة الفشل.');
+        'الأحمر = من السيرفر. البرتقالي = بين السيرفر وشبكة العميل (تفصيلها في الجدول التالي). الأصفر = من جهاز العميل. الأزرق = من إنترنت العميل أو اشتراكه، ولا يُحسب في نسبة الفشل، ومثله «صورة بلا صوت».');
+
+    // شركات الإنترنت التي لا تصل إلى السيرفر: يرفضها هو أو تحجبه هي
+    const srvName = {};
+    for (const s of servers) srvName[s.code] = s.name || s.code;
+    // «VPN DE» = العميل يمر عبر خادم VPN الميزو في ألمانيا
+    const ispCell = (v) => { const m = /^VPN ([A-Z]{2})$/.exec(v || ''); return m ? `خادم ${esc(mzVpnCountry(m[1]))} (VPN)` : `<span dir="auto">${esc(v || 'غير معروفة')}</span>`; };
+    if ((r.isps || []).length) html += sec('🌐 شبكات إنترنت لا يعمل عليها السيرفر', table(
+        ['شركة الإنترنت', 'السيرفر', 'يرفضها السيرفر', 'لا يرد عليها', 'يرفض VPN', 'خادم VPN متوقف', 'المجموع'],
+        r.isps.map(x => `<tr><td>${ispCell(x.isp)}</td><td>${esc(srvName[x.server] || x.server)}</td><td>${Number(x.blocked) || 0}</td><td>${Number(x.unreach) || 0}</td><td>${Number(x.vpn) || 0}</td><td>${Number(x.exit) || 0}</td><td style="font-weight:700; color:#fff;">${Number(x.n) || 0}</td></tr>`)),
+        'اسم يتكرر مع سيرفر واحد = السيرفر يحظر هذه الشركة، أو الشركة تحجبه. أرسل الاسم إلى صاحب السيرفر ليسمح بها، وانصح العميل بشبكة أخرى.');
 
     // كل يوم
     const days = Object.entries(r.perDay || {}).sort((a, b) => b[0].localeCompare(a[0]));
@@ -3305,7 +3577,7 @@ function intelPlayerMatcher(query, nowMs) {
 }
 
 function renderUsersIntelContent(opts) {
-    if (usersIntelActiveTab === 'notifs' || usersIntelActiveTab === 'hosts' || usersIntelActiveTab === 'health' || usersIntelActiveTab === 'stream') return; // التقرير والهوستات وسلامة البيانات ترسم نفسها
+    if (['notifs', 'hosts', 'vpn', 'health', 'stream'].includes(usersIntelActiveTab)) return; // التقرير والهوستات وسلامة البيانات ترسم نفسها
     const keepScroll = !!(opts && opts.keepScroll);
     const statsGrid = document.getElementById('usersIntelStatsGrid');
     const searchInputEl = document.getElementById('intelSearchInput');

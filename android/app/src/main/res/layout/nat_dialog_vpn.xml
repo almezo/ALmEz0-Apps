@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- نافذة VPN: حالة الاتصال وزر التشغيل على جهة، والدول على الجهة الأخرى (VpnDialog) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center"
+    android:layoutDirection="rtl"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:id="@+id/dialog_vpn_card"
+        android:layout_width="880dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/nat_bg_dialog_card"
+        android:orientation="vertical"
+        android:paddingStart="26dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="26dp"
+        android:paddingBottom="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/fa_shield_halved"
+                app:tint="#FF22C55E" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/NatText.Black"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="VPN الميزو"
+                    android:textDirection="anyRtl"
+                    android:textSize="21sp" />
+
+                <TextView
+                    style="@style/NatText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="يفتح سيرفرك في البلدان وعلى الشبكات التي تمنعه"
+                    android:textColor="#FF94A3B8"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/vpn_close"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/nat_btn_icon"
+                android:contentDescription="إغلاق"
+                android:focusable="true"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/fa_xmark"
+                app:tint="#FFFFFFFF" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/vpn_body"
+            android:layout_width="match_parent"
+            android:layout_height="330dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/vpn_status_box"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="18dp"
+                android:layout_weight="0.8"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="10dp">
+
+                <com.almezo.servers.nat.VpnPowerView
+                    android:id="@+id/vpn_power"
+                    android:layout_width="138dp"
+                    android:layout_height="138dp"
+                    android:clickable="true"
+                    android:contentDescription="تشغيل VPN"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/vpn_state"
+                    style="@style/NatText.Black"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="غير متصل"
+                    android:textSize="21sp" />
+
+                <LinearLayout
+                    android:id="@+id/vpn_at"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/vpn_at_flag"
+                        android:layout_width="28dp"
+                        android:layout_height="21dp"
+                        android:layout_marginEnd="8dp"
+                        android:importantForAccessibility="no"
+                        android:scaleType="fitXY" />
+
+                    <TextView
+                        android:id="@+id/vpn_at_name"
+                        style="@style/NatText.ExtraBold"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="#FF86EFAC"
+                        android:textSize="16sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/vpn_hint"
+                    style="@style/NatText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:lineSpacingMultiplier="1.12"
+                    android:maxLines="5"
+                    android:minLines="2"
+                    android:textColor="#FF94A3B8"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/NatText.ExtraBold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="اختر الدولة"
+                    android:textColor="#FFCBD5E1"
+                    android:textSize="15sp" />
+
+                <ScrollView
+                    android:id="@+id/vpn_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:fadingEdgeLength="24dp"
+                    android:focusable="false"
+                    android:requiresFadingEdge="vertical"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/vpn_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="4dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="4dp"
+                        android:paddingBottom="3dp" />
+                </ScrollView>
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/NatText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="يمر عبر VPN سيرفر اشتراكك وحده، ولا يتغير شيء في بقية تطبيقات جهازك."
+            android:textColor="#FF64748B"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+</FrameLayout>

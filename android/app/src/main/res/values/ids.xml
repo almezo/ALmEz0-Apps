@@ -5,4 +5,6 @@
     <item name="fx_scale" type="id" />
     <item name="fx_prev_fg" type="id" />
     <item name="fx_no_ring" type="id" />
+    <!-- نص من السيرفر (اسم فيلم أو قناة): لا يترجمه Lang -->
+    <item name="mz_keep_text" type="id" />
 </resources>

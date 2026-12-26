@@ -217,6 +217,36 @@ public final class KeyboardLift {
         return top;
     }
 
+    /** ما تغطيه لوحة المفاتيح من أسفل النافذة بالبكسل، أو 0 حين تكون مغلقة. للرسائل: ما تحتها لا يراه أحد. */
+    static int cover(View decor) {
+        try {
+            int[] loc = new int[2];
+            decor.getLocationOnScreen(loc);
+            int bottom = loc[1] + decor.getHeight(), covered = 0;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsets in = decor.getRootWindowInsets();
+                if (in != null && in.isVisible(WindowInsets.Type.ime())) covered = in.getInsets(WindowInsets.Type.ime()).bottom;
+            }
+            Rect r = new Rect();
+            decor.getWindowVisibleDisplayFrame(r);
+            covered = Math.max(covered, bottom - r.bottom);
+            // أقل من 12% = شريط التنقل
+            return covered > decor.getHeight() * 0.12f && covered < decor.getHeight() * 0.85f ? covered : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** تُغلق لوحة المفاتيح بعد الإرسال: كانت تغطي النتيجة. */
+    static void hide(Activity a) {
+        try {
+            View f = a.getCurrentFocus();
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow((f != null ? f : a.getWindow().getDecorView()).getWindowToken(), 0);
+        } catch (Throwable ignored) { }
+    }
+
     /** يعدّل الشاشة أو النافذة: HIDDEN = الكيبورد مسكّر، CHANGED = تغيّر شي (نعاودوا القياس بسرعة). */
     private int update(View f) {
         int kbTop = keyboardTop();

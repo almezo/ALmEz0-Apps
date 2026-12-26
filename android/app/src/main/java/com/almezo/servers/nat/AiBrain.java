@@ -410,13 +410,14 @@ public final class AiBrain {
 
         // 3) اقتراحات من السيرفر حسب النوع والتصنيف واللغة
         if ("recommend".equals(kind) || (("chat".equals(kind) || "info".equals(kind)) && !genres.isEmpty())) {
+            final boolean newest = NEWEST.matcher(BrowseActivity.normalize(question)).find();
             if (wantMovies || !wantSeries) {
-                sb.append("\n[أفلام مرشحة من السيرفر تناسب الطلب").append(describe(genres, language, country)).append("]\n");
-                appendCandidates(sb, Models.VOD, genres, language, country, cat, known);
+                sb.append("\n[أفلام مرشحة من السيرفر تناسب الطلب").append(describe(genres, language, country, newest)).append("]\n");
+                appendCandidates(sb, Models.VOD, genres, language, country, newest, cat, known);
             }
             if (wantSeries) {
-                sb.append("\n[مسلسلات مرشحة من السيرفر تناسب الطلب").append(describe(genres, language, country)).append("]\n");
-                appendCandidates(sb, Models.SERIES, genres, language, country, cat, known);
+                sb.append("\n[مسلسلات مرشحة من السيرفر تناسب الطلب").append(describe(genres, language, country, newest)).append("]\n");
+                appendCandidates(sb, Models.SERIES, genres, language, country, newest, cat, known);
             }
         }
 
@@ -430,8 +431,15 @@ public final class AiBrain {
         return sb.toString();
     }
 
+    /**
+     * «أحدث المسلسلات»، «ما الجديد؟»، «آخر الأفلام»: السؤال عن الأحدث، لا «فيلم آخر» أي غيره.
+     * النص مطبَّع (ا بدل أ، ه بدل ة). ونفسها في ai-assistant.js.
+     */
+    private static final java.util.regex.Pattern NEWEST = java.util.regex.Pattern.compile(
+            "(^|\\s)(و|ب|ل)?((ال)?(احدث|جديد|جديده|جدد)(\\s|$)|اخر (ال|اصدار|ما )|(newest|latest|recent|new)(\\s|$))");
+
     private void appendCandidates(StringBuilder sb, String type, Set<String> genres, String language, String country,
-                                  Catalog cat, Map<String, Models.Item> known) {
+                                  boolean newest, Catalog cat, Map<String, Models.Item> known) {
         List<Models.Item> pool = filterLanguage(cat.list(type), cat.cats(type), language);
         if (pool.isEmpty()) {
             sb.append("- لا يوجد في السيرفر محتوى بهذه اللغة.\n");
@@ -447,21 +455,22 @@ public final class AiBrain {
 
         // أقسام السيرفر التي يدل اسمها على التصنيف المطلوب (مثل "رعب | Horror") تُفحص أعمالها أولاً
         List<Models.Item> candidates = new ArrayList<>();
-        if (!genres.isEmpty()) {
+        // السؤال عن الأحدث: بترتيب الإضافة وحده (كان الخلط يقترح أعمالاً قديمة على من سأل عن الجديد)
+        if (!newest && !genres.isEmpty()) {
             Set<String> genreCats = new HashSet<>();
             for (Map.Entry<String, String> c : cat.cats(type).entrySet()) {
                 for (String g : Related.genres(c.getValue())) if (genres.contains(g)) { genreCats.add(c.getKey()); break; }
             }
             if (!genreCats.isEmpty()) {
-                for (Models.Item it : recent) if (genreCats.contains(it.categoryId)) candidates.add(it);
+                for (Models.Item it : recent) if (it.inAny(genreCats)) candidates.add(it);
                 Collections.shuffle(candidates.subList(0, Math.min(60, candidates.size())), random);
             }
         }
         Set<Models.Item> added = new HashSet<>(candidates);
-        for (Models.Item it : head) if (added.add(it)) candidates.add(it);
+        if (!newest) for (Models.Item it : head) if (added.add(it)) candidates.add(it);
         for (Models.Item it : recent) if (added.add(it)) candidates.add(it);
 
-        // قائمة المسلسلات تحمل التصنيف غالباً فيُفحص عدد كبير مجاناً، والأفلام تحتاج طلباً لكل فيلم
+        // قائمة المسلسلات تحمل التصنيف غالباً فيُفحص عدد كبير مجاناً، والأفلام تُسأل عنها TMDB (Related.rankByGenre)
         int withGenre = 0;
         for (int i = 0; i < Math.min(50, recent.size()); i++) if (recent.get(i).genre != null && !recent.get(i).genre.isEmpty()) withGenre++;
         int maxChecks = withGenre >= 25 ? 400 : 64;
@@ -474,11 +483,12 @@ public final class AiBrain {
         appendItems(sb, type, picked, cat, known);
     }
 
-    private static String describe(Set<String> genres, String language, String country) {
+    private static String describe(Set<String> genres, String language, String country, boolean newest) {
         StringBuilder d = new StringBuilder();
         if (!genres.isEmpty()) d.append(" | التصنيف: ").append(join(new ArrayList<>(genres)));
         if (!language.isEmpty()) d.append(" | اللغة: ").append(language);
         if (country != null) d.append(" | البلد: ").append(country);
+        if (newest) d.append(" | مرتبة من الأحدث إضافةً إلى السيرفر");
         return d.toString();
     }
 
@@ -563,7 +573,7 @@ public final class AiBrain {
         List<Models.Item> out = new ArrayList<>();
         if (ids.isEmpty()) return out;
         for (Models.Item it : live) {
-            if (ids.contains(it.categoryId)) out.add(it);
+            if (it.inAny(ids)) out.add(it);
             if (out.size() >= limit) break;
         }
         return out;
@@ -598,10 +608,10 @@ public final class AiBrain {
         for (Models.Item it : list) {
             boolean arabicName = Related.hasArabic(it.safeName());
             if ("arabic".equals(language)) {
-                if (langCats.contains(it.categoryId) || arabicName) out.add(it);
+                if (it.inAny(langCats) || arabicName) out.add(it);
             } else if ("english".equals(language)) {
-                if (!arabicName && !otherLangCats.contains(it.categoryId)) out.add(it);
-            } else if (langCats.contains(it.categoryId)) {
+                if (!arabicName && !it.inAny(otherLangCats)) out.add(it);
+            } else if (it.inAny(langCats)) {
                 out.add(it);
             }
         }

@@ -14,7 +14,8 @@
   "android": {
     "allowMixedContent": true,
     "backgroundColor": "#0a0d12",
-    "webContentsDebuggingEnabled": false
+    "webContentsDebuggingEnabled": false,
+    "useLegacyBridge": true
   },
   "ios": {
     "allowsLinkPreview": false,

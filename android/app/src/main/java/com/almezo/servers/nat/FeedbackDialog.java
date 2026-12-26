@@ -69,6 +69,8 @@ public final class FeedbackDialog {
         public String contentType = "";
         public String contentName = "";
         public String issue = "";
+        /** تفاصيل جاهزة في صندوق الرسالة (اسم شركة الإنترنت مثلاً)، يستطيع العميل تعديلها. */
+        public String note = "";
     }
 
     // ------------------------------------------------------------------ المحتوى
@@ -125,7 +127,8 @@ public final class FeedbackDialog {
         stream.nameHintAr = "اسم القناة أو الفيلم أو المسلسل";
         stream.nameHintEn = "Channel, movie or series name";
         stream.groups.add(new Group("issues", "ما المشكلة؟", "What's wrong?", true, new String[][]{
-                {"لا تفتح", "Won't open"}, {"تقطيع مستمر", "Keeps buffering"}, {"جودة ضعيفة", "Poor quality"},
+                {"لا تفتح", "Won't open"}, {"السيرفر يرفض شبكتي", "Server refuses my network"},
+                {"تقطيع مستمر", "Keeps buffering"}, {"جودة ضعيفة", "Poor quality"},
                 {"الصوت متأخر عن الصورة", "Audio out of sync"}, {"بدون صوت", "No sound"}, {"ترجمة خاطئة", "Wrong subtitles"},
                 {"حلقة ناقصة أو خطأ", "Missing or wrong episode"}}));
         stream.when = true;
@@ -225,6 +228,8 @@ public final class FeedbackDialog {
         EditText name, year, text;
         boolean contact, attachDiag = true;
         Typeface fBold, fExtra;
+        /** فُتحت على نموذج بعينه (بلاغ من المشغل، أو «طلباتي»): الرجوع يغلقها بدل فتح قائمة الأنواع. */
+        boolean direct;
     }
 
     private FeedbackDialog() { }
@@ -286,7 +291,7 @@ public final class FeedbackDialog {
         // زر الرجوع داخل النموذج: يعود لاختيار النوع بدل إغلاق النافذة
         d.setKeyInterceptor(ev -> {
             if (ev.getKeyCode() != KeyEvent.KEYCODE_BACK && ev.getKeyCode() != KeyEvent.KEYCODE_ESCAPE) return false;
-            if ((st.cat == null && !st.mine) || st.sending) return false;
+            if (st.direct || (st.cat == null && !st.mine) || st.sending) return false;
             if (ev.getAction() == KeyEvent.ACTION_UP) { saveDraft(st); renderPick(st); }
             return true;
         });
@@ -294,6 +299,7 @@ public final class FeedbackDialog {
         d.setOnDismissListener(x -> saveDraft(st));
 
         markIntroSeen(a);
+        st.direct = prefill != null;
         if (prefill == MINE_PREFILL) renderMine(st);
         else if (prefill != null && cat(prefill.category) != null) renderForm(st, cat(prefill.category), prefill);
         else renderPick(st);
@@ -303,6 +309,7 @@ public final class FeedbackDialog {
     // ------------------------------------------------------------------ الشاشات
 
     private static void renderPick(State st) {
+        st.direct = false;
         st.cat = null;
         st.mine = false;
         st.mineGen++;
@@ -386,7 +393,8 @@ public final class FeedbackDialog {
     private static String mineDate(State st, long ms) {
         if (ms <= 0) return "";
         try {
-            return new java.text.SimpleDateFormat("d/M/yyyy  HH:mm", java.util.Locale.ENGLISH /* Western digits like the rest of the app */).format(new java.util.Date(ms));
+            return new java.text.SimpleDateFormat("d/M/yyyy  ", java.util.Locale.ENGLISH /* Western digits like the rest of the app */)
+                    .format(new java.util.Date(ms)) + Ui.clock12(ms);
         } catch (Throwable t) { return ""; }
     }
 
@@ -656,6 +664,7 @@ public final class FeedbackDialog {
             if (iss != null && prefill.issue != null) {
                 for (Chip ch : iss) if (ch.ar.equals(prefill.issue)) setChip(st, ch, true);
             }
+            if (st.text != null && prefill.note != null && !prefill.note.isEmpty()) st.text.setText(prefill.note);
             List<Chip> when = st.groups.get("when");
             if (when != null && !when.isEmpty()) setChip(st, when.get(0), true);
             // كل شيء جاهز: التركيز على زر الإرسال مباشرة (والكتابة اختيارية)
@@ -940,10 +949,14 @@ public final class FeedbackDialog {
             final boolean fr = canReply;
             ui.post(() -> {
                 st.sending = false;
-                if (st.a.isFinishing() || !st.d.isShowing()) return;
+                // قبل أي شرط: من أغلق النافذة أثناء الإرسال كان يجد رسالته «مسودة» وقد وصلت فعلاً، فيرسلها مرتين
+                if (fe == null) { DRAFTS.remove(c.key); st.sent = true; }
+                if (st.a.isFinishing()) return;
+                if (!st.d.isShowing()) {
+                    Ui.toast(st.a, fe != null ? fe : st.en ? "Thank you! Your message was sent" : "شكراً لك! وصلت رسالتك");
+                    return;
+                }
                 if (fe == null) {
-                    DRAFTS.remove(c.key);
-                    st.sent = true;
                     renderDone(st, fr);
                 } else {
                     if (st.sendBtn != null) { st.sendBtn.setEnabled(true); st.sendBtn.setAlpha(1f); st.sendBtn.setText(st.en ? "Send ➤" : "إرسال"); }

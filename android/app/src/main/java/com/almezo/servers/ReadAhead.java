@@ -201,6 +201,24 @@ final class ReadAhead {
         }
     }
 
+    /**
+     * المشغل في الخلفية: نغلق الاتصال بالسيرفر ونُبقي ما نزل على الجهاز، ثم نكمل من المكان نفسه عند
+     * الرجوع. بدونها كان السحب يستمر والمشاهد خارج التطبيق فيبقى اشتراكه محجوزاً.
+     */
+    void suspend(boolean on) {
+        synchronized (lock) {
+            if (suspended == on) return;
+            suspended = on;
+            if (on && up != null) openNotBefore = SystemClock.elapsedRealtime() + SWITCH_GAP_MS;
+            if (on) closeUpQuietly();
+            lock.notifyAll();
+        }
+        Log.d(TAG, on ? "suspend" : "resume");
+    }
+
+    /** تحت lock. */
+    private boolean suspended;
+
     /** المشغل تسكّر: نوقفوا القارئ ونمسحوا الملفات. */
     void release() {
         Thread t;
@@ -436,6 +454,11 @@ final class ReadAhead {
             String u;
             synchronized (lock) {
                 if (closed) break;
+                if (suspended) {
+                    src = null;
+                    try { lock.wait(500); } catch (InterruptedException e) { break; }
+                    continue;
+                }
                 if (restartTo >= 0) {
                     if (src != null && src == up) closeUpQuietly();
                     src = null;
@@ -515,19 +538,23 @@ final class ReadAhead {
                     src = d;
                     srcPos = start;
                     srcUrl = u;
-                    busyTry = 0;
                 }
                 long t0 = SystemClock.elapsedRealtime();
                 int n = src.read(buf, 0, buf.length);
                 long dt = SystemClock.elapsedRealtime() - t0;
                 if (n == C.RESULT_END_OF_INPUT) {
+                    boolean early;
                     synchronized (lock) {
+                        early = src == up && u.equals(url) && total != C.LENGTH_UNSET && srcPos < total;
                         if (u.equals(url) && total == C.LENGTH_UNSET) total = srcPos;
                         if (src == up) closeUpQuietly();
                         updSnap();
                         lock.notifyAll();
                     }
                     src = null;
+                    // السيرفر أنهى الرد قبل آخر الملف: يُعامل كانقطاع (مهلة ثم إعادة فتح)، وكان يُعاد الفتح
+                    // فوراً بلا توقف فتمتلئ اللوحة بالطلبات
+                    if (early) throw new java.io.EOFException("early end at " + srcPos);
                     continue;
                 }
                 synchronized (lock) {
@@ -536,6 +563,7 @@ final class ReadAhead {
                         write(srcPos, buf, n);
                         readerPos += n;
                     }
+                    if (n > 0) busyTry = 0; // عدّاد المحاولات يرجع لأوله بعد وصول بيانات فعلاً، لا بمجرد فتح الاتصال
                     srcPos += n;
                     updSnap();
                     lock.notifyAll();
@@ -545,8 +573,8 @@ final class ReadAhead {
                 boolean restart;
                 synchronized (lock) {
                     if (closed) break;
-                    restart = restartTo >= 0; // انلغى عمداً (قفزة): مش خطأ
-                    if (src != null && src == up) closeUpQuietly();
+                    restart = restartTo >= 0 || suspended; // انلغى عمداً (قفزة أو خلفية): مش خطأ
+                    closeUpQuietly(); // ما يفتح اتصالاً إلا هذا الخيط، ومن ألغاه من الخارج صفّره قبلنا
                 }
                 src = null;
                 if (restart) continue;

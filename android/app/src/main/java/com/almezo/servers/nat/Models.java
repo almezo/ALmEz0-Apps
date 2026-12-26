@@ -30,6 +30,8 @@ public final class Models {
         public String name;
         public String icon;
         public String categoryId;
+        /** أقسام أخرى للعمل نفسه غير categoryId (لوحات حديثة تضع الفيلم في أكثر من قسم)، أو null. */
+        private String[] moreCats;
         public String extension;
         public float rating;
         public long added;
@@ -40,6 +42,34 @@ public final class Models {
 
         public String safeName() {
             return name == null ? "" : name;
+        }
+
+        void setMoreCats(java.util.List<String> all) {
+            java.util.LinkedHashSet<String> s = new java.util.LinkedHashSet<>(all);
+            if (categoryId == null || categoryId.isEmpty()) categoryId = all.get(0);
+            s.remove(categoryId);
+            moreCats = s.isEmpty() ? null : s.toArray(new String[0]);
+        }
+
+        /** هل العمل في هذا القسم؟ */
+        public boolean in(String cat) {
+            if (cat == null) return false;
+            if (cat.equals(categoryId)) return true;
+            if (moreCats != null) for (String c : moreCats) if (cat.equals(c)) return true;
+            return false;
+        }
+
+        /** هل العمل في واحد من هذه الأقسام؟ */
+        public boolean inAny(java.util.Set<String> cats) {
+            if (cats.contains(categoryId)) return true;
+            if (moreCats != null) for (String c : moreCats) if (cats.contains(c)) return true;
+            return false;
+        }
+
+        /** يزيد عدّاد كل قسم فيه هذا العمل. */
+        public void countIn(java.util.Map<String, Integer> counts) {
+            if (categoryId != null) counts.merge(categoryId, 1, Integer::sum);
+            if (moreCats != null) for (String c : moreCats) counts.merge(c, 1, Integer::sum);
         }
     }
 

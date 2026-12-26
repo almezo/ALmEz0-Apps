@@ -29,6 +29,13 @@ final class WatchModeLoadControl extends DefaultLoadControl {
      */
     private static final long WEAK_MAX_BYTES = Math.max(64L << 20, Math.min(160L << 20, Runtime.getRuntime().maxMemory() / 3));
 
+    /**
+     * سقف الذاكرة في الوضع العادي: خُمسا ذاكرة البرنامج المسموحة وبحد أقصى 144 ميجا (رقم المحرك الأصلي).
+     * صناديق التلفاز تعطي البرنامج 96–192 ميجا فقط، وفيلم 4K كان يحجز 144 ميجا فينفد ما بقي للتطبيق ويُغلق.
+     */
+    private static final int NORMAL_MAX_BYTES = (int) Math.max(36L << 20,
+            Math.min(144L << 20, Runtime.getRuntime().maxMemory() / 5 * 2));
+
     /** الانتظار بعد التقطيع حسب عدد مرات التقطيع الأخيرة (المستوى 0..3). */
     private static final int[] REBUF_STEPS_MS = {8_000, 14_000, 20_000, 28_000};
     /**
@@ -84,8 +91,8 @@ final class WatchModeLoadControl extends DefaultLoadControl {
                 live ? 25000 : 50000,
                 1000,
                 2500,
-                C.LENGTH_UNSET,
-                true,
+                NORMAL_MAX_BYTES,
+                false, // السقف مُلزم حتى لو لم يكتمل الحد الأدنى بالثواني (المحرك يبدأ التشغيل بما وصل)
                 0,
                 false);
         this.weak = weak;

@@ -32,6 +32,8 @@ public final class ContentMeta {
     private static final String URL = "https://us-central1-almez0-servers.cloudfunctions.net/contentMeta";
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Set<String> ASKED = new HashSet<>();
+    /** بعد فشل الطلب (نت مقطوع أو خدمة متوقفة): لا محاولة جديدة قبل دقيقة. */
+    private static volatile long failedAt;
     /** علامة على صندوق القصة: القصة جاءت من TMDB فلا تكتب الترجمة الآلية فوقها. */
     static final String PLOT_TAG = "mz_meta_plot";
 
@@ -192,8 +194,10 @@ public final class ContentMeta {
      */
     public static void enrichCards(BaseActivity a, String acc, String type, List<Models.Item> list, Runnable done) {
         if (a == null || list == null || Models.LIVE.equals(type)) return;
+        if (failedAt != 0 && android.os.SystemClock.elapsedRealtime() - failedAt < 60_000L) return;
         final boolean series = Models.SERIES.equals(type);
         final List<Models.Item> want = new ArrayList<>();
+        final List<String> asked = new ArrayList<>();
         JSONArray items = new JSONArray();
         synchronized (ASKED) {
             for (Models.Item it : list) {
@@ -202,6 +206,7 @@ public final class ContentMeta {
                 if (it.rating > 0 && it.year > 0) continue;
                 String k = (acc == null ? "" : acc) + "|" + type + "|" + it.id;
                 if (!ASKED.add(k)) continue;
+                asked.add(k);
                 try {
                     items.put(item(it.id, series, null, it.name, it.year));
                     want.add(it);
@@ -211,16 +216,16 @@ public final class ContentMeta {
         if (want.isEmpty()) return;
         final Context app = a.getApplicationContext();
         request(items, out -> {
-            if (out == null || out.isEmpty()) return;
-            boolean any = false;
-            for (Map.Entry<String, Meta> e : out.entrySet()) {
-                Meta m = e.getValue();
-                if (m.r > 0 || m.y > 0) {
-                    MetaCache.save(app, acc, type, e.getKey(), m.r, m.y);
-                    any = true;
-                }
+            if (out == null) {
+                // لم يصل رد: هذه الأعمال لم تُسأل فعلاً، فتُطلب من جديد في الفتح التالي (كانت تبقى بلا تقييم طول الجلسة)
+                failedAt = android.os.SystemClock.elapsedRealtime();
+                synchronized (ASKED) { ASKED.removeAll(asked); }
+                return;
             }
+            boolean any = false;
+            for (Meta m : out.values()) if (m.r > 0 || m.y > 0) { any = true; break; }
             if (!any) return;
+            MetaCache.saveAll(app, acc, type, out);
             a.ui.post(() -> {
                 if (a.isFinishing()) return;
                 MetaCache.fill(app, acc, type, want);

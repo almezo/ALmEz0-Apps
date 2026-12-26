@@ -113,7 +113,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         setContentView(R.layout.nat_activity_series_details);
         nav = new NavBar(this).backOnly(this);
 
-        ((TextView) findViewById(R.id.det_title)).setText(name);
+        Lang.title(findViewById(R.id.det_title), name);
         Ui.loadImage(findViewById(R.id.det_poster), cover, Ui.logoPlaceholder());
         MovieDetailsActivity.showBackdrop(this, findViewById(R.id.det_backdrop), null, cover);
 
@@ -153,8 +153,17 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         applyFocusScale(seasonDl, 1.05f);
         seasonDl.setOnClickListener(v -> downloadSeason());
 
+        View resume = findViewById(R.id.det_btn_resume);
+        applyFocusScale(resume, 1.05f);
+        resume.setOnClickListener(v -> playResume());
+
+        View again = findViewById(R.id.det_error_retry);
+        applyFocusScale(again, 1.06f);
+        again.setOnClickListener(v -> load(true));
+
         setupScrollAndRecommendations();
-        load();
+        MovieDetailsActivity.showRating(this, MovieDetailsActivity.listedRating(getIntent()), "...");
+        load(true);
     }
 
     private void setupScrollAndRecommendations() {
@@ -201,24 +210,52 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         fav.setColorFilter(store.isFavorite(Models.SERIES, seriesId) ? 0xFFE50914 : 0xFFCBD5E1);
     }
 
-    private void load() {
+    private boolean recsAsked;
+    /** رقم آخر رسالة خطأ: السبب المتأخر لا يُكتب فوق محاولة أحدث. */
+    private int errorNo;
+
+    /** @param again فشل الطلب مرة (تعثر عابر من اللوحة) يُعاد وحده بعد 1.5 ثانية قبل إظهار أي رسالة. */
+    private void load(boolean again) {
+        findViewById(R.id.det_error_box).setVisibility(View.GONE);
+        findViewById(R.id.det_progress).setVisibility(View.VISIBLE);
         Xtream.IO.execute(() -> {
             JSONObject root = null;
             try { root = api.seriesInfo(seriesId); } catch (Exception ignored) { }
             final JSONObject r = root;
             ui.post(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
+                if (r == null && again && !api.resting()) { // بعد رفض صريح لا نكرر: التكرار يطيل الحظر
+                    ui.postDelayed(() -> { if (!isFinishing() && !isDestroyed()) load(false); }, 1500);
+                    return;
+                }
                 findViewById(R.id.det_progress).setVisibility(View.GONE);
                 JSONObject info = r != null ? r.optJSONObject("info") : null;
-                loadRecommendations(info != null ? info.optString("genre", "") : "");
+                if (r != null || !recsAsked) {
+                    recsAsked = true;
+                    loadRecommendations(info != null ? info.optString("genre", "") : "");
+                }
                 if (r == null) {
                     MovieDetailsActivity.showBackdrop(this, findViewById(R.id.det_backdrop), null, cover);
-                    toast("تعذر تحميل حلقات المسلسل");
+                    MovieDetailsActivity.noDetails(this, account != null ? account.id : null, Models.SERIES, seriesId, name,
+                            "تعذر تحميل تفاصيل المسلسل الآن.");
+                    final boolean online = Work.online(this);
+                    showError(online ? "تعذر تحميل حلقات المسلسل من السيرفر" : "لا يوجد اتصال بالإنترنت");
+                    final int shown = ++errorNo;
+                    if (online) PlayDoctor.explain(this, w -> {
+                        if (shown != errorNo || isFinishing() || isDestroyed() || findViewById(R.id.det_error_box).getVisibility() != View.VISIBLE) return;
+                        showError(FailPanel.lines(this, w));
+                    });
                     return;
                 }
                 bind(r);
             });
         });
+    }
+
+    /** مكان الحلقات: رسالة واضحة مع زر «إعادة المحاولة» (كانت الصفحة تبقى فارغة بعد رسالة عابرة). */
+    private void showError(String text) {
+        ((TextView) findViewById(R.id.det_error_text)).setText(text);
+        findViewById(R.id.det_error_box).setVisibility(View.VISIBLE);
     }
 
     /** مسلسلات رائجة من نفس تصنيف المسلسل ولغته (انظر Related). */
@@ -255,9 +292,61 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         });
     }
 
+    /**
+     * الحلقات حسب الموسم. أغلب اللوحات ترسلها كائناً {"1":[…]}، وبعضها مصفوفة ([[…],[…]] أو قائمة واحدة فيها
+     * رقم الموسم) أو كائناً داخل كائن: كانت هذه تظهر «بلا حلقات».
+     */
+    static JSONObject seasonsOf(JSONObject root) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject o = root.optJSONObject("episodes");
+            if (o != null) {
+                Iterator<String> it = o.keys();
+                while (it.hasNext()) {
+                    String key = it.next();
+                    JSONArray list = listOf(o.opt(key));
+                    if (list != null && list.length() > 0) out.put(key, list);
+                }
+                return out;
+            }
+            JSONArray a = root.optJSONArray("episodes");
+            for (int i = 0; a != null && i < a.length(); i++) {
+                JSONArray inner = a.optJSONArray(i);
+                if (inner != null) {
+                    if (inner.length() == 0) continue;
+                    JSONObject first = inner.optJSONObject(0);
+                    String key = first != null ? first.optString("season", "") : "";
+                    out.put(key.isEmpty() ? String.valueOf(i) : key, inner);
+                    continue;
+                }
+                JSONObject ep = a.optJSONObject(i);
+                if (ep == null) continue;
+                String key = ep.optString("season", "");
+                if (key.isEmpty()) key = "1";
+                JSONArray list = out.optJSONArray(key);
+                if (list == null) out.put(key, list = new JSONArray());
+                list.put(ep);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static JSONArray listOf(Object v) {
+        if (v instanceof JSONArray) return (JSONArray) v;
+        if (!(v instanceof JSONObject)) return null;
+        JSONArray out = new JSONArray();
+        Iterator<String> it = ((JSONObject) v).keys();
+        while (it.hasNext()) {
+            JSONObject ep = ((JSONObject) v).optJSONObject(it.next());
+            if (ep != null) out.put(ep);
+        }
+        return out;
+    }
+
     private void bind(JSONObject root) {
         JSONObject info = root.optJSONObject("info");
-        if (info != null) {
+        if (info == null) info = new JSONObject(); // بلا تفاصيل: يبقى نص «جاري تحميل...» للأبد لو تُركت كما هي
+        {
             String poster = MovieDetailsActivity.firstNonEmpty(
                     MovieDetailsActivity.resolveImageUrl(info.optString("cover")),
                     MovieDetailsActivity.resolveImageUrl(info.optString("cover_big")),
@@ -275,15 +364,11 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
 
             // التقييم الذهبي
             String rating = MovieDetailsActivity.extractRating(info);
+            if (rating.isEmpty()) rating = MovieDetailsActivity.listedRating(getIntent());
             MetaCache.save(this, account != null ? account.id : null, Models.SERIES, seriesId, MovieDetailsActivity.ratingNumber(rating),
                     MetaCache.validYear(MovieDetailsActivity.firstNonEmpty(info.optString("releaseDate"), info.optString("release_date"),
                             info.optString("releasedate"), info.optString("year"))));
-            TextView ratingView = findViewById(R.id.det_rating);
-            if (ratingView != null) {
-                String displayRating = (!rating.isEmpty() && !"0".equals(rating) && !"0.0".equals(rating)) ? rating : "N/A";
-                ratingView.setText("★  التقييم: " + displayRating);
-                ratingView.setVisibility(View.VISIBLE);
-            }
+            MovieDetailsActivity.showRating(this, rating, "غير متوفر");
 
             // زر الإعلان الترويجي
             trailerKey = MovieDetailsActivity.firstNonEmpty(info.optString("youtube_trailer"), info.optString("trailer"));
@@ -345,7 +430,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             }
         }
 
-        episodesBySeason = root.optJSONObject("episodes");
+        episodesBySeason = seasonsOf(root);
         seasonKeys.clear();
         if (episodesBySeason != null) {
             Iterator<String> it = episodesBySeason.keys();
@@ -356,7 +441,136 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             catch (Exception e) { return a.compareTo(b); }
         });
         buildSeasonTabs();
-        if (!seasonKeys.isEmpty()) selectSeason(seasonKeys.get(0));
+        if (seasonKeys.isEmpty()) {
+            showError("لا توجد حلقات لهذا المسلسل في السيرفر حتى الآن");
+            return;
+        }
+        // الموسم الذي وصل إليه العميل، وإلا أول موسم فعلي (الموسم 0 حلقات خاصة)
+        String[] at = resumePoint();
+        String open = seasonKeys.get(0);
+        if ("0".equals(open) && seasonKeys.size() > 1) open = seasonKeys.get(1);
+        selectSeason(at != null ? at[0] : open);
+        paintResume();
+        View focused = getCurrentFocus();
+        View resume = findViewById(R.id.det_btn_resume);
+        if (resume.getVisibility() == View.VISIBLE && (focused == null || focused.getId() == R.id.det_btn_fav || isInNav(focused))) resume.requestFocus();
+    }
+
+    private static boolean isInNav(View v) {
+        for (android.view.ViewParent p = v.getParent(); p instanceof View; p = p.getParent()) {
+            if (((View) p).getId() == R.id.nat_navbar) return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ المتابعة من آخر حلقة
+
+    /** {الموسم، ترتيب الحلقة فيه} التي يكمل منها العميل، أو null إن لم يشاهد شيئاً أو أنهى المسلسل. */
+    private String[] resumePoint() {
+        String[] last = store.lastEpisode(seriesId);
+        if (last == null || episodesBySeason == null) return null;
+        // الموسم المحفوظ أولاً ثم غيره (قد تغيّر اللوحة ترقيم المواسم)
+        List<String> order = new ArrayList<>(seasonKeys);
+        if (order.remove(last[1])) order.add(0, last[1]);
+        for (String key : order) {
+            int n = indexIn(key, last[0]);
+            if (n < 0) continue;
+            if (!"1".equals(last[2])) return new String[]{key, String.valueOf(n)};
+            // «انتهت» آخر حلقة في القائمة، وقد تكون القائمة ما نزّله العميل فقط: التالية من الموسم نفسه إن وُجدت
+            if (episodeAt(key, n + 1) != null) return new String[]{key, String.valueOf(n + 1)};
+            int next = seasonKeys.indexOf(key) + 1;
+            return next < seasonKeys.size() ? new String[]{seasonKeys.get(next), "0"} : null;
+        }
+        return null;
+    }
+
+    private int indexIn(String season, String epId) {
+        JSONArray arr = episodesBySeason.optJSONArray(season);
+        for (int i = 0, n = 0; arr != null && i < arr.length(); i++) {
+            JSONObject e = arr.optJSONObject(i);
+            if (e == null) continue; // نفس تخطّي selectSeason، فالترتيب هنا هو نفسه في القائمة
+            if (episodeId(e).equals(epId)) return n;
+            n++;
+        }
+        return -1;
+    }
+
+    private void paintResume() {
+        View btn = findViewById(R.id.det_btn_resume);
+        String[] at = seasonKeys.isEmpty() ? null : resumePoint();
+        if (at == null) { btn.setVisibility(View.GONE); return; }
+        JSONObject ep = episodeAt(at[0], Integer.parseInt(at[1]));
+        if (ep == null) { btn.setVisibility(View.GONE); return; }
+        String num = String.valueOf(epNumber(ep, Integer.parseInt(at[1]) + 1));
+        ((TextView) findViewById(R.id.det_btn_resume_text)).setText(Downloads.tr(
+                "متابعة: الموسم " + at[0] + " · الحلقة " + num, "Continue: Season " + at[0] + " · Episode " + num));
+        btn.setVisibility(View.VISIBLE);
+    }
+
+    private JSONObject episodeAt(String season, int index) {
+        JSONArray arr = episodesBySeason != null ? episodesBySeason.optJSONArray(season) : null;
+        for (int i = 0, n = 0; arr != null && i < arr.length(); i++) {
+            JSONObject e = arr.optJSONObject(i);
+            if (e != null && n++ == index) return e;
+        }
+        return null;
+    }
+
+    private void playResume() {
+        String[] at = resumePoint();
+        if (at == null) return;
+        if (!at[0].equals(activeSeason)) selectSeason(at[0]);
+        playEpisode(Integer.parseInt(at[1]));
+    }
+
+    /** رقم الحلقة كما يُعرض على بطاقتها. */
+    private static int epNumber(JSONObject ep, int fallback) {
+        String t = cleanEpisodeTitle(ep.optString("title", ""), ep.optString("episode_num", ""), fallback);
+        try { return Integer.parseInt(t.replaceAll("[^0-9]", "")); } catch (Exception e) { return fallback; }
+    }
+
+    // ------------------------------------------------------------------ المواسم الطويلة
+
+    /**
+     * الشبكة داخل صفحة التمرير ترسم كل بطاقاتها دفعة واحدة: موسم بمئات الحلقات كان يجمّد أجهزة التلفاز
+     * ثواني ويملأ ذاكرتها. فوق 75 حلقة تُعرض 50 في كل مرة بأزرار «من 1 إلى 50».
+     */
+    private static final int RANGE_FROM = 75, RANGE = 50;
+    private int rangeStart, rangeEnd;
+
+    private void buildRanges() {
+        LinearLayout box = findViewById(R.id.det_ranges);
+        box.removeAllViews();
+        boolean on = episodes.size() > RANGE_FROM;
+        findViewById(R.id.det_ranges_scroll).setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        LayoutInflater inflater = LayoutInflater.from(this);
+        for (int s = 0; s < episodes.size(); s += RANGE) {
+            final int start = s, end = Math.min(episodes.size(), s + RANGE);
+            View tab = inflater.inflate(R.layout.nat_item_season_tab, box, false);
+            tab.findViewById(R.id.season_tab_icon).setVisibility(View.GONE);
+            tab.findViewById(R.id.season_tab_count).setVisibility(View.GONE);
+            int a = epNumber(episodes.get(start), start + 1), b = epNumber(episodes.get(end - 1), end);
+            ((TextView) tab.findViewById(R.id.season_tab_title)).setText(Downloads.tr("من " + a + " إلى " + b, a + " – " + b));
+            tab.setTag(start);
+            tab.setOnClickListener(v -> showRange(start));
+            applyFocusScale(tab, 1.06f);
+            box.addView(tab);
+        }
+    }
+
+    private void showRange(int start) {
+        boolean on = episodes.size() > RANGE_FROM;
+        rangeStart = on ? start : 0;
+        rangeEnd = on ? Math.min(episodes.size(), start + RANGE) : episodes.size();
+        LinearLayout box = findViewById(R.id.det_ranges);
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View t = box.getChildAt(i);
+            boolean active = Integer.valueOf(rangeStart).equals(t.getTag());
+            t.setActivated(active);
+            ((TextView) t.findViewById(R.id.season_tab_title)).setTextColor(active ? 0xFFFFFFFF : 0xFFCBD5E1);
+        }
+        if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     private void buildSeasonTabs() {
@@ -442,13 +656,14 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             toast("كل حلقات الموسم " + activeSeason + " منزّلة أو في قائمة التنزيل");
             return;
         }
-        toast("أُضيفت " + added + " حلقة إلى التنزيل — تُنزَّل واحدة تلو الأخرى");
+        toast(Downloads.tr("أُضيفت " + Ui.arCount(added, "حلقة واحدة", "حلقتان", "حلقات", "حلقة") + " إلى التنزيل — تُنزَّل واحدة تلو الأخرى",
+                added + (added == 1 ? " episode" : " episodes") + " added to downloads — they download one after another"));
         DownloadDialog.show(this, first);
     }
 
     @Override
     public void onDownloadsChanged() {
-        if (adapter != null && !episodes.isEmpty()) adapter.notifyItemRangeChanged(0, episodes.size(), "dl");
+        if (adapter != null && !episodes.isEmpty()) adapter.notifyItemRangeChanged(0, adapter.getItemCount(), "dl");
         paintSeasonButton();
     }
 
@@ -507,7 +722,10 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                 if (e != null) episodes.add(e);
             }
         }
-        if (adapter != null) adapter.notifyDataSetChanged();
+        buildRanges();
+        String[] at = resumePoint();
+        int here = at != null && key.equals(at[0]) ? Integer.parseInt(at[1]) : 0;
+        showRange(here / RANGE * RANGE);
         paintSeasonButton();
     }
 
@@ -535,6 +753,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             list.add(new PlayQueue.Entry(url, t, cover, "ep:" + eId, eId, Models.SERIES));
         }
         PlayQueue.set(list, position);
+        PlayQueue.ofSeries(seriesId, activeSeason);
         PlayQueue.Entry cur = PlayQueue.current();
         String title = cur.title;
 
@@ -587,6 +806,10 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         return sb.length() > 0 ? sb.toString() : "مسلسل";
     }
 
+    private static final Pattern EP_SE = Pattern.compile("(?i)(?:s\\d+[.\\s_-]*)?e(\\d+)");
+    private static final Pattern EP_X = Pattern.compile("(?i)\\d+x(\\d+)");
+    private static final Pattern EP_AR = Pattern.compile("(?:الحلقة|حلقة)\\s*(\\d+)");
+
     /**
      * معالج تنظيف أسماء الحلقات من الرموز البرمجية والملفات الخام
      * واستخراج العنوان الصافي فقط: "الحلقة 1"، "الحلقة 2"، إلخ.
@@ -605,21 +828,21 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         if (rawTitle != null && !rawTitle.trim().isEmpty() && !"null".equals(rawTitle)) {
             String t = rawTitle.trim();
             // مطابقة نمط S01E02 أو E02
-            Matcher m = Pattern.compile("(?i)(?:s\\d+[.\\s_-]*)?e(\\d+)").matcher(t);
+            Matcher m = EP_SE.matcher(t);
             if (m.find()) {
                 try {
                     num = Integer.parseInt(m.group(1));
                 } catch (Exception ignored) {}
             } else {
                 // مطابقة نمط 1x02
-                Matcher m2 = Pattern.compile("(?i)\\d+x(\\d+)").matcher(t);
+                Matcher m2 = EP_X.matcher(t);
                 if (m2.find()) {
                     try {
                         num = Integer.parseInt(m2.group(1));
                     } catch (Exception ignored) {}
                 } else {
                     // مطابقة بالعربية "الحلقة X"
-                    Matcher m3 = Pattern.compile("(?:الحلقة|حلقة)\\s*(\\d+)").matcher(t);
+                    Matcher m3 = EP_AR.matcher(t);
                     if (m3.find()) {
                         try {
                             num = Integer.parseInt(m3.group(1));
@@ -655,10 +878,10 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                     int h = Integer.parseInt(parts[0]);
                     int m = Integer.parseInt(parts[1]);
                     if (h > 0) return h + " س " + m + " د";
-                    return m + " دقيقة";
+                    return Ui.arMin(m);
                 } else if (parts.length == 2) {
                     int m = Integer.parseInt(parts[0]);
-                    return m + " دقيقة";
+                    return Ui.arMin(m);
                 }
             } catch (Exception ignored) {}
         }
@@ -671,7 +894,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                     int remM = m % 60;
                     return h + " س " + remM + " د";
                 }
-                if (m > 0) return m + " دقيقة";
+                if (m > 0) return Ui.arMin(m);
             } catch (Exception ignored) {}
         }
         s = s.replaceAll("(?i)\\s*min(?:ute)?s?", " دقيقة");
@@ -735,7 +958,8 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         }
 
         @Override
-        public void onBindViewHolder(@NonNull VH h, int position) {
+        public void onBindViewHolder(@NonNull VH h, int at) {
+            final int position = rangeStart + at;
             final JSONObject ep = episodes.get(position);
             JSONObject info = ep.optJSONObject("info");
 
@@ -753,19 +977,25 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
             } else {
                 h.progress.setVisibility(View.GONE);
             }
-            h.itemView.setOnClickListener(v -> playEpisode(h.getBindingAdapterPosition()));
+            h.itemView.setOnClickListener(v -> playEpisode(place(h)));
             // بالريموت: الضغط الطويل على OK يفتح التنزيل. باللمس: زر الدائرة على الصورة
             h.itemView.setOnLongClickListener(v -> {
-                onEpisodeDownload(h.getBindingAdapterPosition());
+                onEpisodeDownload(place(h));
                 return true;
             });
-            h.dlBadge.setOnClickListener(v -> onEpisodeDownload(h.getBindingAdapterPosition()));
+            h.dlBadge.setOnClickListener(v -> onEpisodeDownload(place(h)));
             bindDownloadBadge(h, ep);
+        }
+
+        /** ترتيب الحلقة في الموسم كله (المعروض قد يكون جزءاً منه)، أو -1 لبطاقة خرجت من الشاشة. */
+        private int place(VH h) {
+            int at = h.getBindingAdapterPosition();
+            return at < 0 ? -1 : rangeStart + at;
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH h, int position, @NonNull List<Object> payloads) {
-            if (payloads.contains("dl")) bindDownloadBadge(h, episodes.get(position));
+            if (payloads.contains("dl")) bindDownloadBadge(h, episodes.get(rangeStart + position));
             else super.onBindViewHolder(h, position, payloads);
         }
 
@@ -797,7 +1027,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
 
         @Override
         public int getItemCount() {
-            return episodes.size();
+            return Math.max(0, Math.min(rangeEnd, episodes.size()) - rangeStart);
         }
     }
 
@@ -815,7 +1045,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
         @Override
         public void onBindViewHolder(@NonNull PopularHolder holder, int position) {
             Models.Item it = popularItems.get(position);
-            holder.title.setText(it.safeName());
+            Lang.title(holder.title, it.safeName());
             Ui.loadImage(holder.img, it.icon, Ui.logoPlaceholder());
 
             if (holder.rating != null) {
@@ -837,6 +1067,7 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
                 i.putExtra("id", it.id);
                 i.putExtra("name", it.name);
                 i.putExtra("cover", it.icon);
+                i.putExtra("rating", it.rating);
                 startActivity(i);
                 finish();
             });
@@ -867,8 +1098,11 @@ public class SeriesDetailsActivity extends BaseActivity implements Downloads.Lis
     protected void onResume() {
         super.onResume();
         if (nav != null) nav.start();
-        // تحديث أشرطة تقدم المشاهدة بعد الرجوع من المشغل
-        if (adapter != null && !episodes.isEmpty()) adapter.notifyDataSetChanged();
+        // تحديث أشرطة تقدم المشاهدة وزر المتابعة بعد الرجوع من المشغل
+        if (adapter != null && !episodes.isEmpty()) {
+            adapter.notifyDataSetChanged();
+            paintResume();
+        }
     }
 
     @Override

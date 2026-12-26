@@ -121,7 +121,8 @@ public class DownloadService extends Service implements Downloads.Listener {
                 .setPriority(NotificationCompat.PRIORITY_LOW);
         if (cur == null) {
             b.setContentTitle(tr("التنزيلات", "Downloads")).setContentText(downloads.isPlaybackActive()
-                    ? tr("متوقف أثناء المشاهدة", "Paused while watching") : tr("في قائمة الانتظار", "Queued")).setProgress(0, 0, true);
+                    ? tr("متوقف أثناء المشاهدة", "Paused while watching") : downloads.isOffline()
+                    ? tr("بانتظار عودة الإنترنت", "Waiting for the internet") : tr("في قائمة الانتظار", "Queued")).setProgress(0, 0, true);
         } else {
             b.setContentTitle(cur.title)
                     .setContentText(cur.percent() + "% · " + Downloads.formatBytes(cur.done) + " / "

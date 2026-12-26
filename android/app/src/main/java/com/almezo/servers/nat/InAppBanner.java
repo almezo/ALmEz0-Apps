@@ -5,6 +5,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 import com.almezo.servers.R;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 
 /**
  * مربع إشعار داخل المشغل لمدة 5 ثوانٍ عند وصول إشعار جديد من المدير (مثل مربع الموقع وبرنامج الكمبيوتر)،
@@ -42,10 +44,28 @@ public final class InAppBanner {
     private static volatile String nextId = null;
     public static void setNextId(String id) { nextId = id; }
 
-    /** إشعار وصل أثناء تبديل الشاشات (أو والمشغل في الخلفية): يُعرض فور ظهور الشاشة التالية، خلال دقيقتين. */
-    private static String pendingTitle, pendingMessage, pendingImage, pendingId;
-    private static ContentLink pendingLink;
-    private static long pendingAt;
+    /** إشعار ينتظر دوره: مربع آخر ظاهر، أو جولة المشغل مفتوحة، أو لا شاشة من شاشات المشغل الآن. */
+    private static final class Waiting {
+        final String title, message, image, id;
+        final ContentLink link;
+        final long at = SystemClock.uptimeMillis();
+
+        Waiting(String title, String message, String image, ContentLink link, String id) {
+            this.title = title;
+            this.message = message;
+            this.image = image;
+            this.link = link;
+            this.id = id;
+        }
+    }
+
+    /** ينتظر الإشعار دقيقتين على الأكثر، وثلاثة إشعارات على الأكثر (الأقدم يُترك: كلها في صندوق الإشعارات). */
+    private static final long KEEP_MS = 120_000L;
+    private static final int MAX_WAITING = 3;
+    private static final ArrayDeque<Waiting> QUEUE = new ArrayDeque<>(); // من الخيط الرئيسي فقط
+    private static boolean polling = false;
+    /** نهاية عرض المربع الحالي. إشعاران في لحظة واحدة كانا يظهران فوق بعضهما فلا يُقرأ الأول. */
+    private static long busyUntil = 0;
 
     /** تُنادى من onResume لشاشات المشغل. */
     public static void attach(Activity a) {
@@ -54,17 +74,40 @@ public final class InAppBanner {
         String n = a.getClass().getSimpleName();
         if (n.contains("Intro") || n.equals("AuthActivity")) { current = new WeakReference<>(null); return; }
         current = new WeakReference<>(a);
-        if (pendingTitle != null && android.os.SystemClock.uptimeMillis() - pendingAt < 120_000L) {
-            final String t = pendingTitle, m = pendingMessage, img = pendingImage;
-            pendingTitle = null;
-            nextImage = img == null ? "" : img;
-            nextLink = pendingLink;
-            nextId = pendingId;
-            // بعد اكتمال رسم الشاشة الجديدة
-            UI.postDelayed(() -> show(t, m), 600);
-        } else {
-            pendingTitle = null;
+        // ما وصل أثناء تبديل الشاشات أو والمشغل في الخلفية: يظهر بعد اكتمال رسم الشاشة الجديدة
+        if (!QUEUE.isEmpty()) poll(600);
+    }
+
+    private static boolean alive(Activity a) { return a != null && !a.isFinishing() && !a.isDestroyed(); }
+
+    private static void poll(long delay) {
+        if (polling) return;
+        polling = true;
+        UI.postDelayed(NEXT, delay);
+    }
+
+    private static final Runnable NEXT = new Runnable() {
+        @Override
+        public void run() {
+            long now = SystemClock.uptimeMillis();
+            while (!QUEUE.isEmpty() && now - QUEUE.peek().at > KEEP_MS) QUEUE.poll();
+            Activity a = current.get();
+            // لا شاشة الآن: attach يكمل عند ظهور الشاشة التالية، بلا دوران في الخلفية
+            if (QUEUE.isEmpty() || !alive(a)) { polling = false; return; }
+            // جولة المشغل: المربع ما يغطيش فقاعتها ولا ياخذ تركيز الريموت
+            if (now >= busyUntil && !PlayerTour.isShowing(a)) present(a, QUEUE.poll());
+            UI.postDelayed(this, 700);
         }
+    };
+
+    private static void present(Activity a, Waiting w) {
+        try {
+            display(a, w.title, w.message, w.image, w.link);
+            busyUntil = SystemClock.uptimeMillis() + SHOW_MS + 500;
+            if (w.id != null) NotifTracker.seen(a, w.id); // ظهر فعلاً أمام العميل
+            playSound(a);
+            if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
+        } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }
     }
 
     /** هل إحدى شاشات المشغل الأصلي ظاهرة الآن (لا صفحة الويب)؟ */
@@ -76,7 +119,7 @@ public final class InAppBanner {
     /** تُنادى من onPause. */
     public static void detach(Activity a) { if (current.get() == a) current = new WeakReference<>(null); }
 
-    /** يعرض المربع إن كانت إحدى شاشات المشغل ظاهرة الآن؛ يُنادى من أي خيط. */
+    /** يعرض المربع إن كانت إحدى شاشات المشغل ظاهرة الآن، وإلا فعند ظهور التالية؛ يُنادى من أي خيط. */
     public static void show(final String title, final String message) {
         final String image = nextImage;
         nextImage = "";
@@ -84,58 +127,14 @@ public final class InAppBanner {
         nextLink = null;
         final String notifId = nextId;
         nextId = null;
+        if (title == null || title.trim().isEmpty()) return;
+        final Waiting w = new Waiting(title, message, image, link, notifId);
         // مهلة قصيرة: الإشعار قد يصل وشاشة عابرة (الافتتاحية/الدخول) على وشك الإغلاق، فيُعرض على الشاشة الباقية
         UI.postDelayed(() -> {
-            if (title == null || title.trim().isEmpty()) return;
-            final Activity a = current.get();
-            // جولة المشغل مفتوحة: المربع يستنى لين تكمل (ما يغطيش فقاعة الجولة ولا ياخذ تركيز الريموت)
-            if (a != null && !a.isFinishing() && !a.isDestroyed() && PlayerTour.isShowing(a)) {
-                if (tourQueue.size() < 5) tourQueue.add(new Object[]{title, message, image, link, notifId, android.os.SystemClock.uptimeMillis()});
-                waitForTour(a);
-                return;
-            }
-            if (a == null || a.isFinishing() || a.isDestroyed()) {
-                pendingTitle = title;
-                pendingMessage = message;
-                pendingImage = image;
-                pendingLink = link;
-                pendingId = notifId;
-                pendingAt = android.os.SystemClock.uptimeMillis();
-                return;
-            }
-            try {
-                display(a, title, message, image, link);
-                if (notifId != null) NotifTracker.seen(a, notifId); // ظهر فعلاً قدام العميل
-                playSound(a);
-                if (a instanceof DashboardActivity) ((DashboardActivity) a).refreshNotifBadge();
-            } catch (Throwable t) { android.util.Log.w("InAppBanner", "display failed", t); }
+            while (QUEUE.size() >= MAX_WAITING) QUEUE.poll();
+            QUEUE.add(w);
+            poll(0);
         }, 1200);
-    }
-
-    /** إشعارات وصلت والجولة مفتوحة: تطلع كلها بالترتيب بعد ما تسكّر (كل وحدة خلال دقيقتين من وصولها). */
-    private static final java.util.ArrayList<Object[]> tourQueue = new java.util.ArrayList<>();
-    private static boolean tourWaiting = false;
-
-    private static void waitForTour(final Activity a) {
-        if (tourWaiting) return;
-        tourWaiting = true;
-        UI.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (tourQueue.isEmpty()) { tourWaiting = false; return; }
-                Activity cur = current.get();
-                if (cur == null || cur.isFinishing() || cur.isDestroyed() || PlayerTour.isShowing(cur)) { UI.postDelayed(this, 1500); return; }
-                Object[] n = tourQueue.remove(0);
-                if (android.os.SystemClock.uptimeMillis() - (Long) n[5] < 120_000L) {
-                    nextImage = n[2] == null ? "" : (String) n[2];
-                    nextLink = (ContentLink) n[3];
-                    nextId = (String) n[4];
-                    show((String) n[0], (String) n[1]);
-                    UI.postDelayed(this, SHOW_MS + 1800);   // اللي بعده يستنى لين يخلص هذا
-                } else {
-                    UI.post(this);
-                }
-            }
-        }, 1500);
     }
 
     /** صوت سيرفرات الميزو مع المربع، إلا أثناء مشاهدة فيديو (لا نقاطع صوت المشاهدة). */

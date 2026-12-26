@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/shield-halved) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24.00dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M256 0Q263 0 269 3L458 83Q475 90 485 105Q496 120 496 140Q497 191 479 260Q461 329 414 394Q368 460 282 503Q256 515 230 503Q144 460 98 394Q51 329 33 260Q15 191 16 140Q16 120 27 105Q37 90 54 83L243 3Q249 0 256 0ZM256 67V445Q324 410 363 356Q401 302 417 245Q432 187 432 141L256 67Z"/>
+</vector>

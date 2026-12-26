@@ -257,7 +257,8 @@ public final class Fx {
             }
         }
         // ✕ «متابعة المشاهدة»: سهم تحت يرجع لبطاقته نفسها (البطاقة تحتويه، فالبحث العادي يتخطاها)
-        if (direction == View.FOCUS_DOWN && from.getId() == R.id.poster_del) {
+        // وزر تنزيل الحلقة (أعلى صورتها) كذلك: سهم تحت يرجع للحلقة نفسها
+        if (direction == View.FOCUS_DOWN && (from.getId() == R.id.poster_del || from.getId() == R.id.ep_dl)) {
             View card = cardOf(from);
             if (card != null && card.requestFocus()) return true;
         }
@@ -383,7 +384,9 @@ public final class Fx {
             if (v.getId() == R.id.card_refresh && from.getId() != R.id.card_refresh) continue;
             // ✕ «متابعة المشاهدة» محطة بسهم فوق من بطاقته فقط: لا يمر عليها يمين/يسار
             // ولا من بطاقات ثانية، فالتنقل في الشبكة يبقى بضغطة وحدة لكل بطاقة
-            if (v.getId() == R.id.poster_del && !(direction == View.FOCUS_UP && isAncestor(from, v))) continue;
+            // (زر تنزيل الحلقة مثله: كان يمين/يسار يقف عليه أولاً، فيحتاج كل انتقال بين الحلقات ضغطتين)
+            if ((v.getId() == R.id.poster_del || v.getId() == R.id.ep_dl)
+                    && !(direction == View.FOCUS_UP && isAncestor(from, v))) continue;
             Rect r = boundsOf(v);
             if (r == null || r.width() < 2 || r.height() < 2) continue;
             // العنصر الذي يحتوي المصدر (حاوية أكبر) ليس هدفاً، أما العنصر الداخلي

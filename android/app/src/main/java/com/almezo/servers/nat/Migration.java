@@ -33,7 +33,7 @@ public final class Migration {
                     if (host.isEmpty() || user.isEmpty() || pass.isEmpty()) continue;
                     Models.Account a = new Models.Account();
                     a.serverCode = o.optString("serverCode", "001");
-                    a.id = o.optString("id", "acc_" + a.serverCode + "_" + user.toLowerCase());
+                    a.id = o.optString("id", "acc_" + a.serverCode + "_" + user.toLowerCase(java.util.Locale.ROOT));
                     a.host = host;
                     a.username = user;
                     a.password = pass;

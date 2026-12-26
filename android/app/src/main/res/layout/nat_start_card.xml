@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- بطاقة في شاشة البداية: أيقونة في دائرة، ورسمها كبيراً باهتاً في الزاوية، ثم الاسم والوصف وسهم الدخول -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="480dp"
+    android:layout_height="270dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="@drawable/nat_card_ring"
+    android:layoutDirection="rtl">
+
+    <ImageView
+        android:id="@+id/start_card_mark"
+        android:layout_width="150dp"
+        android:layout_height="150dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="14dp"
+        android:alpha="0.09"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        app:tint="#FFFFFFFF" />
+
+    <FrameLayout
+        android:layout_width="66dp"
+        android:layout_height="66dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="20dp"
+        android:background="@drawable/nat_start_chip">
+
+        <ImageView
+            android:id="@+id/start_card_icon"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            app:tint="#FFFFFFFF" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="26dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="20dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/start_card_title"
+                style="@style/NatText.Black"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:shadowColor="#80000000"
+                android:shadowDy="2"
+                android:shadowRadius="8"
+                android:textSize="31sp" />
+
+            <TextView
+                android:id="@+id/start_card_sub"
+                style="@style/NatText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/nat_card_sub"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/nat_start_chip"
+            android:importantForAccessibility="no"
+            android:padding="14dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/nat_start_go"
+            app:tint="#FFFFFFFF" />
+    </LinearLayout>
+</FrameLayout>

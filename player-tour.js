@@ -225,7 +225,7 @@
         setTimeout(function () {
             if (r.parentNode) r.parentNode.removeChild(r);
             var first = document.getElementById('cardLive');
-            if (first && window.__mizoKeyboardNav && typeof window.mzTvFocus === 'function') window.mzTvFocus(first);
+            if (typeof window.mzRefocus === 'function') window.mzRefocus(first);
         }, 200);
         watch();
     }

@@ -49,9 +49,8 @@ public class IntroActivity extends BaseActivity {
     }
 
     /**
-     * زر الهوم: يفتح الموقع للتصفح فقط حين يضغطه العميل. يغلق شاشات المشغل ويعود لصفحة البرنامج
-     * (MainActivity) التي تعرض افتتاحية "سيرفرات الميزو" ثم الصفحة الرئيسية للموقع. زر الرجوع في
-     * المشغل لا يمر من هنا: يبقى ضغطتين للخروج من البرنامج.
+     * زر المتجر: يغلق شاشات المشغل ويعود لشاشة البداية (MainActivity)، وهي تفتح المتجر فوقها بافتتاحية
+     * "سيرفرات الميزو". زر الرجوع في المشغل لا يمر من هنا: يبقى ضغطتين للخروج من البرنامج.
      */
     public static void showHome(android.app.Activity a) {
         if (a == null || a.isFinishing()) return;
@@ -176,10 +175,9 @@ public class IntroActivity extends BaseActivity {
     @Override
     public void onBackPressed() {
         leaving = true;
-        // افتتاحية المشغل عند فتح البرنامج: الرجوع يغلق البرنامج، لا يكشف صفحة البوابة تحتها.
-        // افتتاحية السيرفر أو الموقع تُغلق فقط فيظهر ما تحتها.
+        // افتتاحية المشغل: الرجوع إلى شاشة البداية. افتتاحية السيرفر أو الموقع تُغلق فقط فيظهر ما تحتها.
         if (!toHome) {
-            finishAffinity();
+            backToStart();
             return;
         }
         super.onBackPressed();

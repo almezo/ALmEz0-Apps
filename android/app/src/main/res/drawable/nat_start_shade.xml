@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تعتيم صورة البوسترات في شاشة البداية: العنوان والبطاقتان هما الواضحان -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#99060A10" /></shape></item>
+    <item><shape><gradient android:angle="270" android:startColor="#D904060B" android:centerColor="#5204060B" android:endColor="#E604060B" /></shape></item>
+</layer-list>

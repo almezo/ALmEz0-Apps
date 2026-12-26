@@ -76,7 +76,7 @@ public final class ExpiryReminder {
             if (now - expMs > STOP_AFTER_MS) return;
 
             // تأكيد من السيرفر قبل الإزعاج
-            if (now - p.getLong(KEY_LAST_CHECK, 0) < CHECK_GAP_MS) return;
+            if (now - p.getLong(KEY_LAST_CHECK, 0) < CHECK_GAP_MS || PanelGuard.resting(acc.host)) return;
             p.edit().putLong(KEY_LAST_CHECK, now).apply();
             JSONObject fresh;
             try {
@@ -99,6 +99,14 @@ public final class ExpiryReminder {
         } catch (Throwable t) {
             Log.w(TAG, "expiry check failed", t);
         }
+    }
+
+    /** رسالة التجديد في واتساب: كل معلومة في سطر، بنفس صيغة رسائل الموقع التلقائية. */
+    public static String renewMessage(String serverName, String username, boolean expired) {
+        return "السلام عليكم ورحمة الله وبركاته،\n"
+                + "أريد تجديد اشتراكي" + (expired ? " المنتهي" : "") + ".\n"
+                + "السيرفر: " + serverName + "\n"
+                + "اسم المستخدم: " + username;
     }
 
     private static final long DAY_MS = 24L * 60 * 60 * 1000;
@@ -147,7 +155,7 @@ public final class ExpiryReminder {
                 body = en ? "Tap to renew via WhatsApp (username: " + acc.username + ")"
                         : "اضغط هنا لتجديد اشتراكك عبر واتساب — اسم المستخدم: " + acc.username;
             }
-            String msg = "مرحباً، أريد تجديد اشتراكي" + (expired ? " المنتهي" : "") + " في " + serverName + "\nاسم المستخدم: " + acc.username;
+            String msg = renewMessage(serverName, acc.username, expired);
             JSONObject o = new JSONObject();
             o.put("id", "local_exp_" + acc.id + "_" + stageKey + "_" + (exp / 1000));
             o.put("ts", ts);
@@ -163,7 +171,7 @@ public final class ExpiryReminder {
         }
     }
 
-    private static long expMs(String userInfoJson) {
+    static long expMs(String userInfoJson) {
         try {
             String raw = new JSONObject(userInfoJson == null ? "{}" : userInfoJson).optString("exp_date", "").trim();
             if (raw.isEmpty() || "null".equals(raw)) return 0;
@@ -181,7 +189,7 @@ public final class ExpiryReminder {
 
         Servers.Server srv = Servers.find(acc.serverCode);
         String serverName = srv != null ? srv.name : "IPTV";
-        String msg = "مرحباً، أريد تجديد اشتراكي المنتهي في " + serverName + "\nاسم المستخدم: " + acc.username;
+        String msg = renewMessage(serverName, acc.username, true);
         Intent wa = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + WHATSAPP + "?text=" + Uri.encode(msg)));
         wa.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M

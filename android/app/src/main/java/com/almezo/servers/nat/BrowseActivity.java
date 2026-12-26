@@ -56,7 +56,7 @@ public class BrowseActivity extends BaseActivity {
     private NavBar nav;
 
     private final List<Models.Item> allItems = new ArrayList<>();
-    private final Map<String, Models.Item> byId = new HashMap<>();
+    private Map<String, Models.Item> byId = new HashMap<>();
     private final List<Models.Category> categories = new ArrayList<>();
     private final List<Models.Item> shown = new ArrayList<>();
     private final Set<String> favIds = new HashSet<>();
@@ -76,6 +76,8 @@ public class BrowseActivity extends BaseActivity {
     private PosterAdapter gridAdapter;
     private ProgressBar progress;
     private TextView empty, title;
+    private View retry;
+    private boolean loading, loadFailed;
     private View searchBox;
     private EditText searchInput;
 
@@ -97,6 +99,9 @@ public class BrowseActivity extends BaseActivity {
         title = findViewById(R.id.browse_title);
         progress = findViewById(R.id.browse_progress);
         empty = findViewById(R.id.browse_empty);
+        retry = findViewById(R.id.browse_retry);
+        applyFocusScale(retry, 1.06f);
+        retry.setOnClickListener(v -> load(false));
         searchBox = findViewById(R.id.browse_search_box);
         searchInput = findViewById(R.id.browse_search);
         Ui.keyboardOnPressOnly(searchInput); // زر البحث يفتحها عمداً، ومرور التركيز لا يفتحها
@@ -273,11 +278,34 @@ public class BrowseActivity extends BaseActivity {
 
     // ------------------------------------------------------------------ البيانات
 
+    /** فشل التحميل بلا إنترنت: يُعاد وحده فور عودته. */
+    private final Runnable retryWhenOnline = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed() || !loadFailed) return;
+            if (!Work.online(BrowseActivity.this)) { ui.postDelayed(this, 3000); return; }
+            // الجهاز متصل بالراوتر، والراوتر قد يكون بلا إنترنت: سؤال صغير لا يذهب إلى سيرفر الاشتراك
+            Work.NET.execute(() -> {
+                final boolean ok = PlayDoctor.internet();
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed() || !loadFailed) return;
+                    if (ok) load(false);
+                    else ui.postDelayed(this, 10_000);
+                });
+            });
+        }
+    };
+
     private void load(boolean force) {
+        if (loading) return;
+        loading = true;
+        loadFailed = false;
+        ui.removeCallbacks(retryWhenOnline);
         // فهرس شعارات القنوات يُحمَّل عند الحاجة فقط (البث المباشر) وفي الخلفية
         if (Models.LIVE.equals(type)) ChannelLogos.preload(this);
         progress.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
+        retry.setVisibility(View.GONE);
         Xtream.IO.execute(() -> {
             List<Models.Category> cats = null;
             List<Models.Item> items = null;
@@ -287,34 +315,74 @@ public class BrowseActivity extends BaseActivity {
                 items = api.streams(type, force);
             } catch (Exception e) {
                 android.util.Log.w("BrowseActivity", "load failed (" + type + ")", e);
-                error = "تعذر تحميل المحتوى من السيرفر، تحقق من الاتصال وحاول مجدداً";
+                error = "تعذر تحميل المحتوى من السيرفر، أعد المحاولة بعد قليل";
             }
             final List<Models.Category> fc = cats;
             final List<Models.Item> fi = items;
             final String fe = error;
+            // الفهرس وعدد كل قسم يُحسبان هنا (عشرات الآلاف من العناصر)، لا على خيط الواجهة
+            final Map<String, Models.Item> ids = new HashMap<>(fe == null ? items.size() * 2 : 0);
+            final Map<String, Integer> counts = new HashMap<>();
+            if (fe == null) {
+                for (Models.Item it : items) {
+                    ids.put(it.id, it);
+                    it.countIn(counts);
+                }
+            }
             ui.post(() -> {
+                loading = false;
                 if (isFinishing() || isDestroyed()) return;
                 progress.setVisibility(View.GONE);
-                if (fe != null) { showEmpty(fe); return; }
-                onData(fc, fi);
+                if (fe != null) { showLoadError(fe); return; }
+                onData(fc, fi, ids, counts);
+                refreshOldQuietly();
             });
         });
     }
 
-    private void onData(List<Models.Category> serverCats, List<Models.Item> items) {
+    private void showLoadError(String msg) {
+        loadFailed = true;
+        final String offline = "لا يوجد اتصال بالإنترنت — يُعاد التحميل وحده فور عودته";
+        boolean online = Work.online(this);
+        showEmpty(online ? msg : offline);
+        retry.setVisibility(View.VISIBLE);
+        retry.requestFocus();
+        if (!online) { ui.postDelayed(retryWhenOnline, 3000); return; }
+        PlayDoctor.explain(this, r -> {
+            if (!loadFailed || isFinishing() || isDestroyed()) return;
+            boolean noNet = PlayDoctor.OFFLINE.equals(r.why);
+            showEmpty(noNet ? offline : FailPanel.lines(this, r));
+            if (noNet) { ui.removeCallbacks(retryWhenOnline); ui.postDelayed(retryWhenOnline, 10_000); }
+        });
+    }
+
+    /** آخر محاولة تجديد هادئة لكل قائمة: سيرفر متوقف لا يُسأل مع كل فتح للقسم. */
+    private static final Map<String, Long> QUIET_TRIES = new HashMap<>();
+
+    /** القائمة المعروضة أقدم من 12 ساعة: تُجدَّد في الخلفية مرة، ويراها العميل في الفتح التالي للقسم. */
+    private void refreshOldQuietly() {
+        final String key = account.id + "|" + type;
+        Long last = QUIET_TRIES.get(key);
+        final long now = android.os.SystemClock.elapsedRealtime();
+        if ((last != null && now - last < 10 * 60_000L) || !Work.online(this) || api.resting()) return;
+        QUIET_TRIES.put(key, now);
+        final Store st = store;
+        Xtream.IO.execute(() -> {
+            if (!api.savedIsOld(type)) return;
+            try {
+                api.categories(type, true);
+                api.streams(type, true);
+                st.setLastUpdated(type, System.currentTimeMillis());
+            } catch (Exception ignored) { }
+        });
+    }
+
+    private void onData(List<Models.Category> serverCats, List<Models.Item> items, Map<String, Models.Item> ids, Map<String, Integer> counts) {
         allItems.clear();
         allItems.addAll(items);
         normNames = new java.util.IdentityHashMap<>();
         if (!items.isEmpty()) warmSearchNames(items);
-        byId.clear();
-        Map<String, Integer> counts = new HashMap<>();
-        for (Models.Item it : items) {
-            byId.put(it.id, it);
-            if (it.categoryId != null) {
-                Integer c = counts.get(it.categoryId);
-                counts.put(it.categoryId, c == null ? 1 : c + 1);
-            }
-        }
+        byId = ids;
         favIds.clear();
         favIds.addAll(store.favorites(type));
         rebuildCategories(serverCats, counts);
@@ -424,16 +492,14 @@ public class BrowseActivity extends BaseActivity {
         } else if ("continue".equals(activeCatId)) {
             for (String id : store.continueWatching(type)) { Models.Item it = byId.get(id); if (it != null) base.add(it); }
         } else if ("recent".equals(activeCatId)) {
-            List<Models.Item> sorted = new ArrayList<>(allItems);
-            Collections.sort(sorted, (a, b) -> Long.compare(b.added, a.added));
-            base.addAll(sorted.subList(0, Math.min(RECENT_ITEMS_LIMIT, sorted.size())));
+            base.addAll(newest(allItems, RECENT_ITEMS_LIMIT));
         } else {
-            for (Models.Item it : allItems) if (activeCatId.equals(it.categoryId)) base.add(it);
+            for (Models.Item it : allItems) if (it.in(activeCatId)) base.add(it);
         }
 
         // التقييم والسنة الناقصة من المحفوظ (صفحات الأعمال المفتوحة سابقاً / TMDB) قبل العرض والترتيب
-        Models.Account acc = store.active();
-        MetaCache.fill(this, acc != null ? acc.id : null, type, base);
+        final String acc = store.activeId();
+        MetaCache.fill(this, acc, type, base);
         if ("added".equals(sortMode)) Collections.sort(base, (a, b) -> Long.compare(b.added, a.added));
         // الأعلى تقييماً / الأحدث إصداراً أولاً؛ ما لا يُعرف تقييمه أو سنته في الآخر بترتيبه الأصلي (sort ثابت)
         else if ("rating".equals(sortMode)) Collections.sort(base, (a, b) -> Float.compare(b.rating, a.rating));
@@ -447,7 +513,7 @@ public class BrowseActivity extends BaseActivity {
         grid.scrollToPosition(0);
         schedulePreload();
         // أول 20 بطاقة ناقصة التقييم أو السنة تُكمل من TMDB (مرة لكل عمل في الجلسة)
-        ContentMeta.enrichCards(this, acc != null ? acc.id : null, type, base, () -> {
+        ContentMeta.enrichCards(this, acc, type, base, () -> {
             if (gridAdapter != null) gridAdapter.notifyDataSetChanged();
         });
 
@@ -461,6 +527,30 @@ public class BrowseActivity extends BaseActivity {
     private void showEmpty(String msg) {
         empty.setText(msg);
         empty.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * أحدث عناصر القائمة بترتيب الإضافة (والمتساوية بترتيبها في السيرفر). مرور واحد مع كومة صغيرة: كانت
+     * القائمة كلها (عشرات الآلاف) تُرتَّب على خيط الواجهة لعرض 50 بطاقة، وهو قسم فتح الأفلام والمسلسلات.
+     */
+    static List<Models.Item> newest(List<Models.Item> all, int limit) {
+        final java.util.PriorityQueue<int[]> heap = new java.util.PriorityQueue<>(limit + 1, (x, y) -> {
+            int c = Long.compare(all.get(x[0]).added, all.get(y[0]).added);
+            return c != 0 ? c : Integer.compare(y[0], x[0]);
+        });
+        long worst = Long.MIN_VALUE;
+        for (int i = 0; i < all.size(); i++) {
+            if (heap.size() >= limit) {
+                if (all.get(i).added <= worst) continue;
+                heap.poll();
+            }
+            heap.add(new int[]{i});
+            if (heap.size() >= limit) worst = all.get(heap.peek()[0]).added;
+        }
+        List<Models.Item> out = new ArrayList<>(heap.size());
+        while (!heap.isEmpty()) out.add(all.get(heap.poll()[0]));
+        Collections.reverse(out);
+        return out;
     }
 
     private void focusActiveCategory() {
@@ -528,16 +618,21 @@ public class BrowseActivity extends BaseActivity {
 
     // ------------------------------------------------------------------ الإجراءات
 
+    private long openedAt;
+
     private void open(Models.Item it) {
+        // نقرتان سريعتان على البطاقة كانتا تفتحان الصفحة مرتين (الرجوع يعيد للصفحة نفسها)
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - openedAt < 700) return;
+        openedAt = now;
         if (Models.LIVE.equals(type)) {
             List<PlayQueue.Entry> list = new ArrayList<>(shown.size());
             int index = 0;
+            final String base = api.liveBase(), ext = "." + api.liveExt();
             for (int n = 0; n < shown.size(); n++) {
                 Models.Item c = shown.get(n);
                 if (c == it) index = n;
-                String entryIcon = c.icon;
-                if (entryIcon == null || entryIcon.trim().isEmpty()) entryIcon = ChannelLogos.logoFor(c.safeName());
-                list.add(new PlayQueue.Entry(api.streamUrl(Models.LIVE, c.id, "m3u8"), c.safeName(), entryIcon,
+                list.add(new PlayQueue.Entry(base + c.id + ext, c.safeName(), c.icon,
                         "live:" + c.id, c.id, Models.LIVE));
             }
             PlayQueue.set(list, index);
@@ -556,12 +651,14 @@ public class BrowseActivity extends BaseActivity {
             i.putExtra("name", it.safeName());
             i.putExtra("cover", it.icon);
             i.putExtra("ext", it.extension);
+            i.putExtra("rating", it.rating);
             startActivity(i);
         } else {
             Intent i = new Intent(this, SeriesDetailsActivity.class);
             i.putExtra("id", it.id);
             i.putExtra("name", it.safeName());
             i.putExtra("cover", it.icon);
+            i.putExtra("rating", it.rating);
             startActivity(i);
         }
     }
@@ -570,8 +667,9 @@ public class BrowseActivity extends BaseActivity {
         boolean fav = store.toggleFavorite(type, it.id);
         toast(fav ? "تمت الإضافة إلى المفضلة" : "تمت الإزالة من المفضلة");
         refreshSpecialCounts();
-        if ("favs".equals(activeCatId)) applyFilter();
-        else gridAdapter.notifyItemChanged(position);
+        if ("favs".equals(activeCatId) && query.isEmpty()) applyFilter();
+        else if (position >= 0) gridAdapter.notifyItemChanged(position); // -1: البطاقة خرجت من الشاشة في اللحظة نفسها
+        else gridAdapter.notifyDataSetChanged();
     }
 
     private void confirmRemoveFromContinue(Models.Item it, int focusAt) {
@@ -626,9 +724,26 @@ public class BrowseActivity extends BaseActivity {
         // قد تكون المفضلة أو متابعة المشاهدة تغيّرت من شاشة التفاصيل
         if (!categories.isEmpty()) {
             refreshSpecialCounts();
-            if ("favs".equals(activeCatId) || "continue".equals(activeCatId)) applyFilter();
+            if (specialChanged()) applyFilter();
             else gridAdapter.notifyDataSetChanged();
         }
+    }
+
+    /**
+     * هل تغيّرت القائمة المعروضة (المفضلة أو متابعة المشاهدة) في شاشة أخرى؟ كان الرجوع من أي فيلم يعيد
+     * القائمة لأولها حتى بلا تغيير، وكذلك نتائج البحث.
+     */
+    private boolean specialChanged() {
+        if (!query.isEmpty()) return false;
+        List<String> ids;
+        if ("favs".equals(activeCatId)) ids = store.favorites(type);
+        else if ("continue".equals(activeCatId)) ids = store.continueWatching(type);
+        else return false;
+        List<String> now = new ArrayList<>();
+        for (String id : ids) if (byId.containsKey(id)) now.add(id);
+        List<String> before = new ArrayList<>();
+        for (Models.Item it : shown) before.add(it.id);
+        return "default".equals(sortMode) ? !now.equals(before) : now.size() != before.size() || !new HashSet<>(now).equals(new HashSet<>(before));
     }
 
     @Override
@@ -642,6 +757,7 @@ public class BrowseActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(applySearch);
+        ui.removeCallbacks(retryWhenOnline);
         ui.removeCallbacks(preloadNextRow);
         if (searchWarmup != null) searchWarmup.interrupt();
         super.onDestroy();
@@ -683,6 +799,7 @@ public class BrowseActivity extends BaseActivity {
         @Override
         public void onBindViewHolder(@NonNull VH h, int position) {
             final Models.Category c = categories.get(position);
+            Lang.keep(h.name, !c.special); // أقسام السيرفر كما هي، وأقسام المشغل (المفضلة، الكل...) تُترجم
             h.name.setText(Lang.isEnglish(BrowseActivity.this) ? c.name : "\u200F" + c.name);
             h.count.setText(c.count > 0 || c.special ? String.valueOf(c.count) : "");
             h.itemView.setActivated(c.id.equals(activeCatId));
@@ -700,7 +817,8 @@ public class BrowseActivity extends BaseActivity {
                     searchBox.setVisibility(View.GONE);
                 }
                 if (previous >= 0) notifyItemChanged(previous);
-                notifyItemChanged(h.getBindingAdapterPosition());
+                int at = h.getBindingAdapterPosition();
+                if (at >= 0) notifyItemChanged(at);
                 applyFilter();
             });
         }
@@ -759,7 +877,7 @@ public class BrowseActivity extends BaseActivity {
             } else {
                 Ui.loadImage(h.img, it.icon, Ui.logoPlaceholder());
             }
-            h.name.setText(it.safeName());
+            Lang.title(h.name, it.safeName());
             h.name.setVisibility(hideNames ? View.GONE : View.VISIBLE);
             h.fav.setVisibility(favIds.contains(it.id) ? View.VISIBLE : View.GONE);
             // «متابعة المشاهدة» (أفلام/مسلسلات، بلا بحث): ✕ مكان التقييم
@@ -770,8 +888,7 @@ public class BrowseActivity extends BaseActivity {
             h.del.setOnClickListener(contMode ? v -> removeFromContinue(it, v.isFocused() ? h.getBindingAdapterPosition() : -1) : null);
             if (!isLive && (it.rating <= 0 || it.year <= 0)) {
                 // رجع العميل من صفحة العمل: ما حُفظ هناك يظهر على البطاقة فوراً
-                Models.Account acc = store.active();
-                MetaCache.fill(BrowseActivity.this, acc != null ? acc.id : null, type, java.util.Collections.singletonList(it));
+                MetaCache.fill(BrowseActivity.this, store.activeId(), type, java.util.Collections.singletonList(it));
             }
             if (!isLive && it.year > 0) {
                 h.year.setText(String.valueOf(it.year));

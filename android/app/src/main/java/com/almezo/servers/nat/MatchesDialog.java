@@ -97,6 +97,12 @@ public final class MatchesDialog {
         return f.format(new Date(ms + LIBYA_OFFSET));
     }
 
+    /** الاستراحة وحدها: STATUS_FIRST_HALF وSTATUS_SECOND_HALF هما اللعب نفسه رغم وجود كلمة HALF فيهما. */
+    private static boolean isHalfTime(JSONObject m) {
+        String stn = m.optString("stn");
+        return stn.contains("HALFTIME") || stn.contains("HALF_TIME") || "HT".equals(m.optString("det"));
+    }
+
     static String hhmm(long ms) {
         SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
         f.setTimeZone(TimeZone.getTimeZone("UTC"));
@@ -119,11 +125,12 @@ public final class MatchesDialog {
     /** شارة الزر: عدد مباريات اليوم المهمة التي لم تنتهِ، وهل إحداها مباشرة الآن. */
     public static void stats(Activity a, Stats cb) {
         final Handler ui = new Handler(Looper.getMainLooper());
-        Xtream.IO.execute(() -> {
+        Work.NET.execute(() -> {
             int n = 0;
             boolean live = false;
             try {
                 JSONObject s = load(false);
+                MatchReminder.sync(a, s);
                 for (JSONObject m : day(s, libyaDay(System.currentTimeMillis()))) {
                     if (m.optInt("imp") < 7 || "post".equals(m.optString("st"))) continue;
                     n++;
@@ -266,7 +273,7 @@ public final class MatchesDialog {
         if (stn.contains("POSTPONED")) status = en ? "⏸ Postponed" : "⏸ المباراة مؤجلة";
         else if (stn.contains("CANCEL") || stn.contains("ABANDON")) status = en ? "✖ Cancelled" : "✖ المباراة ألغيت";
         else if ("in".equals(st)) {
-            boolean ht = stn.contains("HALF") || stn.contains("HT") || "HT".equals(m.optString("det"));
+            boolean ht = isHalfTime(m);
             status = "🔴 " + (ht ? (en ? "Half time" : "استراحة بين الشوطين") : (en ? "Match in progress" : "المباراة جارية"));
             stColor = 0xFFFCA5A5;
         } else if ("post".equals(st)) status = en ? "✅ Full time" : "✅ المباراة انتهت";
@@ -311,7 +318,7 @@ public final class MatchesDialog {
                     showScore[0] = true;
                     // أحدث نتيجة قبل العرض (وثيقة عامة صغيرة، مرة في الدقيقة كحد أقصى)
                     final Handler ui = new Handler(Looper.getMainLooper());
-                    Xtream.IO.execute(() -> {
+                    Work.NET.execute(() -> {
                         try { load(System.currentTimeMillis() - cacheAt > 60_000L); } catch (Throwable ignored) { }
                         ui.post(() -> { if (d.isShowing()) paint[0].run(); });
                     });
@@ -337,7 +344,10 @@ public final class MatchesDialog {
             boolean on = MatchReminder.isSet(a, m.optString("id"));
             TextView rem = centerBtn(a, "🔔  " + (on ? (en ? "Reminder set ✓" : "سيتم تذكيرك ✓") : (en ? "Remind me before kick-off" : "ذكّرني قبل البداية")), on);
             final JSONObject fm = m;
-            rem.setOnClickListener(v -> { MatchReminder.toggle(a, fm, en); paint[0].run(); });
+            rem.setOnClickListener(v -> {
+                if (MatchReminder.toggle(a, fm, en) && remindersMuted(a)) Ui.toast(a, mutedText(en));
+                paint[0].run();
+            });
             card.addView(rem, btnLp(a));
             if (firstFocus == close) firstFocus = rem;
         }
@@ -528,16 +538,32 @@ public final class MatchesDialog {
         render[0].run();
 
         final Handler ui = new Handler(Looper.getMainLooper());
-        Xtream.IO.execute(() -> {
-            JSONObject s = null;
-            try { s = load(false); } catch (Throwable ignored) { }
+        final Runnable[] fetch = new Runnable[1];
+        fetch[0] = () -> Work.NET.execute(() -> {
+            JSONObject s;
+            try { s = load(false); MatchReminder.sync(a, s); } catch (Throwable t) { s = recent(); }
             final JSONObject fs = s;
             ui.post(() -> {
                 if (!d.isShowing()) return;
                 if (fs == null) {
                     progress.setVisibility(View.GONE);
                     emptyBox.setVisibility(View.VISIBLE);
-                    empty.setText(en ? "Could not load the schedule, check your connection" : "تعذر تحميل الجدول، تحقق من الاتصال");
+                    empty.setText(en ? "Could not load the schedule, check your connection.\nPress here to try again"
+                            : "تعذر تحميل جدول المباريات، تحقق من الاتصال.\nاضغط هنا للمحاولة مرة أخرى");
+                    emptyBox.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
+                    emptyBox.setBackground(withFocus(a, rounded(a, 14, 0x0AFFFFFF, 0x1AFFFFFF, 1.5f)));
+                    emptyBox.setFocusable(true);
+                    emptyBox.setOnClickListener(v -> {
+                        emptyBox.setOnClickListener(null);
+                        emptyBox.setClickable(false);
+                        emptyBox.setFocusable(false);
+                        emptyBox.setBackground(null);
+                        emptyBox.setVisibility(View.GONE);
+                        progress.setVisibility(View.VISIBLE);
+                        dayTabs.get(1).requestFocus();
+                        fetch[0].run();
+                    });
+                    emptyBox.requestFocus();
                     return;
                 }
                 st.data = fs;
@@ -548,6 +574,30 @@ public final class MatchesDialog {
                 render[0].run();
             });
         });
+        fetch[0].run();
+    }
+
+    /** آخر نسخة محمّلة إن لم يمض عليها يوم: المواعيد نادراً ما تتغير، وهي أنفع من رسالة خطأ. */
+    private static synchronized JSONObject recent() {
+        return cache != null && System.currentTimeMillis() - cacheAt < 24 * 3600_000L ? cache : null;
+    }
+
+    /** إشعارات البرنامج مقفلة في الجهاز: التذكير لن يصل والمشغل مغلق، فنقولها الآن بدل أن يفوت الموعد. */
+    private static boolean remindersMuted(Activity a) {
+        try {
+            android.app.NotificationManager m = (android.app.NotificationManager)
+                    a.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (m == null || m.areNotificationsEnabled()) return false;
+            if (android.os.Build.VERSION.SDK_INT >= 33) a.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 102);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String mutedText(boolean en) {
+        return en ? "Reminder saved, but Almezo notifications are off in the device settings: turn them on to get it"
+                : "حُفظ التذكير، لكن إشعارات الميزو مقفلة في إعدادات الجهاز: فعّلها ليصلك";
     }
 
     private static String addDays(String day, int n) {
@@ -711,7 +761,7 @@ public final class MatchesDialog {
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView c = new TextView(a);
-        c.setText(en ? count + (count == 1 ? " match" : " matches") : (count == 1 ? "مباراة واحدة" : count == 2 ? "مباراتان" : count + " مباريات"));
+        c.setText(en ? count + (count == 1 ? " match" : " matches") : Ui.arCount(count, "مباراة واحدة", "مباراتان", "مباريات", "مباراة"));
         c.setTextSize(12);
         c.setTextColor(C_MUTED);
         c.setTypeface(c.getTypeface(), Typeface.BOLD);
@@ -841,7 +891,7 @@ public final class MatchesDialog {
             big.setText(en ? "Cancelled" : "ألغيت"); big.setTextSize(17); big.setTextColor(0xFFFCA5A5);
         } else if (live) {
             big.setText(score); big.setTextSize(26);
-            String clk = stn.contains("HALF") || "HT".equals(m.optString("det")) ? (en ? "HT" : "استراحة") : m.optString("clk");
+            String clk = isHalfTime(m) ? (en ? "HT" : "استراحة") : m.optString("clk");
             status = pillLabel(a, "● " + (clk.isEmpty() ? (en ? "LIVE" : "مباشر") : clk), C_TEXT, C_RED);
         } else if (post) {
             big.setText(score); big.setTextSize(24); big.setTextColor(0xFFCBD5E1);
@@ -900,7 +950,8 @@ public final class MatchesDialog {
             final JSONObject fm = m;
             r.setOnClickListener(v -> {
                 boolean nowOn = MatchReminder.toggle(a, fm, en);
-                Ui.toast(a, nowOn ? (en ? "We'll remind you 15 minutes before kick-off ⏰" : "سنذكّرك قبل المباراة بـ15 دقيقة ⏰")
+                Ui.toast(a, nowOn && remindersMuted(a) ? mutedText(en)
+                        : nowOn ? (en ? "We'll remind you 15 minutes before kick-off ⏰" : "سنذكّرك قبل المباراة بـ15 دقيقة ⏰")
                         : (en ? "Reminder removed" : "أُلغي التذكير"));
                 ((TextView) v).setText(remindText(nowOn, en));
                 v.setBackground(withFocus(a, rounded(a, 10, nowOn ? 0x2EF59E0B : 0x14FFFFFF, nowOn ? 0x80F59E0B : 0x29FFFFFF, 1.5f)));

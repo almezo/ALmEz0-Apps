@@ -19,6 +19,7 @@
     // 1. إدارة سجل المحادثات السابقة (Chat History Management)
     // =========================================================================
     let currentSessionId = null;
+    let chatAccId = null; // الحساب الذي تخصه المحادثة الظاهرة الآن
 
     function getAllStoredSessions() {
         try {
@@ -43,6 +44,7 @@
     // امتلأ فشلت كل عمليات الحفظ الأخرى بصمت.
     const MAX_SESSIONS = 30;
     const MAX_MESSAGES = 80;
+    const MAX_CHARS = 900 * 1000; // والحصة كلها نحو 5 ملايين حرف
 
     function activeAccId() {
         try { return localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { return ''; }
@@ -54,7 +56,19 @@
             const capped = sessions.slice(0, MAX_SESSIONS).map(s => (s.messages && s.messages.length > MAX_MESSAGES)
                 ? Object.assign({}, s, { messages: s.messages.slice(-MAX_MESSAGES) }) : s);
             const others = getAllStoredSessions().filter(s => s && !belongsToActive(s)).slice(0, MAX_SESSIONS);
-            localStorage.setItem('almezo_ai_chat_sessions', JSON.stringify(capped.concat(others)));
+            const all = capped.concat(others);
+            let text = JSON.stringify(all);
+            // الأقدم يُحذف أولاً، والمحادثة المفتوحة تبقى
+            while (text.length > MAX_CHARS && all.length > 1) {
+                let old = -1;
+                all.forEach((s, i) => {
+                    if (s.id !== currentSessionId && (old < 0 || (s.createdAt || 0) < (all[old].createdAt || 0))) old = i;
+                });
+                if (old < 0) break;
+                all.splice(old, 1);
+                text = JSON.stringify(all);
+            }
+            localStorage.setItem('almezo_ai_chat_sessions', text);
         } catch (e) { }
     }
 
@@ -222,7 +236,8 @@
         listEl.innerHTML = sessions.map(s => {
             const isActive = s.id === currentSessionId ? 'active' : '';
             const d = new Date(s.createdAt);
-            const dateStr = `${d.getDate()}/${d.getMonth() + 1} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const time = typeof mzClock12 === 'function' ? mzClock12(d.getTime()) : `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const dateStr = `${d.getDate()}/${d.getMonth() + 1}  ${time}`;
             const safeTitle = (s.title || L('محادثة', 'Chat')).replace(/"/g, '&quot;');
             return `
                 <div class="ai-history-item ${isActive}" onclick="window.AlMeZ0AI.loadSession('${s.id}')">
@@ -244,6 +259,8 @@
     let mediaRecorder = null;
     let audioChunks = [];
     let isRecordingMedia = false;
+    let micOpening = false;   // بين الضغط وفتح الميكروفون: ضغطة ثانية كانت تفتح تسجيلين معاً
+    let micDropped = false;   // أُغلقت النافذة: يُقفل الميكروفون ولا يُرسل شيء
 
     function isElectronEnvironment() {
         return !!(window.electronAPI && window.electronAPI.isElectron) ||
@@ -302,15 +319,29 @@
         }
     }
 
+    function modalIsOpen() {
+        const m = document.getElementById('almezoAiModal');
+        return !!m && !m.classList.contains('hidden');
+    }
+
     async function startMediaRecorderVoice() {
+        if (micOpening || isRecordingMedia) return;
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             showAlert(L('التعرف الصوتي غير مدعوم في هذا الجهاز، يمكنك الكتابة في الحقل أدناه.', 'Voice input is not supported on this device. You can type your question below.'), 'info');
             return;
         }
+        micOpening = true;
+        micDropped = false;
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            micOpening = false;
+            if (micDropped || !modalIsOpen()) {
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
             audioChunks = [];
-            mediaRecorder = new MediaRecorder(stream);
+            const rec = new MediaRecorder(stream);
+            mediaRecorder = rec;
             isRecordingMedia = true;
             updateMicButtonState(true);
             showAiStatus(L('جاري تسجيل صوتك... تحدث واضغط الميكروفون مجدداً للإرسال 🎙️', 'Recording... speak, then press the microphone again to send 🎙️'));
@@ -323,6 +354,7 @@
                 isRecordingMedia = false;
                 updateMicButtonState(false);
                 stream.getTracks().forEach(t => t.stop());
+                if (micDropped) return;
                 showAiStatus(L('جاري تحليل وفهم الصوت ⏳...', 'Understanding your voice message ⏳...'));
 
                 const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
@@ -340,14 +372,12 @@
                 };
             };
 
-            mediaRecorder.start();
-            setTimeout(() => {
-                if (isRecordingMedia && mediaRecorder && mediaRecorder.state === 'recording') {
-                    mediaRecorder.stop();
-                }
-            }, 20000); // حتى 20 ثانية؛ السيرفر يقبل التسجيل ويحوّله لنص قبل الإجابة
+            rec.start();
+            // هذا التسجيل بعينه: مؤقّت تسجيل سابق كان يقطع التسجيل الجديد
+            setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 20000); // حتى 20 ثانية؛ السيرفر يقبل التسجيل ويحوّله لنص قبل الإجابة
         } catch (err) {
             console.error('[AlMeZ0 AI] getUserMedia error', err);
+            micOpening = false;
             isRecordingMedia = false;
             updateMicButtonState(false);
             showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
@@ -398,13 +428,6 @@
         if (micBtn) {
             micBtn.classList.toggle('is-recording', listening);
             micBtn.title = listening ? L('جاري الاستماع/التسجيل... اضغط للإيقاف والإرسال', 'Listening... press to stop and send') : L('اضغط للتحدث بالصوت', 'Press to talk');
-        }
-    }
-
-    function speakReply(text) {
-        // تم إيقاف الصوت كلياً بناءً على طلب العميل رقم 1
-        if (window.speechSynthesis) {
-            try { window.speechSynthesis.cancel(); } catch (e) { }
         }
     }
 
@@ -640,17 +663,21 @@
         return exact.concat(strong.filter(x => !exact.includes(x))).slice(0, limit);
     }
 
-    const catalogCache = {};
+    let catalogCache = {}, catalogOf = null;
     async function catalog(type) {
-        if (catalogCache[type]) return catalogCache[type];
+        // بعد تبديل الحساب كان المساعد يقترح أعمال السيرفر السابق فتُفتح أعمال أخرى بأرقامها
+        const acc = activeAccId();
+        if (catalogOf !== acc) { catalogCache = {}; catalogOf = acc; }
+        const kept = catalogCache[type];
+        if (kept && Date.now() - kept.at < 5 * 60000) return kept;
         const action = type === 'vod' ? 'get_vod_streams' : type === 'series' ? 'get_series' : 'get_live_streams';
         let items = [], cats = [];
         try { if (window.getAllStreamsForType) items = await window.getAllStreamsForType(type, action); } catch (e) { }
         try { if (window.getAllCategoriesForType) cats = await window.getAllCategoriesForType(type); } catch (e) { }
         const catMap = {};
         (Array.isArray(cats) ? cats : []).forEach(c => { catMap[String(c.category_id)] = c.category_name || ''; });
-        const out = { items: Array.isArray(items) ? items : [], cats: catMap };
-        if (out.items.length) catalogCache[type] = out;
+        const out = { items: Array.isArray(items) ? items : [], cats: catMap, at: Date.now() };
+        if (out.items.length && catalogOf === acc && activeAccId() === acc) catalogCache[type] = out;
         return out;
     }
 
@@ -685,13 +712,17 @@
         return genres.some(g => (GENRE_KEYWORD_MAP[g] || [g]).some(kw => hay.includes(normalizeArabic(kw))));
     }
 
-    function pickCandidates(type, data, genres, language) {
+    // «أحدث المسلسلات»، «ما الجديد؟»، «آخر الأفلام»: السؤال عن الأحدث، لا «فيلم آخر» أي غيره (نفس NEWEST في AiBrain.java)
+    const NEWEST_RE = /(^|\s)(و|ب|ل)?((ال)?(احدث|جديد|جديده|جدد)(\s|$)|اخر (ال|اصدار|ما )|(newest|latest|recent|new)(\s|$))/;
+
+    function pickCandidates(type, data, genres, language, newest) {
         let pool = data.items.filter(it => matchesLanguage(it, data.cats, language));
         if (!pool.length) pool = data.items;
         const byGenre = pool.filter(it => matchesGenre(it, data.cats, genres));
         const base = genres.length && byGenre.length ? byGenre : pool;
         // الأحدث إضافةً ثم الأعلى تقييماً، مع خلط حتى تتنوع الاقتراحات بين الطلبات
         const recent = base.slice().sort((a, b) => (Number(b.added || b.last_modified) || 0) - (Number(a.added || a.last_modified) || 0)).slice(0, 400);
+        if (newest) return recent.slice(0, 25);
         recent.sort((a, b) => (parseFloat(b.rating) || 0) - (parseFloat(a.rating) || 0));
         return shuffle(recent.slice(0, 90)).slice(0, 25);
     }
@@ -765,14 +796,16 @@
 
         // 3) ترشيحات حسب النوع والتصنيف واللغة
         if (kind === 'recommend' || ((kind === 'chat' || kind === 'info') && genres.length)) {
-            const desc = (genres.length ? ' | التصنيف: ' + genres.join('، ') : '') + (language ? ' | اللغة: ' + language : '');
+            const newest = NEWEST_RE.test(normalizeArabic(question).replace(/[؟?!،,]/g, ' '));
+            const desc = (genres.length ? ' | التصنيف: ' + genres.join('، ') : '') + (language ? ' | اللغة: ' + language : '') +
+                (newest ? ' | مرتبة من الأحدث إضافةً إلى السيرفر' : '');
             if (wantMovies || !wantSeries) {
-                const list = pickCandidates('vod', vod, genres, language);
+                const list = pickCandidates('vod', vod, genres, language, newest);
                 remember('vod', list);
                 sb += `\n[أفلام مرشحة من السيرفر تناسب الطلب${desc}]\n` + (list.length ? list.map(it => describeItem('vod', it, vod.cats)).join('\n') : '- لا يوجد ما يطابق.') + '\n';
             }
             if (wantSeries) {
-                const list = pickCandidates('series', series, genres, language);
+                const list = pickCandidates('series', series, genres, language, newest);
                 remember('series', list);
                 sb += `\n[مسلسلات مرشحة من السيرفر تناسب الطلب${desc}]\n` + (list.length ? list.map(it => describeItem('series', it, series.cats)).join('\n') : '- لا يوجد ما يطابق.') + '\n';
             }
@@ -1042,8 +1075,11 @@
             </div>
         `;
 
+        const asked = messagesContainer.lastElementChild;
         messagesContainer.appendChild(msgDiv);
-        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        // السؤال في أعلى القائمة وتحته أول الرد: الرد الطويل كان يظهر من آخره (نفسها في أندرويد)
+        const top = !isUser && asked && asked.classList.contains('ai-user-message') ? asked : msgDiv;
+        messagesContainer.scrollTop += top.getBoundingClientRect().top - messagesContainer.getBoundingClientRect().top - 8;
 
         if (saveToSession) {
             saveMessageToCurrentSession(sender, text, actionCardsHtml);
@@ -1268,6 +1304,9 @@
     // =========================================================================
     function openModal() {
         createAiModalDom();
+        // تبدّل الحساب والمحادثة السابقة ما زالت على الشاشة: بطاقاتها أرقام أفلام في سيرفر آخر
+        if (chatAccId !== null && chatAccId !== activeAccId()) startNewChat();
+        chatAccId = activeAccId();
         const modal = document.getElementById('almezoAiModal');
         if (modal) {
             modal.classList.remove('hidden');
@@ -1300,6 +1339,12 @@
     function closeModal() {
         if (isListening && speechRecognition) {
             try { speechRecognition.stop(); } catch (e) { }
+        }
+        // الميكروفون يُقفل مع النافذة، وما سُجّل ولم يُرسل يُترك
+        micDropped = true;
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+            try { mediaRecorder.stop(); } catch (e) { }
+            showAiStatus(L('جاهز لمساعدتك ✨', 'Ready to help ✨'));
         }
         if (window.speechSynthesis) {
             try { window.speechSynthesis.cancel(); } catch (e) { }

@@ -70,11 +70,26 @@ public final class ChannelLogos {
         String exact = m.get(q);
         if (exact != null) return exact;
 
-        // "beIN Sports 1 Premium" -> أطول مفتاح يبدأ به الاسم ("bein sports 1")
+        // "beIN Sports 1 Premium" -> أطول مفتاح يبدأ به الاسم ("bein sports 1"): نحذف الكلمة الأخيرة ثم التي قبلها.
+        // كان يُجرَّب مفتاح واحد فقط (الأقرب أبجدياً)، فيضيع الشعار حين يقع بينهما مفتاح آخر.
+        String s = q;
+        for (int cut = s.lastIndexOf(' '); cut >= 5; cut = s.lastIndexOf(' ')) {
+            s = s.substring(0, cut);
+            if (s.indexOf(' ') < 0) break; // كلمة واحدة («movies»، «sport») أعمّ من أن تدل على قناة
+            String hit = m.get(s);
+            if (hit != null) return hit;
+        }
+        // والمطابقة القديمة، بشرط أن تنتهي عند كلمة كاملة («bein sports 1» لا تطابق «bein sports 10»)
         String k = m.floorKey(q);
-        if (k != null && k.length() >= 5 && q.startsWith(k)) return m.get(k);
+        if (k != null && k.length() >= 5 && q.startsWith(k) && (q.length() == k.length() || q.charAt(k.length()) == ' ')) return m.get(k);
         return null;
     }
+
+    private static final java.util.regex.Pattern COUNTRY = java.util.regex.Pattern.compile("^[a-z]{2,3}\\s*[|:\\-]\\s*");
+    private static final java.util.regex.Pattern BRACKET = java.util.regex.Pattern.compile("^\\[[^\\]]*\\]\\s*");
+    private static final java.util.regex.Pattern QUALITY = java.util.regex.Pattern.compile(
+            "\\b(hd|fhd|uhd|sd|4k|8k|1080p?|720p?|h265|hevc|raw|backup|multi|vip|plus)\\b");
+    private static final java.util.regex.Pattern SPACES = java.util.regex.Pattern.compile("\\s+");
 
     /**
      * نفس التطبيع المستعمل في بناء الفهرس: حروف صغيرة، بلا تشكيل ولا رموز، وبلا بادئة الدولة
@@ -83,8 +98,8 @@ public final class ChannelLogos {
     static String normalize(String name) {
         if (name == null) return "";
         String s = name.trim().toLowerCase(java.util.Locale.ROOT);
-        s = s.replaceFirst("^[a-z]{2,3}\\s*[|:\\-]\\s*", "");
-        s = s.replaceFirst("^\\[[^\\]]*\\]\\s*", "");
+        s = COUNTRY.matcher(s).replaceFirst("");
+        s = BRACKET.matcher(s).replaceFirst("");
         StringBuilder sb = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -95,8 +110,7 @@ public final class ChannelLogos {
             if (Character.isLetterOrDigit(c)) sb.append(c);
             else sb.append(' ');
         }
-        String out = sb.toString().replaceAll(
-                "\\b(hd|fhd|uhd|sd|4k|8k|1080p?|720p?|h265|hevc|raw|backup|multi|vip|plus)\\b", " ");
-        return out.replaceAll("\\s+", " ").trim();
+        String out = QUALITY.matcher(sb).replaceAll(" ");
+        return SPACES.matcher(out).replaceAll(" ").trim();
     }
 }

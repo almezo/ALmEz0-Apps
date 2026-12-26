@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ما يظهر لحظة فتح البرنامج قبل رسم شاشة البداية: خلفيتها نفسها والشعار -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="270" android:startColor="#FF0A0E18" android:endColor="#FF06080D" /></shape></item>
+    <item android:width="112dp" android:height="112dp" android:gravity="center" android:drawable="@drawable/almezo_logo" />
+</layer-list>

@@ -59,7 +59,10 @@ public final class MetaCache {
     /** {التقييم×10، السنة} أو null. */
     public static int[] get(Context c, String acc, String type, String id) {
         if (c == null || id == null) return null;
-        String v = sp(c).getString(key(acc, type, id), null);
+        return parse(sp(c).getString(key(acc, type, id), null));
+    }
+
+    private static int[] parse(String v) {
         if (v == null) return null;
         String[] p = v.split("\\|");
         try {
@@ -71,29 +74,51 @@ public final class MetaCache {
 
     /** يحفظ ما عُرف من التقييم (0–10) والسنة، ويكمل القديم بدل أن يمسحه. */
     public static void save(Context c, String acc, String type, String id, float rating, int year) {
-        if (c == null || id == null || id.isEmpty()) return;
+        if (c == null) return;
+        SharedPreferences.Editor e = sp(c).edit();
+        if (put(e, c, acc, type, id, rating, year)) e.apply();
+        if (saves >= 50) { saves = 0; prune(c); }
+    }
+
+    /** دفعة كاملة (بطاقات القسم) في كتابة واحدة: كل كتابة تعيد حفظ الملف كله، وكانت عشرين كتابة متتالية. */
+    static void saveAll(Context c, String acc, String type, Map<String, ContentMeta.Meta> found) {
+        if (c == null || found == null || found.isEmpty()) return;
+        SharedPreferences.Editor e = sp(c).edit();
+        boolean any = false;
+        for (Map.Entry<String, ContentMeta.Meta> m : found.entrySet()) {
+            any |= put(e, c, acc, type, m.getKey(), m.getValue().r, m.getValue().y);
+        }
+        if (any) e.apply();
+        if (saves >= 50) { saves = 0; prune(c); }
+    }
+
+    private static boolean put(SharedPreferences.Editor e, Context c, String acc, String type, String id, float rating, int year) {
+        if (id == null || id.isEmpty()) return false;
         int r = rating > 0 && rating <= 10 ? Math.round(rating * 10) : 0;
         int y = year >= 1920 && year <= Calendar.getInstance().get(Calendar.YEAR) + 1 ? year : 0;
-        if (r == 0 && y == 0) return;
+        if (r == 0 && y == 0) return false;
         int[] old = get(c, acc, type, id);
         if (old != null) {
             if (r == 0) r = old[0];
             if (y == 0) y = old[1];
-            if (old[0] == r && old[1] == y) return;
+            if (old[0] == r && old[1] == y) return false;
         }
-        SharedPreferences.Editor e = sp(c).edit().putString(key(acc, type, id), r + "|" + y + "|" + System.currentTimeMillis());
-        e.apply();
-        if (++saves % 50 == 0) prune(c);
+        e.putString(key(acc, type, id), r + "|" + y + "|" + System.currentTimeMillis());
+        saves++;
+        return true;
     }
 
     /** يكمل التقييم والسنة الناقصة في عناصر القائمة من المحفوظ (سريع: قراءة من الذاكرة). */
     public static void fill(Context c, String acc, String type, List<Models.Item> items) {
         if (c == null || items == null || Models.LIVE.equals(type)) return;
+        // السنة من الاسم حُسبت مرة عند قراءة القائمة (Xtream.streams): كانت تُحسب هنا من جديد لكل
+        // عناصر «الكل» (عشرات الآلاف) على خيط الواجهة مع كل فتح للقسم أو ترتيب
+        SharedPreferences saved = sp(c);
+        String head = key(acc, type, "");
         for (Models.Item it : items) {
-            if (it == null) continue;
-            if (it.year <= 0) it.year = nameYear(it.name);
+            if (it == null || it.id == null) continue;
             if (it.rating > 0 && it.year > 0) continue;
-            int[] m = get(c, acc, type, it.id);
+            int[] m = parse(saved.getString(head + it.id, null));
             if (m == null) continue;
             if (it.rating <= 0 && m[0] > 0) it.rating = m[0] / 10f;
             if (it.year <= 0 && m[1] > 0) it.year = m[1];

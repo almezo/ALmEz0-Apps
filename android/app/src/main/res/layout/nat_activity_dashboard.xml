@@ -140,8 +140,9 @@
             </LinearLayout>
         </FrameLayout>
 
-        <!-- التذييل (.dash-footer) -->
+        <!-- التذييل (.dash-footer). مكانه بين أزرار الجانبين يُضبط في الكود (fitFoot) -->
         <LinearLayout
+            android:id="@+id/dash_foot"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
@@ -199,6 +200,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/dash_rights"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
@@ -386,6 +388,42 @@
         android:layout_marginBottom="18dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <!-- زر VPN: يظهر حين يضيف المدير دولاً تعمل، ولون الدرع حالة الاتصال -->
+        <LinearLayout
+            android:id="@+id/dash_btn_vpn"
+            android:layout_width="wrap_content"
+            android:layout_height="58dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/nat_pill"
+            android:clickable="true"
+            android:contentDescription="VPN"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="20dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/dash_vpn_icon"
+                android:layout_width="22dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="9dp"
+                android:duplicateParentState="true"
+                android:importantForAccessibility="no"
+                android:src="@drawable/fa_shield_halved"
+                app:tint="@color/nat_on_pill" />
+
+            <TextView
+                style="@style/NatText.ExtraBold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:duplicateParentState="true"
+                android:text="VPN"
+                android:textColor="@color/nat_on_pill"
+                android:textSize="17sp" />
+        </LinearLayout>
 
         <!-- زر قياس سرعة الإنترنت (Speed Test) -->
         <LinearLayout

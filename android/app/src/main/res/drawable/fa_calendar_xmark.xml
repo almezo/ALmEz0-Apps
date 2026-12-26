@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font Awesome Free 6.4.0 (solid/calendar-xmark) by @fontawesome - https://fontawesome.com License: CC BY 4.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24.00dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512"
+    android:autoMirrored="false">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M160 0Q174 0 183 9Q192 18 192 32V64H320V32Q320 18 329 9Q338 0 352 0Q366 0 375 9Q384 18 384 32V64H432Q452 65 466 78Q479 92 480 112V160H32V112Q33 92 46 78Q60 65 80 64H128V32Q128 18 137 9Q146 0 160 0ZM32 192H480V464Q479 484 466 498Q452 511 432 512H80Q60 511 46 498Q33 484 32 464V192ZM337 305Q351 288 337 271Q320 257 303 271L256 318L209 271Q192 257 175 271Q161 288 175 305L222 352L175 399Q161 416 175 433Q192 447 209 433L256 386L303 433Q320 447 337 433Q351 416 337 399L290 352L337 305Z"/>
+</vector>

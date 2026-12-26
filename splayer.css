@@ -2873,6 +2873,43 @@ span.cat-count:empty {
     background: rgba(255, 255, 255, 0.25);
 }
 
+/* موسم طويل: خمسون حلقة في كل مرة */
+.mz-ep-ranges { padding-top: 0; }
+.mz-ep-range {
+    padding: 8px 20px !important;
+    font-size: 15px !important;
+}
+
+/* متابعة المسلسل من آخر حلقة */
+.btn-resume-series {
+    background: var(--accent-red);
+    color: #ffffff;
+    border: 1px solid var(--accent-red);
+    padding: 9px 22px;
+    border-radius: 30px;
+    font-size: 16px;
+    font-weight: 800;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    transition: filter 0.2s ease, transform 0.2s ease;
+}
+.btn-resume-series:hover { filter: brightness(1.12); transform: translateY(-2px); }
+.btn-resume-series.hidden { display: none; }
+
+/* ما شوهد من الحلقة */
+.mz-ep-seen {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.25);
+}
+.mz-ep-seen i { display: block; height: 100%; background: var(--accent-red); }
+
 /* EPISODES GRID */
 .episodes-grid {
     display: grid;
@@ -5006,6 +5043,46 @@ body.tv-mode {
     text-overflow: ellipsis;
 }
 
+.card-update-text.mz-card-note {
+    white-space: normal;
+    line-height: 1.35;
+}
+
+/* قائمة أو صفحة لم تُحمَّل: السبب الحقيقي وزر إعادة المحاولة */
+.mz-load-fail,
+.mz-load-wait {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 320px;
+    padding: 24px;
+    box-sizing: border-box;
+    text-align: center;
+    color: #ffffff;
+}
+.mz-load-wait i { font-size: 45px; color: #e5b935; }
+.mz-load-wait div { font-size: 22px; margin-top: 15px; }
+.mz-load-fail > i { font-size: 48px; color: #f59e0b; margin-bottom: 16px; }
+.mz-load-fail b { font-size: 22px; line-height: 1.5; }
+.mz-load-fail p { max-width: 620px; margin: 10px 0 20px; font-size: 16px; line-height: 1.8; color: #cbd5e1; }
+.mz-load-again {
+    background: #22c55e;
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 28px;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+}
+.mz-load-again:hover { filter: brightness(1.08); }
+.mz-load-again i { margin-inline-end: 6px; }
+.mz-cats-again .cat-name { color: #fbbf24; white-space: normal; line-height: 1.5; }
+
 .card-update-text span {
     color: #ffffff;
     font-weight: 700;
@@ -5644,9 +5721,13 @@ body.tv-mode {
 
 .tv-live-osd-bar {
     position: absolute;
-    bottom: 24px;
-    left: 28px;
-    right: 28px;
+    bottom: 120px; /* فوق شريط الأزرار */
+    left: 50%;
+    width: max-content;
+    min-width: 340px;
+    max-width: min(860px, 88vw);
+    margin: 0;
+    transform: translateX(-50%);
     z-index: 90;
     background: rgba(15, 23, 42, 0.94);
     border: 1px solid rgba(34, 197, 94, 0.35);
@@ -5665,12 +5746,12 @@ body.tv-mode {
 
 @keyframes tvOsdSlideUp {
     from {
-        transform: translateY(20px);
+        transform: translate(-50%, 20px);
         opacity: 0;
     }
 
     to {
-        transform: translateY(0);
+        transform: translate(-50%, 0);
         opacity: 1;
     }
 }
@@ -5704,20 +5785,35 @@ body.tv-mode {
     font-weight: 600;
 }
 
-.tv-osd-hints {
+.tv-osd-text {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
 }
 
-.tv-hint-badge {
-    padding: 4px 10px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 8px;
-    font-size: 0.72rem;
-    color: #cbd5e1;
+.tv-osd-text .tv-osd-epg {
+    color: #fcd34d;
+    font-size: 0.9rem;
+}
+
+.tv-osd-text [hidden],
+.mz-epg-line[hidden] {
+    display: none;
+}
+
+/* برنامج القناة الآن والتالي تحت اسمها أعلى المشغل */
+.mz-epg-line {
+    max-width: 100%;
+    color: #fcd34d;
+    font-size: 15px;
     font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* =========================================================
@@ -7788,7 +7884,8 @@ body.platform-electron #btnSavedAccountsAuth.hidden {
 
 /* أزرار القناة/الحلقة السابقة والتالية: كبسولة نصّية مثل btn_next_item في أندرويد،
    وموضعها بعد أزرار التقديم والصوت فلا تختلط بها. */
-.video-js .mizo-queue-btn {
+.video-js .mizo-queue-btn,
+.video-js .mz-last-btn {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -7810,12 +7907,14 @@ body.platform-electron #btnSavedAccountsAuth.hidden {
     transition: background .2s ease, color .2s ease !important;
 }
 
-.video-js .mizo-queue-btn i {
+.video-js .mizo-queue-btn i,
+.video-js .mz-last-btn i {
     font-size: 15px !important;
     line-height: 1 !important;
 }
 
-.video-js .mizo-queue-btn:hover {
+.video-js .mizo-queue-btn:hover,
+.video-js .mz-last-btn:hover {
     background: rgba(255, 255, 255, 0.2) !important;
     color: #ff9f0a !important;
 }
@@ -7949,6 +8048,7 @@ body:not(.kbd-nav) :focus-visible {
 .mz-dlg-ok.mz-dlg-danger { color: #fff; background: linear-gradient(135deg, #ff4d4d, #d32f2f); box-shadow: 0 6px 16px rgba(211, 47, 47, 0.35); }
 .mz-dlg-cancel { color: #e2e8f0; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.08); }
 .mz-dlg-btn:hover { transform: translateY(-2px); }
+.mz-dlg-note { margin-top: 16px; font-size: 0.8rem; color: #64748b; }
 .mz-dlg-btn:focus, .mz-dlg-btn:focus-visible { outline: none; border-color: #fff; transform: scale(1.05); }
 
 /* رسالة قصيرة بهوية الميزو حين لا تُحمَّل SweetAlert (showToast في splayer.js) */
@@ -9197,11 +9297,12 @@ body.screen-is-dashboard .dash-footer {
 .mzm-watch { background: #16a34a; color: #fff; }
 .mzm-remind { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.16); }
 .mzm-remind.on { background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(245, 158, 11, 0.5); }
-.mzm-tab:focus, .mzm-filter:focus, .mzm-close:focus, .mzm-btn:focus, .mzm-live-chip:focus {
+.mzm-tab:focus, .mzm-filter:focus, .mzm-close:focus, .mzm-btn:focus, .mzm-live-chip:focus, .mzm-again:focus {
     outline: none; border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 16px rgba(34, 197, 94, 0.4);
 }
 .mzm-empty { text-align: center; color: #94a3b8; padding: 50px 10px; font-size: 16px; font-weight: 700; line-height: 1.9; }
 .mzm-empty i { font-size: 46px; color: #334155; }
+.mzm-again { display: block; width: calc(100% - 16px); margin: 8px; font-family: inherit; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; background: rgba(255, 255, 255, 0.04); }
 @media (max-width: 760px) {
     .mzm-overlay { padding: 6px; }
     .mzm-card-wrap { height: 96vh; }
@@ -9578,6 +9679,73 @@ body.in-live-fullscreen #mizoFeedbackBtn,
     .mzfb-year { flex: 0 0 130px; width: 130px; }
 }
 
+/* شاشة «تعذر التشغيل» داخل إطار المشغل (المصغّر وملء الشاشة): السبب الحقيقي وزر «إعادة المحاولة» */
+.mz-play-fail {
+    position: absolute; inset: 0; z-index: 5; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: 18px 22px; overflow: auto; text-align: center; color: #fff;
+    background: radial-gradient(ellipse at 50% 38%, #182033 0%, #090c13 62%, #04060a 100%);
+}
+.mz-pf-icon {
+    width: 72px; height: 72px; flex: 0 0 auto; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 30px; color: #fbbf24; background: rgba(251, 191, 36, 0.1); border: 1.5px solid rgba(251, 191, 36, 0.35);
+}
+.mz-play-fail h3 { margin: 6px 0 0; font-size: 22px; font-weight: 800; line-height: 1.5; }
+.mz-pf-name { font-size: 15px; font-weight: 700; color: #fcd34d; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mz-play-fail p { margin: 0; max-width: 540px; font-size: 16px; line-height: 1.8; color: #cbd5e1; }
+.mz-pf-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 10px; }
+.mz-pf-btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 12px; cursor: pointer;
+    font: inherit; font-size: 15.5px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1.5px solid rgba(255, 255, 255, 0.22);
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.mz-pf-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.5); }
+.mz-pf-btn.is-main { color: #111827; background: #fbbf24; border-color: #fbbf24; }
+.mz-pf-btn.is-main:hover { background: #fcd34d; border-color: #fcd34d; }
+.mz-pf-btn:focus-visible, .mz-pf-btn.tv-focused { outline: 3px solid #fff; outline-offset: 2px; }
+/* لمن يصوّر الشاشة ويرسلها لنا: السبب والسيرفر والنسخة */
+.mz-pf-code { margin-top: 14px; font-size: 12.5px; color: #64748b; user-select: text; }
+/* القائمة بجانب المشغل المصغّر تكفي: «القناة التالية» و«إغلاق» لملء الشاشة وحده */
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-pf-btn[data-do="next"],
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-pf-btn[data-do="close"] { display: none; }
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-pf-code { margin-top: 6px; font-size: 11.5px; }
+/* المشغل المصغّر في صفحة القنوات */
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-play-fail { gap: 6px; padding: 12px 16px; }
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-pf-icon { width: 52px; height: 52px; font-size: 22px; }
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-play-fail h3 { font-size: 18px; margin-top: 2px; }
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-play-fail p { font-size: 14px; line-height: 1.7; max-width: 440px; }
+#livePlayerWrapper:not(.live-fullscreen-mode) .mz-pf-btn { padding: 8px 16px; font-size: 14px; }
+
+/* نافذة «معلومات الفيديو» */
+.mz-info {
+    position: absolute; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center;
+    padding: 16px; box-sizing: border-box; background: rgba(0, 0, 0, 0.72); color: #fff; font-family: 'Cairo', sans-serif;
+}
+.mz-info-card {
+    width: min(460px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 20px 22px;
+    background: #111827; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 18px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.7);
+}
+.mz-info-card h3 { margin: 0 0 14px; font-size: 19px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.mz-info-card h3 i { color: #38bdf8; }
+.mz-info-rows { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; overflow: hidden; }
+.mz-info-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 14px; font-size: 14.5px; line-height: 1.6; }
+.mz-info-row + .mz-info-row { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.mz-info-row span { color: #94a3b8; display: inline-flex; align-items: center; gap: 9px; }
+.mz-info-row span i { width: 18px; text-align: center; }
+.mz-info-row b { color: #f1f5f9; font-weight: 700; unicode-bidi: isolate; }
+.mz-info-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
+/* الصوت والترجمة: قائمة واحدة من زرنا، فلا يظهر زرا المكتبة معها */
+.video-js .vjs-audio-button, .video-js .vjs-subs-caps-button { display: none !important; }
+.mz-tracks-list { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; padding: 4px; }
+.mz-tracks-t { color: #94a3b8; font-size: 14px; font-weight: 700; padding: 4px 4px 0; display: flex; align-items: center; gap: 8px; }
+.mz-track { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #f1f5f9; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.5; text-align: start; cursor: pointer; }
+.mz-track i { width: 18px; color: #4ade80; visibility: hidden; }
+.mz-track.is-on { border-color: rgba(74, 222, 128, 0.6); background: rgba(34, 197, 94, 0.14); }
+.mz-track.is-on i { visibility: visible; }
+.mz-track:hover { background: rgba(255, 255, 255, 0.12); }
+.mz-track:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+.mz-track.tv-focused { outline: 3px solid #fff; outline-offset: 1px; }
+
 /* The catalog preserves scroll position with spacers as rows leave the DOM. */
 #vod-screen .col-player, #liveChannels {
     overflow-anchor: none;
@@ -9625,13 +9793,15 @@ html[data-site-performance="lite"] .tv-focused {
 }
 
 /* شريط التحكم الضيق (mizoFitControlBar في splayer.js): نصغّروا على مراحل باش زر ملء الشاشة ما يطلعش برا */
-.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-btn .mizo-queue-text { display: none !important; }
-.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-btn { padding: 0 10px !important; margin: 0 3px !important; }
+.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-text { display: none !important; }
+.video-js .vjs-control-bar.mz-bar-fit1 .mizo-queue-btn,
+.video-js .vjs-control-bar.mz-bar-fit1 .mz-last-btn { padding: 0 10px !important; margin: 0 3px !important; }
 .video-js .vjs-control-bar.mz-bar-fit2 .mz-watch-btn .mz-watch-label,
 .video-js .vjs-control-bar.mz-bar-fit2 .mz-sleep-btn .mz-sleep-left { display: none !important; }
 .video-js .vjs-control-bar.mz-bar-fit3 .vjs-duration,
 .video-js .vjs-control-bar.mz-bar-fit3 .vjs-time-divider { display: none !important; }
 .video-js .vjs-control-bar.mz-bar-fit4 .mizo-queue-btn,
+.video-js .vjs-control-bar.mz-bar-fit4 .mz-last-btn,
 .video-js .vjs-control-bar.mz-bar-fit4 .mz-sleep-btn { display: none !important; }
 .video-js .vjs-control-bar.mz-bar-fit5 .custom-vjs-aspect-btn,
 .video-js .vjs-control-bar.mz-bar-fit5 .vjs-volume-panel { display: none !important; }
@@ -9694,9 +9864,6 @@ body.tv-mode .vod-card .mz-cont-del:focus {
 
 /* كانت style="" داخل player.html (تحذير no-inline-styles): مخفيين لين splayer.js يظهرهم بقيمة صريحة */
 #mzExpiryBar { display: none; }
-#btnLastChannel { display: none; }
-#playingChannelEpg { display: none; color: #fbbf24; font-size: 0.8em; margin-inline-start: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55vw; }
-#tvOsdEpg { display: none; color: #fbbf24; font-size: 0.85em; margin-top: 2px; }
 .mz-tour-replay-wrap { text-align: center; }
 
 /* زر المتجر (عربة تسوق) أبيض، والأخضر صار لزر التنزيلات — طلب المالك 2026-12-22. سهم الرجوع (نفس الزر
@@ -9794,3 +9961,93 @@ html.lang-en .mdl-page { direction: ltr; text-align: left; }
 html.lang-en #liveChannels .list-item { justify-content: flex-start; }
 html.lang-en #liveChannels .list-item > span { flex: 1; min-width: 0; text-align: left; }
 html.lang-en body.tv-device-mode #live-screen .col-list .col-header .header-actions { margin-right: 0 !important; margin-left: auto !important; }
+
+/* ===================== VPN الميزو (player-vpn.js) ===================== */
+.vpn-floating-trigger {
+    position: fixed; bottom: 24px; left: 144px; z-index: 99999; pointer-events: auto !important;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; width: 98px; height: 46px; padding: 0;
+    background: linear-gradient(135deg, #1e293b, #0f172a); border: 1.5px solid rgba(255, 255, 255, 0.35); border-radius: 50px;
+    color: #fff; font-family: inherit; font-size: 14px; font-weight: 800; letter-spacing: .4px; cursor: pointer; direction: ltr;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+.vpn-floating-trigger[hidden], .btn-auth-vpn[hidden] { display: none !important; }
+.vpn-floating-trigger i { font-size: 17px; color: #cbd5e1; }
+.vpn-floating-trigger:hover, .vpn-floating-trigger:focus-visible { transform: translateY(-3px) scale(1.05); outline: none; border-color: #fff; }
+.vpn-floating-trigger.is-on { border-color: rgba(34, 197, 94, .9); box-shadow: 0 10px 30px rgba(0, 0, 0, .6), 0 0 20px rgba(34, 197, 94, .45); }
+[data-mz-vpn].is-on i { color: #22c55e !important; }
+[data-mz-vpn].is-busy i { color: #f59e0b !important; }
+[data-mz-vpn].is-lost i { color: #f87171 !important; }
+html.lang-en .vpn-floating-trigger { left: auto; right: 144px; }
+body.mz-vpn-ready .speed-floating-trigger { left: 254px; }
+html.lang-en body.mz-vpn-ready .speed-floating-trigger { left: auto; right: 254px; }
+@media (max-width: 600px) {
+    .vpn-floating-trigger { left: 126px; }
+    html.lang-en .vpn-floating-trigger { left: auto; right: 126px; }
+    body.mz-vpn-ready .speed-floating-trigger { left: 14px; bottom: 80px; }
+    html.lang-en body.mz-vpn-ready .speed-floating-trigger { left: auto; right: 14px; }
+}
+body:not(.screen-is-dashboard) .vpn-floating-trigger, body.in-fullscreen-player .vpn-floating-trigger, body.in-live-fullscreen .vpn-floating-trigger,
+#fullscreenVideoModal:not(.hidden) ~ .vpn-floating-trigger { display: none !important; }
+.btn-auth-circular.btn-auth-vpn { background: rgba(34, 197, 94, .13) !important; border-color: rgba(34, 197, 94, .7) !important; color: #e2e8f0 !important; font-size: 27px; box-shadow: 0 0 20px rgba(34, 197, 94, .3); }
+.btn-auth-circular.btn-auth-vpn:hover { background: rgba(34, 197, 94, .28) !important; transform: scale(1.1); }
+
+.mz-vpn-overlay { position: fixed; inset: 0; z-index: 100001; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .74); color: #fff; font-family: inherit; }
+.mzv-card { display: flex; flex-direction: column; box-sizing: border-box; width: min(880px, 100%); max-height: 100%; padding: 22px 28px 18px; background: #131a26; border: 1.5px solid rgba(255, 255, 255, .16); border-radius: 24px; box-shadow: 0 25px 70px rgba(0, 0, 0, .8); }
+.mzv-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.mzv-head > i { font-size: 28px; color: #22c55e; }
+.mzv-head > div { flex: 1; min-width: 0; }
+.mzv-head h3 { margin: 0; font-size: 21px; font-weight: 900; line-height: 1.4; }
+.mzv-head p { margin: 0; font-size: 13.5px; color: #94a3b8; line-height: 1.6; }
+.mzv-close { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .07); color: #fff; font-size: 18px; cursor: pointer; }
+.mzv-body { display: flex; gap: 20px; min-height: 0; flex: 1 1 340px; }
+.mzv-status { flex: .8; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 12px 18px; background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; }
+.mzv-power { --c: #64748b; width: 132px; height: 132px; flex: 0 0 auto; margin: 6px; padding: 0; border: 0; border-radius: 50%; background: #0f172a; cursor: pointer; transition: box-shadow .3s ease; }
+.mzv-power svg { display: block; width: 100%; height: 100%; fill: none; stroke-linecap: round; overflow: visible; }
+.mzv-power .ring { stroke: var(--c); stroke-width: 4; }
+.mzv-power .spin { display: none; stroke: var(--c); stroke-width: 4; stroke-dasharray: 80 210; transform-origin: 50% 50%; animation: mzvSpin 1.2s linear infinite; }
+.mzv-power .sign { stroke: #e2e8f0; stroke-width: 5.5; }
+@keyframes mzvSpin { to { transform: rotate(360deg); } }
+[data-state="on"] .mzv-power { --c: #22c55e; box-shadow: 0 0 46px rgba(34, 197, 94, .38); }
+[data-state="lost"] .mzv-power { --c: #f87171; box-shadow: 0 0 46px rgba(248, 113, 113, .32); }
+[data-state="connecting"] .mzv-power { --c: #fbbf24; box-shadow: 0 0 40px rgba(251, 191, 36, .25); }
+.mz-vpn-overlay:not([data-state="off"]) .mzv-power .sign { stroke: var(--c); }
+[data-state="connecting"] .mzv-power .ring { opacity: .25; }
+[data-state="connecting"] .mzv-power .spin { display: block; }
+.mzv-state { margin-top: 10px; font-size: 21px; font-weight: 900; }
+[data-state="on"] .mzv-state { color: #4ade80; }
+[data-state="lost"] .mzv-state { color: #fca5a5; }
+[data-state="connecting"] .mzv-state { color: #fcd34d; }
+.mzv-at { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #86efac; }
+.mzv-at img { width: 28px; height: 21px; border-radius: 4px; }
+.mzv-hint { margin: 6px 0 0; min-height: 3.3em; font-size: 14px; line-height: 1.65; color: #94a3b8; }
+.mzv-hint.is-note { color: #fcd34d; }
+.mzv-side { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mzv-side h4 { margin: 0 0 8px; font-size: 15px; font-weight: 800; color: #cbd5e1; }
+.mzv-list { flex: 1 1 0; min-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+.mzv-row { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; min-height: 58px; padding: 8px 14px; box-sizing: border-box; border-radius: 14px; border: 1.5px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .045); color: #fff; font: inherit; text-align: start; cursor: pointer; }
+.mzv-row:hover { background: rgba(255, 255, 255, .1); }
+.mzv-row.is-here { border-color: rgba(34, 197, 94, .75); background: rgba(34, 197, 94, .12); }
+.mzv-row > img { width: 40px; height: 30px; border-radius: 5px; flex: 0 0 auto; }
+.mzv-row > i { width: 40px; text-align: center; font-size: 21px; color: #fbbf24; flex: 0 0 auto; }
+.mzv-text { flex: 1; min-width: 0; }
+.mzv-text b, .mzv-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; }
+.mzv-text b { font-size: 16.5px; font-weight: 800; }
+.mzv-text small { font-size: 12.5px; color: #94a3b8; }
+.mzv-text small:empty { display: none; }
+.mzv-row.is-on small, .mzv-row[data-id="auto"] .mzv-ping { color: #86efac; }
+.mzv-ping { font-size: 12.5px; font-weight: 700; color: #94a3b8; white-space: nowrap; }
+.mzv-row.is-dead .mzv-ping { color: #fca5a5; }
+.mzv-bars { display: flex; align-items: flex-end; gap: 3px; height: 16px; direction: ltr; }
+.mzv-bars i { width: 3.5px; border-radius: 2px; background: rgba(255, 255, 255, .2); }
+.mzv-bars i:nth-child(1) { height: 28%; } .mzv-bars i:nth-child(2) { height: 52%; } .mzv-bars i:nth-child(3) { height: 76%; } .mzv-bars i:nth-child(4) { height: 100%; }
+.mzv-bars[data-n="4"] i, .mzv-bars[data-n="3"] i:nth-child(-n+3) { background: #22c55e; }
+.mzv-bars[data-n="2"] i:nth-child(-n+2) { background: #fbbf24; }
+.mzv-bars[data-n="1"] i:first-child { background: #f87171; }
+.mzv-foot { margin-top: 14px; font-size: 12.5px; color: #64748b; text-align: center; }
+.mz-vpn-overlay button:focus-visible, .mz-vpn-overlay button.tv-focused { outline: 3px solid #fff; outline-offset: 2px; }
+@media (max-width: 720px) {
+    .mzv-card { padding: 16px; }
+    .mzv-body { flex-direction: column; overflow-y: auto; }
+    .mzv-status, .mzv-side { flex: 0 0 auto; }
+    .mzv-list { flex: 0 0 auto; }
+}

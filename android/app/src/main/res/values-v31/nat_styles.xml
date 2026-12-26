@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أندرويد 12+: شاشة الإقلاع من النظام بلون خلفية البرنامج بدل الأبيض -->
+<resources>
+    <style name="NatTheme.Start" parent="NatTheme">
+        <item name="android:windowBackground">@drawable/nat_start_window</item>
+        <item name="android:windowSplashScreenBackground">#FF0A0E18</item>
+    </style>
+</resources>

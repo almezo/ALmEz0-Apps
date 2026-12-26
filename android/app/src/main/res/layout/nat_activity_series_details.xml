@@ -152,7 +152,7 @@
                                 style="@style/NatText.ExtraBold"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="★  التقييم: N/A"
+                                android:text="★  التقييم: ..."
                                 android:textColor="@color/nat_gold"
                                 android:textSize="20sp" />
 
@@ -188,6 +188,38 @@
                                     android:importantForAccessibility="no"
                                     android:src="@drawable/ic_trailer_play_red" />
                             </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- المتابعة من آخر حلقة وصل إليها العميل (يظهر بعد أول مشاهدة) -->
+                        <LinearLayout
+                            android:id="@+id/det_btn_resume"
+                            android:layout_width="wrap_content"
+                            android:layout_height="50dp"
+                            android:layout_marginTop="16dp"
+                            android:background="@drawable/nat_btn_watch"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingStart="26dp"
+                            android:paddingEnd="26dp"
+                            android:visibility="gone">
+
+                            <ImageView
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:layout_marginEnd="10dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/fa_play"
+                                app:tint="#FFFFFFFF" />
+
+                            <TextView
+                                android:id="@+id/det_btn_resume_text"
+                                style="@style/NatText.ExtraBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:textSize="18sp" />
                         </LinearLayout>
 
                         <!-- ملخص القصة -->
@@ -274,7 +306,7 @@
                                     style="@style/NatText.ExtraBold"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="الممثلين: "
+                                    android:text="الممثلون: "
                                     android:textColor="#FFCBD5E1"
                                     android:textSize="18sp" />
 
@@ -369,6 +401,63 @@
                             android:paddingEnd="6dp"
                             android:paddingBottom="8dp" />
                     </HorizontalScrollView>
+
+                    <!-- المواسم الطويلة (أكثر من 75 حلقة): تُعرض 50 حلقة في كل مرة -->
+                    <HorizontalScrollView
+                        android:id="@+id/det_ranges_scroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:clipToPadding="false"
+                        android:scrollbars="none"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/det_ranges"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingStart="6dp"
+                            android:paddingTop="8dp"
+                            android:paddingEnd="6dp"
+                            android:paddingBottom="8dp" />
+                    </HorizontalScrollView>
+
+                    <!-- تعذّر تحميل الحلقات، أو مسلسل بلا حلقات في السيرفر -->
+                    <LinearLayout
+                        android:id="@+id/det_error_box"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="26dp"
+                        android:layout_marginBottom="10dp"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/det_error_text"
+                            style="@style/NatText.ExtraBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:textColor="@color/nat_muted"
+                            android:textSize="19sp" />
+
+                        <TextView
+                            android:id="@+id/det_error_retry"
+                            style="@style/NatText.ExtraBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="50dp"
+                            android:layout_marginTop="16dp"
+                            android:background="@drawable/nat_btn_secondary"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="34dp"
+                            android:paddingEnd="34dp"
+                            android:text="إعادة المحاولة"
+                            android:textSize="17sp" />
+                    </LinearLayout>
 
                     <!-- شبكة الحلقات: 4 بطاقات 16:9 في كل صف، مرتبة من اليمين لليسار -->
                     <androidx.recyclerview.widget.RecyclerView

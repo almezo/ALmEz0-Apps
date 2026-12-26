@@ -55,13 +55,13 @@ let stableLandscapeWidth = 0;
 let stableLandscapeHeight = 0;
 
 document.addEventListener('focusin', (e) => {
-    if (e.target && e.target.matches('input, textarea, select')) {
+    if (e.target && e.target.matches && e.target.matches('input, textarea, select')) {
         isVirtualKeyboardOpen = true;
     }
 });
 
 document.addEventListener('focusout', (e) => {
-    if (e.target && e.target.matches('input, textarea, select')) {
+    if (e.target && e.target.matches && e.target.matches('input, textarea, select')) {
         isVirtualKeyboardOpen = false;
         setTimeout(applyAutoScaling, 150);
     }
@@ -335,21 +335,10 @@ let tvNumberBuffer = '';
 let tvNumberTimer = null;
 let tvOsdTimer = null;
 
+/** القناة السابقة أو التالية من لوحة المفاتيح: من قائمة القناة المفتوحة نفسها، لا من القسم الذي يتصفحه الآن. */
 function playAdjacentLiveChannel(direction) {
-    if (!currentItemsArray || !currentItemsArray.length || !currentStreamInfo) return;
-    const curId = String(currentStreamInfo.id);
-    const curIndex = currentItemsArray.findIndex(item => String(item.stream_id || item.num) === curId);
-    let nextIndex = 0;
-    if (curIndex !== -1) {
-        nextIndex = curIndex + direction;
-        if (nextIndex < 0) nextIndex = currentItemsArray.length - 1;
-        if (nextIndex >= currentItemsArray.length) nextIndex = 0;
-    }
-    const target = currentItemsArray[nextIndex];
-    if (target) {
-        playStream(target.stream_id, 'live', 'm3u8', target.name, target.stream_icon);
-        showTvLiveOsd(target.name, target.stream_icon);
-    }
+    const q = window.mizoQueue;
+    if (q && q.kind === 'live') mizoPlayAdjacent(direction);
 }
 
 function handleTvNumericKey(digit) {
@@ -365,6 +354,7 @@ function handleTvNumericKey(digit) {
         const targetNum = parseInt(tvNumberBuffer, 10);
         tvNumberBuffer = '';
         if (overlay) overlay.classList.add('hidden');
+        if (targetNum === 0) { mzSwitchToLastChannel(); return; } // الصفر = آخر قناة (مثل ريموت التلفاز وأندرويد)
         if (isNaN(targetNum) || !currentItemsArray || !currentItemsArray.length) return;
         let target = currentItemsArray.find(item => item.num === targetNum || String(item.stream_id) === String(targetNum));
         if (!target && targetNum >= 1 && targetNum <= currentItemsArray.length) {
@@ -389,55 +379,69 @@ function mzEpgDecode(t) {
     if (!t) return '';
     try { return decodeURIComponent(escape(atob(t))).trim(); } catch (e) { return String(t).trim(); }
 }
+/** «8:30 م» (نفس Ui.clock12 في أندرويد). */
+function mzClock12(ms) {
+    const d = new Date(ms), h = d.getHours();
+    return (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? mzL(' ص', ' AM') : mzL(' م', ' PM'));
+}
 function mzEpgLine(o) {
     if (!o) return '';
     const title = mzEpgDecode(o.title);
     if (!title) return '';
     const st = Number(o.start_timestamp), en = Number(o.stop_timestamp || o.end_timestamp);
-    if (st > 0 && en > 0) {
-        const f = (x) => new Date(x * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        return `${title}  (${f(st)} - ${f(en)})`;
-    }
-    return title;
+    return st > 0 && en > 0 ? `${title}  (${mzClock12(st * 1000)} - ${mzClock12(en * 1000)})` : title;
 }
-function mzRenderEpg(id, data) {
-    if (!currentStreamInfo || String(currentStreamInfo.id) !== String(id)) return;
-    const txt = data && data.now ? `الآن: ${data.now}` + (data.next ? `  •  التالي: ${data.next}` : '') : '';
-    ['tvOsdEpg', 'playingChannelEpg'].forEach((elId) => {
+/** برنامج القناة المفتوحة الآن (null حتى يصل)، ومكانا ظهوره: تحت اسم القناة أعلى المشغل، وفي بطاقة ملء الشاشة. */
+let mzEpgNow = null;
+function mzPaintEpg() {
+    const c = mzEpgNow;
+    const txt = c && c.now ? mzL('الآن: ', 'Now: ') + c.now + (c.next ? '  •  ' + mzL('التالي: ', 'Next: ') + c.next : '') : '';
+    ['tvOsdEpg', 'playerEpgLine'].forEach((elId) => {
         const el = document.getElementById(elId);
         if (!el) return;
         el.textContent = txt;
-        // مخفي من splayer.css (#tvOsdEpg / #playingChannelEpg)، فالإظهار لازم قيمة صريحة
-        el.style.display = txt ? 'inline' : 'none';
+        el.hidden = !txt;
     });
 }
 function mzLoadEpg(id) {
     clearTimeout(mzEpgTimer);
-    mzRenderEpg(id, null);
+    mzEpgNow = null;
+    mzPaintEpg();
     if (!id) return;
-    const c = mzEpgCache[id];
-    if (c && Date.now() - c.time < 10 * 60 * 1000) { mzRenderEpg(id, c.data); return; }
-    mzEpgTimer = setTimeout(async () => {
+    const key = mizoAccKey(String(id)); // أرقام القنوات تتكرر بين السيرفرات
+    const mine = () => !!currentStreamInfo && currentStreamInfo.type === 'live' && String(currentStreamInfo.id) === String(id);
+    const later = (ms) => { mzEpgTimer = setTimeout(ask, Math.min(Math.max(ms, 60000), 3600000)); };
+    const show = (c) => {
+        mzEpgNow = c;
+        mzPaintEpg();
+        later(c.until - Date.now()); // بدأ برنامج جديد والمشاهد ما زال على القناة: يتحدّث السطر وحده
+    };
+    async function ask() {
+        if (!mine()) return;
+        const host = mzHostNow();
+        if (!host || !state.username || document.hidden || mzGuard.resting(host)) { later(300000); return; }
         try {
-            const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-            if (!host || !state.username) return;
             const url = `${host}/player_api.php?username=${encodeURIComponent(state.username)}&password=${encodeURIComponent(state.password)}&action=get_short_epg&stream_id=${encodeURIComponent(id)}&limit=2`;
             const res = await proxyFetch(url, false);
-            const list = (res && Array.isArray(res.epg_listings)) ? res.epg_listings : [];
-            const data = { now: mzEpgLine(list[0]), next: mzEpgLine(list[1]) };
-            mzEpgCache[id] = { time: Date.now(), data: data };
-            mzRenderEpg(id, data);
-        } catch (e) { }
-    }, 1000);
+            const list = res && Array.isArray(res.epg_listings) ? res.epg_listings : [], t = Date.now();
+            const end = list[0] ? Number(list[0].stop_timestamp || list[0].end_timestamp) * 1000 : 0;
+            const c = { now: mzEpgLine(list[0]), next: mzEpgLine(list[1]), until: end > t ? end + 15000 : t + (list.length ? 600000 : 3600000) };
+            mzEpgCache[key] = c;
+            if (mine()) show(c);
+        } catch (e) { if (mine()) later(600000); }
+    }
+    const c = mzEpgCache[key];
+    if (c && c.until > Date.now()) show(c); else mzEpgTimer = setTimeout(ask, 1000);
 }
 
+/** بطاقة القناة في ملء الشاشة (الاسم والقسم والبرنامج) فوق شريط الأزرار. في المشغل الصغير الاسم ظاهر أعلى الصورة. */
 function showTvLiveOsd(name, icon) {
     const osd = document.getElementById('tvLiveOsdBar');
-    if (!osd) return;
+    if (!osd || !document.body.classList.contains('in-live-fullscreen')) return;
     const nameEl = document.getElementById('tvOsdChannelName');
     const iconEl = document.getElementById('tvOsdChannelIcon');
     const catEl = document.getElementById('tvOsdCategoryName');
-    if (nameEl) nameEl.innerText = name || 'Live Channel';
+    if (nameEl) nameEl.innerText = name || mzL('قناة مباشرة', 'Live channel');
     if (iconEl) iconEl.src = icon || 'photo/logo.ico';
     const activeCat = document.querySelector('#liveCategories .list-item.active .cat-name');
     if (catEl && activeCat) catEl.innerText = activeCat.innerText;
@@ -445,7 +449,7 @@ function showTvLiveOsd(name, icon) {
     clearTimeout(tvOsdTimer);
     tvOsdTimer = setTimeout(() => {
         osd.classList.add('hidden');
-    }, 3500);
+    }, 5000);
 }
 
 /**
@@ -475,6 +479,21 @@ function mzEsc(v) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/** قيمة نصية داخل onclick="...": اقتباس الجافاسكريبت أولاً ثم حماية HTML (mzEsc وحدها ترجع ' كما هي وقت التنفيذ). */
+function mzArg(v) {
+    return mzEsc(JSON.stringify(String(v === null || v === undefined ? '' : v)));
+}
+
+/** صيغة العدد في العربية (نفس Ui.arCount في أندرويد): واحد، اثنان، 3–10، 11 فأكثر، ومئات. */
+function mzArCount(n, one, two, few, many) {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    const r = Math.abs(n) % 100;
+    if (n === 0 || (r >= 3 && r <= 10)) return n + ' ' + few;
+    return n + ' ' + (r >= 11 ? many : many.replace(/ًا|اً/g, ''));
+}
+window.mzArCount = mzArCount;
+
 /** رابط صورة داخل url('...') في CSS: بلا اقتباس أو أقواس أو فواصل أسطر تكسر القيمة. */
 function mzCssUrl(v) {
     return String(v === null || v === undefined ? '' : v).replace(/['"()\\\n\r]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
@@ -482,38 +501,503 @@ function mzCssUrl(v) {
 
 /** رقم آخر تشغيل بدأ؛ تزيده playStream وإغلاق المشغل، فلا تفتح محاولة مؤجلة فيلماً بعد إغلاقه. */
 let mizoPlayToken = 0;
+/** محتوى رفضه السيرفر وفتح غيره: يُعاد مرة واحدة وحده، وهذا اسمه حتى تبدأ تلك المحاولة. */
+let mzRetriedItem = '';
 /** انتظار رفض "مشغول" قبل إعادة نفس الرابط (نفس فواصل مشغل أندرويد: 21 ثانية إجمالاً). */
 const MIZO_BUSY_DELAYS = [1500, 3000, 4500, 6000, 6000];
 
-function mizoIsBusyStatus(status) {
-    return status === 401 || status === 403 || status === 429 || (status >= 500 && status < 600);
+// =========================================================================
+// لماذا لم يعمل هذا المحتوى؟ السبب الحقيقي بدل التخمين (نفس PlayDoctor وPanelGuard وFailPanel في أندرويد)
+// =========================================================================
+/*
+ * السيرفر يرفض بالرمز نفسه (403 غالباً) لأسباب لا علاقة بينها: الاشتراك مفتوح على جهاز آخر، أو انتهى، أو أوقفه
+ * السيرفر، أو أن السيرفر حظر شبكة الإنترنت كلها. كانت كلها تظهر «السيرفر مشغول الآن». الفحص سؤال واحد عن
+ * الحساب، ثم (فقط لحساب سليم) أول بايتات من محتوى آخر:
+ * - المحتوى الآخر يفتح: المشكلة في هذا الملف وحده.
+ * - يُرفض هو أيضاً: السيرفر يرفض هذه الشبكة، والحل شبكة أخرى لا انتظار.
+ */
+
+/** رفض صريح: حد اتصالات أو حظر أو ضغط، لا ملف مفقود (404) ولا عطل (5xx). بعض اللوحات لها رموز خاصة (456 و884 مثلاً). */
+function mzRefusal(c) {
+    return [401, 403, 405, 406, 409, 423, 429].includes(c) || (c >= 450 && c <= 499) || (c >= 600 && c <= 999);
 }
 
-/** الاشتراك منتهي حسب تاريخ الانتهاء المحفوظ من السيرفر: رفضه ليس "مشغول". */
-function mizoSubscriptionExpired() {
-    try {
-        const raw = String((state.userInfo && state.userInfo.exp_date) || '').trim();
-        const exp = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
-        return exp > 0 && exp * 1000 < Date.now();
-    } catch (e) { return false; }
+/** رد يستحق انتظاراً هادئاً ثم المحاولة من جديد. 405 و406 تخص صيغة الرابط، فتُجرَّب الصيغة الأخرى. */
+function mizoIsBusyStatus(c) {
+    return c !== 405 && c !== 406 && (mzRefusal(c) || (c >= 500 && c < 600));
 }
 
 /**
- * رمز HTTP لرابط فيلم/حلقة بطلب صغير (أول بايت فقط) يُقطع فور وصول الرد. في برنامج الكمبيوتر
- * (webSecurity معطل) يُقرأ الرمز فعلاً؛ في المتصفح يمنعه CORS فيعود 0 ويكمل المشغل كالسابق.
+ * ذاكرة رفض السيرفر لهذه الجلسة. السيرفرات تحظر عنوان الشبكة عند كثرة الطلبات، وتكرار الطلب أثناء الحظر يطيله:
+ * الطلبات التي لم يطلبها المشاهد (دليل القناة، تأكيد التاريخ) ترتاح عشر دقائق بعد الرفض، وسيرفر تأكد أنه يرفض
+ * الشبكة كلها يُجرَّب مرتين بدل ست. أي نجاح أو شبكة أخرى يمحو ذلك فوراً، وضغطة المشاهد نفسه لا تُمنع أبداً.
  */
-async function mizoProbeStatus(url) {
+const mzGuard = (function () {
+    const REST_MS = 10 * 60 * 1000;
+    const api = new Map(), stream = new Map(), last = new Map();
+    let net = null, vpn = false;
+    const key = (url) => { try { return new URL(url).host.toLowerCase(); } catch (e) { return ''; } };
+    const put = (map, url, isp) => { const k = key(url); if (k) map.set(k, { at: Date.now(), isp: isp || '' }); };
+    const find = (map, url) => {
+        const k = key(url), m = map.get(k);
+        if (m && Date.now() - m.at < REST_MS) return m;
+        if (m) map.delete(k);
+        return null;
+    };
+    return {
+        apiRefused: (url) => put(api, url),
+        apiOk: (url) => api.delete(key(url)),
+        /** السيرفر رفض طلباً على هذه الشبكة قبل قليل: الطلب الخفي ينتظر. */
+        resting: (url) => !!find(api, url),
+        /** تأكد أن السيرفر يرفض البث على هذه الشبكة كلها. */
+        streamBlocked: (url, isp) => put(stream, url, isp),
+        streamOk: (url) => stream.delete(key(url)),
+        blocked: (url) => find(stream, url),
+        /** آخر لحظة كان فيها بث من هذا السيرفر مفتوحاً على هذا الجهاز: السيرفر يبقى يحسب الاتصال المغلق ثواني بعدها. */
+        streaming: (url) => { const k = key(url); if (k) last.set(k, Date.now()); },
+        idleMs: (url) => { const at = last.get(key(url)); return at ? Date.now() - at : Infinity; },
+        /** انقطعت الشبكة: بعد إعادة تشغيل الراوتر يكون العنوان أمام السيرفر جديداً ولو بقي عنوان الجهاز نفسه. */
+        forget: () => { api.clear(); stream.clear(); },
+        vpnOn: () => vpn,
+        /** بصمة الشبكة الحالية (عناوين الجهاز فيها، تتغير بين الشبكات وVPN). فارغ = لا نعرف. */
+        async network() {
+            try {
+                const n = window.electronAPI && window.electronAPI.netInfo ? await window.electronAPI.netInfo() : null;
+                if (n) {
+                    vpn = !!n.vpn;
+                    // دولة VPN أخرى = عنوان آخر أمام السيرفر
+                    const now = n.print + (window.MizoVpn ? window.MizoVpn.tag() : '');
+                    if (net !== null && net !== now) this.forget();
+                    net = now;
+                }
+            } catch (e) { }
+            return net || '';
+        }
+    };
+})();
+window.addEventListener('offline', () => mzGuard.forget());
+
+/**
+ * سؤال واحد لمعرفة السبب: الرمز والنوع وأول max بايت، ثم يُقطع. غياب الرد نتيجة مفيدة هنا (الرمز 0). في برنامج
+ * الكمبيوتر (webSecurity معطل) تُقرأ الرموز فعلاً.
+ */
+async function mzProbe(url, max, firstBytes) {
+    const out = { code: 0, type: '', head: '', html: false, opens: false };
+    const asked = Date.now();
+    let turn = '';
+    try {
+        const job = panelRun(async () => {
+            if (turn) return;
+            turn = 'mine';
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 9000);
+            try {
+                const r = await fetch(url, { headers: firstBytes ? { Range: 'bytes=0-' + (max - 1) } : {}, cache: 'no-store', signal: ctrl.signal });
+                panelDataAt = Date.now();
+                out.code = r.status;
+                out.type = String(r.headers.get('content-type') || '').toLowerCase();
+                const reader = r.body && r.body.getReader(), dec = new TextDecoder();
+                for (let n = 0; reader && n < max;) {
+                    const x = await reader.read();
+                    if (x.done) break;
+                    n += x.value.length;
+                    out.head += dec.decode(x.value, { stream: true });
+                }
+            } finally {
+                clearTimeout(timer);
+                ctrl.abort();
+            }
+        });
+        // الدور مشغول بطلبات قوائم لا يرد عليها السيرفر منذ سبع ثوانٍ: هذا نفسه جواب، فلا ننتظر انتهاء مهلاتها
+        await Promise.race([job, new Promise((late) => {
+            const t = setInterval(() => {
+                if (turn) clearInterval(t);
+                else if (Date.now() - Math.max(asked, panelDataAt) > 7000) { turn = 'late'; clearInterval(t); late(); }
+            }, 400);
+        })]);
+    } catch (e) { }
+    const h = out.head.slice(0, 200).replace('\uFEFF', '').trim().toLowerCase();
+    out.html = /^<(!doctype html|html|head)/.test(h) || (h[0] === '<' && out.type.startsWith('text/html'));
+    out.opens = (out.code === 200 || out.code === 206) && !!out.head && !out.html;
+    return out;
+}
+
+/** هل الإنترنت نفسه يعمل؟ (الجهاز متصل بالراوتر، والراوتر بلا إنترنت، حالة شائعة) */
+async function mzInternet() {
+    if (navigator.onLine === false) return false;
+    for (const [url, code] of [['http://connectivitycheck.gstatic.com/generate_204', 204], ['https://almezo.store/version.json', 200]]) {
+        const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 5000);
+        try {
+            const r = await fetch(url, { cache: 'no-store', redirect: 'manual', signal: ctrl.signal });
+            if (r.status === code) return true;
+        } catch (e) {
+        } finally {
+            clearTimeout(timer);
+            ctrl.abort();
+        }
+    }
+    return false;
+}
+
+/** اسم شركة الإنترنت (الخدمة نفسها التي تحدد مدينة الطقس، بلا أي بيانات عن العميل). فارغ إن تعذر. */
+const mzIspSaved = { net: null, name: '' };
+async function mzIsp() {
+    const net = await mzGuard.network();
+    if (mzIspSaved.name && mzIspSaved.net === net) return mzIspSaved.name;
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+        const r = await fetch('https://api.ipapi.is/', { cache: 'no-store', signal: ctrl.signal });
+        const o = r.ok ? await r.json() : {};
+        const named = (v, k) => String((v && typeof v === 'object' ? v[k] : v) || '').trim();
+        const name = (named(o.company, 'name') || named(o.asn, 'org')).replace(/^AS\d+\s+/, '').replace(/[<>"\x00-\x1f]/g, '').slice(0, 40).trim();
+        mzIspSaved.net = net;
+        mzIspSaved.name = name;
+        return name;
+    } catch (e) {
+        return '';
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** تاريخ انتهاء محفوظ مضى؟ (فارغ أو 0 = بلا نهاية) */
+function mzIsOver(info) {
+    const raw = String((info && info.exp_date) || '').trim();
+    return /^\d+$/.test(raw) && Number(raw) > 0 && Number(raw) * 1000 < Date.now();
+}
+
+/** حالة الاشتراك من السيرفر نفسه بطلب واحد صغير. ok = فعّال، ولا جهاز آخر يستعمله. saved = آخر بيانات محفوظة. */
+async function mzAskAccount(host, user, pass, saved) {
+    const r = await mzProbe(`${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`, 65536, false);
+    // مع VPN الميزو: السيرفر صامت، أو خادم VPN نفسه لا يرد
+    if (!r.code) return { why: !await mzInternet() ? 'offline' : window.MizoVpn && await window.MizoVpn.trouble() === 'exit' ? 'exit' : 'unreach', code: 0 };
+    let info = null, json = false;
+    if (r.code === 200) {
+        try {
+            const o = JSON.parse(r.head.trim() || 'null');
+            json = true;
+            if (o && o.user_info && typeof o.user_info === 'object') info = o.user_info;
+        } catch (e) { }
+    }
+    if (!info) {
+        if (r.code >= 500 && r.code < 600) return { why: 'server', code: r.code };
+        if (mzIsOver(saved)) return { why: 'expired', code: r.code };
+        if (json) return { why: 'wrong', code: r.code };
+        // رفض صريح، أو صفحة منع بدل الرد: الباب مغلق أمام هذه الشبكة كلها
+        if (mzRefusal(r.code) || r.html) { mzGuard.apiRefused(host); return { why: 'blocked', code: r.code }; }
+        return { why: 'server', code: r.code === 200 ? 0 : r.code };
+    }
+    mzGuard.apiOk(host);
+    if ('auth' in info ? Number(info.auth) !== 1 : !info.username) return { why: mzIsOver(saved) ? 'expired' : 'wrong', code: r.code };
+    const status = String(info.status || 'Active').trim().toLowerCase();
+    const max = parseInt(info.max_connections, 10) || 0, active = parseInt(info.active_cons, 10) || 0;
+    const why = status === 'expired' || mzIsOver(info) ? 'expired'
+        : status === 'banned' || status === 'disabled' ? 'disabled'
+            : max > 0 && active >= max ? 'inuse' : 'ok';
+    return { why, code: r.code, devices: why === 'inuse' ? max : 0, info };
+}
+
+/** يضيف شركة الإنترنت لمشكلة سببها الشبكة، ويميّز رفض عنوان VPN يعمل على الجهاز. */
+async function mzWithIsp(r) {
+    if (!['blocked', 'unreach', 'vpn', 'exit'].includes(r.why)) return r;
+    const V = window.MizoVpn;
+    if (V && V.on()) { // السبب من طريق VPN الميزو، لا من شركة الإنترنت
+        r.exit = V.where();
+        r.isp = 'VPN ' + V.country();
+        return r;
+    }
+    if (!r.isp) r.isp = await mzIsp();
+    if (r.why === 'blocked' && mzGuard.vpnOn()) r.why = 'vpn';
+    return r;
+}
+
+/** عناوين الأقسام داخل القوائم («#### الرياضة ####») أسماء بلا بث. */
+const MZ_HEADING = /^\s*$|^\s*[#=*~_\u25AC\u2550\u2022-]{2}|[#=*~_\u25AC\u2550\u2022-]{3}/;
+
+/** رابط لمحتوى آخر من السيرفر نفسه لم نجرّبه، من المحفوظ في الجهاز فقط (لا طلب للسيرفر)، أو فارغ. */
+async function mzOtherItem(from, d, seen) {
+    // قناة رُفضت تُقارن بقناة تُسأل بالصيغة الثانية: رفض الصيغة نفسها لا يقول أهي الشبكة محظورة أم الصيغة ممنوعة لهذا
+    // الاشتراك. واشتراك أعلن صيغة واحدة يُسأل بها
+    const liveExt = mzLiveOnly() || (d.type === 'live' && !/\.ts(\?|$)/i.test(d.url) ? 'ts' : 'm3u8');
+    const link = (kind, id, ext) => `${d.host}/${kind}/${encodeURIComponent(d.user)}/${encodeURIComponent(d.pass)}/${id}.${ext}`;
+    const fresh = (kind, id, ext) => {
+        if (id === undefined || id === null || (kind === d.folder && String(id) === String(d.id))) return '';
+        const url = link(kind, id, ext);
+        if (seen.has(url)) return '';
+        seen.add(url);
+        return url;
+    };
+    if (from === 'next') {
+        const q = window.mizoQueue;
+        if (!q || !Array.isArray(q.items)) return '';
+        for (const i of [q.index + 1, q.index - 1]) {
+            const it = q.items[i];
+            const url = it && (q.kind === 'live' ? fresh('live', it.stream_id, liveExt) : fresh('series', it.id, it.ext || 'mp4'));
+            if (url) return url;
+        }
+        return '';
+    }
+    const saved = await mzSavedList(`get_${from}_streams`);
+    if (!saved) return '';
+    const list = saved.data;
+    // بعد محاولة لم تحسم: من وسط القائمة، فالمتجاورات قد تُحذف معاً
+    for (let i = seen.size ? list.length >> 1 : 0; i < list.length; i++) {
+        const it = list[i];
+        if (!it || MZ_HEADING.test(String(it.name || ''))) continue;
+        const url = from === 'live' ? fresh('live', it.stream_id, liveExt) : fresh('movie', it.stream_id, it.container_extension || 'mp4');
+        if (url) return url;
+    }
+    return '';
+}
+
+/**
+ * بعد الفشل النهائي، والمشغل متوقف (لا اتصال بث مفتوح).
+ * d = { type, id, url, host, user, pass, code, badFile, cold, account, accountAt, alive() }
+ * يعيد { why, code, isp, devices, recent, accountOk, othersOpen, info }
+ */
+async function mzDiagnose(d) {
+    let r;
+    try { r = await mzLookWhy(d); } catch (e) { console.warn('[Why]', e); r = mzGuessWhy(d.code, d.badFile); }
+    if (['blocked', 'unreach', 'vpn', 'server'].includes(r.why) && d.alive()) {
+        // ربما غيّر المدير عنوان السيرفر والمحتوى مفتوح بالعنوان القديم: نكمل بالجديد بلا رسالة
+        await mzRefreshServerHosts(0);
+        const now = mzHostNow();
+        if (now && now !== d.host) return { why: 'moved', code: r.code };
+    }
+    return r;
+}
+
+/** عنوان سيرفر الاشتراك المفتوح الآن: قائمة المدير أولاً. */
+function mzHostNow() {
+    const code = state.serverCode || sessionStorage.getItem('sp_server_code');
+    return ((code && mzServerHost(code, '')) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
+}
+
+function mzGuessWhy(code, badFile) {
+    return { why: !code ? (badFile ? 'file' : 'unreach') : code >= 500 && code < 600 ? 'server'
+        : code === 404 || code === 410 ? 'missing' : mzRefusal(code) ? 'busy' : 'server', code: code || 0 };
+}
+
+/** آخر محتوى رُفض وفتح السيرفر غيره، ومتى. */
+let mzOthersOpen = { key: '', at: 0 };
+
+async function mzLookWhy(d) {
+    if (navigator.onLine === false) return { why: 'offline', code: 0 };
+    await mzGuard.network();
+    d.folder = d.type === 'vod' ? 'movie' : d.type;
+    let code = d.code || 0, refused = mzRefusal(code);
+    const known = refused && mzGuard.blocked(d.url);
+    if (known) return mzWithIsp({ why: 'blocked', code, isp: known.isp, accountOk: true });
+    const blocked = async (c) => {
+        const r = await mzWithIsp({ why: 'blocked', code: c, accountOk: true });
+        mzGuard.streamBlocked(d.url, r.isp);
+        return r;
+    };
+
+    // إجابة أثناء المحاولات قد تكون تغيّرت: جهاز آخر أغلق، أو أفرج السيرفر عن اتصالنا السابق
+    let a = d.account;
+    if (!a || Date.now() - d.accountAt > 20000 || a.why === 'inuse') a = await mzAskAccount(d.host, d.user, d.pass, state.userInfo);
+    if (a.info) mzSaveUserInfo(a.info);
+    if (a.why === 'inuse') a.recent = !d.cold;
+    // انتهى أو أُوقف أو لا رد أو عطل عام: هذا هو السبب مهما كان رمز الملف
+    if (a.why !== 'ok' && !(a.why === 'inuse' && !refused)) return mzWithIsp(a);
+    if (code >= 500 && code < 600) return { why: 'server', code };
+
+    if (d.badFile) {
+        // رد وصل وليس فيديو: صفحة منع من شركة الإنترنت أو من السيرفر، أو ملف تالف فعلاً
+        const own = await mzProbe(d.url, 1024, true);
+        if (own.html) return blocked(own.code);
+        if (!mzRefusal(own.code)) return { why: 'file', code: own.code };
+        code = own.code;
+        refused = true;
+    }
+
+    // محتوى آخر من السيرفر نفسه: يفتح = المشكلة في هذا وحده، ويُرفض = السيرفر يرفض هذه الشبكة. نتوقف عند أول رد
+    // حاسم؛ «غير موجود» لا يحسم وحده (قناة متوقفة أو فيلم محذوف)، لكن بعض اللوحات تُخفي الرفض خلفه
+    const missing = code === 404 || code === 410, seen = new Set(), t0 = Date.now();
+    let gone = 0;
+    // محاولتنا الثانية للمحتوى نفسه رُفضت، وغيره فُتح قبل لحظات: الجواب معروف، فلا طلب جديد
+    if (refused && mzOthersOpen.key === d.type + ':' + d.id && Date.now() - mzOthersOpen.at < 60000) return { why: 'item', code, othersOpen: true };
+    // القناة تُقارن بفيلم أولاً: اشتراك يمنع صيغة واحدة للقنوات يرفض القناة المجاورة أيضاً، والشبكة سليمة
+    for (const from of d.type === 'vod' ? ['vod', 'live', 'vod'] : d.type === 'live' ? ['vod', 'next', 'live'] : ['next', 'vod', 'live']) {
+        if (!d.alive() || gone >= 2 || Date.now() - t0 > 15000) break;
+        const other = await mzOtherItem(from, d, seen);
+        if (!other) continue;
+        const r = await mzProbe(other, 1024, true);
+        if (r.opens) {
+            mzGuard.streamOk(d.url);
+            mzGuard.streaming(d.url); // السيرفر يحسب اتصال الفحص نفسه ثواني، فالرفض بعده مباشرة متوقع
+            mzOthersOpen = { key: d.type + ':' + d.id, at: Date.now() };
+            return { why: refused ? 'item' : missing ? 'missing' : 'server', code, othersOpen: true };
+        }
+        if (r.code >= 500 && r.code < 600) return { why: 'server', code: r.code };
+        if (r.html || mzRefusal(r.code)) return blocked(refused ? code : r.code);
+        if (r.code) gone++;
+        else if (!code) break;
+    }
+    if (!code) return gone ? { why: 'server', code: 0 } : mzWithIsp({ why: 'unreach', code: 0 });
+    return missing && gone >= 2 ? blocked(code) : mzGuessWhy(code, false);
+}
+
+/** VPN الميزو كان يعمل: السبب من طريقه، والحل دولة أخرى أو إيقافه (FailPanel.exitWords بأندرويد). */
+function mzExitWords(r) {
+    const x = mzEsc(r.exit);
+    if (r.why === 'exit') return ['fa-shield-halved', mzL('خادم VPN لا يرد', 'The VPN server is not answering'),
+        mzL('توقف الاتصال بخادم ' + x + '. جرّب دولة أخرى، أو أوقف VPN.', 'The connection to ' + x + ' stopped. Try another country, or turn the VPN off.')];
+    if (r.why === 'unreach') return ['fa-plug-circle-xmark', mzL('السيرفر لا يرد عبر VPN', 'The server does not answer through the VPN'),
+        mzL('اتصل VPN بخادم ' + x + '، لكن السيرفر لا يرد من هناك. قد يكون متوقفًا مؤقتًا. جرّب دولة أخرى، أو أوقف VPN.',
+            'The VPN is connected to ' + x + ', but the server does not answer from there. It may be down for a while. Try another country, or turn the VPN off.')];
+    return ['fa-shield-halved', mzL('السيرفر لا يقبل دولة VPN هذه', 'The server refuses the VPN country'),
+        mzL((r.accountOk ? 'اشتراكك سليم، لكن السيرفر' : 'السيرفر') + ' لا يقبل الاتصال من خادم ' + x + '. جرّب دولة أخرى، أو أوقف VPN.',
+            (r.accountOk ? 'Your subscription is fine, but the server' : 'The server') + ' does not accept connections from ' + x + '. Try another country, or turn the VPN off.')];
+}
+
+/** أيقونة وعنوان وشرح لكل سبب: ما حدث فعلاً، ثم ما يفعله العميل. النصوص نفسها في FailPanel.words بأندرويد. */
+function mzWhyText(r, type) {
+    const live = type === 'live', series = type === 'series', login = type === 'login';
+    // مسافات اسم الشركة لا ينقطع السطر عندها، وإلا انقلب القوسان بين سطرين
+    const isp = r.isp ? ' \u2068(' + mzEsc(r.isp).replace(/ /g, '\u00A0') + ')\u2069' : '';
+    const other = live ? 'قناة أخرى' : series ? 'حلقة أخرى' : 'فيلمًا آخر';
+    const thing = live ? 'channel' : series ? 'episode' : 'movie';
+    if (r.exit) return mzExitWords(r);
+    // زر VPN جاهز ومتوقف: هو الحل الأول
+    const vpn = !!window.MizoVpn && window.MizoVpn.available() && !window.MizoVpn.on();
+    switch (r.why) {
+        case 'offline': return ['fa-wifi', mzL('لا يوجد اتصال بالإنترنت', 'No internet connection'),
+            mzL('تحقق من الواي فاي أو كابل الإنترنت' + (login ? '، ثم أعد المحاولة.' : '. يكمل المشغل وحده فور عودة الإنترنت.'),
+                'Check your Wi-Fi or network cable' + (login ? ', then try again.' : '. The player continues by itself when the internet is back.'))];
+        case 'unreach': return ['fa-plug-circle-xmark', mzL('تعذر الوصول إلى السيرفر', 'Cannot reach the server'), vpn
+            ? mzL('الإنترنت يعمل عندك، لكن السيرفر لا يرد على شبكتك' + isp + '. قد تكون شركة الإنترنت تحجبه: شغّل VPN ليفتح السيرفر على شبكتك. إن بقي لا يرد فهو متوقف مؤقتًا.',
+                'Your internet works, but the server does not answer on your network' + isp + '. Your internet company may be blocking it: turn on the VPN to open the server on your network. If it still does not answer, the server may be down for a while.') :
+            mzL('الإنترنت يعمل عندك، لكن السيرفر لا يرد على شبكتك' + isp + '. قد يكون متوقفًا مؤقتًا، أو أن شركة الإنترنت تحجبه. أعد المحاولة بعد قليل، أو جرّب شبكة أخرى مثل نقطة اتصال الهاتف.',
+                'Your internet works, but the server does not answer on your network' + isp + '. It may be down for a while, or your internet company may be blocking it. Try again later, or use another network such as your phone\'s hotspot.')];
+        case 'blocked': return ['fa-shield-halved', mzL('السيرفر لا يقبل شبكة الإنترنت هذه', 'The server refuses this internet network'),
+            mzL((r.accountOk ? 'اشتراكك سليم، لكن السيرفر يرفض الاتصال من شبكتك الحالية' : 'يرفض السيرفر أي اتصال من شبكتك الحالية') + isp + '. جرّب شبكة أخرى مثل نقطة اتصال الهاتف، أو أطفئ الراوتر دقيقة ثم شغّله.',
+                (r.accountOk ? 'Your subscription is fine, but the server refuses connections from your current network' : 'The server refuses every connection from your current network') + isp + '. Try another network such as your phone\'s hotspot, or switch your router off for a minute and on again.')];
+        case 'vpn': return ['fa-shield-halved', mzL('السيرفر لا يقبل برنامج VPN الذي يعمل على جهازك', 'The server refuses the VPN on your device'),
+            mzL('أوقف برنامج VPN، أو غيّر الدولة فيه، ثم أعد المحاولة.', 'Turn the VPN off, or choose another country in it, then try again.')];
+        case 'inuse':
+            if (r.recent) return ['fa-user-lock', mzL('ما زال السيرفر يحسب اشتراكك قيد الاستعمال', 'The server still counts your subscription as in use'),
+                mzL('لم يُغلق بعد ما كنت تشاهده قبل قليل، أو أن اشتراكك مفتوح على جهاز آخر. انتظر دقيقة، ثم أعد المحاولة.',
+                    'It has not closed what you were watching a moment ago yet, or your subscription is open on another device. Wait a minute, then try again.')];
+            return ['fa-user-lock', mzL('اشتراكك يعمل الآن على جهاز آخر', 'Your subscription is playing on another device'), r.devices <= 1
+                ? mzL('يسمح اشتراكك بجهاز واحد في الوقت نفسه. أغلقه على الجهاز الآخر، ثم أعد المحاولة.', 'Your subscription allows one device at a time. Close it on the other device, then try again.')
+                : mzL(r.devices === 2 ? 'يسمح اشتراكك بجهازين في الوقت نفسه، وكلاهما يعمل الآن. أغلق أحدهما، ثم أعد المحاولة.'
+                    : 'يسمح اشتراكك بعدد ' + mzArCount(r.devices, 'جهاز', 'جهازين', 'أجهزة', 'جهازًا') + ' في الوقت نفسه، وكلها تعمل الآن. أغلق أحدها، ثم أعد المحاولة.',
+                    'Your subscription allows ' + r.devices + ' devices at a time, and all of them are in use. Close one, then try again.')];
+        case 'expired': return ['fa-calendar-xmark', mzL('انتهى اشتراكك في هذا السيرفر', 'Your subscription on this server has ended'),
+            mzL('جدّد اشتراكك، ثم أعد ' + (login ? 'المحاولة.' : 'التشغيل.'), 'Renew your subscription, then ' + (login ? 'try' : 'play') + ' again.')];
+        case 'disabled': return ['fa-user-slash', mzL('أوقف السيرفر اشتراكك', 'The server has suspended your subscription'),
+            mzL('تواصل معنا لمعرفة السبب وإعادة تشغيله.', 'Contact us to find out why and get it working again.')];
+        case 'wrong': return ['fa-user-slash', mzL('السيرفر لم يتعرف على حسابك', 'The server does not recognise your account'),
+            mzL('ربما تغيّرت كلمة المرور أو حُذف الحساب. تواصل معنا، أو سجّل الدخول ببياناتك الجديدة.', 'The password may have changed, or the account was removed. Contact us, or sign in with your new details.')];
+        case 'server': return ['fa-server', mzL('في السيرفر عطل مؤقت', 'Temporary server problem') + (r.code >= 400 ? ' \u2068(' + r.code + ')\u2069' : ''),
+            mzL('المشكلة من السيرفر نفسه، لا من جهازك ولا من الإنترنت عندك. أعد المحاولة بعد قليل.', 'The problem is on the server, not your device or your internet. Try again in a little while.')];
+        case 'item': return ['fa-ban', mzL('السيرفر يرفض تشغيل ' + (live ? 'هذه القناة' : series ? 'هذه الحلقة' : 'هذا الفيلم'), 'The server refuses to play this ' + thing),
+            mzL('اشتراكك سليم، وبقية المحتوى يعمل. جرّب ' + other + '، وأبلغنا لنصلح المشكلة.', 'Your subscription is fine and other content works. Try another one, and report this to us so we can fix it.')];
+        case 'missing':
+            if (live) return ['fa-file-circle-xmark', mzL('هذه القناة لا تعمل الآن', 'This channel is not working now'),
+                mzL('لا يرسل السيرفر بثها الآن. جرّب قناة أخرى، أو عُد إليها بعد قليل.', 'The server is not sending it right now. Try another channel, or come back later.')];
+            return ['fa-file-circle-xmark', mzL((series ? 'ملف هذه الحلقة' : 'هذا الفيلم') + ' غير موجود على السيرفر الآن', 'This ' + thing + ' is not on the server right now'),
+                mzL('حُذف الملف من السيرفر، أو لم يُرفع بعد. جرّب ' + other + '، أو أبلغنا بالمشكلة.', 'The file was removed from the server or has not been uploaded yet. Try another one, or report the problem to us.')];
+        case 'file':
+            if (live) return ['fa-file-circle-exclamation', mzL('بث هذه القناة فيه مشكلة', 'This channel\'s stream is damaged'),
+                mzL('يرسل السيرفر بثًا لا يمكن قراءته. جرّب قناة أخرى، أو أبلغنا بالمشكلة.', 'The server is sending a stream that cannot be read. Try another channel, or report the problem to us.')];
+            return ['fa-file-circle-exclamation', mzL('الملف على السيرفر فيه مشكلة', 'The file on the server is damaged'),
+                mzL('لا يمكن قراءة ' + (series ? 'هذه الحلقة' : 'هذا الفيلم') + '. أعد المحاولة بعد قليل، أو أبلغنا بالمشكلة.', 'This ' + thing + ' cannot be read. Try again later, or report the problem to us.')];
+        case 'stopped': return ['fa-tower-broadcast', live ? mzL('توقفت القناة من السيرفر', 'The server stopped this channel') : mzL('توقف البث من السيرفر', 'The server stopped the stream'),
+            live ? mzL('جرّب قناة أخرى، أو أعد المحاولة بعد قليل.', 'Try another channel, or try again in a moment.')
+                : mzL('أعد المحاولة بعد قليل لتكمل من الموضع نفسه.', 'Try again in a moment to continue from the same position.')];
+        case 'local': return ['fa-download', mzL('تعذر فتح الملف المنزّل', 'Cannot open the downloaded file'),
+            mzL('ربما نُقل الملف أو حُذف من جهازك. احذفه من صفحة التنزيلات، ثم نزّله من جديد.', 'The file may have been moved or deleted. Remove it from Downloads, then download it again.')];
+        case 'format': return ['fa-film', live ? mzL('صيغة هذه القناة غير مدعومة على هذا الكمبيوتر', 'This channel\'s format is not supported on this computer')
+            : mzL('صيغة هذا الملف غير مدعومة في مشغل الكمبيوتر', 'This file\'s format is not supported by the desktop player'),
+            mzL('يمكنك تشغيله في مشغل VLC المجاني إن كان مثبتًا على جهازك.', 'You can play it in the free VLC player if it is installed on your computer.')];
+        default: return ['fa-hourglass-half', mzL('السيرفر يرفض التشغيل الآن', 'The server is refusing playback right now'),
+            mzL('أعد المحاولة بعد لحظات. إن تكرر ذلك فجرّب شبكة إنترنت أخرى، أو أبلغنا بالمشكلة.', 'Try again in a moment. If it keeps happening, try another internet network, or report the problem to us.')];
+    }
+}
+
+/** اسم السيرفر المفتوح كما يعرفه العميل. */
+function mzServerName() {
+    let name = '';
+    try { name = (JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}')).name || ''; } catch (e) { }
+    return name || 'IPTV';
+}
+
+/** السطر الصغير أسفل الرسالة: من يصوّر الشاشة لنا نعرف منه السبب والسيرفر والنسخة. */
+function mzWhyMark(r, server) {
+    let ver = '';
+    try { ver = (window.electronAPI && window.electronAPI.appVersion) || (typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : ''); } catch (e) { }
+    return mzL('رمز المشكلة: ', 'Problem code: ') + '\u2066' + r.why + (r.code ? '-' + r.code : '') + (r.exit ? ' ' + r.isp : '') + '\u2069 · ' + (server || mzServerName()) + (ver ? ' · ' + ver : '');
+}
+
+/** رسالة التجديد عبر واتساب، كل معلومة في سطر (نفس ExpiryReminder.renewMessage في أندرويد). */
+function mzRenewMessage(server, user, ended) {
+    return 'السلام عليكم ورحمة الله وبركاته،\nأريد تجديد اشتراكي' + (ended ? ' المنتهي' : '') + '.\nالسيرفر: ' + server + '\nاسم المستخدم: ' + user;
+}
+
+function mzOpenWhatsApp(msg) {
+    const url = 'https://wa.me/218945772649?text=' + encodeURIComponent(msg);
+    if (window.AlMeZ0App && typeof window.AlMeZ0App.openExternal === 'function') window.AlMeZ0App.openExternal(url);
+    else window.open(url, '_blank');
+}
+
+/** تجديد الاشتراك أو السؤال عنه عبر واتساب. */
+function mzContactUs(renew, server, user) {
+    mzOpenWhatsApp(renew ? mzRenewMessage(server, user, true)
+        : 'السلام عليكم ورحمة الله وبركاته،\nاشتراكي لا يعمل، وأحتاج إلى مساعدتكم.\nالسيرفر: ' + server + '\nاسم المستخدم: ' + user);
+}
+
+/**
+ * يسأل السيرفر عن ملف فيلم/حلقة بطلب صغير (أول بايت فقط) يُقطع فور وصول الرد: الرمز والنوع والحجم. في برنامج
+ * الكمبيوتر (webSecurity معطل) تُقرأ فعلاً؛ في المتصفح يمنعها CORS فيعود الرمز 0 ويكمل المشغل كالسابق.
+ */
+async function mizoProbeFile(url) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
-        const r = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store', signal: ctrl.signal });
-        return r.status;
+        const r = await fetch(url, { headers: { Range: 'bytes=0-15' }, cache: 'no-store', signal: ctrl.signal });
+        const total = /\/(\d+)\s*$/.exec(r.headers.get('content-range') || '');
+        const head = [];
+        if (r.ok && r.body) {
+            const reader = r.body.getReader();
+            while (head.length < 12) {
+                const x = await reader.read();
+                if (x.done) break;
+                head.push(...x.value.subarray(0, 16));
+            }
+        }
+        return {
+            status: r.status,
+            type: String(r.headers.get('content-type') || '').toLowerCase(),
+            size: total ? Number(total[1]) : (r.status === 200 && Number(r.headers.get('content-length'))) || 0,
+            damaged: r.ok && !mizoVideoHead(head)
+        };
     } catch (e) {
-        return 0;
+        return { status: 0, type: '', size: 0 };
     } finally {
         clearTimeout(timer);
         try { ctrl.abort(); } catch (e) { }
     }
+}
+
+/** أول بايتات الملف توقيع فيديو معروف؟ (mp4 وmkv وavi وts وflv وmpg وwmv) غيرها ملف تالف، لا صيغة ينقصها مشغل. */
+function mizoVideoHead(b) {
+    const at = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
+    return ['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', 'pnot', 'uuid'].some((s) => at(4, s))
+        || (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3)
+        || at(0, 'RIFF') || at(0, 'FLV') || at(0, 'OggS') || at(0, '.RMF') || at(0, 'ID3')
+        || b[0] === 0x47 || b[4] === 0x47
+        || (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] >= 0xB0)
+        || (b[0] === 0x30 && b[1] === 0x26 && b[2] === 0xB2 && b[3] === 0x75);
+}
+
+/** الرد ملف فيديو فعلاً؟ بعض السيرفرات ترد بـ200 ومعها صفحة أو رسالة نصية بدل الفيلم. */
+function mizoIsVideoAnswer(info) {
+    if (!(info.status >= 200 && info.status < 300)) return false;
+    if (/text\/html|json|xml/.test(info.type)) return false;
+    return !(/^text\//.test(info.type) && info.size > 0 && info.size < 1024 * 1024);
 }
 
 let mizoKeysScoped = false;
@@ -548,9 +1032,10 @@ function mizoPlayAdjacent(delta) {
     if (!q) return;
     let i = q.index + delta;
     if (q.kind === 'live') {
-        // القنوات تدور: بعد الأخيرة نعود للأولى
-        if (i < 0) i = q.items.length - 1;
-        if (i >= q.items.length) i = 0;
+        // القنوات تدور: بعد الأخيرة نعود للأولى. والعناوين الفاصلة («#### الرياضة ####») ليست قنوات فنتخطاها
+        const n = q.items.length;
+        i = (i % n + n) % n;
+        for (let k = 0; k < n && MZ_HEADING.test(String(q.items[i].name || '')); k++) i = (i + (delta < 0 ? -1 : 1) + n) % n;
     } else if (i < 0 || i >= q.items.length) {
         if (typeof showToast === 'function') {
             showToast(delta > 0 ? 'هذه آخر حلقة في الموسم' : 'هذه أول حلقة في الموسم', 'info');
@@ -560,8 +1045,25 @@ function mizoPlayAdjacent(delta) {
     q.index = i;
     const it = q.items[i];
     if (q.kind === 'live') {
-        playStream(it.stream_id, 'live', 'm3u8', it.name, it.stream_icon);
-        if (typeof showTvLiveOsd === 'function') showTvLiveOsd(it.name, it.stream_icon);
+        // ضغطات متتالية: يظهر الاسم فوراً وتُفتح القناة الأخيرة وحدها بعد إغلاق السابقة، فلا يصل السيرفر
+        // طلبٌ عن كل قناة مرّ عليها المشاهد (كثرة الطلبات في ثوانٍ سبب من أسباب حظر عنوان العميل)
+        clearTimeout(mizoPlayAdjacent.pending);
+        mizoPlayToken++;
+        if (window.hlsInstance) { try { window.hlsInstance.stopLoad(); } catch (e) { } }
+        mizoReleaseVideos();
+        clearTimeout(mzEpgTimer);
+        mzEpgNow = null;
+        mzPaintEpg();
+        document.querySelectorAll('#livePlayerWrapper .mz-play-fail').forEach((x) => x.remove());
+        const wait = document.getElementById('liveChannelLoadingOverlay'), title = document.getElementById('liveLoadingChannelTitle');
+        if (title) title.innerText = `جاري تشغيل ${it.name}...`;
+        if (wait) wait.classList.remove('hidden');
+        showTvLiveOsd(it.name, it.stream_icon);
+        mizoPlayAdjacent.pending = setTimeout(function () {
+            mizoPlayAdjacent.pending = null;
+            playStream(it.stream_id, 'live', 'm3u8', it.name, it.stream_icon);
+            showTvLiveOsd(it.name, it.stream_icon);
+        }, 600);
     } else {
         // نفس إصلاح مشغل أندرويد (playIndex): اللوحة تسمح باتصال واحد وتبقى تحسب المغلق بضع ثوانٍ،
         // فنغلق الحلقة الحالية أولاً ثم نفتح التالية بعد مهلة. الضغط المتكرر يُبقي آخر اختيار فقط.
@@ -572,10 +1074,13 @@ function mizoPlayAdjacent(delta) {
         }
         mizoReleaseVideos();
         if (typeof showToast === 'function') showToast('جاري فتح ' + (it.title || 'الحلقة'), 'info');
+        // ملف منزّل: لا اتصال بالسيرفر ننتظر إغلاقه
+        const file = !!q.fromFile || !!(window.MizoDL && window.MizoDL.localUrl('series', it.id));
         mizoPlayAdjacent.pending = setTimeout(function () {
             mizoPlayAdjacent.pending = null;
+            playStream.fromFile = !!q.fromFile;
             playStream(it.id, 'series', it.ext || 'mp4', it.title, it.cover);
-        }, 1500);
+        }, file ? 200 : 1500);
     }
 }
 
@@ -625,7 +1130,7 @@ const MZ_BAR_FIT_LEVELS = ['mz-bar-fit1', 'mz-bar-fit2', 'mz-bar-fit3', 'mz-bar-
 function mizoFitControlBar(bar) {
     bar = bar || document.querySelector('.video-js .vjs-control-bar');
     if (!bar || !bar.isConnected) return;
-    MZ_BAR_FIT_LEVELS.forEach(c => bar.classList.remove(c));
+    if (MZ_BAR_FIT_LEVELS.some(c => bar.classList.contains(c))) bar.classList.remove(...MZ_BAR_FIT_LEVELS);
     for (let i = 0; i < MZ_BAR_FIT_LEVELS.length; i++) {
         if (bar.clientWidth <= 0 || bar.scrollWidth <= bar.clientWidth + 1) break;
         bar.classList.add(MZ_BAR_FIT_LEVELS[i]);
@@ -643,9 +1148,24 @@ function mizoWatchControlBarFit() {
         if (raf) return;
         raf = requestAnimationFrame(() => { raf = 0; mizoFitControlBar(bar); });
     };
-    try { if (window.ResizeObserver) new ResizeObserver(schedule).observe(bar); } catch (e) { }
-    try { new MutationObserver(schedule).observe(bar, { childList: true, subtree: true, characterData: true }); } catch (e) { }
-    window.addEventListener('resize', schedule);
+    if (window.ResizeObserver) new ResizeObserver(schedule).observe(bar);
+    else window.addEventListener('resize', schedule);
+    // نص الوقت يتغير كل لحظة (والتلميح فوق الخط 19 مرة في الثانية) ولا يغيّر عرض الشريط إلا إن طال النص
+    const times = () => Array.from(bar.querySelectorAll('.vjs-time-control'), t => t.textContent.length).join();
+    let last = times();
+    try {
+        new MutationObserver((records) => {
+            let el = null;
+            const other = records.some(r => {
+                el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+                return el && !el.closest('.vjs-progress-control, .vjs-time-control');
+            });
+            const now = times();
+            if (!other && now === last) return;
+            last = now;
+            schedule();
+        }).observe(bar, { childList: true, subtree: true, characterData: true });
+    } catch (e) { }
 }
 
 function playCurrentLiveNative() {
@@ -768,6 +1288,9 @@ function mzRefreshServerHosts(minGapMs) {
         .then(r => r.ok ? r.json() : null)
         .then(doc => {
             const f = doc && doc.fields && doc.fields.hosts && doc.fields.hosts.mapValue && doc.fields.hosts.mapValue.fields;
+            // عدد دول VPN التي أضافها المدير: الزر يظهر أو يختفي
+            const n = doc && doc.fields && doc.fields.vpn && doc.fields.vpn.mapValue && doc.fields.vpn.mapValue.fields && doc.fields.vpn.mapValue.fields.n;
+            if (doc && window.MizoVpn) window.MizoVpn.ready(parseInt(n && n.integerValue, 10) || 0);
             if (!f) return false;
             const hosts = {};
             Object.keys(f).forEach(code => {
@@ -777,6 +1300,7 @@ function mzRefreshServerHosts(minGapMs) {
             if (!Object.keys(hosts).length) return false;
             localStorage.setItem(MZ_HOSTS_CACHE_KEY, JSON.stringify({ hosts: hosts, at: Date.now() }));
             mzApplyServerHosts();
+            if (window.MizoVpn) window.MizoVpn.hosts();
             return true;
         })
         .catch(() => false)
@@ -949,7 +1473,7 @@ function initPlayerSession() {
                 if (savedAccId) {
                     const accs = JSON.parse(localStorage.getItem('sp_accounts') || '[]');
                     const found = accs.find(a => a && a.id === savedAccId);
-                    if (found && found.expDateText) return found.expDateText;
+                    if (found) return mzAccExp(found);
                 }
                 const spUser = JSON.parse(localStorage.getItem('sp_user') || '{}');
                 if (spUser && spUser.exp_date && typeof formatSubscriptionDate === 'function') {
@@ -1013,17 +1537,12 @@ function initPlayerSession() {
     }
 
     // ربط الأزرار الأساسية
+    // onclick وحده: كان معه addEventListener فيُرسَل طلبا دخول معاً في كل ضغطة
     const connectBtn = document.getElementById('btnConnectServer');
-    if (connectBtn) {
-        connectBtn.onclick = handleServerCode;
-        connectBtn.addEventListener('click', handleServerCode);
-    }
+    if (connectBtn) connectBtn.onclick = handleServerCode;
 
     const loginBtn = document.getElementById('btnLogin');
-    if (loginBtn) {
-        loginBtn.onclick = handleLogin;
-        loginBtn.addEventListener('click', handleLogin);
-    }
+    if (loginBtn) loginBtn.onclick = handleLogin;
 }
 
 if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -1036,15 +1555,33 @@ window.addEventListener('load', initPlayerSession);
 let currentScreenId = null;
 let isInitialRoute = true;
 
+/** في المشغل حساب مفتوح الآن. */
+function mzAuthed() {
+    return !!(state.username || (localStorage.getItem('sp_user') && !localStorage.getItem('sp_logged_out')) || sessionStorage.getItem('sp_user'));
+}
+window.mzAuthed = mzAuthed;
+
+/** الزر أعلى شاشة الكود: «المتجر»، أو سهم الرجوع للمشغل لمن يضيف حساباً آخر (مثل AuthActivity في أندرويد). */
+function mzAuth1Corner(adding) {
+    const a = document.querySelector('#auth1-screen .btn-home-return');
+    if (!a) return;
+    a.href = adding ? '#' : 'index.html?site=1';
+    a.title = adding ? 'الرجوع للمشغل' : 'المتجر';
+    a.classList.toggle('btn-home-store', !adding);
+    a.innerHTML = adding ? '<i class="fas fa-arrow-right"></i>' : '<i class="fas fa-cart-shopping"></i>';
+    a.onclick = adding ? (e) => { e.preventDefault(); showScreen('dashboard-screen'); } : null;
+}
+
 function showScreen(screenId, isBackNavigation = false) {
     // أي شاشة غير صفحات التفاصيل تُنهي "فُتحت من إشعار" (الرجوع بعدها يعمل كالعادة)
     if (screenId !== 'movie-details-screen' && screenId !== 'series-details-screen') window.mzDetailsFromNotif = false;
     if (screenId === 'dashboard-screen' && typeof mzUpdateExpiryBar === 'function') setTimeout(mzUpdateExpiryBar, 0);
     // حماية أمنية ومنع أخطاء التوجيه: إذا كان المستخدم غير مسجل الدخول، امنع فتح أي شاشة سوى شاشات الدخول
-    const isAuthed = !!(state.username || (localStorage.getItem('sp_user') && !localStorage.getItem('sp_logged_out')) || sessionStorage.getItem('sp_user'));
+    const isAuthed = mzAuthed();
     if (!isAuthed && screenId !== 'auth1-screen' && screenId !== 'auth2-screen') {
         screenId = 'auth1-screen';
     }
+    if (screenId === 'auth1-screen') mzAuth1Corner(isAuthed);
 
     if (currentScreenId === 'live-screen' && screenId !== 'live-screen') {
         closeLivePlayer(false);
@@ -1072,13 +1609,8 @@ function showScreen(screenId, isBackNavigation = false) {
         if (typeof updateActiveServerBanner === 'function') {
             updateActiveServerBanner();
         }
-        // يعمل التحديث التلقائي المتسلسل عند الدخول للمشغل فقط ولا يتكرر عند التنقل الداخلي بين الباقات
-        if (!window.hasPlayerInitialSyncRun && typeof runSequentialAutoSync === 'function') {
-            window.hasPlayerInitialSyncRun = true;
-            runSequentialAutoSync();
-        } else if (typeof updateCardTimestamps === 'function') {
-            updateCardTimestamps();
-        }
+        // يقرر وحده: تحديث كامل (فتح أو تبديل حساب)، أو هادئ لقائمة قديمة، أو لا شيء
+        runSequentialAutoSync();
     }
 
     // تسجيل التنقل بين أقسام المشغل (بث مباشر / أفلام / مسلسلات) مع منع التكرار (مهلة 60 ثانية)
@@ -1169,8 +1701,10 @@ function showScreen(screenId, isBackNavigation = false) {
     // تفعيل التركيز التلقائي للريموت في وضع التلفزيون عند الانتقال لأي شاشة
     const isTvMode = document.body.classList.contains('tv-device-mode');
     // التركيز التلقائي للريموت لا يعمل ما دام المستخدم يستعمل الماوس، وإلا ظهر الإطار بلا سبب
-    if (isTvMode && window.__mizoKeyboardNav && typeof setFocus === 'function') {
+    if (isTvMode && window.__mizoKeyboardNav && typeof window.mzTvFocus === 'function') {
+        const setFocus = window.mzTvFocus;
         setTimeout(() => {
+            if (currentScreenId !== screenId) return;   // انتقل المستخدم خلال المهلة
             if (screenId === 'dashboard-screen') {
                 const liveCard = document.getElementById('cardLive');
                 if (liveCard) setFocus(liveCard);
@@ -1248,7 +1782,9 @@ function showScreen(screenId, isBackNavigation = false) {
 
     // Reset specific elements based on screen
     if (screenId === 'live-screen' && !isBackNavigation && !currentStreamInfo) {
-        document.getElementById('livePlayerWrapper').innerHTML = '<div class="empty-state">Select a channel to watch</div>';
+        // مكان الفيديو فقط: كان يمسح إطار المشغل كله، فتختفي شاشة التحميل وشريط اسم القناة ورقمها لبقية الجلسة
+        const box = document.getElementById('liveVideoContainer');
+        if (box) box.innerHTML = '<div class="empty-state">اختر قناة لبدء المشاهدة</div>';
         const topHeader = document.getElementById('playerTopHeader');
         if (topHeader) topHeader.classList.add('hidden');
     }
@@ -1367,20 +1903,20 @@ window.addEventListener('popstate', function (event) {
 
             const box = document.createElement('div');
             box.className = 'mz-dlg-box mz-dlg-' + type;
-            box.setAttribute('dir', 'rtl');
+            box.setAttribute('dir', opts.html && mzEn() ? 'ltr' : 'rtl');
 
             const icon = document.createElement('i');
-            icon.className = 'fas ' + (ICONS[type] || ICONS.info) + ' mz-dlg-icon';
+            icon.className = 'fas ' + (opts.icon || ICONS[type] || ICONS.info) + ' mz-dlg-icon';
             box.appendChild(icon);
 
             const title = document.createElement('h3');
             title.className = 'mz-dlg-title';
-            title.textContent = opts.title || TITLES[type] || 'تنبيه';
+            if (opts.html) title.innerHTML = opts.title; else title.textContent = opts.title || TITLES[type] || 'تنبيه';
             box.appendChild(title);
 
             const msg = document.createElement('p');
             msg.className = 'mz-dlg-message';
-            msg.textContent = String(opts.message == null ? '' : opts.message);
+            if (opts.html) msg.innerHTML = opts.message; else msg.textContent = String(opts.message == null ? '' : opts.message);
             box.appendChild(msg);
 
             let input = null;
@@ -1409,6 +1945,12 @@ window.addEventListener('popstate', function (event) {
                 buttons.appendChild(cancel);
             }
             box.appendChild(buttons);
+            if (opts.note) {
+                const note = document.createElement('div');
+                note.className = 'mz-dlg-note';
+                note.textContent = opts.note;
+                box.appendChild(note);
+            }
             overlay.appendChild(box);
 
             const previouslyFocused = document.activeElement;
@@ -1420,7 +1962,7 @@ window.addEventListener('popstate', function (event) {
                 overlay.classList.remove('visible');
                 setTimeout(function () {
                     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-                    try { if (previouslyFocused && previouslyFocused.focus) previouslyFocused.focus(); } catch (e) { }
+                    mzRefocus(previouslyFocused);
                     resolve(result);
                 }, 180);
             }
@@ -1460,6 +2002,10 @@ window.addEventListener('popstate', function (event) {
         });
     }
 
+    /** سبب مشكلة من mzWhyText ({ icon, title, message, note } من نصوصنا نحن، ومنسّقة مسبقاً) مع زرين. */
+    window.mzWhyDialog = function (w, okText, cancelText) {
+        return openDialog({ type: 'warning', html: true, icon: w[0], title: w[1], message: w[2], note: w[3], okText: okText, cancelText: cancelText });
+    };
     if (typeof window.showAlert !== 'function') {
         window.showAlert = function (message, type, title) {
             return openDialog({ message: message, type: type || guessType(message), title: title });
@@ -1518,7 +2064,7 @@ function showAppAlert(text, icon = 'warning', title = '') {
 }
 
 function showToast(title, icon = 'success', opts) {
-    opts = opts || {};
+    opts = typeof opts === 'number' ? { timer: opts } : (opts || {});
     if (typeof Swal !== 'undefined' && typeof Swal.mixin === 'function') {
         const Toast = Swal.mixin({
             toast: true,
@@ -1571,14 +2117,127 @@ function showPlayerOsd(message, icon = 'fas fa-expand-arrows-alt', customTarget 
     }
 
     pill.innerHTML = '<i class="' + icon + '" style="color: #22c55e;"></i> <span>' + message + '</span>';
-    pill.classList.remove('show');
-    void pill.offsetWidth;
+    void pill.offsetWidth; // أول ظهور يبدأ حركته، والرسالة الظاهرة يتغير نصها بلا رمشة
     pill.classList.add('show');
 
     if (pill._osdTimeout) clearTimeout(pill._osdTimeout);
     pill._osdTimeout = setTimeout(function () {
         pill.classList.remove('show');
     }, 1900);
+}
+
+// =========================================================
+// الصوت والتقديم: من لوحة المفاتيح أو أزرار الوسائط، ومستوى الصوت يبقى كما تركه المشاهد
+// =========================================================
+const MZ_VOLUME_KEY = 'mz_player_volume';
+/** الكتم يبقى بين القنوات والأفلام ما دام البرنامج مفتوحاً فقط: لا يجد المشغل صامتاً غداً بلا سبب ظاهر. */
+let mzMuted = false;
+function mzKeepVolume(player) {
+    let saved = 1, timer = 0;
+    try { saved = parseFloat(localStorage.getItem(MZ_VOLUME_KEY)); } catch (e) { }
+    player.volume(saved > 0 && saved <= 1 ? saved : 1);
+    player.muted(mzMuted);
+    player.on('volumechange', () => {
+        const v = player.volume();
+        mzMuted = player.muted() || v === 0;
+        if (!(v > 0) || window.mzVolumeDucked) return; // وقت التكبير ينخفض الصوت مؤقتاً (player-extras.js)
+        clearTimeout(timer);
+        timer = setTimeout(() => { try { localStorage.setItem(MZ_VOLUME_KEY, v.toFixed(2)); } catch (e) { } }, 300);
+    });
+}
+function mzVolumeNote(p) {
+    const v = Math.round(p.volume() * 100), off = p.muted() || !v;
+    showPlayerOsd(off ? mzL('الصوت مكتوم', 'Muted') : mzL('الصوت ', 'Volume ') + v + '%',
+        'fas ' + (off ? 'fa-volume-mute' : v < 50 ? 'fa-volume-down' : 'fa-volume-up'), p.el());
+}
+function mzVolumeBy(step) {
+    const p = window.vjsPlayer;
+    if (!p) return;
+    p.volume(Math.max(0, Math.min(1, Math.round((p.volume() + step) * 100) / 100)));
+    if (step > 0) p.muted(false);
+    mzVolumeNote(p);
+}
+function mzToggleMute() {
+    const p = window.vjsPlayer;
+    if (!p) return;
+    p.muted(!p.muted());
+    if (!p.muted() && !p.volume()) p.volume(0.5);
+    mzVolumeNote(p);
+}
+/** من يتنقل بين الأزرار بلوحة المفاتيح أبطأ من الماوس: تبقى ظاهرة 7 ثوانٍ بعد آخر ضغطة (في أندرويد 8). */
+let mzBarTimer = 0;
+function mzHoldBar(p) {
+    const until = Date.now() + 5000;
+    clearInterval(mzBarTimer);
+    p.userActive(true);
+    p.reportUserActivity();
+    mzBarTimer = setInterval(() => {
+        if (window.vjsPlayer !== p || Date.now() > until) clearInterval(mzBarTimer); else p.reportUserActivity();
+    }, 1000);
+}
+function mzTogglePlay() {
+    const p = window.vjsPlayer;
+    if (!p) return;
+    p.userActive(true);
+    if (!p.paused()) { p.pause(); return; }
+    const r = p.play();
+    if (r && r.catch) r.catch(() => { });
+}
+
+/** «0:30» و«1:02:05». */
+function mzHms(sec) {
+    const s = Math.max(0, Math.round(sec)), h = Math.floor(s / 3600), two = (n) => String(n).padStart(2, '0');
+    return (h ? h + ':' + two(Math.floor(s / 60) % 60) : String(Math.floor(s / 60))) + ':' + two(s % 60);
+}
+/**
+ * التقديم والتأخير بالأسهم: ضغطة = 10 ثوانٍ، والضغط المطوّل 30 ثم 60 ثم 120 (نفس remoteSeek في أندرويد).
+ * الضغطات المتتالية تُجمع وتُنفَّذ مرة واحدة، فلا يُفتح اتصال جديد بالسيرفر مع كل ضغطة.
+ */
+const mzSeek = { player: null, from: 0, delta: 0, timer: 0 };
+function mzSeekBy(forward, repeat) {
+    const p = window.vjsPlayer, dur = p ? p.duration() : 0;
+    if (!(dur > 0) || !isFinite(dur)) return;
+    if (!mzSeek.timer || mzSeek.player !== p) { mzSeek.player = p; mzSeek.from = p.currentTime(); mzSeek.delta = 0; }
+    const step = repeat < 4 ? 10 : repeat < 12 ? 30 : repeat < 24 ? 60 : 120;
+    const to = Math.max(0, Math.min(Math.max(0, dur - 3), mzSeek.from + mzSeek.delta + (forward ? step : -step)));
+    mzSeek.delta = to - mzSeek.from;
+    p.userActive(true);
+    showPlayerOsd(`<bdi dir="ltr">${mzSeek.delta < 0 ? '-' : '+'}${mzHms(Math.abs(mzSeek.delta))}</bdi> &nbsp; <bdi dir="ltr">${mzHms(to)} / ${mzHms(dur)}</bdi>`,
+        'fas ' + (forward ? 'fa-forward' : 'fa-backward'), p.el());
+    clearTimeout(mzSeek.timer);
+    mzSeek.timer = setTimeout(() => {
+        mzSeek.timer = 0;
+        if (window.vjsPlayer === p) p.currentTime(to);
+    }, 400);
+}
+
+/** أزرار الوسائط في لوحة المفاتيح والسماعات، وبطاقة الصوت في ويندوز (مثل MediaSession في أندرويد). null = أُغلق المشغل. */
+function mzMediaKeys(player, title, live) {
+    const ms = navigator.mediaSession;
+    if (!ms || !window.MediaMetadata) return;
+    const set = (action, run) => { try { ms.setActionHandler(action, run); } catch (e) { } };
+    const q = player && window.mizoQueue;
+    try { ms.metadata = player ? new MediaMetadata({ title: String(title || ''), artist: mzL('مشغل الميزو', 'ALmEz0 Player') }) : null; } catch (e) { }
+    set('play', player ? () => { const r = player.play(); if (r && r.catch) r.catch(() => { }); } : null);
+    set('pause', player ? () => player.pause() : null);
+    set('nexttrack', q ? () => mizoPlayAdjacent(1) : null);
+    set('previoustrack', q ? () => mizoPlayAdjacent(-1) : null);
+    set('seekforward', player && !live ? () => mzSeekBy(true, 0) : null);
+    set('seekbackward', player && !live ? () => mzSeekBy(false, 0) : null);
+}
+
+/** أُغلق الفيلم أو صغُرت القناة: يعود إطار لوحة المفاتيح إلى ما كان عليه قبلها، لا إلى أول الشاشة. */
+let mzFocusBefore = null;
+function mzFocusBack() {
+    const el = mzFocusBefore;
+    mzFocusBefore = null;
+    if (!window.__mizoKeyboardNav || !window.mzTvFocus) return;
+    setTimeout(() => {
+        const ok = (x) => !!x && x.isConnected && x.getClientRects().length > 0;
+        const page = { 'movie-details-screen': '#btnWatchMovie', 'series-details-screen': '#btnSeriesResume, .episode-card', 'live-screen': '#liveChannels .list-item.active' }[currentScreenId];
+        const want = ok(el) ? el : page ? Array.from(document.querySelectorAll(page)).find(ok) : null;
+        if (want) window.mzTvFocus(want);
+    }, 80);
 }
 
 // ==========================================
@@ -1619,12 +2278,13 @@ async function deleteAccount(accId) {
     const targetName = target ? (target.serverName + ' (' + target.username + ')') : 'هذا السيرفر';
 
     // كانت confirm() الافتراضية: في برنامج الكمبيوتر تظهر بتصميم ويندوز
-    const ok = await showConfirm(`هل أنت متأكد من رغبتك في حذف ${targetName} من قوائم التشغيل؟`, { title: 'حذف السيرفر' });
+    const ok = await showConfirm(`هل أنت متأكد من رغبتك في حذف ${targetName} من قوائم التشغيل؟ لإضافته من جديد ستحتاج إلى اسم المستخدم وكلمة المرور.`, { title: 'حذف السيرفر المحفوظ' });
     if (!ok) return;
 
     const updated = accounts.filter(a => a.id !== accId);
     localStorage.setItem('sp_accounts', JSON.stringify(updated));
     if (window.MizoSubs) window.MizoSubs.remove(accId);   // لا تنبيهات عن سيرفر حذفه العميل
+    setTimeout(() => { mzTidyLists().catch(() => { }); }, 3000);   // ولا قوائمه على القرص
     if (typeof updateSavedAccountsBadge === 'function') {
         updateSavedAccountsBadge();
     }
@@ -1748,7 +2408,8 @@ function addNewPlaylistServer() {
     sessionStorage.removeItem('sp_server_info');
 
     showScreen('auth1-screen');
-    showAppAlert('أدخل كود السيرفر الجديد لإضافته كقائمة تشغيل إضافية', 'info');
+    // رسالة عابرة لا نافذة: كانت تغطي خانة الكود حتى يغلقها العميل
+    showToast('أدخل كود السيرفر الجديد لإضافته كقائمة تشغيل إضافية', 'info', 3500);
 }
 
 function renderPlaylists() {
@@ -1757,7 +2418,10 @@ function renderPlaylists() {
     if (!grid) return;
 
     const accounts = getSavedAccounts();
-    if (countEl) countEl.innerText = `${accounts.length} سيرفر(ات) محفوظة`;
+    // نفس كلمات نافذة الحسابات في أندرويد
+    if (countEl) countEl.innerText = accounts.length
+        ? mzArCount(accounts.length, 'سيرفر واحد محفوظ', 'سيرفران محفوظان', 'سيرفرات محفوظة', 'سيرفراً محفوظاً')
+        : 'لا توجد سيرفرات محفوظة';
 
     if (accounts.length === 0) {
         grid.innerHTML = `
@@ -1781,7 +2445,7 @@ function renderPlaylists() {
         const serverName = acc.serverName || 'سيرفر IPTV';
         const serverLogo = acc.serverLogo || 'photo/logo.ico';
         const username = acc.username || '--';
-        const expDate = acc.expDateText || 'غير متوفر';
+        const expDate = mzAccExp(acc);
 
         let badgeHtml = '';
         if (isCurrentlyConnected) {
@@ -1799,13 +2463,13 @@ function renderPlaylists() {
             `;
         } else if (isSessionActive) {
             actionBtnHtml = `
-                <button type="button" class="btn-playlist-select" onclick="event.stopPropagation(); activateAccount('${mzEsc(acc.id)}')" title="التبديل إلى هذا السيرفر">
+                <button type="button" class="btn-playlist-select" onclick="event.stopPropagation(); activateAccount(${mzArg(acc.id)})" title="التبديل إلى هذا السيرفر">
                     <i class="fas fa-exchange-alt"></i> التبديل لهذا السيرفر
                 </button>
             `;
         } else {
             actionBtnHtml = `
-                <button type="button" class="btn-playlist-select btn-playlist-connect" onclick="event.stopPropagation(); activateAccount('${mzEsc(acc.id)}')" title="دخول وتشغيل السيرفر">
+                <button type="button" class="btn-playlist-select btn-playlist-connect" onclick="event.stopPropagation(); activateAccount(${mzArg(acc.id)})" title="دخول وتشغيل السيرفر">
                     <i class="fas fa-play-circle"></i> دخول للسيرفر
                 </button>
             `;
@@ -1813,7 +2477,7 @@ function renderPlaylists() {
 
         const cardClickHandler = isCurrentlyConnected
             ? "closePlaylistsModal(); showScreen('dashboard-screen');"
-            : `activateAccount('${mzEsc(acc.id)}')`;
+            : `activateAccount(${mzArg(acc.id)})`;
 
         return `
             <div class="playlist-card ${isCurrentlyConnected ? 'is-active' : ''}" onclick="${cardClickHandler}" title="اضغط للدخول إلى ${mzEsc(serverName)}">
@@ -1834,7 +2498,7 @@ function renderPlaylists() {
                 </div>
                 <div class="playlist-card-actions">
                     ${actionBtnHtml}
-                    <button type="button" class="btn-playlist-delete" onclick="event.stopPropagation(); deleteAccount('${mzEsc(acc.id)}')" title="حذف من المحفوظات">
+                    <button type="button" class="btn-playlist-delete" onclick="event.stopPropagation(); deleteAccount(${mzArg(acc.id)})" title="حذف من المحفوظات">
                         <i class="fas fa-trash-alt"></i>
                     </button>
                 </div>
@@ -1876,7 +2540,7 @@ function updateActiveServerBanner() {
         sName = currentAcc.serverName || sName;
         sLogo = currentAcc.serverLogo || sLogo;
         sUser = currentAcc.username || sUser;
-        sExp = currentAcc.expDateText || sExp;
+        sExp = mzAccExp(currentAcc);
     } else {
         try {
             const sInfo = JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}');
@@ -1900,8 +2564,18 @@ function updateActiveServerBanner() {
 // خريطة أكواد السيرفرات المحلية
 
 // 1. جلب الهوست من ملف servers.json المحلي وحفظه بشكل صحيح
+/** يغلق لوحة مفاتيح الهاتف بعد الضغط على Enter/Go في حقول الدخول. */
+function mzBlurField() {
+    const el = document.activeElement;
+    if (el && el.tagName === 'INPUT') { try { el.blur(); } catch (e) { } }
+}
+
+/** السيرفر الذي كُتب كوده وتُطلب بياناته الآن. */
+let mzLoginServer = null;
+
 async function handleServerCode() {
     const btn = document.getElementById('btnConnectServer');
+    mzBlurField();
     try {
         const inputEl = document.getElementById('serverCode');
         if (!inputEl) {
@@ -1945,16 +2619,20 @@ async function handleServerCode() {
             return showAppAlert('كود السيرفر غير صحيح، يرجى التأكد من الكود والمحاولة مجدداً.', 'error');
         }
 
-        // 3. حفظ الهوست والانتقال للخطوة التالية
-        state.host = hostUrl;
-        try { sessionStorage.setItem('sp_fixed_host', hostUrl); } catch (e) { }
-
-        state.serverCode = code;
-        try {
-            localStorage.setItem('sp_server_code', code);
-            sessionStorage.setItem('sp_server_code', code);
-            sessionStorage.setItem('sp_current_screen', 'auth2-screen');
-        } catch (e) { }
+        // 3. حفظ الهوست والانتقال للخطوة التالية. من يضيف حساباً آخر وحسابه مفتوح: بيانات المفتوح لا تُلمس قبل نجاح
+        // الدخول. كان كوده واسمه يتبدلان هنا، فمن تراجع أو أغلق البرنامج وجد حسابه الأول يُطلب من السيرفر الجديد
+        const adding = mzAuthed();
+        mzLoginServer = { code: code, host: hostUrl };
+        try { sessionStorage.setItem('sp_current_screen', 'auth2-screen'); } catch (e) { }
+        if (!adding) {
+            state.host = hostUrl;
+            state.serverCode = code;
+            try {
+                sessionStorage.setItem('sp_fixed_host', hostUrl);
+                localStorage.setItem('sp_server_code', code);
+                sessionStorage.setItem('sp_server_code', code);
+            } catch (e) { }
+        }
 
         const serverMap = {
             '001': { name: 'سيرفر اكس', logo: 'photo/x.jpeg' },
@@ -1967,10 +2645,12 @@ async function handleServerCode() {
         };
 
         const sInfo = serverMap[code] || { name: `سيرفر (${code})`, logo: 'photo/logo.ico' };
-        try {
-            localStorage.setItem('sp_server_info', JSON.stringify(sInfo));
-            sessionStorage.setItem('sp_server_info', JSON.stringify(sInfo));
-        } catch (e) { }
+        if (!adding) {
+            try {
+                localStorage.setItem('sp_server_info', JSON.stringify(sInfo));
+                sessionStorage.setItem('sp_server_info', JSON.stringify(sInfo));
+            } catch (e) { }
+        }
 
         const srvDisplay = document.getElementById('authServerDisplay');
         if (srvDisplay) srvDisplay.innerText = sInfo.name;
@@ -2007,7 +2687,10 @@ async function handleServerCode() {
 window.handleServerCode = handleServerCode;
 
 // 2. تسجيل الدخول وقراءة الهوست المحفوظ بشكل صحيح وحفظ الحسابات في قوائم التشغيل
+let mzLoginBusy = false;
 async function handleLogin() {
+    if (mzLoginBusy) return;   // طلب دخول واحد في كل مرة: السيرفر يحسب كل طلب
+    mzBlurField();
     const user = document.getElementById('username').value.trim();
     const pass = document.getElementById('password').value.trim();
 
@@ -2016,7 +2699,7 @@ async function handleLogin() {
     }
 
     // جلب الهوست من المتغير العام أو من الـ sessionStorage بجميع الاحتمالات المتاحة
-    const host = state.host || sessionStorage.getItem('sp_fixed_host') || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
+    let host = (mzLoginServer && mzLoginServer.host) || state.host || sessionStorage.getItem('sp_fixed_host') || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
 
     if (!host) {
         showScreen('auth1-screen');
@@ -2024,17 +2707,15 @@ async function handleLogin() {
     }
 
     const btn = document.getElementById('btnLogin');
+    mzLoginBusy = true;
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner spinner"></i> جاري تسجيل الدخول...';
-
-    const apiUrl = `${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
-    const proxyUrl = getProxyUrl(apiUrl);
 
     // تعريف السيرفر قبل أي استخدام وخارج فرع النجاح: كان فرع البيانات الخاطئة يستعمل sInfo غير المعرّف
     // فيرمي ReferenceError، فيظهر للعميل "تعذر الاتصال بالسيرفر" بدل "بيانات الدخول غير صحيحة"
     // ولا تُسجَّل المحاولة الفاشلة في غرفة المراقبة. (وقبلها كانت هذه الثوابت تحت نداء الافتتاحية،
     // فكان كل دخول ناجح يرمي نفس الخطأ.)
-    const currentCode = state.serverCode || sessionStorage.getItem('sp_server_code') || localStorage.getItem('sp_server_code') || '001';
+    const currentCode = (mzLoginServer && mzLoginServer.code) || state.serverCode || sessionStorage.getItem('sp_server_code') || localStorage.getItem('sp_server_code') || '001';
     const serverMap = {
         '001': { name: 'سيرفر اكس', logo: 'photo/x.jpeg' },
         '002': { name: 'سيرفر نوفا', logo: 'photo/nova.jpeg' },
@@ -2047,10 +2728,36 @@ async function handleLogin() {
     const sInfo = serverMap[currentCode] || { name: `سيرفر (${currentCode})`, logo: 'photo/logo.ico' };
 
     try {
-        const res = await panelFetch(proxyUrl);
-        const data = await res.json();
+        let data = null, why = null;
+        for (let i = 0; i < 2; i++) {
+            why = null;
+            try {
+                const res = await panelFetch(getProxyUrl(`${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`));
+                data = await res.json();
+                if (!res.ok && !(data && data.user_info)) throw new Error('HTTP ' + res.status);
+            } catch (e) {
+                console.error(e);
+                data = null;
+                why = await mzAskAccount(host, user, pass, null);
+                if (why.info) { data = { user_info: why.info }; why = null; }
+            }
+            if (!why || why.why === 'wrong' || why.why === 'offline') break;
+            // ربما غيّر المدير عنوان هذا السيرفر قبل قليل: نحاول بالجديد قبل أي رسالة
+            await mzRefreshServerHosts(0);
+            const now = mzServerHost(currentCode, '');
+            if (!now || now === host) break;
+            host = now;
+        }
+        if (why && why.why !== 'wrong') {
+            // السبب الحقيقي (لا إنترنت، أو السيرفر محجوب عن هذه الشبكة، أو متوقف) بدل «تأكد من الاتصال أو البيانات»
+            why = await mzWithIsp(why);
+            window.mzWhyDialog([...mzWhyText(why, 'login'), mzWhyMark(why, sInfo.name)], mzL('إعادة المحاولة', 'Try again'), mzL('إغلاق', 'Close'))
+                .then((again) => { if (again) handleLogin(); });
+            return;
+        }
 
-        if (data && data.user_info && data.user_info.auth === 1) {
+        // بعض اللوحات ترسل auth نصاً "1" لا رقماً
+        if (data && data.user_info && Number(data.user_info.auth) === 1) {
             // دخول بحساب جديد: تحديث إجباري للباقات مثل تطبيق أندرويد
             try { sessionStorage.setItem('sp_account_changed', '1'); } catch (e) { }
 
@@ -2062,8 +2769,11 @@ async function handleLogin() {
             state.password = pass;
             state.host = host;
             state.hostUrls = [host];
+            state.serverCode = currentCode;
+            mzExpiryCheckedUser = user;   // الاشتراك مؤكد من السيرفر الآن: الرئيسية لا تسأله مرة ثانية
+            mzExpiryCheckedAt = Date.now();
 
-            const expDateText = typeof formatSubscriptionDate === 'function' ? formatSubscriptionDate(data.user_info.exp_date) : (data.user_info.exp_date || 'غير متوفر');
+            const expDateText = formatSubscriptionDate(data.user_info.exp_date);
 
             const accountId = 'acc_' + currentCode + '_' + user.toLowerCase();
             const accountObj = {
@@ -2132,8 +2842,9 @@ async function handleLogin() {
         }
     } catch (e) {
         console.error(e);
-        showAppAlert('تعذر الاتصال بالسيرفر، تأكد من الاتصال أو البيانات', 'error');
+        showAppAlert(mzL('تعذر إكمال تسجيل الدخول، أعد المحاولة', 'Could not finish signing in, please try again'), 'error');
     } finally {
+        mzLoginBusy = false;
         btn.disabled = false;
         btn.innerHTML = 'تسجيل الدخول';
     }
@@ -2149,6 +2860,17 @@ window.handleLogin = handleLogin;
 /** يدعم البرنامج البث المتواصل (.ts) عبر mpegts.js؟ (وضع الإنترنت الضعيف: احتياطي كبير في الجهاز) */
 function mizoTsSupported() {
     try { return typeof mpegts !== 'undefined' && !!mpegts.getFeatureList().mseLivePlayback; } catch (e) { return false; }
+}
+
+/**
+ * الصيغة الوحيدة التي يسمح بها الاشتراك للقنوات كما أعلنها السيرفر (ts أو m3u8)، أو فارغ إن سمح بالاثنتين أو لم
+ * يذكرها (نفس Xtream.liveOnly في أندرويد). طلب الصيغة الممنوعة رفض مؤكد مع كل قناة، وكثرة الرفض تحظر الشبكة.
+ */
+function mzLiveOnly() {
+    const f = state.userInfo && state.userInfo.allowed_output_formats;
+    const list = Array.isArray(f) ? f.map((x) => String(x).trim().toLowerCase()) : [];
+    const ts = list.includes('ts'), hls = list.includes('m3u8');
+    return ts === hls ? '' : ts ? 'ts' : 'm3u8';
 }
 
 /** يسكّر مشغل البث المتواصل واتصاله بالسيرفر (اللوحة تسمح باتصال واحد). */
@@ -2182,90 +2904,205 @@ function mizoReleaseVideos() {
 }
 
 /**
- * نظام الحماية الذكي عند تبديل شبكة الإنترنت (Graceful Network Switch):
- * عندما يقوم المستخدم بتبديل الواي فاي إلى بيانات الجوال أو شبكة أخرى، يتغير عنوان الـ IP فوراً.
- * لو استمر المشغل في إرسال طلبات بالـ IP الجديد بينما السيرفر لا يزال يحسب الـ IP القديم لم يغلق بعد،
- * أو أرسل رشقة طلبات سريعة، يعتبرها سيرفر IPTV اتصالين متزامنين (Double Login) أو DoS فيحظر الـ IP.
- * هذا النظام يرصد التبديل فوراً، ويوقف كل الاتصالات الحالية بنظافة، وينتظر 2.5 ثانية (Safe Cooldown)
- * لتحرير الجلسة في السيرفر ثم يستأنف البث بالـ IP الجديد بأمان تام وبدون أي حظر.
+ * سلامة تبديل الشبكة: حين ينقطع الإنترنت لا يُرسَل أي طلب للسيرفر ويكمل المشغل من المخزون الموجود في الجهاز،
+ * وحين يعود (أو ينتقل الجهاز إلى شبكة أخرى بعنوان جديد) ينتظر قليلاً قبل أول طلب، لأن السيرفر قد يبقى يحسب
+ * الاتصال القديم مفتوحاً بضع ثوانٍ واللوحة تسمح باتصال واحد. كل تشغيل (playStream) يضع هنا طريقته في الإكمال
+ * من موضعه. كان يوقف الصورة فوراً ثم يعيد فتح القناة أو الفيلم من جديد ولو كان المخزون يكفي وحده.
  */
+window.mzRecovery = null;
 (function setupNetworkSwitchSafety() {
-    let networkSwitchTimer = null;
-    let isHandlingNetworkSwitch = false;
-
-    function onNetworkChange(isOnlineEvent) {
-        // إذا كان هناك فيديو يعمل حالياً (مباشر أو فيلم أو مسلسل)
-        const hasActivePlayer = !!(window.vjsPlayer || window.hlsInstance || (art && !art.destroyed));
-        const streamInfo = currentStreamInfo;
-
-        if (!hasActivePlayer || !streamInfo) return;
-
-        console.warn(`[NetworkSafety] تم رصد تغير في حالة الاتصال (${isOnlineEvent ? 'online' : 'offline'}). بدء بروتوكول الحماية من حظر الـ IP...`);
-
-        if (networkSwitchTimer) clearTimeout(networkSwitchTimer);
-
-        if (!navigator.onLine) {
-            // انقطع الاتصال تماماً: تجميد هادئ فوري بدون إرسال طلبات متكررة للسيرفر
-            if (window.hlsInstance) {
-                try { window.hlsInstance.stopLoad(); } catch (e) { }
-            }
-            mizoDestroyTs();
-            if (window.vjsPlayer) {
-                try { window.vjsPlayer.pause(); } catch (e) { }
-            }
-            if (typeof showToast === 'function') {
-                showToast('انقطع الاتصال بالإنترنت.. تم إيقاف الطلبات لحماية حسابك من الحظر', 'warning');
-            }
-            return;
-        }
-
-        // عاد الاتصال أو تم التبديل إلى شبكة أخرى (IP جديد)
-        if (typeof showToast === 'function') {
-            showToast('تم رصد تبديل شبكة الإنترنت.. جاري ضبط الاتصال وتفادي تعارض الحساب بأمان', 'info');
-        }
-
-        // 1. قطع الاتصال القديم فوراً لإرسال إشارة FIN وإغلاق الـ Session في السيرفر
-        mizoDestroyTs();
-        if (window.hlsInstance) {
-            try {
-                window.hlsInstance.stopLoad();
-                window.hlsInstance.detachMedia();
-                window.hlsInstance.destroy();
-            } catch (e) { }
-            window.hlsInstance = null;
-        }
-
-        // 2. تطبيق فترة تبريد آمنة (2.5 ثوانٍ) لإعطاء جدار حماية السيرفر وقتاً لتحرير الاتصال القديم
-        networkSwitchTimer = setTimeout(() => {
-            if (!navigator.onLine) return;
-            console.log('[NetworkSafety] انتهاء فترة الأمان، استئناف البث بالاتصال الجديد...');
-            try {
-                if (window.vjsPlayer && streamInfo) {
-                    const savedTime = window.vjsPlayer.currentTime ? window.vjsPlayer.currentTime() : 0;
-                    // كان يمرّر المعاملات بترتيب خاطئ (النوع مكان المعرّف...) فلم يكن الاستئناف يعمل أبداً
-                    playStream(streamInfo.id, streamInfo.type, streamInfo.extension, streamInfo.name, streamInfo.icon);
-                    // إعادة التقديم للوقت الذي كان واصل له إذا كان فيلم/مسلسل
-                    if (savedTime > 2 && streamInfo.type !== 'live') {
-                        setTimeout(() => {
-                            try { if (window.vjsPlayer) window.vjsPlayer.currentTime(savedTime); } catch (e) { }
-                        }, 800);
-                    }
-                }
-            } catch (err) {
-                console.error('[NetworkSafety] خطأ أثناء استئناف البث الآمن:', err);
-            }
-        }, 2500);
-    }
-
-    window.addEventListener('offline', () => onNetworkChange(false));
-    window.addEventListener('online', () => onNetworkChange(true));
+    const tell = (what) => {
+        const r = window.mzRecovery;
+        if (!r) return;
+        console.warn('[NetworkSafety] ' + what);
+        try { r[what](); } catch (e) { console.error('[NetworkSafety]', e); }
+    };
+    window.addEventListener('offline', () => tell('offline'));
+    window.addEventListener('online', () => tell('online'));
 })();
 
-/** رابط ملف فيلم أو حلقة على السيرفر، بنفس هوست playStream (يستعمله التنزيل في downloads-ui.js). */
+/** يفتح الرابط في مشغل خارجي. برنامج الكمبيوتر يبحث عن VLC ويشغّله مباشرة (رابط ‎vlc://‎ وحده لا يعرفه ويندوز). */
+async function mzOpenInExternalPlayer(url, title) {
+    if (window.electronAPI && typeof window.electronAPI.openInVlc === 'function') {
+        let ok = false;
+        try { ok = await window.electronAPI.openInVlc(url); } catch (e) { }
+        if (!ok) {
+            showToast(mzL('مشغل VLC غير مثبت على هذا الكمبيوتر — ثبّته من موقع videolan.org ثم أعد المحاولة',
+                'VLC is not installed on this computer — install it from videolan.org, then try again'), 'warning', 7000);
+        }
+        return;
+    }
+    if (window.AlMeZ0App && typeof window.AlMeZ0App.openInExternalPlayer === 'function') window.AlMeZ0App.openInExternalPlayer(url, title);
+    else window.location.href = 'vlc://' + url;
+}
+
+/** اسم الترميز كما يعرفه الناس، من صيغة السيرفر (h264) أو صيغة المتصفح (avc1.640028). غير المعروف يعود كما هو. */
+function mzCodecName(c) {
+    c = String(c || '').trim();
+    const known = [[/^(avc|h\.?264)/i, 'H.264'], [/^(hev1|hvc1|hevc|h\.?265)/i, 'H.265 (HEVC)'], [/^(av01|av1)/i, 'AV1'], [/^(vp0?9)/i, 'VP9'], [/^vp0?8/i, 'VP8'],
+        [/^(mpeg2|mp2v)/i, 'MPEG-2'], [/^(mpeg4|mp4v|xvid|divx)/i, 'MPEG-4'], [/^(mp4a\.(69|6b)|mp3)/i, 'MP3'], [/^(mp4a|aac)/i, 'AAC'],
+        [/^(ec-?3|eac-?3)/i, 'Dolby Digital+'], [/^ac-?3/i, 'Dolby Digital'], [/^(dts|dca)/i, 'DTS'], [/^opus/i, 'Opus'], [/^(mp2|mp1)/i, 'MP2'], [/^vorbis/i, 'Vorbis'], [/^flac/i, 'FLAC']];
+    const hit = known.find(k => k[0].test(c));
+    return hit ? hit[1] : c.toUpperCase();
+}
+
+/**
+ * نافذة «معلومات الفيديو»: أرقام من الفيديو نفسه فقط، وما لا نعرفه لا نعرضه. كانت تكتب «1920 × 1080» و
+ * «60 - 120 FPS» لكل قناة وفيلم مهما كانت حقيقتها، وتأخذ دقة قناة من تفاصيل آخر فيلم فُتحت صفحته.
+ */
+/** اسم اللغة من رمزها (ara ← العربية). */
+function mzLangName(code) {
+    if (!code || /^(und|mis|zxx)$/i.test(code)) return '';
+    try {
+        const n = new Intl.DisplayNames([mzEn() ? 'en' : 'ar'], { type: 'language' }).of(code);
+        return n && n !== code ? n : code;
+    } catch (e) { return code; }
+}
+
+/** ما يمكن اختياره الآن من صوت وترجمة: القنوات من hls.js، والأفلام من المتصفح نفسه (AudioVideoTracks في main.js). */
+function mzTracksNow(video) {
+    const hls = window.hlsInstance, out = { audio: [], subs: [] };
+    if (hls) {
+        (hls.audioTracks || []).forEach((t, i) => out.audio.push({ name: t.name, lang: t.lang || '', on: hls.audioTrack === i, pick: () => { hls.audioTrack = i; } }));
+        const shown = hls.subtitleDisplay ? hls.subtitleTrack : -1;
+        (hls.subtitleTracks || []).forEach((t, i) => out.subs.push({ name: t.name, lang: t.lang || '', on: shown === i, pick: () => { hls.subtitleDisplay = true; hls.subtitleTrack = i; } }));
+        if (out.subs.length) out.subs.unshift({ off: true, lang: 'off', on: shown < 0, pick: () => { hls.subtitleDisplay = false; hls.subtitleTrack = -1; } });
+        return out;
+    }
+    const list = (video && video.audioTracks) || [];
+    for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        // المسار القديم يُغلق أولاً: المتصفح يشغّل مساراً واحداً
+        out.audio.push({ name: t.label, lang: t.language || '', on: t.enabled, pick: () => { for (let n = 0; n < list.length; n++) if (list[n] !== t) list[n].enabled = false; t.enabled = true; } });
+    }
+    return out;
+}
+
+/** لغة الصوت والترجمة التي اختارها المشاهد آخر مرة تُطبَّق على الحلقة التالية والفيلم القادم (نفس applyTrackPrefs في أندرويد). */
+function mzApplyTrackPrefs(video) {
+    const now = mzTracksNow(video);
+    [['audio', 'mz_audio_lang'], ['subs', 'mz_sub_lang']].forEach(([kind, key]) => {
+        let want = '';
+        try { want = localStorage.getItem(key) || ''; } catch (e) { }
+        const t = want && now[kind].find((x) => x.lang === want);
+        if (t && !t.on) t.pick();
+    });
+}
+
+function mzShowTracks(playerEl) {
+    const video = playerEl.querySelector('video'), now = mzTracksNow(video);
+    if (now.audio.length < 2 && !now.subs.length) {
+        showPlayerOsd(mzL('صوت واحد في هذا المحتوى، ولا توجد ترجمة داخله', 'This content has one audio track and no subtitles'), 'fas fa-closed-captioning', playerEl);
+        return;
+    }
+    const old = playerEl.querySelector('.mz-info');
+    if (old) old.mzClose();
+    const box = document.createElement('div');
+    box.className = 'mz-info mz-tracks';
+    box.setAttribute('role', 'dialog');
+    box.dir = mzEn() ? 'ltr' : 'rtl';
+    const section = (kind, icon, title) => {
+        if (!now[kind].length) return '';
+        return `<div class="mz-tracks-t"><i class="fas ${icon}"></i> ${title}</div>` + now[kind].map((t, i) => {
+            const n = t.off ? mzL('بدون ترجمة', 'Off') : t.name || mzLangName(t.lang) || (kind === 'audio' ? mzL('الصوت ', 'Audio ') : mzL('ترجمة ', 'Subtitles ')) + (kind === 'audio' ? i + 1 : i);
+            return `<button type="button" class="mz-track${t.on ? ' is-on' : ''}" role="radio" aria-checked="${t.on}" data-kind="${kind}" data-n="${i}"><i class="fas fa-check"></i><span>${mzEsc(n)}</span></button>`;
+        }).join('');
+    };
+    box.innerHTML = `<div class="mz-info-card">
+        <h3><i class="fas fa-closed-captioning"></i> ${mzL('الصوت والترجمة', 'Audio and subtitles')}</h3>
+        <div class="mz-tracks-list">${section('audio', 'fa-volume-high', mzL('الصوت', 'Audio'))}${section('subs', 'fa-closed-captioning', mzL('الترجمة', 'Subtitles'))}</div>
+        <div class="mz-info-actions"><button type="button" class="mz-pf-btn is-main mz-info-ok">${mzL('إغلاق', 'Close')}</button></div>
+    </div>`;
+    box.mzClose = () => box.remove();
+    box.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const b = e.target.closest('.mz-track');
+        if (e.target === box || e.target.closest('.mz-info-ok')) { box.mzClose(); return; }
+        if (!b) return;
+        const kind = b.dataset.kind, t = now[kind][+b.dataset.n];
+        t.pick();
+        // مسار بلا رمز لغة لا يُعرف في الحلقة التالية: لا نحفظ له شيئاً
+        try { localStorage.setItem(kind === 'audio' ? 'mz_audio_lang' : 'mz_sub_lang', /^und$/i.test(t.lang) ? '' : t.lang); } catch (x) { }
+        box.querySelectorAll('.mz-track[data-kind="' + kind + '"]').forEach((x) => { x.classList.toggle('is-on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    });
+    box.addEventListener('dblclick', (e) => e.stopPropagation());
+    playerEl.appendChild(box);
+    const first = box.querySelector('.mz-track.is-on') || box.querySelector('.mz-track');
+    if (window.__mizoKeyboardNav && typeof window.mzTvFocus === 'function') window.mzTvFocus(first);
+    else { try { first.focus({ preventScroll: true }); } catch (e) { } }
+}
+
+/**
+ * نافذة صغيرة داخل المشغل (المعلومات، الصوت والترجمة، حفظ اللحظة، الحلقة التالية): زر الرجوع يغلقها هي أولاً،
+ * وكان يغلق الفيلم كله (نفس ترتيب أندرويد). تستدعيها app-bridge.js.
+ */
+window.mzCloseInPlayer = () => {
+    const box = document.querySelector('.video-js .mz-info');
+    if (box) { box.mzClose(); return true; }
+    const ask = document.querySelector('.video-js .mzmo-ask .mzmo-cancel');
+    if (ask) { ask.click(); return true; }
+    if (document.getElementById('mzNextOverlay')) { mzCancelNextCountdown(); return true; }
+    return false;
+};
+
+function mzShowStreamInfo(playerEl, facts, onExternal) {
+    const old = playerEl.querySelector('.mz-info');
+    if (old) {
+        old.mzClose();
+        if (!old.classList.contains('mz-tracks')) return;
+    }
+    const video = () => playerEl.querySelector('video');
+    const v = video();
+    const sv = facts.video || {}, sa = facts.audio || {};
+    const w = (v && v.videoWidth) || 0, h = (v && v.videoHeight) || 0;
+    const label = w >= 3800 || h >= 2000 ? '4K Ultra HD' : w >= 2500 || h >= 1400 ? '2K' : w >= 1900 || h >= 1000 ? 'Full HD' : w >= 1270 || h >= 700 ? 'HD' : 'SD';
+    const rows = [];
+    const add = (icon, name, value, cls) => { if (value) rows.push({ icon, name, value, cls }); };
+    add('fa-desktop', mzL('دقة الفيديو', 'Resolution'), w && h ? `${w} × ${h} · ${label}` : '');
+    add('fa-gauge-high', mzL('عدد الإطارات في الثانية', 'Frames per second'), v && !v.paused && v.getVideoPlaybackQuality ? mzL('جاري القياس…', 'Measuring…') : '', 'mz-info-fps');
+    add('fa-microchip', mzL('ترميز الصورة', 'Video codec'), mzCodecName(sv.codec_name || facts.videoCodec));
+    add('fa-volume-high', mzL('ترميز الصوت', 'Audio codec'), mzCodecName(sa.codec_name || facts.audioCodec));
+    add('fa-server', mzL('المصدر', 'Source'), facts.source);
+
+    const box = document.createElement('div');
+    box.className = 'mz-info';
+    box.setAttribute('role', 'dialog');
+    box.dir = mzEn() ? 'ltr' : 'rtl';
+    box.innerHTML = `<div class="mz-info-card">
+        <h3><i class="fas fa-circle-info"></i> ${mzL('معلومات الفيديو', 'Video information')}</h3>
+        <div class="mz-info-rows">${rows.map(r => `<div class="mz-info-row"><span><i class="fas ${r.icon}"></i> ${r.name}</span><b class="${r.cls || ''}">${mzEsc(r.value)}</b></div>`).join('')}</div>
+        <div class="mz-info-actions">
+            ${onExternal && (w >= 3800 || h >= 2000) ? `<button type="button" class="mz-pf-btn mz-info-ext"><i class="fas fa-up-right-from-square"></i> ${mzL('تشغيل في VLC', 'Play in VLC')}</button>` : ''}
+            <button type="button" class="mz-pf-btn is-main mz-info-ok">${mzL('حسنًا', 'OK')}</button>
+        </div>
+    </div>`;
+    const close = box.mzClose = () => { clearInterval(timer); box.remove(); };
+    box.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === box) close(); });
+    box.addEventListener('dblclick', (e) => e.stopPropagation());
+    box.querySelector('.mz-info-ok').onclick = close;
+    const ext = box.querySelector('.mz-info-ext');
+    if (ext) ext.onclick = () => { close(); onExternal(); };
+    playerEl.appendChild(box);
+    const okBtn = box.querySelector('.mz-info-ok');
+    if (window.__mizoKeyboardNav && typeof window.mzTvFocus === 'function') window.mzTvFocus(okBtn);
+    else { try { okBtn.focus({ preventScroll: true }); } catch (e) { } }
+
+    // عدد الإطارات يُقاس من الصور المعروضة فعلاً خلال ثانيتين
+    const shown = () => { const el = video(); const q = el && el.getVideoPlaybackQuality ? el.getVideoPlaybackQuality() : null; return q ? { n: q.totalVideoFrames, t: el.currentTime } : null; };
+    let from = shown();
+    const timer = setInterval(() => {
+        if (!box.isConnected) { clearInterval(timer); return; }
+        const now = shown(), cell = box.querySelector('.mz-info-fps');
+        if (!from || !now || !cell || now.t - from.t < 0.5) { from = from || now; return; }
+        cell.textContent = String(Math.round((now.n - from.n) / (now.t - from.t)));
+        from = now;
+    }, 2000);
+}
 
 // عدد عناصر خانة "المضاف حديثاً" في الأفلام والمسلسلات (كان 20)
 const RECENT_ITEMS_LIMIT = 50;
 
+/** رابط ملف فيلم أو حلقة على السيرفر، بنفس هوست playStream (يستعمله التنزيل في downloads-ui.js). */
 window.mizoStreamUrl = function (type, id, ext) {
     const code = state.serverCode || sessionStorage.getItem('sp_server_code');
     const host = ((code && mzServerHost(code, '')) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
@@ -2279,15 +3116,35 @@ function playStream(id, type, extension, name, icon) {
         const tempType = id;
         id = type;
         type = tempType;
-        name = extension;
         icon = name;
+        name = extension;
         extension = (type === 'live' ? 'm3u8' : 'mp4');
     }
+
+    // ملف اختاره العميل من صفحة التنزيلات يعمل هو نفسه، ولو كان لحساب آخر. وأي تشغيل غيره للحساب المفتوح
+    const fromFile = !!playStream.fromFile;
+    playStream.fromFile = false;
+    if (!fromFile && window.MizoDL && window.MizoDL.release) window.MizoDL.release();
 
     // تنزيل يعمل؟ يُقطع اتصاله أولاً ثم يبدأ البث، فلا يلتقي اتصالان بالسيرفر (downloads-ui.js)
     if (window.MizoDL && window.MizoDL.beforeStream(type, id, () => playStream(id, type, extension, name, icon))) return;
 
-    currentStreamInfo = { id, type, extension, name, icon, mediaDetails: window.currentMediaDetails || null };
+    clearTimeout(mizoPlayAdjacent.pending); // اختار شيئاً آخر قبل أن تُفتح القناة أو الحلقة المؤجلة
+    mizoPlayAdjacent.pending = null;
+
+    // تفاصيل الفيلم (الدقة والترميز) من صفحته تخصه وحده، لا قناة أو حلقة فُتحت بعده
+    const openDetails = window.currentMediaDetails;
+    currentStreamInfo = {
+        id, type, extension, name, icon,
+        mediaDetails: type === 'vod' && openDetails && String(openDetails.movieId) === String(id) ? openDetails : null
+    };
+    if (type === 'live') {
+        // آخر قناة شوهدت: للتنقل بين قناتين بضغطة (زر «آخر قناة»)، ولو أُغلق المشغل بينهما. أرقام القنوات
+        // تختلف من سيرفر لآخر، فتخص الاشتراك الذي فُتحت منه
+        const before = window.mzCurrentChannel, acc = mizoAccKey('');
+        if (before && before.acc === acc && String(before.id) !== String(id)) window.mzLastChannel = before;
+        window.mzCurrentChannel = { id, type, extension, name, icon, acc };
+    }
     // قائمة تشغيل القنوات: كل قنوات القسم المعروض حالياً
     if (type === 'live' && Array.isArray(currentItemsArray) && currentItemsArray.length > 1) {
         const qi = currentItemsArray.findIndex(it => String(it.stream_id) === String(id));
@@ -2299,7 +3156,7 @@ function playStream(id, type, extension, name, icon) {
     if (type === 'live') {
         sessionStorage.setItem('sp_last_live_stream', JSON.stringify({ id, type, extension, name, icon }));
     }
-    if (type !== 'series') {
+    if (type !== 'series' && !mzForeignFile(type, id)) {
         recordContinueWatching(id, type);
     }
 
@@ -2370,20 +3227,18 @@ function playStream(id, type, extension, name, icon) {
     const ext = extension ? extension.toLowerCase() : (type === 'live' ? 'm3u8' : 'mp4');
 
     // هوست السيرفر الحالي من قائمة المدير (يتبع أي تغيير بلا إعادة دخول)
-    const currentServerCode = state.serverCode || sessionStorage.getItem('sp_server_code');
-    let hostUrl = ((currentServerCode && mzServerHost(currentServerCode, '')) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host') || (state.hostUrls && state.hostUrls[0]) || '').replace(/\/+$/, '');
+    const hostUrl = mzHostNow();
 
     // ================================================================
     // نظام فحص المتصفح وإعداد الروابط
     // ================================================================
     const userAgent = navigator.userAgent.toLowerCase();
     const isSafari = /safari/.test(userAgent) && userAgent.indexOf('chrome') === -1;
-    const isAndroid = /android/i.test(userAgent) || (window.AlMeZ0App && window.AlMeZ0App.isAndroid);
 
     // بناء الرابط الأساسي لاستخدامه في المشغل أو المشغل الخارجي الاختياري
     let baseStreamUrl = '';
     if (type === 'live') {
-        const liveExt = (extension && extension.toLowerCase() === 'ts') ? 'ts' : 'm3u8';
+        const liveExt = (extension && extension.toLowerCase() === 'ts') ? 'ts' : mzLiveOnly() || 'm3u8';
         baseStreamUrl = `${hostUrl}/live/${user}/${pass}/${id}.${liveExt}`;
     } else if (type === 'vod') {
         baseStreamUrl = `${hostUrl}/movie/${user}/${pass}/${id}.${ext}`;
@@ -2409,16 +3264,10 @@ function playStream(id, type, extension, name, icon) {
         }
     }
 
-    // دالة مساعدة لتشغيل الرابط في مشغل وسائط خارجي (اختياري عند طلب المستخدم يدوياً)
-    function launchExternalPlayer(targetUrl, mediaName) {
-        if (window.AlMeZ0App && typeof window.AlMeZ0App.openInExternalPlayer === 'function') {
-            window.AlMeZ0App.openInExternalPlayer(targetUrl, mediaName);
-        } else {
-            window.location.href = `vlc://${targetUrl}`;
-            setTimeout(() => {
-                window.open(targetUrl, '_blank');
-            }, 800);
-        }
+    /** يفتح الرابط في مشغل خارجي بعد إغلاق المشغل الداخلي: السيرفر يسمح باتصال واحد للاشتراك. */
+    function launchExternalPlayer() {
+        if (isFullscreenModal) closeFullscreenPlayer(); else closeLivePlayer(false);
+        setTimeout(() => mzOpenInExternalPlayer(baseStreamUrl, name), 1200);
     }
 
     // ================================================================
@@ -2429,10 +3278,16 @@ function playStream(id, type, extension, name, icon) {
     if (type === 'live') {
         const liveM3u8 = `${hostUrl}/live/${user}/${pass}/${id}.m3u8`, liveTs = `${hostUrl}/live/${user}/${pass}/${id}.ts`;
         // وضع الإنترنت الضعيف: البث المتواصل أولاً (احتياطي كبير في الجهاز، مش محدود بقائمة السيرفر القصيرة)،
-        // ولو السيرفر رفضه نرجعوا لـ m3u8 وحدنا (نفس مشغل أندرويد)
-        if (window.MizoWatchMode && window.MizoWatchMode.useTs()) urlQueue.push(liveTs, liveM3u8);
+        // ولو السيرفر رفضه نرجعوا لـ m3u8 وحدنا (نفس مشغل أندرويد). الرابط بلا امتداد بث متواصل لا ينتهي، وكان
+        // يُحمَّل كأنه قائمة m3u8 فلا يعمل أبداً
+        const wm = window.MizoWatchMode;
+        if (wm) wm.tsVerdict(false); // قناة أخرى قبل أن تنتهي تجربة السابقة
+        const weakTs = !!(wm && wm.useTs()), only = mizoTsSupported() ? mzLiveOnly() : 'm3u8';
+        // قناة رُفضت وبقية المحتوى يفتح: محاولتها التلقائية الأخيرة بالصيغة الثانية (ربما يمنع السيرفر الأولى لهذا الاشتراك)
+        const swap = !(wm && wm.isWeak()) && mzRetriedItem === 'live:' + id;
+        if (only) urlQueue.push(only === 'ts' ? liveTs : liveM3u8);
+        else if (weakTs || swap) urlQueue.push(liveTs, liveM3u8);
         else urlQueue.push(liveM3u8, liveTs);
-        urlQueue.push(`${hostUrl}/live/${user}/${pass}/${id}`);
     } else if (type === 'vod') {
         // تشغيل الفيلم داخل المشغل: الصيغة الفعلية للسيرفر أولاً، ثم mp4، ثم مباشر بدون امتداد
         urlQueue.push(`${hostUrl}/movie/${user}/${pass}/${id}.${ext}`);
@@ -2457,8 +3312,6 @@ function playStream(id, type, extension, name, icon) {
     const localFileUrl = (type !== 'live' && window.MizoDL) ? window.MizoDL.localUrl(type, id) : '';
     if (localFileUrl) urlQueue = [localFileUrl];
 
-    const preferredPlayer = localStorage.getItem('sp_preferred_player') || 'hlsjs';
-
     // تنظيف أي مشغل يعمل حالياً قبل لمس الـ DOM
     if (window.hlsInstance) {
         try { window.hlsInstance.stopLoad(); } catch (e) { }
@@ -2479,8 +3332,8 @@ function playStream(id, type, extension, name, icon) {
 
     // إعداد واجهة المشغل
     if (isFullscreenModal) {
-        currentStreamInfo = { type, id, name, icon };
         const modal = document.getElementById('fullscreenVideoModal');
+        if (modal && modal.classList.contains('hidden')) mzFocusBefore = document.activeElement;
         if (modal) modal.classList.remove('hidden');
 
         // فتح الفل سكرين تلقائياً للمتصفحات الداعمة
@@ -2490,19 +3343,15 @@ function playStream(id, type, extension, name, icon) {
         container.innerHTML = '<video id="mizoVodPlayer" class="video-js vjs-default-skin vjs-big-play-centered" controls preload="auto" playsinline webkit-playsinline style="width:100%;height:100%;"></video>';
         containerSelector = 'mizoVodPlayer';
         if (typeof resetCloseBtnInactivityTimer === 'function') resetCloseBtnInactivityTimer();
-        history.pushState({ screenId: typeof currentScreenId !== 'undefined' ? currentScreenId : null, modal: 'fullscreen' }, '', window.location.href);
+        // الحلقة التالية وإعادة المحاولة تعملان داخل المشغل المفتوح نفسه: خطوة رجوع واحدة، لا خطوة لكل حلقة
+        const spot = { screenId: typeof currentScreenId !== 'undefined' ? currentScreenId : null, modal: 'fullscreen' };
+        if (history.state && history.state.modal === 'fullscreen') history.replaceState(spot, '', window.location.href);
+        else history.pushState(spot, '', window.location.href);
 
         if (type === 'live' && typeof showTvLiveOsd === 'function') {
             showTvLiveOsd(name, icon);
         }
     } else {
-        // Track current live channel info for TV navigation & OSD
-        // آخر قناة شوهدت: للتنقل بين قناتين بضغطة (زر "آخر قناة" في شريط القناة)
-        if (currentStreamInfo && currentStreamInfo.type === 'live' && String(currentStreamInfo.id) !== String(id)) {
-            window.mzLastChannel = Object.assign({}, currentStreamInfo);
-        }
-        currentStreamInfo = { type: 'live', id, name, icon, extension };
-        mzUpdateLastChannelBtn();
         mzLoadEpg(id);
 
         const wrapper = document.getElementById('liveVideoContainer') || document.getElementById('livePlayerWrapper');
@@ -2513,7 +3362,7 @@ function playStream(id, type, extension, name, icon) {
         if (liveWrap) liveWrap.classList.add('is-playing');
         if (typeof initLivePlayerGestures === 'function') initLivePlayerGestures();
 
-        document.getElementById('playingChannelName').innerText = name || 'Live Channel';
+        document.getElementById('playingChannelName').innerText = name || mzL('قناة مباشرة', 'Live channel');
         document.getElementById('playingChannelIcon').src = icon || 'photo/logo.ico';
         const favsLive = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_live')) || '[]');
         const btnLiveFav = document.getElementById('btnLiveFav');
@@ -2536,6 +3385,473 @@ function playStream(id, type, extension, name, icon) {
 
     // رقم هذا التشغيل: إغلاق المشغل أو تشغيل آخر يغيّر mizoPlayToken فتتوقف محاولاته المؤجلة
     const playToken = ++mizoPlayToken;
+    const alive = () => playToken === mizoPlayToken;
+    const forLive = type === 'live';
+    const playAgain = () => { playStream.fromFile = fromFile; playStream(id, type, extension, name, icon); };
+
+    // فاحص سبب التعذر لهذا المحتوى
+    const firstUrl = urlQueue[0], itemKey = type + ':' + id;
+    const itemRetried = mzRetriedItem === itemKey;   // أعدناه مرة وحدنا بعد أن فتح السيرفر محتوى غيره
+    mzRetriedItem = '';
+    const doctor = {
+        cold: null, account: null, at: 0, asked: false, noAnswers: 0,
+        /** لم يكن أي بث مفتوحاً على هذا الجهاز قبل قليل: الرفض ليس بسبب اتصال سابق لنا. */
+        isCold() {
+            if (this.cold === null) this.cold = mzGuard.idleMs(firstUrl) > 40000;
+            return this.cold;
+        },
+        /** سؤال عن الحساب في الخلفية أثناء المحاولات، بلا أي طلب بث: لا يُحسب علينا اتصال ثانٍ. */
+        ask() {
+            if (this.asked || localFileUrl) return;
+            this.asked = true;
+            this.isCold();
+            mzAskAccount(hostUrl, state.username, state.password, state.userInfo).then((a) => {
+                this.account = a;
+                this.at = Date.now();
+                if (a.why !== 'unreach' && a.why !== 'offline') return;
+                // لا رد: قد يكون انقطاعاً لحظياً، فنسأل مرة ثانية بعد ثانيتين ونصف. صمت السيرفر الطويل يكفيه سؤال واحد
+                this.noAnswers += rec.silent >= 8 ? 2 : 1;
+                const stuck = () => alive() && !rec.gaveUp && !rec.played && !rec.gotData;
+                if (this.cutOff()) { if (stuck()) playFailed('net', 0); return; }
+                setTimeout(() => { if (stuck()) { this.asked = false; this.ask(); } }, 2500);
+            });
+        },
+        refused(count, code) {
+            // الرفض الأول بعد مشاهدة قريبة عادي ويزول وحده، فننتظر الثاني
+            if (mzRefusal(code) && (this.isCold() || count >= 2)) this.ask();
+        },
+        /** جهاز آخر يستعمل الاشتراك الآن: يُقال للمشاهد مرة واحدة. بعد مشاهدة قريبة قد يكون الاتصال المحسوب اتصالنا نحن. */
+        sayInUse() {
+            if (this.told || !this.isCold() || !this.account || this.account.why !== 'inuse') return false;
+            this.told = true;
+            return true;
+        },
+        /** السيرفر لا يرد على هذا الجهاز بأي طلب، أو لا إنترنت: لا فائدة من انتظار بقية المهلات. */
+        cutOff() { return this.noAnswers >= 2; },
+        /** الانتظار لن يفيد: الاشتراك انتهى أو أُوقف، أو هو سليم ولا جهاز يستعمله ومع ذلك يُرفض. */
+        hopeless(count) {
+            if (count >= 2 && mzGuard.blocked(firstUrl)) return true;
+            if (itemRetried && count >= 4) return true;
+            const why = this.account && this.account.why;
+            if (why === 'ok') return this.isCold() && count >= 3;
+            return ['expired', 'disabled', 'wrong', 'blocked'].includes(why);
+        }
+    };
+    const stats = (what, arg) => { try { if (window.MizoStreamStats) window.MizoStreamStats[what](arg); } catch (e) { } };
+    const say = (ar, en, kind, ms) => { if (typeof showToast === 'function') showToast(mzL(ar, en), kind || 'info', ms || 3500); };
+
+    // =====================================================================
+    // الاستشفاء بعد الانقطاع: نفس قواعد مشغل أندرويد ومهله (PlayerActivity)
+    // =====================================================================
+    const REC_FAST = [3000, 6000, 12000, 20000];       // محاولات متباعدة بعد الانقطاع
+    const REC_SLOW = 30000;                            // ثم كل نصف دقيقة
+    const REC_GIVE_UP = 10 * 60 * 1000;                // حتى عشر دقائق من لحظة الانقطاع
+    const LIVE_END = [1500, 3000, 6000, 12000, 20000]; // السيرفر أنهى البث: يعود عادةً خلال ثوانٍ
+    const rec = {
+        played: false,   // تقدّمت الصورة فعلاً مرة على الأقل
+        lastT: -1, steadyAt: 0, grewAt: 0, mark: 0, stallAt: 0,
+        lossAt: 0, tries: 0, ends: 0, fixes: [], broken: 0, noReply: 0,
+        timer: null, again: null, gaveUp: '', lastCode: 0, told: false, held: false,
+        tsLost: null, clip: false, secondTry: '', format: false, probing: false, spun: false, at: 0, open: 0, codecs: {},
+        gotData: false,  // وصلت بيانات من السيرفر، ولو لم تظهر الصورة بعد
+        silent: 0,       // ثوانٍ من الفتح بلا أي بيانات
+        wantPlay: true   // المشاهد يريد التشغيل: يتغير بضغطته هو، لا بما يفعله المتصفح أثناء إعادة الفتح
+    };
+
+    function dropTimers() {
+        if (rec.timer) clearTimeout(rec.timer);
+        rec.timer = null;
+        rec.again = null;
+    }
+
+    function later(wait, again) {
+        dropTimers();
+        rec.again = again;
+        rec.timer = setTimeout(runAgain, wait);
+    }
+
+    function runAgain() {
+        const again = rec.again;
+        dropTimers();
+        if (!alive() || rec.gaveUp || !again) return;
+        // الجهاز بلا إنترنت: لا فائدة من الطلب الآن. حدث «عاد الإنترنت» يوقظنا فوراً، وهذا احتياط
+        if (navigator.onLine === false) { reconnectLater('net', again); return; }
+        try { again(); } catch (e) { console.error('[Recovery]', e); }
+    }
+
+    /** الصورة تتقدم فعلاً. عشر ثوانٍ ثابتة ووصول بيانات جديدة = انتهى الانقطاع، والقادم له محاولاته كاملة. */
+    function advanced() {
+        const now = Date.now();
+        if (!rec.played && !localFileUrl) mzGuard.streamOk(firstUrl);
+        if (!rec.played && forLive && window.MizoWatchMode) window.MizoWatchMode.tsVerdict(true);
+        rec.played = true;
+        rec.stallAt = 0;
+        if (!localFileUrl) mzGuard.streaming(firstUrl);
+        if (rec.spun) spin(false);
+        if (!rec.steadyAt) rec.steadyAt = now;
+        if (now - rec.steadyAt > 10000 && !rec.timer && !rec.tsLost && rec.grewAt > rec.mark) {
+            rec.lossAt = 0; rec.tries = 0; rec.broken = 0; rec.noReply = 0; rec.told = false; busyRetries = 0;
+        }
+        if (now - rec.steadyAt > 60000) rec.ends = 0;
+    }
+
+    /**
+     * انقطع الاتصال (net) أو تعطّل البث في السيرفر (srv): نعيد من الموضع نفسه بمهل متزايدة. بعد المحاولات
+     * السريعة نكمل بهدوء لمحتوى كان يعمل فقط، ثم تظهر شاشة واضحة. since = متى توقفت البيانات (المشاهد كان
+     * يكمل من المخزون)، فيُحسب ما مضى من المهلة.
+     */
+    function reconnectLater(kind, again, since) {
+        if (!alive() || rec.gaveUp) return;
+        const now = Date.now();
+        rec.mark = now;
+        rec.steadyAt = 0;
+        if (!rec.lossAt) rec.lossAt = since || now;
+        const fast = rec.tries < REC_FAST.length;
+        if (!rec.played) doctor.ask();
+        // محتوى لم يفتح أصلاً: يُفحص سببه بعد محاولات قليلة، بدل دقائق أمام علامة التحميل
+        if (rec.played ? !fast && now - rec.lossAt > REC_GIVE_UP : rec.tries >= 3 || now - rec.lossAt > 20000 || doctor.cutOff()) {
+            playFailed(kind === 'net' ? 'net' : forLive ? 'stopped' : 'server', rec.lastCode);
+            return;
+        }
+        const wait = fast ? REC_FAST[rec.tries] : REC_SLOW;
+        rec.tries++;
+        if (fast) stats('reconnect');
+        if (rec.tries === 1 && !rec.told) {
+            if (kind === 'net') say('انقطع الاتصال، جاري إعادة الاتصال تلقائياً...', 'Connection lost, reconnecting automatically...');
+            else say('توقف البث من السيرفر، جاري إعادة تشغيله تلقائيًا...', 'The server stopped the stream, restarting it automatically...');
+        } else if (rec.tries === REC_FAST.length + 1) {
+            if (kind === 'net') say('ما زال الإنترنت منقطعًا — يكمل المشغل وحده فور عودته', 'The internet is still down — the player continues by itself when it is back', 'warning', 6000);
+            else say('ما زال البث متوقفًا من السيرفر — نواصل المحاولة', 'The server has not restarted the stream yet — still trying', 'warning', 6000);
+        }
+        spin(true);
+        later(Math.max(300, wait - (since ? now - since : 0)), again);
+    }
+
+    /**
+     * رفض «مشغول»: السيرفر ما زال يحسب اتصالاً سابقاً. مهل قصيرة محدودة (21 ثانية إجمالاً) ثم شاشة واضحة.
+     * code = 0: القناة لم تبدأ بعد من السيرفر (قائمة بث فارغة).
+     */
+    function busyLater(code, again) {
+        if (!alive() || rec.gaveUp) return;
+        rec.lastCode = code;
+        doctor.refused(busyRetries + 1, code);
+        if (mzRefusal(code) && doctor.hopeless(busyRetries + 1)) { playFailed('busy', code); return; }
+        if (busyRetries >= MIZO_BUSY_DELAYS.length) {
+            // قناة لم تبدأ: الصيغة الثانية آخر محاولة (سيرفر يمنع m3u8 لهذا الحساب)، إلا عند تجاوز حد الطلبات
+            if (forLive && !rec.played && code !== 429 && currentTryIndex < urlQueue.length - 1) advanceToNextUrl();
+            else playFailed(!code ? 'missing' : code >= 500 && code < 600 ? 'server' : 'busy', code);
+            return;
+        }
+        rec.mark = Date.now();
+        rec.steadyAt = 0;
+        const wait = MIZO_BUSY_DELAYS[busyRetries++];
+        // أول انتظار صامت: يكفي غالباً بعد تبديل القناة أو الحلقة
+        if (code) sayRefused(code);
+        else if (busyRetries === 2) say('لم تبدأ القناة من السيرفر بعد، جاري إعادة المحاولة...', 'The server has not started this channel yet, trying again...');
+        spin(true);
+        later(wait, again);
+    }
+
+    function sayRefused(code) {
+        if (busyRetries >= 2 && doctor.sayInUse()) { say('اشتراكك مفتوح على جهاز آخر، ننتظر إغلاقه...', 'Your subscription is open on another device, waiting for it to close...'); return; }
+        if (busyRetries !== 2) return;
+        if (code >= 500 && code < 600) say('في السيرفر عطل مؤقت (' + code + ')، نعيد المحاولة تلقائيًا...', 'Temporary server problem (' + code + '), trying again automatically...');
+        else say('لم يقبل السيرفر التشغيل بعد، نعيد المحاولة تلقائيًا...', 'The server has not accepted playback yet, trying again automatically...');
+    }
+
+    /** خطأ شبكة في قناة: السبب من رمز السيرفر (0 = لا رد). */
+    function liveNetError(code, again, since) {
+        if (!alive() || rec.gaveUp) return;
+        rec.lastCode = code;
+        if (mizoIsBusyStatus(code) && (mzRefusal(code) || !rec.played)) { busyLater(code, again); return; }
+        if (rec.played || !code) { reconnectLater(code ? 'srv' : 'net', again, since); return; }
+        triggerFallback();   // 404 وما شابهه قبل أن تبدأ: نجرّب الصيغة الثانية
+    }
+
+    /** السيرفر أنهى البث وقناة كانت تعمل: نعيد فتحها وحدنا (كانت تقف على آخر صورة إلى الأبد). */
+    function liveEnded() {
+        if (!alive() || rec.gaveUp || rec.timer || rec.tsLost) return;
+        if (rec.ends >= 10) { playFailed('stopped'); return; }
+        const wait = LIVE_END[Math.min(rec.ends, LIVE_END.length - 1)];
+        rec.ends++;
+        rec.mark = Date.now();
+        rec.steadyAt = 0;
+        if (rec.ends === 1) say('توقف البث من السيرفر، جاري إعادة تشغيله تلقائيًا...', 'The server stopped the stream, restarting it automatically...');
+        else if (rec.ends === 5) say('ما زال البث متوقفًا من السيرفر — نواصل المحاولة', 'The server has not restarted the stream yet — still trying', 'warning', 6000);
+        spin(true, true);
+        later(wait, reopenHere);
+    }
+
+    /** خطأ في فك صورة القناة أو صوتها: إصلاح في المكان نفسه (3 مرات في الدقيقة)، ثم نفتحها من جديد. */
+    function liveMediaFix() {
+        if (!alive() || rec.gaveUp) return;
+        const now = Date.now();
+        rec.fixes = rec.fixes.filter(x => now - x < 60000);
+        if (rec.fixes.length && now - rec.fixes[rec.fixes.length - 1] < 1000) return; // الخطأ نفسه يصل من مكانين
+        const hls = window.hlsInstance;
+        if (hls && rec.fixes.length < 3) {
+            rec.fixes.push(now);
+            const el = hls.media;
+            console.warn('[HLS] media fix #' + rec.fixes.length);
+            try {
+                if (rec.fixes.length === 3) hls.swapAudioCodec();
+                hls.recoverMediaError();
+                if (rec.wantPlay && el) { const pr = el.play(); if (pr && pr.catch) pr.catch(() => { }); }
+            } catch (e) { }
+            return;
+        }
+        rec.fixes = [];
+        if (rec.played) { reconnectLater('srv', reopenHere); return; }
+        rec.format = true;
+        triggerFallback();
+    }
+
+    /** علامة التحميل فوق الصورة أثناء الانتظار (آخر صورة تبقى ظاهرة)، إلا والصورة ما زالت تتقدم من المخزون. */
+    function spin(on, frozen) {
+        if (on && !frozen && rec.played && !rec.stallAt) return;
+        rec.spun = on;
+        try { if (window.vjsPlayer) window.vjsPlayer[on ? 'addClass' : 'removeClass']('vjs-waiting'); } catch (e) { }
+    }
+
+    /** يفتح الرابط الحالي بمشغل جديد (قناة توقفت، أو ملف لم يبدأ). */
+    function reopenHere() {
+        if (alive() && !rec.gaveUp) initSelectedPlayer(urlQueue[currentTryIndex]);
+    }
+
+    window.mzRecovery = {
+        offline() {
+            if (!alive() || localFileUrl || rec.gaveUp) return;
+            // الصورة تكمل من المخزون الموجود في الجهاز، ولا نرسل أي طلب حتى يعود الإنترنت
+            if (window.hlsInstance) {
+                rec.held = true;
+                try { window.hlsInstance.stopLoad(); } catch (e) { }
+            }
+            rec.told = true;
+            say('انقطع الإنترنت — يكمل المشغل وحده فور عودته', 'The internet is down — the player continues by itself when it is back', 'warning', 5000);
+        },
+        online() {
+            if (!alive() || localFileUrl) return;
+            if (rec.gaveUp) {
+                // المشكلة كانت من الشبكة: بعد إعادة تشغيل الراوتر قد يقبلنا السيرفر، فالعنوان أمامه جديد
+                if (['net', 'offline', 'unreach', 'blocked', 'vpn', 'exit'].includes(rec.gaveUp)) setTimeout(() => { if (alive() && !vpnBusy) playAgain(); }, 800);
+                return;
+            }
+            rec.tries = Math.min(rec.tries, 1); // عاد الإنترنت: المحاولات السريعة من جديد
+            if (rec.timer) {
+                clearTimeout(rec.timer);
+                rec.timer = setTimeout(runAgain, 800);
+            } else if (rec.held) {
+                const hls = window.hlsInstance;
+                setTimeout(() => {
+                    if (alive() && hls && window.hlsInstance === hls && !rec.timer && navigator.onLine !== false) hlsLoad(hls);
+                }, 2500);
+            }
+            rec.held = false;
+        }
+    };
+
+    /** startLoad يكمل من الموضع نفسه، لكنه لا يعيد طلب قائمة القناة إن لم تصل أصلاً (كانت الشاشة تبقى سوداء
+        إلى الأبد بعد رفض واحد عند الفتح)، فنطلبها من جديد. */
+    function hlsLoad(hls) {
+        try {
+            if (hls.levels && hls.levels.length) hls.startLoad();
+            else hls.loadSource(urlQueue[currentTryIndex]);
+        } catch (e) { console.warn('[HLS] reload', e); }
+    }
+
+    /**
+     * شاشة التعذر: السبب الحقيقي وما يفعله العميل. كانت تقول دائماً «تعذر تشغيل هذا المقطع داخل المشغل المدمج»
+     * أو «السيرفر مشغول» مهما كان السبب. r = null: أثناء الفحص (ثانية أو اثنتان)، والأزرار تعمل من الآن.
+     */
+    function showFail(r) {
+        const host = document.getElementById(isFullscreenModal ? 'fullscreenVideoContainer' : 'liveVideoContainer');
+        if (!host) return;
+        const [icon, title, text] = r ? mzWhyText(r, type)
+            : ['fa-spinner fa-spin', mzL('تعذر التشغيل', 'Playback failed'), mzL('نتحقق من السبب…', 'Checking the reason…')];
+        const why = r ? r.why : '';
+        const q = window.mizoQueue;
+        const hasNext = type === 'series' ? q && q.kind !== 'live' && q.index + 1 < q.items.length
+            : forLive && q && q.kind === 'live' && q.items.length > 1;
+        const contact = why === 'expired' ? 'renew' : why === 'disabled' || why === 'wrong' ? 'contact' : '';
+        // السيرفر لا يفتح على هذه الشبكة: تشغيل VPN من هنا. والسبب من طريق VPN: دولة أخرى أو إيقافه، ولا شيء يُبلَّغ عنه
+        const V = window.MizoVpn, through = !!(r && r.exit && V && V.on());
+        const vpn = through ? (V.others() ? 'other' : 'off') : V && V.available() && !V.on() && (why === 'blocked' || why === 'unreach') ? 'on' : '';
+        const canReport = r && !contact && !through && !['offline', 'inuse', 'vpn', 'local'].includes(why);
+        const button = (act, ic, label, main) => `<button type="button" class="mz-pf-btn${main ? ' is-main' : ''}" data-do="${act}"><i class="fas ${ic}"></i> ${label}</button>`;
+        const focused = host.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.do : '';
+        host.innerHTML = `<div class="mz-play-fail" role="alert" dir="${mzEn() ? 'ltr' : 'rtl'}">
+            <div class="mz-pf-icon"><i class="fas ${icon}"></i></div>
+            <h3>${title}</h3>
+            <div class="mz-pf-name">${mzEsc(name || '')}</div>
+            <p>${text}</p>
+            <div class="mz-pf-actions">
+                ${contact ? button(contact, 'fa-headset', contact === 'renew' ? mzL('تجديد الاشتراك', 'Renew subscription') : mzL('تواصل معنا', 'Contact us'), true) : ''}
+                ${vpn ? button('vpn', vpn === 'off' ? 'fa-power-off' : 'fa-shield-halved', vpn === 'on' ? mzL('شغّل VPN', 'Turn on VPN') : vpn === 'other' ? mzL('جرّب دولة أخرى', 'Try another country') : mzL('إيقاف VPN', 'Turn off VPN'), true) : ''}
+                ${button('again', 'fa-rotate-right', mzL('إعادة المحاولة', 'Try again'), !contact && !vpn)}
+                ${hasNext ? button('next', 'fa-forward-step', forLive ? mzL('القناة التالية', 'Next channel') : mzL('الحلقة التالية', 'Next episode')) : ''}
+                ${vpn === 'other' ? button('vpnoff', 'fa-power-off', mzL('إيقاف VPN', 'Turn off VPN')) : ''}
+                ${why === 'format' ? button('vlc', 'fa-up-right-from-square', mzL('تشغيل في VLC', 'Play in VLC')) : ''}
+                ${canReport ? button('report', 'fa-triangle-exclamation', mzL('أبلغنا بالمشكلة', 'Report the problem')) : ''}
+                ${button('close', 'fa-xmark', mzL('إغلاق', 'Close'))}
+            </div>
+            ${r ? `<div class="mz-pf-code">${mzWhyMark(r)}</div>` : ''}
+        </div>`;
+        const box = host.firstElementChild;
+        const actions = {
+            again: playAgain,
+            vpn: () => failVpn(vpn, r),
+            vpnoff: () => failVpn('off', r),
+            next: () => mizoPlayAdjacent(1),
+            vlc: launchExternalPlayer,
+            close: () => { if (isFullscreenModal) closeFullscreenPlayer(); else toggleLivePlayerFullscreen(false); },
+            renew: () => mzContactUs(true, mzServerName(), state.username),
+            contact: () => mzContactUs(false, mzServerName(), state.username),
+            // يفتح «رأيك يهمنا» والاسم والنوع والسبب جاهزة
+            report: () => {
+                const net = why === 'blocked' || why === 'unreach';
+                if (window.MizoFeedback) window.MizoFeedback.open({
+                    category: 'stream',
+                    contentType: forLive ? 'live' : (type === 'series' ? 'series' : 'movie'),
+                    contentName: name || '',
+                    issue: net ? 'السيرفر يرفض شبكتي' : 'لا تفتح',
+                    note: r && r.isp ? mzL('شركة الإنترنت: ', 'Internet company: ') + r.isp : ''
+                });
+            }
+        };
+        box.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-do]');
+            if (!b) return;
+            e.stopPropagation();
+            actions[b.dataset.do]();
+        });
+        box.addEventListener('dblclick', (e) => e.stopPropagation());
+        // الفيلم وملء الشاشة: التركيز على الزر الأول (كيبورد وريموت). المشغل المصغّر لا يخطف التركيز من القائمة
+        const main = (focused && box.querySelector(`[data-do="${focused}"]`)) || box.querySelector('.is-main');
+        const wrap = document.getElementById('livePlayerWrapper');
+        if (focused || isFullscreenModal || (wrap && wrap.classList.contains('live-fullscreen-mode'))) {
+            if (window.__mizoKeyboardNav && typeof window.mzTvFocus === 'function') window.mzTvFocus(main);
+            else { try { main.focus({ preventScroll: true }); } catch (e) { } }
+        }
+    }
+
+    /** VPN من شاشة التعذر نفسها: يُشغَّل أو تُبدَّل الدولة، ثم يبدأ التشغيل وحده. */
+    let vpnBusy = false;
+    async function failVpn(what, r) {
+        const V = window.MizoVpn;
+        if (vpnBusy) return;
+        vpnBusy = true;
+        const host = document.getElementById(isFullscreenModal ? 'fullscreenVideoContainer' : 'liveVideoContainer');
+        const box = host && host.querySelector('.mz-play-fail');
+        if (box) {
+            box.querySelector('.mz-pf-icon').innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            box.querySelector('h3').textContent = what === 'off' ? mzL('جارٍ إيقاف VPN', 'Turning the VPN off') : mzL('جارٍ تشغيل VPN', 'Starting the VPN');
+            box.querySelector('p').textContent = mzL('لحظات من فضلك…', 'One moment please…');
+            box.querySelectorAll('.mz-pf-btn:not([data-do="close"]), .mz-pf-code').forEach((b) => b.remove());
+            const x = box.querySelector('.mz-pf-btn');
+            if (x && x.getClientRects().length) x.focus({ preventScroll: true });
+        }
+        if (what === 'off') {
+            await V.off();
+            vpnBusy = false;
+            if (alive()) playAgain();
+            return;
+        }
+        const stop = V.watch(step);
+        (what === 'other' ? V.another() : V.connect()).then(step);
+        function step() {
+            if (!vpnBusy) return;
+            if (alive() && V.state() === 'connecting') {
+                const p = box && box.querySelector('p');
+                if (p) p.textContent = V.step();
+                return;
+            }
+            vpnBusy = false;
+            stop();
+            if (!alive()) return;
+            if (V.state() === 'on' && V.accepted()) { playAgain(); return; }
+            // اتصل والسيرفر لا يرد عبره، أو لم يتصل: السبب السابق ومعه ما حدث الآن
+            const now = V.on() ? { why: 'unreach', code: 0, exit: V.where(), isp: 'VPN ' + V.country() } : r;
+            showFail(now);
+            const p = host.querySelector('.mz-play-fail p');
+            if (p && V.note()) p.textContent = V.note();
+            watchFail(now);
+        }
+    }
+
+    /**
+     * تعذر التشغيل نهائياً: تُغلق كل الاتصالات وتظهر شاشة التعذر فوراً، ثم السبب الحقيقي بعد الفحص.
+     * reason: ‏net وbusy وserver وmissing وfile يُفحص سببها، وstopped وlocal وformat يعرفها المشغل نفسه.
+     */
+    function playFailed(reason, code) {
+        if (!alive() || rec.gaveUp) return;
+        rec.gaveUp = reason;
+        code = code || 0;
+        dropTimers();
+        if (fallbackTimer && fallbackTimer !== -1) clearTimeout(fallbackTimer);
+        fallbackTimer = -1;
+        console.error('[Player] failed: ' + reason + (code ? ' ' + code : ''));
+        if (forLive && !rec.played && window.MizoWatchMode) window.MizoWatchMode.tsVerdict(false);
+        if (!localFileUrl && navigator.onLine !== false) stats('failed', reason);
+        if (typeof mzCancelNextCountdown === 'function') mzCancelNextCountdown();
+        if (window.hlsInstance) {
+            try { window.hlsInstance.destroy(); } catch (e) { }
+            window.hlsInstance = null;
+        }
+        mizoReleaseVideos();
+        if (window.vjsPlayer) {
+            try { window.vjsPlayer.dispose(); } catch (e) { }
+            window.vjsPlayer = null;
+        }
+        hideLiveChannelLoading();
+        // التنزيل المؤجل يكمل ما دام لا بث يعمل، لكن بعد الفحص: وإلا حسبه السيرفر جهازاً آخر يستعمل الاشتراك
+        const settled = () => { if (window.MizoDL && !localFileUrl) window.MizoDL.afterStream(); };
+
+        // قناة قالت مكتبة البث إن صيغتها غير مدعومة قبل أن تفتح: قد تكون صفحة منع لا بثاً، فتُفحص أيضاً
+        const guess = reason === 'format' && forLive && !rec.played;
+        if (['stopped', 'local', 'format'].includes(reason) && !guess) {
+            settled();
+            showFail({ why: reason, code: code });
+            return;
+        }
+        showFail(null);
+        doctor.isCold();
+        mzDiagnose({
+            type, id, url: firstUrl, host: hostUrl, user: state.username, pass: state.password, code: guess ? 0 : code,
+            badFile: guess || reason === 'file', cold: doctor.isCold(), account: doctor.account, accountAt: doctor.at, alive
+        }).then((r) => {
+            if (!alive()) return; // أُغلق المشغل أو بدأ تشغيل آخر
+            if (r.why === 'moved') { playAgain(); return; }
+            if (guess && r.why === 'file') r.why = 'format';
+            if (r.othersOpen && !itemRetried && code !== 404 && code !== 410) {
+                // بقية المحتوى يفتح: الرفض كان عابراً على الأغلب، فمحاولة أخيرة وحدنا بعد مهلة إغلاق اتصال الفحص
+                setTimeout(() => { if (alive()) { mzRetriedItem = itemKey; playAgain(); } }, 1500);
+                return;
+            }
+            console.error('[Player] why: ' + r.why + (r.code ? ' ' + r.code : ''));
+            rec.gaveUp = r.why;
+            stats('reason', r);
+            settled();
+            showFail(r);
+            watchFail(r);
+        });
+    }
+
+    /** المشكلة من الشبكة: نراقب عودة الإنترنت أو الانتقال إلى شبكة أخرى ونكمل وحدنا. لا طلب لسيرفر الاشتراك هنا. */
+    function watchFail(r) {
+        if (!['offline', 'unreach', 'blocked', 'vpn', 'exit'].includes(r.why)) return;
+        let net = '', turn = 0;
+        mzGuard.network().then((x) => { net = x; });
+        const timer = setInterval(async () => {
+            if (!alive()) { clearInterval(timer); return; }
+            if (vpnBusy) { clearInterval(timer); return; } // المحاولة نفسها تكمل التشغيل أو تعيد المراقبة
+            let go = false;
+            if (r.why === 'offline') go = ++turn % 2 === 0 && await mzInternet();
+            else { const now = await mzGuard.network(); go = !!net && !!now && now !== net; }
+            if (!go || !alive() || vpnBusy) return;
+            clearInterval(timer);
+            playAgain();
+        }, 5000);
+    }
 
     function showLiveChannelLoading(channelName) {
         const overlay = document.getElementById('liveChannelLoadingOverlay');
@@ -2550,9 +3866,8 @@ function playStream(id, type, extension, name, icon) {
 
     function hideLiveChannelLoading() {
         const overlay = document.getElementById('liveChannelLoadingOverlay');
-        if (overlay) {
-            overlay.classList.add('hidden');
-        }
+        // تُستدعى مع كل حركة للفيديو: الكتابة المكررة توقظ مراقبي الصفحة بلا داعٍ
+        if (overlay && !overlay.classList.contains('hidden')) overlay.classList.add('hidden');
     }
 
     // دالة تهيئة المشغل المختار
@@ -2603,15 +3918,25 @@ function playStream(id, type, extension, name, icon) {
             mimeType = 'video/mp4';
         }
 
-        const progressKey = mizoAccKey(`sp_progress_${type}_${id}`);
+        const progressKey = mzProgressKey(type, id);
         let isSeeking = false;
         let seekTargetTime = 0;
-        let seekRecoveryCount = 0;
+        let seekRetried = false;
         // آخر موضع مشاهدة حقيقي (لا أثناء التقديم): منه يكمل المشغل بعد انقطاع الإنترنت
         let lastStableTime = 0;
-        // إعادة الاتصال وسط الفيلم: محاولات متباعدة تكفي انقطاعاً لنصف دقيقة تقريباً، باتصال واحد كل مرة
-        const SEEK_RECOVERY_DELAYS = [500, 3000, 6000, 12000, 20000];
         let lastProgressSaveTime = 0;
+        rec.lastT = -1;
+        rec.tsLost = null;
+        rec.clip = false;
+        const saveSpot = (at, dur) => mzSaveProgress(type, id, at, dur);
+        // الفيلم يُفتح من موضعه مباشرة (‎#t=‎): لا يظهر أوله ولا يُحمَّل ثم يُترك، كما كان مع كل استكمال وكل انقطاع
+        const srcAt = (url, at) => (at > 1 ? url + '#t=' + at.toFixed(1) : url);
+        const vodUrl = () => (window.MizoWatchMode && window.MizoWatchMode.vodSrc ? window.MizoWatchMode.vodSrc(playUrl) : playUrl);
+        let startAt = 0;
+        if (!forLive) {
+            const saved = rec.at || parseFloat(localStorage.getItem(progressKey) || '0');
+            if (saved > 1) startAt = saved;
+        }
 
         try {
             window.vjsPlayer = videojs(containerSelector, {
@@ -2632,6 +3957,8 @@ function playStream(id, type, extension, name, icon) {
                     durationDisplay: (type !== 'live'),
                     liveDisplay: (type === 'live')
                 },
+                // النقر المزدوج على القناة = ملء الشاشة من player.html، وطلب المكتبة ملء الشاشة من المتصفح مرفوض في البرنامج
+                userActions: { doubleClick: false },
                 html5: {
                     nativeAudioTracks: false,
                     nativeVideoTracks: false,
@@ -2642,35 +3969,48 @@ function playStream(id, type, extension, name, icon) {
                 }
             });
 
-            // نهاية الحلقة: عدّاد 10 ثوانٍ للحلقة التالية (مثل مشغل أندرويد)
-            if (type === 'series') {
-                window.vjsPlayer.on('ended', mzOnEpisodeEnded);
-            }
+            const player = window.vjsPlayer;
+            const mine = () => alive() && window.vjsPlayer === player && !rec.gaveUp;
 
-            if (type === 'live') {
-                window.vjsPlayer.on('playing', hideLiveChannelLoading);
-                window.vjsPlayer.on('canplay', hideLiveChannelLoading);
-                window.vjsPlayer.on('timeupdate', () => {
-                    if (window.vjsPlayer && window.vjsPlayer.currentTime() > 0) {
-                        hideLiveChannelLoading();
-                    }
-                });
-                window.vjsPlayer.on('waiting', () => showLiveChannelLoading(name));
-            }
+            player.on('ended', () => {
+                if (!mine()) return;
+                if (forLive) { liveEnded(); return; }
+                if (rec.clip) return;
+                mzSaveProgress(type, id, player.duration() || player.currentTime(), player.duration());
+                if (type === 'series' && !fallbackTimer) mzOnEpisodeEnded(); // عدّاد للحلقة التالية (مثل أندرويد)
+            });
+            // autoplay للفتح الأول فقط: بعده كان يشغّل الفيديو وحده بعد إعادة الاتصال ولو أوقفه المشاهد بنفسه
+            player.one('playing', () => { try { player.autoplay(false); } catch (e) { } });
+            player.on('timeupdate', () => {
+                if (!mine()) return;
+                const t = player.currentTime();
+                if (rec.lastT >= 0 && t > rec.lastT && t - rec.lastT < 5 && !player.paused() && !player.seeking()) {
+                    if (forLive) hideLiveChannelLoading();
+                    advanced();
+                }
+                rec.lastT = t;
+            });
+            player.on('waiting', () => { rec.steadyAt = 0; if (!rec.stallAt) rec.stallAt = Date.now(); });
+            // المتصفح يوقف الفيديو وحده بعد الخطأ مباشرة (قبل إعادة الاتصال): ليس إيقافاً من المشاهد
+            player.on('pause', () => { if (!player.ended() && !(videoTag && videoTag.error)) rec.wantPlay = false; });
+            // ضغطة «تشغيل» بعد إيقاف أثناء انتظار إعادة الاتصال = أعد المحاولة الآن
+            player.on('play', () => {
+                const pressed = !rec.wantPlay;
+                rec.wantPlay = true;
+                if (!pressed || !mine() || !rec.timer) return;
+                clearTimeout(rec.timer);
+                rec.timer = null;
+                runAgain();
+            });
 
-
-            const isTsLive = type === 'live' && /\.ts(\?|$)/i.test(streamUrl) && mizoTsSupported();
+            const videoTag = (player.tech({ IWillNotUseThisInPlugins: true }) || {}).el_ || player.el().querySelector('video');
+            const isTsLive = forLive && /\.ts(\?|$)/i.test(streamUrl) && mizoTsSupported();
             if (isTsLive) {
                 /*
                  * البث المتواصل (.ts) عبر mpegts.js: اتصال واحد مفتوح والسيرفر يبعث البث كأنه نهر، والاحتياطي
                  * يتخزن في الجهاز (يقدر يوصل دقيقتين، عكس m3u8 اللي السيرفر يمسح قطعه بعد نص دقيقة). ما فيش
                  * لحاق بالمباشر: المشغل يكمل من وين وقف، وهذا المطلوب في وضع الإنترنت الضعيف.
                  */
-                const playerEl = window.vjsPlayer.el();
-                const videoTag = (window.vjsPlayer.tech() && window.vjsPlayer.tech().el()) ||
-                    (playerEl && playerEl.querySelector('video')) ||
-                    document.querySelector(`#${containerSelector} video`) ||
-                    document.getElementById(containerSelector);
                 const tsp = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: playUrl }, {
                     enableWorker: false, // نفس الصفحة (بلا عامل خلفي): أبسط وأضمن مع كل إعدادات البرنامج
                     enableStashBuffer: true,
@@ -2685,9 +4025,9 @@ function playStream(id, type, extension, name, icon) {
                 window.mpegtsInstance = tsp;
                 if (videoTag) tsp.attachMediaElement(videoTag);
                 tsp.load();
-                let tsPlayed = false, tsRetries = 0, tsLostAt = 0;
-                const TS_RECONNECT_MIN_MS = [1500, 3000, 6000, 12000, 20000];
-                if (videoTag) videoTag.addEventListener('playing', () => { tsPlayed = true; tsRetries = 0; });
+                let tsPlayed = false;
+                if (videoTag) videoTag.addEventListener('playing', () => { tsPlayed = true; });
+                const tsMine = () => mine() && window.mpegtsInstance === tsp;
                 const tsAhead = () => {
                     try {
                         const t = videoTag.currentTime, b = videoTag.buffered;
@@ -2695,39 +4035,64 @@ function playStream(id, type, extension, name, icon) {
                     } catch (e) { }
                     return 0;
                 };
-                tsp.on(mpegts.Events.ERROR, function (etype, detail, info) {
-                    if (window.mpegtsInstance !== tsp || playToken !== mizoPlayToken) return;
-                    console.warn('[TS] error', etype, detail, info);
-                    if (!tsPlayed) {
-                        // ما اشتغلش من الأول: السيرفر ما يقبلش .ts لهذا الحساب، نكملوا بـ m3u8
-                        if (window.MizoWatchMode) window.MizoWatchMode.markTsRefused();
-                        triggerFallback();
-                        return;
-                    }
-                    if (tsLostAt) return; // إعادة اتصال مجدولة أصلاً
-                    if (tsRetries >= TS_RECONNECT_MIN_MS.length) { triggerFallback(); return; }
-                    // اشتغل وبعدين انقطع الاتصال: نكملوا من الاحتياطي اللي في الجهاز، ونعيدوا الاتصال لما
-                    // يقرب يخلص (إعادة الاتصال تمسح المخزن وتبدا من الآن)، وبفاصل ما يقلّش على المحاولة
-                    tsLostAt = Date.now();
-                    const minWait = TS_RECONNECT_MIN_MS[tsRetries++];
+                const tsAgain = () => {
+                    if (!tsMine()) return;
+                    try {
+                        tsp.unload();
+                        tsp.load();
+                        if (rec.wantPlay) { const pr = tsp.play(); if (pr && pr.catch) pr.catch(() => { }); }
+                    } catch (e) { reopenHere(); }
+                };
+                // السيرفر لا يقبل .ts لهذا الحساب: الوضع الضعيف يكمل بـ m3u8. انقطاع الإنترنت ليس رفضاً، وكان
+                // يُحسب كذلك فيخسر المشترك الوضع الضعيف وهو أحوج ما يكون إليه
+                const tsRefused = () => {
+                    if (window.MizoWatchMode) window.MizoWatchMode.markTsRefused();
+                    triggerFallback();
+                };
+                // اشتغل ثم انقطع: نكمل من المخزون الموجود في الجهاز، ونعيد الاتصال حين يقترب من النفاد (إعادة
+                // الاتصال تمسح المخزون وتبدأ من الآن). ولا نعيده ما دام المشاهد موقفاً القناة بنفسه
+                const tsCut = (code) => {
+                    if (!tsMine() || rec.tsLost) return;
+                    const lost = rec.tsLost = { at: Date.now(), code: code };
+                    rec.mark = lost.at;
+                    try { if (window.MizoWatchMode && window.MizoWatchMode.releaseHold) window.MizoWatchMode.releaseHold(); } catch (e) { }
+                    if (tsp._mzTimer) clearInterval(tsp._mzTimer);
                     tsp._mzTimer = setInterval(() => {
-                        if (window.mpegtsInstance !== tsp || playToken !== mizoPlayToken) { clearInterval(tsp._mzTimer); return; }
-                        if (Date.now() - tsLostAt < minWait || (tsAhead() > 3 && !videoTag.paused)) return;
+                        if (!tsMine() || rec.tsLost !== lost) { clearInterval(tsp._mzTimer); return; }
+                        if (!rec.wantPlay || tsAhead() > 3) return;
                         clearInterval(tsp._mzTimer);
                         tsp._mzTimer = null;
-                        tsLostAt = 0;
-                        console.warn('[TS] reconnect #' + tsRetries);
-                        try { tsp.unload(); tsp.load(); const pr = tsp.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { triggerFallback(); }
+                        rec.tsLost = null;
+                        if (lost.code === -1) reconnectLater('srv', tsAgain, lost.at);
+                        else liveNetError(lost.code, tsAgain, lost.at);
                     }, 500);
+                };
+                tsp.on(mpegts.Events.ERROR, function (etype, detail, info) {
+                    if (!tsMine()) return;
+                    const code = detail === 'HttpStatusCodeInvalid' ? Number(info && info.code) || 0 : 0;
+                    const badFormat = etype === mpegts.ErrorTypes.MEDIA_ERROR;
+                    console.warn('[TS] error', etype, detail, code);
+                    if (tsPlayed) {
+                        if (badFormat) reconnectLater('srv', reopenHere);
+                        else tsCut(code);
+                        return;
+                    }
+                    if (badFormat) rec.format = true;
+                    rec.lastCode = code;
+                    // الحساب نفسه مرفوض، أو السيرفر يرفض الشبكة كلها: الصيغة الأخرى لن تفيد
+                    if (!doctor.hopeless(busyRetries + 1) && (badFormat || (code && !mizoIsBusyStatus(code)) || (code && busyRetries >= 2))) tsRefused();
+                    else liveNetError(code, tsAgain);
                 });
+                tsp.on(mpegts.Events.LOADING_COMPLETE, function () {
+                    if (!tsMine()) return;
+                    console.warn('[TS] the server closed the stream');
+                    if (tsPlayed) { tsCut(-1); return; }
+                    // أغلقه قبل أن تظهر الصورة: مهلة قصيرة لما وصل، ثم الصيغة الثانية
+                    setTimeout(() => { if (tsMine()) { if (tsPlayed) tsCut(-1); else tsRefused(); } }, 3000);
+                });
+                tsp.on(mpegts.Events.MEDIA_INFO, (m) => { if (m) rec.codecs = { video: m.videoCodec, audio: m.audioCodec }; });
             } else if (isHlsStream && typeof Hls !== 'undefined' && Hls.isSupported()) {
-                const playerEl = window.vjsPlayer.el();
-                const videoTag = (window.vjsPlayer.tech() && window.vjsPlayer.tech().el()) ||
-                    (playerEl && playerEl.querySelector('video')) ||
-                    document.querySelector(`#${containerSelector} video`) ||
-                    document.getElementById(containerSelector);
-
-                window.hlsInstance = new Hls(Object.assign({
+                const hls = window.hlsInstance = new Hls(Object.assign({
                     enableWorker: true,
                     lowLatencyMode: false, // تعطيل نمط lowLatency لمنع تسريع/تبطيء الفيديو والتشويش البصري على سيرفرات IPTV
                     backBufferLength: 15,
@@ -2747,46 +4112,45 @@ function playStream(id, type, extension, name, icon) {
                     levelLoadingTimeOut: 15000
                 }, window.MizoWatchMode ? window.MizoWatchMode.hlsOverrides() : {}));
 
-                window.hlsInstance.loadSource(playUrl);
-                if (videoTag) {
-                    window.hlsInstance.attachMedia(videoTag);
-                }
+                hls.loadSource(playUrl);
+                if (videoTag) hls.attachMedia(videoTag);
+                // hls.js يعيد وصل الفيديو وحده بعد بعض الأخطاء، والمتصفح يوقفه عندها: يكمل ما لم يوقفه المشاهد
+                hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+                    if (mine() && rec.played && rec.wantPlay && videoTag) { const pr = videoTag.play(); if (pr && pr.catch) pr.catch(() => { }); }
+                });
 
-                let hlsNetworkRetries = 0;
-                window.hlsInstance.on(Hls.Events.ERROR, function (event, data) {
+                const again = () => { if (window.hlsInstance === hls) hlsLoad(hls); };
+                hls.on(Hls.Events.BUFFER_CODECS, (event, d) => {
+                    const c = (x) => (x && (x.levelCodec || x.codec)) || '';
+                    if (d) rec.codecs = { video: c(d.video) || c(d.audiovideo) || rec.codecs.video, audio: c(d.audio) || rec.codecs.audio };
+                });
+                hls.on(Hls.Events.ERROR, function (event, data) {
+                    if (!mine() || window.hlsInstance !== hls) return;
                     if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
                         console.warn("[HLS] Buffer Stalled, nudging video smoothly...");
                         if (videoTag && !videoTag.paused) {
                             try { videoTag.currentTime += 0.1; } catch (e) { }
                         }
                     }
-                    if (data.fatal) {
-                        switch (data.type) {
-                            case Hls.ErrorTypes.NETWORK_ERROR:
-                                hlsNetworkRetries++;
-                                if (hlsNetworkRetries <= 3) {
-                                    // إعادة متباعدة (1.5 ثم 3 ثم 4.5 ثانية): كانت فورية ثلاث مرات متتالية، واللوحة
-                                    // التي ما زالت تحسب اتصال القناة السابقة ترفضها كلها وتعدّها رشقة طلبات
-                                    console.warn(`HLS Network Error, retrying (${hlsNetworkRetries}/3)...`);
-                                    const hlsRef = window.hlsInstance;
-                                    setTimeout(() => {
-                                        if (window.hlsInstance === hlsRef) {
-                                            try { hlsRef.startLoad(); } catch (e) { }
-                                        }
-                                    }, 1500 * hlsNetworkRetries);
-                                } else {
-                                    console.warn("HLS Network Error retry limit reached, triggering fallback.");
-                                    triggerFallback();
-                                }
-                                break;
-                            case Hls.ErrorTypes.MEDIA_ERROR:
-                                console.warn("HLS Media Error, recovering...");
-                                window.hlsInstance.recoverMediaError();
-                                break;
-                            default:
-                                triggerFallback();
-                                break;
-                        }
+                    if (!data.fatal) return;
+                    const code = (data.response && data.response.code) || 0;
+                    const what = String(data.details || '');
+                    console.warn('[HLS] fatal', data.type, what, code);
+                    if (code) rec.lastCode = code;
+                    if (/IncompatibleCodecs/i.test(what)) {
+                        rec.format = true;
+                        triggerFallback();
+                    } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                        // قائمة فارغة: القناة تبدأ الآن في السيرفر (تُشغَّل عند الطلب)، أو رد ليس قائمة بث أصلاً
+                        if (what === 'levelEmptyError') { if (rec.played) reconnectLater('srv', again); else busyLater(0, again); }
+                        else if (what === 'manifestParsingError') { if (rec.played) reconnectLater('srv', again); else triggerFallback(); }
+                        else liveNetError(code, again);
+                    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                        liveMediaFix();
+                    } else if (rec.played) {
+                        reconnectLater('srv', reopenHere);
+                    } else {
+                        triggerFallback();
                     }
                 });
             } else {
@@ -2796,12 +4160,99 @@ function playStream(id, type, extension, name, icon) {
                 // ثم يضعه Video.js مرة أخرى: كل تشغيل كان يفتح طلبين كاملين لنفس الملف في اللحظة نفسها
                 // (مقيس في برنامج الكمبيوتر 30/9/2026)، واللوحة ذات الاتصال الواحد قد ترفض الثاني.
                 // وضع الإنترنت الضعيف في البرنامج: الفيلم يمر على التنزيل المسبق (electron/readahead.js)
-                window.vjsPlayer.src({ src: (type !== 'live' && window.MizoWatchMode && window.MizoWatchMode.vodSrc) ? window.MizoWatchMode.vodSrc(playUrl) : playUrl, type: mimeType });
+                player.src({ src: forLive ? playUrl : srcAt(vodUrl(), startAt), type: mimeType });
             }
+
+            /** يفتح الفيلم من جديد من الموضع نفسه (انقطاع). يبقى متوقفاً إن كان المشاهد قد أوقفه. */
+            const vodReopen = () => {
+                if (!mine()) return;
+                const at = rec.at, gen = ++rec.open;
+                spin(true, true);
+                player.src({ src: srcAt(vodUrl(), at), type: mimeType });
+                player.one('loadedmetadata', () => {
+                    if (!mine() || gen !== rec.open) return;
+                    if (at > 1 && Math.abs(player.currentTime() - at) > 3) player.currentTime(at);
+                    if (rec.wantPlay) player.play().catch(() => { });
+                    else spin(false);
+                });
+            };
+
+            /** الفيلم كان يعمل ثم انقطع: يكمل من الموضع نفسه، ولا نجرّب صيغاً أخرى (كانت تفتحه من الصفر). */
+            const vodLost = (errCode) => {
+                if (!mine() || rec.timer || rec.probing) return;
+                const cur = player.currentTime();
+                const midSeek = isSeeking || player.seeking();
+                rec.at = midSeek && seekTargetTime ? seekTargetTime : (cur > 1 ? cur : (lastStableTime || rec.at));
+                saveSpot(rec.at, player.duration());
+                spin(true, true);
+                if (midSeek && !seekRetried && !rec.tries) {
+                    seekRetried = true; // السيرفر قطع أثناء التقديم: إعادة صامتة فوراً
+                    later(500, vodReopen);
+                    return;
+                }
+                if (!rec.tries) { reconnectLater('net', vodReopen, rec.stallAt); return; }
+                // من المحاولة الثانية نسأل السيرفر عن السبب الحقيقي بطلب صغير واحد
+                rec.probing = true;
+                mizoProbeFile(playUrl).then((info) => {
+                    rec.probing = false;
+                    if (!mine()) return;
+                    const code = info.status;
+                    rec.lastCode = code;
+                    if (code === 404 || code === 410) playFailed('missing', code);
+                    else if (mzRefusal(code)) busyLater(code, vodReopen);
+                    else if (code && !mizoIsVideoAnswer(info)) reconnectLater('srv', vodReopen);
+                    else if (code && errCode >= 3 && ++rec.broken >= 3) playFailed('file', code);
+                    else reconnectLater('net', vodReopen);
+                });
+            };
+
+            /*
+             * رقيب التوقف: أحياناً يبقى الاتصال مفتوحاً بلا أي بيانات، فلا يصل خطأ وتتجمد الصورة إلى الأبد. لا تقدّم
+             * ولا بيانات جديدة 30 ثانية (45 للأفلام) = انقطاع. لا يعمل أثناء الإيقاف أو انتظار إعادة الاتصال أو انقطاع
+             * الإنترنت عن الجهاز، ولا مع التنزيل المسبق (له متابعته في electron/readahead.js).
+             */
+            let seenT = -1, seenEnd = -1, seenAt = Date.now();
+            const guard = setInterval(() => {
+                if (!mine()) { clearInterval(guard); return; }
+                const v = player.el().querySelector('video');
+                if (!v) return;
+                let end = 0;
+                try { if (v.buffered.length) end = v.buffered.end(v.buffered.length - 1); } catch (e) { }
+                const now = Date.now();
+                const grew = Math.abs(end - seenEnd) > 0.05;
+                if (grew) rec.grewAt = now;
+                if (v.readyState > 0 || (grew && end > 0)) rec.gotData = true;
+                // ثماني ثوانٍ من الفتح بلا أي رد: هل يصل الجهاز إلى السيرفر أصلاً؟ (الحجب عند شركة الإنترنت يكون
+                // صمتاً لا رفضاً، وكان المشاهد ينتظر أمام علامة التحميل قرابة دقيقة)
+                if (!rec.gotData && !rec.played && rec.wantPlay && navigator.onLine !== false && ++rec.silent === 8) doctor.ask();
+                const idle = !rec.wantPlay || v.ended || navigator.onLine === false || rec.timer || rec.tsLost || rec.probing || fallbackTimer
+                    || /^(file|blob):/i.test(playUrl) || (window.MizoWatchMode && window.MizoWatchMode.raProxied && window.MizoWatchMode.raProxied(v));
+                if (idle || grew || Math.abs(v.currentTime - seenT) > 0.01) {
+                    seenT = v.currentTime; seenEnd = end; seenAt = now;
+                    return;
+                }
+                if (now - seenAt < (forLive ? 30000 : 45000)) return;
+                const since = seenAt;
+                seenAt = now;
+                console.warn('[Guard] no data for ' + Math.round((now - since) / 1000) + 's');
+                if (forLive) {
+                    if (rec.played) reconnectLater('net', reopenHere, since);
+                    else liveNetError(0, reopenHere, since);
+                } else if (rec.played) {
+                    rec.stallAt = since;
+                    vodLost(2);
+                } else {
+                    triggerFallback();
+                }
+            }, 1000);
+            player.on('dispose', () => clearInterval(guard));
 
             window.vjsPlayer.ready(function () {
                 const player = this;
+                try { mzKeepVolume(player); } catch (e) { }
+                try { mzMediaKeys(player, name, forLive); } catch (e) { }
                 try { mizoInstallQueueButtons(); } catch (e) { }
+                try { mzUpdateLastChannelBtn(); } catch (e) { }
                 try { mzInstallSleepButton(); } catch (e) { }
                 try { if (window.MizoWatchMode) window.MizoWatchMode.installButton(); } catch (e) { }
                 try { if (window.MizoPip) window.MizoPip.installButton(); } catch (e) { }
@@ -2813,22 +4264,21 @@ function playStream(id, type, extension, name, icon) {
                  * فيلم أو حلقة مدتها أقل من 20 ثانية ليست محتوى حقيقياً: نجرّب الرابط التالي.
                  */
                 player.one('loadedmetadata', function () {
-                    try {
-                        const t = currentStreamInfo && currentStreamInfo.type;
-                        if (t !== 'live') {
-                            const d = player.duration();
-                            if (d > 0 && d < 20 && currentTryIndex < urlQueue.length - 1) {
-                                console.warn('مقطع قصير غير حقيقي (' + d + 'ث): تجربة الرابط التالي');
-                                triggerFallback();
-                            }
-                        }
-                    } catch (e) { }
+                    if (forLive || !mine()) return;
+                    const d = player.duration();
+                    if (d > 0 && d < 20 && currentTryIndex < urlQueue.length - 1) {
+                        console.warn('مقطع قصير غير حقيقي (' + d + 'ث): تجربة الرابط التالي');
+                        rec.clip = true;
+                        if (!fallbackTimer) advanceToNextUrl();
+                    }
                 });
 
                 // رصد عمليات التقديم والتأخير (Seeking) لمنع الانهيار وإخفاء علامة البوز
                 player.on('seeking', function () {
                     isSeeking = true;
+                    rec.steadyAt = 0;
                     seekTargetTime = player.currentTime();
+                    if (rec.timer) rec.at = seekTargetTime; // قدّم أثناء انتظار إعادة الاتصال: نكمل من حيث يريد
                     const pEl = player.el();
                     if (pEl) {
                         pEl.classList.add('is-seeking-custom');
@@ -2841,30 +4291,20 @@ function playStream(id, type, extension, name, icon) {
                     const t = player.currentTime();
                     if (t > 1) lastStableTime = t;
                 });
-                player.on('playing', function () {
-                    if (!isSeeking) seekRecoveryCount = 0; // اشتغل من جديد: الانقطاع القادم له محاولاته كاملة
-                });
 
                 player.on('seeked', function () {
                     const pEl = player.el();
-                    player.one('playing', function () {
+                    const settled = () => {
                         isSeeking = false;
                         seekTargetTime = 0; // نجح التقديم: لا نرجع له لاحقاً (كان يعيد المشاهد للدقيقة 10 بعد الدقيقة 42)
-                        seekRecoveryCount = 0;
-                        if (pEl) {
+                        seekRetried = false;
+                        if (pEl && !rec.timer) {
                             pEl.classList.remove('is-seeking-custom');
                             pEl.classList.remove('vjs-waiting');
                         }
-                    });
-                    setTimeout(() => {
-                        isSeeking = false;
-                        seekTargetTime = 0;
-                        seekRecoveryCount = 0;
-                        if (pEl) {
-                            pEl.classList.remove('is-seeking-custom');
-                            pEl.classList.remove('vjs-waiting');
-                        }
-                    }, 2000);
+                    };
+                    player.one('playing', settled);
+                    setTimeout(settled, 2000);
                 });
 
                 // عند بطء النت أو انتظار وصول البيانات، إظهار علامة التحميل وإخفاء أي علامة بوز
@@ -2884,30 +4324,22 @@ function playStream(id, type, extension, name, icon) {
                 });
 
                 // ميزة استكمال المشاهدة (Resume Playback) من النقطة الدقيقة
-                if (type !== 'live') {
-                    const savedTime = parseFloat(localStorage.getItem(progressKey) || '0');
-                    if (savedTime > 0) {
-                        let hasResumed = false;
-                        const applyResume = () => {
-                            if (hasResumed) return;
-                            try {
-                                if (player.duration() > 0 || player.readyState() >= 1) {
-                                    player.currentTime(savedTime);
-                                    hasResumed = true;
-                                    if (typeof showToast === 'function') {
-                                        const fromMoment = window._mzMomentStart && Date.now() - window._mzMomentStart < 60000;
-                                        window._mzMomentStart = 0;
-                                        showToast(fromMoment ? '⭐ أعدناك إلى لحظتك المحفوظة' : 'تم استكمال المشاهدة من حيث توقفت', 'info');
-                                    }
-                                }
-                            } catch (e) { }
-                        };
-
-                        player.one('loadedmetadata', applyResume);
-                        player.one('canplay', applyResume);
-                        player.one('playing', applyResume);
-                        setTimeout(applyResume, 400);
-                        setTimeout(applyResume, 1000);
+                if (!forLive) {
+                    if (startAt > 0) {
+                        player.one('loadedmetadata', () => {
+                            if (!mine() || rec.clip) return;
+                            const d = player.duration();
+                            if (d > 0 && startAt > d - 5) { // الملف أقصر من الموضع المحفوظ: من البداية، لا من نهايته
+                                localStorage.removeItem(progressKey);
+                                player.currentTime(0);
+                                return;
+                            }
+                            if (Math.abs(player.currentTime() - startAt) > 3) player.currentTime(startAt);
+                            if (rec.played) return;
+                            const fromMoment = window._mzMomentStart && Date.now() - window._mzMomentStart < 60000;
+                            window._mzMomentStart = 0;
+                            if (typeof showToast === 'function') showToast(fromMoment ? '⭐ أعدناك إلى لحظتك المحفوظة' : 'تم استكمال المشاهدة من حيث توقفت', 'info');
+                        });
                     }
 
                     player.on('timeupdate', function () {
@@ -2915,24 +4347,13 @@ function playStream(id, type, extension, name, icon) {
                         const now = Date.now();
                         if (now - lastProgressSaveTime < 3500) return;
                         lastProgressSaveTime = now;
-
-                        const currentTime = player.currentTime();
                         const duration = player.duration();
-                        if (duration > 0) {
-                            if (currentTime > 5 && (duration - currentTime) > 10) {
-                                localStorage.setItem(progressKey, currentTime);
-                            } else if ((duration - currentTime) <= 10) {
-                                localStorage.removeItem(progressKey);
-                            }
-                        }
+                        if (duration > 0) saveSpot(player.currentTime(), duration);
                     });
 
                     player.on('pause', function () {
-                        const currentTime = player.currentTime();
                         const duration = player.duration();
-                        if (duration > 0 && currentTime > 5 && (duration - currentTime) > 10) {
-                            localStorage.setItem(progressKey, currentTime);
-                        }
+                        if (duration > 0) saveSpot(player.currentTime(), duration);
                     });
                 }
 
@@ -2956,6 +4377,7 @@ function playStream(id, type, extension, name, icon) {
                         <button class="vjs-top-btn" id="innerPlayerClose" title="إغلاق"><i class="fas fa-times"></i></button>
                         <div class="vjs-custom-mid">
                             <div class="vjs-custom-title">${mzEsc(name || 'تشغيل')}</div>
+                            ${forLive ? '<div class="mz-epg-line" id="playerEpgLine" hidden></div>' : ''}
                             <div class="mizo-conn" id="mizoConnHealth" hidden></div>
                         </div>
                         ${type !== 'live' ? '<button class="vjs-top-btn mzmo-top-btn" id="innerPlayerMoment" title="احفظ اللحظة ⭐" aria-label="احفظ اللحظة"><i class="fas fa-star"></i></button>' : ''}
@@ -2963,6 +4385,7 @@ function playStream(id, type, extension, name, icon) {
                     </div>
                 `;
                 playerEl.insertAdjacentHTML('beforeend', topBarHtml);
+                if (forLive) mzPaintEpg();
                 if (window.MizoMoments && type !== 'live') window.MizoMoments.attach(player, playerEl, currentStreamInfo || { id, type, extension, name, icon });
                 if (window.MizoMatches && window.MizoMatches.attachPlayer && type === 'live') window.MizoMatches.attachPlayer(playerEl, name);
                 if (window.MizoStreamStats) window.MizoStreamStats.content(type, name, playUrl);
@@ -2983,111 +4406,15 @@ function playStream(id, type, extension, name, icon) {
                     infoBtn.onclick = (e) => {
                         e.preventDefault();
                         e.stopPropagation();
-
-                        const vTag = playerEl.querySelector('video');
-                        const vWidth = vTag ? (vTag.videoWidth || 0) : 0;
-                        const vHeight = vTag ? (vTag.videoHeight || 0) : 0;
-
-                        const details = (currentStreamInfo && currentStreamInfo.mediaDetails) || window.currentMediaDetails || null;
-                        const serverVideo = details && details.info && details.info.video;
-                        const sWidth = serverVideo ? (serverVideo.width || serverVideo.coded_width || 0) : 0;
-                        const sHeight = serverVideo ? (serverVideo.height || serverVideo.coded_height || 0) : 0;
-                        const streamName = (currentStreamInfo && currentStreamInfo.name) || name || '';
-
-                        const isTitle4k = /4k|uhd|2160/i.test(streamName);
-                        const isTrue4k = (sWidth >= 3840 || sHeight >= 2160 || vWidth >= 3840 || vHeight >= 2160 || isTitle4k);
-
-                        let sourceResText = '1920 × 1080 (Full HD ⚡)';
-                        if (isTrue4k) {
-                            sourceResText = '3840 × 2160 (4K Ultra HD ⚡)';
-                        } else if (sWidth > 0 && sHeight > 0) {
-                            sourceResText = `${sWidth} × ${sHeight}`;
-                        } else if (/720|hd/i.test(streamName) && !/1080|fhd/i.test(streamName)) {
-                            sourceResText = '1280 × 720 (HD ⚡)';
-                        }
-
-                        let currentResText = (vWidth > 0 && vHeight > 0) ? `${vWidth} × ${vHeight}` : 'جاري الرندرة...';
-                        if (vWidth >= 3840 || vHeight >= 2160) {
-                            currentResText += ' (4K UHD)';
-                        } else if (vWidth >= 1920 || vHeight >= 1080) {
-                            currentResText += ' (FHD 1080p)';
-                        } else if (vWidth >= 1280 || vHeight >= 720) {
-                            currentResText += ' (HD 720p)';
-                        }
-
-                        const rawCodec = (serverVideo && serverVideo.codec_name) ? serverVideo.codec_name.toUpperCase() : (isTrue4k ? 'HEVC (H.265)' : 'H.264 (AVC)');
-                        const codecText = isTrue4k ? 'HEVC / H.265 (10-Bit HDR)' : rawCodec;
-
-                        const oldModal = playerEl.querySelector('.custom-player-alert');
-                        if (oldModal) oldModal.remove();
-
-                        const alertHtml = `
-                            <div class="custom-player-alert" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 99999; color: #fff; font-family: inherit; animation: fadeInAlert 0.25s ease;">
-                                <div style="background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; padding: 24px 28px; text-align: center; max-width: 410px; width: 92%; box-shadow: 0 15px 35px rgba(0,0,0,0.85); direction: ${mzEn() ? 'ltr' : 'rtl'};">
-                                    <div style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 14px;">
-                                        <div style="font-size: 26px; color: #38bdf8;"><i class="fas fa-info-circle"></i></div>
-                                        <h3 style="margin: 0; font-size: 19px; color: #fff; font-weight: 700;">معلومات الفيديو والبث</h3>
-                                    </div>
-
-                                    <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; text-align: right; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px;">
-                                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                                            <span style="color: #94a3b8;"><i class="fas fa-server" style="margin-left: 6px;"></i> دقة المصدر الأصلية:</span>
-                                            <span style="color: ${isTrue4k ? '#4ade80' : '#38bdf8'}; font-weight: bold; direction: ltr;">${sourceResText}</span>
-                                        </div>
-                                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                                            <span style="color: #94a3b8;"><i class="fas fa-desktop" style="margin-left: 6px;"></i> دقة العرض الحالية:</span>
-                                            <span style="color: #f1f5f9; font-weight: 600; direction: ltr;">${currentResText}</span>
-                                        </div>
-                                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                                            <span style="color: #94a3b8;"><i class="fas fa-tachometer-alt" style="margin-left: 6px;"></i> معدل سلاسة الإطارات:</span>
-                                            <span style="color: #fbbf24; font-weight: bold; direction: ltr;">60 - 120 FPS ⚡</span>
-                                        </div>
-                                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                                            <span style="color: #94a3b8;"><i class="fas fa-microchip" style="margin-left: 6px;"></i> ترميز الفيديو:</span>
-                                            <span style="color: #cbd5e1; font-weight: 600; direction: ltr;">${codecText}</span>
-                                        </div>
-                                    </div>
-
-                                    ${isTrue4k && vWidth > 0 && vWidth < 3840 ? `
-                                        <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; color: #cbd5e1; line-height: 1.5; text-align: right;">
-                                            <i class="fas fa-bolt" style="color: #38bdf8; margin-left: 5px;"></i> جودة الفيلم الأصلية 4K حقيقي. متصفحات الويب تقوم بالتوافق على 1080p، ويمكنك فتحه مباشرة في المشغل الخارجي بأعلى جودة خام 4K.
-                                        </div>
-                                    ` : ''}
-
-                                    <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
-                                        ${isTrue4k ? `
-                                            <button id="playerInfoExternalPlayBtn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 9px 15px; font-weight: 600; border-radius: 8px; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 6px;">
-                                                <i class="fas fa-external-link-alt"></i> تشغيل 4K Direct
-                                            </button>
-                                        ` : ''}
-                                        <button id="closePlayerAlertBtn" style="background: #f59e0b; color: #000; border: none; padding: 9px 24px; font-weight: bold; border-radius: 8px; cursor: pointer; font-size: 13.5px; transition: 0.2s;">حسناً</button>
-                                    </div>
-                                </div>
-                            </div>
-                        `;
-
-                        playerEl.insertAdjacentHTML('beforeend', alertHtml);
-
-                        const alertClose = document.getElementById('closePlayerAlertBtn');
-                        if (alertClose) {
-                            alertClose.onclick = (ev) => {
-                                ev.stopPropagation();
-                                const modal = playerEl.querySelector('.custom-player-alert');
-                                if (modal) modal.remove();
-                            };
-                        }
-
-                        const extBtn = document.getElementById('playerInfoExternalPlayBtn');
-                        if (extBtn) {
-                            extBtn.onclick = (ev) => {
-                                ev.stopPropagation();
-                                const modal = playerEl.querySelector('.custom-player-alert');
-                                if (modal) modal.remove();
-                                if (typeof launchExternalPlayer === 'function' && baseStreamUrl) {
-                                    launchExternalPlayer(baseStreamUrl, streamName);
-                                }
-                            };
-                        }
+                        const det = (currentStreamInfo && currentStreamInfo.mediaDetails && currentStreamInfo.mediaDetails.info) || {};
+                        const kind = (/\.([a-z0-9]{2,4})(?:[?#]|$)/i.exec(playUrl) || [])[1] || '';
+                        mzShowStreamInfo(playerEl, {
+                            video: det.video, audio: det.audio,
+                            videoCodec: rec.codecs.video, audioCodec: rec.codecs.audio,
+                            source: localFileUrl ? mzL('ملف منزّل على جهازك', 'A file downloaded to your device')
+                                : forLive ? (window.mpegtsInstance ? mzL('بث مباشر متواصل (TS)', 'Continuous live stream (TS)') : mzL('بث مباشر (HLS)', 'Live stream (HLS)'))
+                                    : mzL('ملف ' + kind.toUpperCase() + ' من السيرفر', kind.toUpperCase() + ' file from the server')
+                        }, launchExternalPlayer);
                     };
                 }
 
@@ -3102,16 +4429,8 @@ function playStream(id, type, extension, name, icon) {
                     const settingsBtn = document.createElement('div');
                     settingsBtn.className = 'custom-vjs-btn vjs-control custom-vjs-settings-btn';
                     settingsBtn.innerHTML = '<i class="fas fa-closed-captioning"></i>';
-                    settingsBtn.title = "الترجمة والصوتيات";
-                    settingsBtn.onclick = () => {
-                        const tracks = player.textTracks();
-                        const hasSubtitles = Array.from(tracks || []).some(t => t.kind === 'subtitles' || t.kind === 'captions');
-                        if (hasSubtitles) {
-                            showPlayerOsd('استخدم أيقونة (CC) بجانب الزر لاختيار الترجمة', 'fas fa-closed-captioning', playerEl);
-                        } else {
-                            showPlayerOsd('لا توجد ملفات ترجمة مدمجة في هذا البث', 'fas fa-exclamation-circle', playerEl);
-                        }
-                    };
+                    settingsBtn.title = "الصوت والترجمة";
+                    settingsBtn.onclick = () => mzShowTracks(playerEl);
 
                     // 2. زر تغيير الأبعاد (Aspect Ratio) - 5 أوضاع احترافية
                     const aspectBtn = document.createElement('div');
@@ -3199,6 +4518,7 @@ function playStream(id, type, extension, name, icon) {
                     // نطبّقوا الأبعاد المحفوظة من أول صورة، ومع كل قناة/حلقة جديدة في نفس المشغل
                     applyAspectRatio(aspectStates[currentAspectIdx].id);
                     player.on('loadedmetadata', () => applyAspectRatio(aspectStates[currentAspectIdx].id));
+                    player.on('loadedmetadata', () => mzApplyTrackPrefs(playerEl.querySelector('video')));
 
                     // 3. زر ملء الشاشة المخصص (Fullscreen Button أقصى اليمين)
                     const customFsBtn = document.createElement('div');
@@ -3224,6 +4544,7 @@ function playStream(id, type, extension, name, icon) {
                             updateFsBtnState();
                             return;
                         }
+                        if (window.electronAPI) { window.electronAPI.setFullScreen(true); return; }
                         const isFs = player.isFullscreen() || !!(document.fullscreenElement || document.webkitFullscreenElement);
                         if (isFs) {
                             if (player.isFullscreen()) {
@@ -3248,6 +4569,19 @@ function playStream(id, type, extension, name, icon) {
                     player.on('fullscreenchange', updateFsBtnState);
                     document.addEventListener('fullscreenchange', updateFsBtnState);
                     document.addEventListener('webkitfullscreenchange', updateFsBtnState);
+                    player.on('dispose', () => { // وإلا بقي مستمع ومشغل كامل في الذاكرة مع كل قناة
+                        document.removeEventListener('fullscreenchange', updateFsBtnState);
+                        document.removeEventListener('webkitfullscreenchange', updateFsBtnState);
+                    });
+
+                    // الفيلم يملأ النافذة أصلاً: الزر يظهر فقط لمن أخرج البرنامج نفسه من ملء الشاشة
+                    if (type !== 'live' && window.electronAPI && window.electronAPI.isFullScreen) {
+                        const onResize = () => window.electronAPI.isFullScreen()
+                            .then((fs) => customFsBtn.style.setProperty('display', fs ? 'none' : 'flex', 'important')).catch(() => { });
+                        onResize();
+                        window.addEventListener('resize', onResize);
+                        player.on('dispose', () => window.removeEventListener('resize', onResize));
+                    }
 
                     // إلغاء زر الفيديو جي إس الافتراضي وربطه بالزر المخصص لمنع التكرار
                     if (fsControl) {
@@ -3267,79 +4601,34 @@ function playStream(id, type, extension, name, icon) {
                         controlBar.appendChild(aspectBtn);
                         controlBar.appendChild(customFsBtn);
                     }
+                    // عناصر div: بلا هذا لا يقف عليها تركيز لوحة المفاتيح، فكان Enter يضغط الزر الذي قبلها
+                    [settingsBtn, aspectBtn, customFsBtn].forEach((b) => {
+                        b.tabIndex = 0;
+                        b.setAttribute('role', 'button');
+                    });
                 }
             });
 
-            // معالجة الأخطاء الذكية والاستشفاء التلقائي عند التقديم/التأخير
-            window.vjsPlayer.on('error', function () {
-                const player = window.vjsPlayer;
-                if (!player) return;
-
+            // معالجة أخطاء عنصر الفيديو والاستشفاء التلقائي من الموضع نفسه
+            player.on('error', function () {
+                if (!mine()) return;
                 const mediaErr = player.error();
-                const currentT = player.currentTime();
+                const errCode = (mediaErr && mediaErr.code) || 0;
+                console.warn("Video.js Error:", mediaErr, "currentT:", player.currentTime(), "isSeeking:", isSeeking);
+                // إزالة شاشة الخطأ السوداء فوراً من المشغل حتى لا تومض رسالة الخطأ على الشاشة
+                try { player.error(null); } catch (e) { }
 
-                console.warn("Video.js Error:", mediaErr, "currentT:", currentT, "isSeeking:", isSeeking);
-
-                // البث المتواصل (.ts): mpegts.js يتولى إعادة الاتصال والرجوع لـ m3u8 بنفسه (تعيين المصدر هنا
-                // يفتح اتصالاً ثانياً بالرابط نفسه بلا mpegts)
-                if (window.mpegtsInstance) {
-                    try { player.error(null); } catch (e) { }
+                // القنوات: mpegts.js وhls.js يتوليان الشبكة بنفسيهما (تعيين المصدر هنا يفتح اتصالاً ثانياً بالقناة
+                // نفسها)، وما يصل هنا خطأ في فك الصورة
+                if (window.mpegtsInstance) return;
+                if (forLive) {
+                    if (window.hlsInstance) liveMediaFix();
+                    else if (rec.played) reconnectLater('net', reopenHere);
+                    else triggerFallback();
                     return;
                 }
-
-                // إزالة شاشة الخطأ السوداء فوراً من المشغل حتى لا تومض رسالة الخطأ على الشاشة
-                try {
-                    player.error(null);
-                } catch (e) { }
-
-                // إذا حدث الخطأ أثناء التقديم (Seeking) أو أثناء تشغيل الفيديو بالفعل
-                const midSeek = isSeeking || (player && player.seeking && player.seeking());
-                if (midSeek || currentT > 1 || lastStableTime > 1) {
-                    if (seekRecoveryCount < SEEK_RECOVERY_DELAYS.length) {
-                        const wait = SEEK_RECOVERY_DELAYS[seekRecoveryCount++];
-                        console.warn(`[SeekRecovery] Attempt #${seekRecoveryCount} after ${wait}ms`);
-                        try { if (window.MizoStreamStats) window.MizoStreamStats.reconnect(); } catch (e) { }
-
-                        if (typeof showToast === 'function') {
-                            showToast(midSeek ? 'جاري استكمال البث وتجاوز انقطاع التقديم...' : 'انقطع الاتصال، جاري إعادة الاتصال تلقائياً...', 'info', 2000);
-                        }
-
-                        // التقديم الجاري فقط يرجع لهدف التقديم؛ غير ذلك آخر موضع مشاهدة فعلي
-                        const targetTime = (midSeek && seekTargetTime) ? seekTargetTime : (currentT > 1 ? currentT : lastStableTime);
-                        if (type !== 'live' && targetTime > 5) {
-                            try { localStorage.setItem(progressKey, targetTime); } catch (e) { }
-                        }
-
-                        setTimeout(() => {
-                            if (playToken !== mizoPlayToken || window.vjsPlayer !== player) return; // أُغلق أو شُغّل غيره
-                            try {
-                                const again = (type !== 'live' && window.MizoWatchMode && window.MizoWatchMode.vodSrc) ? window.MizoWatchMode.vodSrc(playUrl) : playUrl;
-                                player.src({ src: again, type: mimeType });
-                                player.one('loadedmetadata', function () {
-                                    if (targetTime > 0) {
-                                        player.currentTime(targetTime);
-                                    }
-                                    player.play().catch(() => { });
-                                });
-                            } catch (e) {
-                                console.error("Seek recovery error:", e);
-                            }
-                        }, wait);
-
-                        return; // منع هدم المشغل تماماً
-                    }
-                    if (type !== 'live' && lastStableTime > 1) {
-                        // الفيلم كان شغالاً: الانقطاع من الإنترنت لا من صيغة الملف، فلا نجرّب امتدادات أخرى
-                        // (كانت تفتحه من الصفر). الموضع محفوظ، ويكمل منه عند تشغيله من جديد.
-                        mizoReleaseVideos();
-                        if (typeof showToast === 'function') {
-                            showToast('انقطع الإنترنت ولم يعد — أغلق المشغل وأعد تشغيله بعد عودته، وسيكمل من الموضع نفسه', 'warning', 8000);
-                        }
-                        return;
-                    }
-                }
-
-                triggerFallback();
+                if (rec.played) vodLost(errCode);
+                else triggerFallback();
             });
         } catch (e) {
             console.error("VideoJS Error:", e);
@@ -3347,129 +4636,79 @@ function playStream(id, type, extension, name, icon) {
         }
     }
 
-    // دالة محاولة الروابط البديلة إذا فشل الرابط الأول
+    /**
+     * الرابط الحالي لم يبدأ أصلاً. الأفلام والحلقات: عنصر الفيديو لا يكشف رمز HTTP، فكان المشغل يظن كل فشل امتداداً
+     * خاطئاً ويجرّب خمس صيغ ثم يستسلم برسالة واحدة. نسأل السيرفر بطلب صغير واحد (أول بايت): المشغول يُنتظر
+     * بهدوء ويُعاد الملف نفسه، والمفقود وحده ينتقل للامتداد التالي، والملف السليم الذي لا يقرؤه المشغل
+     * تظهر له رسالة «صيغة غير مدعومة» مباشرة (مثبت بسيرفر اختبار 30/9/2026 و26/12/2026).
+     */
     function triggerFallback() {
-        if (fallbackTimer) return;
-        if (playToken !== mizoPlayToken) return; // أُغلق المشغل أو بدأ تشغيل آخر
-
-        const isInitialStartError = !window.vjsPlayer || !window.vjsPlayer.currentTime || window.vjsPlayer.currentTime() <= 0.5;
-
-        /*
-         * رفض "مشغول" (403 وأخواتها): الملف موجود لكن اللوحة ذات الاتصال الواحد ما زالت تحسب اتصال
-         * الحلقة السابقة. عنصر الفيديو لا يكشف رمز HTTP، فكان المشغل يظنه امتداداً خاطئاً ويجرّب
-         * mkv وavi وts ثم يستسلم برسالة خطأ دون أن يعيد الملف الصحيح بعد أن تُفرج اللوحة عنه
-         * (مثبت بسيرفر اختبار 30/9/2026). نفحص الرمز بطلب صغير واحد: المشغول يُعاد بهدوء (مثل
-         * مشغل أندرويد)، والمفقود فقط ينتقل للامتداد التالي.
-         */
-        const failedUrl = urlQueue[currentTryIndex];
-        if (isInitialStartError && type !== 'live' && !localFileUrl && /^https?:/i.test(failedUrl || '')
-            && busyRetries < MIZO_BUSY_DELAYS.length) {
-            fallbackTimer = -1; // يمنع الدخول المتكرر أثناء الفحص والانتظار
-            // أثناء الانشغال نعيد الفحص الصغير وحده (طلب بايت واحد)، لا المشغل كله (طلبان كاملان)،
-            // ونفتح الفيديو مرة واحدة حين تُفرج اللوحة؛ وإن صار الرد "مفقود" ننتقل للامتداد التالي.
-            const decide = (status) => {
-                if (playToken !== mizoPlayToken) { fallbackTimer = null; return; }
-                if ((status === 401 || status === 403) && mizoSubscriptionExpired()) {
-                    // لا انتظار ولا امتدادات أخرى: السبب الحقيقي يظهر للمشترك
-                    fallbackTimer = null;
-                    mizoReleaseVideos();
-                    if (typeof showToast === 'function') showToast('انتهى اشتراكك في هذا السيرفر — جدّده ثم أعد التشغيل', 'error', 8000);
-                    return;
-                }
-                if (mizoIsBusyStatus(status) && busyRetries < MIZO_BUSY_DELAYS.length) {
-                    const wait = MIZO_BUSY_DELAYS[busyRetries++];
-                    if (busyRetries === 1 && typeof showToast === 'function') {
-                        showToast(status >= 500 ? 'في السيرفر عطل مؤقت (' + status + ')، جاري إعادة المحاولة...'
-                            : 'السيرفر ما زال مشغولاً بالحلقة السابقة، جاري إعادة المحاولة...', 'info');
-                    }
-                    console.warn(`السيرفر مشغول (${status})، فحص نفس الرابط بعد ${wait}ms`);
-                    fallbackTimer = setTimeout(() => mizoProbeStatus(failedUrl).then(decide), wait);
-                } else if (busyRetries > 0 && status >= 200 && status < 300) {
-                    fallbackTimer = null;
-                    initSelectedPlayer(failedUrl); // أُفرج عن الاتصال: الملف الصحيح نفسه
-                } else {
-                    fallbackTimer = null;
-                    advanceToNextUrl(isInitialStartError);
-                }
-            };
-            mizoProbeStatus(failedUrl).then(decide);
-            return;
-        }
-        advanceToNextUrl(isInitialStartError);
+        if (fallbackTimer || !alive() || rec.gaveUp) return; // أُغلق المشغل أو بدأ تشغيل آخر
+        if (localFileUrl) { playFailed('local'); return; }
+        const url = urlQueue[currentTryIndex];
+        if (forLive || !/^https?:/i.test(url || '')) { advanceToNextUrl(); return; }
+        fallbackTimer = -1; // يمنع الدخول المتكرر أثناء الفحص والانتظار
+        spin(true, true);
+        mizoProbeFile(url).then((info) => onVodProbe(url, info, true));
     }
 
-    function advanceToNextUrl(isInitialStartError) {
-        /*
-         * فاصل متزايد بين الروابط البديلة (1 ثم 2 ثم 3 ثم 4 ثوانٍ). كان 0.4 ثانية ثابتة، فالفيلم الذي
-         * يرفضه السيرفر يُطلب بخمس صيغ في أقل من ثانيتين — نفس رشقة الطلبات المرفوضة التي أُثبت
-         * في مشغل أندرويد أنها تجعل اللوحة تحظر الـIP.
-         */
-        const delayMs = isInitialStartError ? Math.min(1000 * (currentTryIndex + 1), 4000) : 1500;
+    /** playerFailed: المشغل نفسه لم يستطع فتح هذا الرابط (لا مجرد فحصه قبل التجربة). */
+    function onVodProbe(url, info, playerFailed) {
+        if (!alive() || rec.gaveUp) return;
+        fallbackTimer = null;
+        const status = info.status;
+        const probeAgain = (wait) => { fallbackTimer = setTimeout(() => mizoProbeFile(url).then((x) => onVodProbe(url, x, false)), wait); };
+        if (status) { rec.lastCode = status; rec.gotData = true; }
+        if (mizoIsBusyStatus(status)) {
+            // أثناء الانشغال نعيد الفحص الصغير وحده، لا المشغل كله (طلبان كاملان)، ونفتح الفيديو مرة واحدة حين تُفرج اللوحة
+            doctor.refused(busyRetries + 1, status);
+            const down = status >= 500 && status < 600;
+            if (busyRetries >= MIZO_BUSY_DELAYS.length || (!down && doctor.hopeless(busyRetries + 1))) { playFailed(down ? 'server' : 'busy', status); return; }
+            const wait = MIZO_BUSY_DELAYS[busyRetries++];
+            sayRefused(status);
+            probeAgain(wait);
+            return;
+        }
+        if (mizoIsVideoAnswer(info)) {
+            // الملف موجود: نفتحه (بعد انشغال، أو صيغة بديلة)، ومرة ثانية إن فشل أول فتح، ثم هو ملف لا يقرؤه المشغل
+            if (!playerFailed || rec.secondTry !== url) {
+                if (playerFailed) rec.secondTry = url;
+                fallbackTimer = setTimeout(() => { fallbackTimer = null; reopenHere(); }, playerFailed ? 1000 : 0);
+                return;
+            }
+            playFailed(info.damaged ? 'file' : 'format', info.damaged ? status : 0);
+            return;
+        }
+        if (!status && window.electronAPI) {
+            // لا رد إطلاقاً (في المتصفح يعني CORS فقط): إنترنت مقطوع أو سيرفر متوقف، وليست صيغة خاطئة
+            doctor.ask();
+            if (rec.noReply < 3 && !doctor.cutOff()) { rec.noReply++; probeAgain(2000 * rec.noReply); return; }
+            playFailed('net');
+            return;
+        }
+        advanceToNextUrl();
+    }
 
+    function advanceToNextUrl() {
+        if (currentTryIndex >= urlQueue.length - 1) {
+            const c = rec.lastCode;
+            // رد ليس فيديو ولا رمز خطأ (200 ومعه صفحة): يُفحص، فقد تكون صفحة منع من شركة الإنترنت
+            playFailed(rec.format ? 'format' : c >= 500 && c < 600 ? 'server' : mzRefusal(c) ? 'busy' : c >= 200 && c < 300 ? 'file' : 'missing', c);
+            return;
+        }
+        // ثانية ونصف بين الروابط البديلة، وكل واحد منها سؤال صغير لا يفتح الملف: رشقة طلبات مرفوضة تجعل اللوحة
+        // تحظر الـIP (كانت خمس صيغ كاملة في أقل من ثانيتين)
+        const delayMs = forLive ? 1000 : 1500;
         fallbackTimer = setTimeout(() => {
             fallbackTimer = null;
-            if (playToken !== mizoPlayToken) return;
-
+            if (!alive() || rec.gaveUp) return;
             currentTryIndex++;
-            if (currentTryIndex < urlQueue.length) {
-                console.warn(`الرابط لم يبدأ، تجربة الصيغة البديلة (${currentTryIndex + 1}/${urlQueue.length}): ${urlQueue[currentTryIndex]}`);
-                initSelectedPlayer(urlQueue[currentTryIndex]);
-            } else {
-                console.error("تم استنفاد جميع المحاولات والروابط.");
-                try { if (window.MizoStreamStats) window.MizoStreamStats.failed(busyRetries > 0); } catch (e) { }
-                if (window.hlsInstance) {
-                    try { window.hlsInstance.destroy(); } catch (e) { }
-                    window.hlsInstance = null;
-                }
-                mizoReleaseVideos();
-                if (window.vjsPlayer) {
-                    try { window.vjsPlayer.dispose(); } catch (e) { }
-                    window.vjsPlayer = null;
-                }
-                const parent = isFullscreenModal ? document.getElementById('fullscreenVideoContainer') : document.getElementById('livePlayerWrapper');
-                if (parent) {
-                    parent.innerHTML = `
-                        <div class="empty-state" style="padding: 40px 20px; text-align: center; color: #fff;">
-                            <div style="font-size: 50px; color: #f59e0b; margin-bottom: 15px;"><i class="fas fa-film"></i></div>
-                            <h3 style="margin-bottom: 10px; font-size: 22px;">تعذر تشغيل هذا المقطع داخل المشغل المدمج</h3>
-                            <p style="color: #cbd5e1; font-size: 15px; max-width: 480px; margin: 0 auto 25px auto; line-height: 1.6;">
-                                لم يتمكن المشغل الداخلي من قراءة هذا الملف من السيرفر، يمكنك تجربة تشغيله في مشغل خارجي.
-                            </p>
-                            <button id="btnFallbackExternalPlay" style="background: linear-gradient(135deg, #f4c242, #d4a017); color: #111; border: none; padding: 14px 32px; font-size: 17px; font-weight: bold; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 20px rgba(244,194,66,0.4);">
-                                <i class="fas fa-play"></i> تشغيل عبر مشغل خارجي (VLC)
-                            </button>
-                            <div style="margin-top: 14px;">
-                                <button id="btnReportPlayIssue" class="mzfb-report-btn" type="button">
-                                    ⚠️ أبلغ عن المشكلة
-                                </button>
-                            </div>
-                        </div>
-                    `;
-                    // زر "أبلغ عن المشكلة": يفتح "رأيك يهمنا" والاسم والنوع جاهزان
-                    const repBtn = document.getElementById('btnReportPlayIssue');
-                    if (repBtn) {
-                        repBtn.onclick = () => {
-                            if (!window.MizoFeedback) return;
-                            window.MizoFeedback.open({
-                                category: 'stream',
-                                contentType: type === 'live' ? 'live' : (type === 'series' ? 'series' : 'movie'),
-                                contentName: name || '',
-                                issue: 'لا تفتح'
-                            });
-                        };
-                    }
-                    const fbBtn = document.getElementById('btnFallbackExternalPlay');
-                    if (fbBtn) {
-                        fbBtn.onclick = () => {
-                            if (window.AlMeZ0App && typeof window.AlMeZ0App.openInExternalPlayer === 'function') {
-                                window.AlMeZ0App.openInExternalPlayer(baseStreamUrl, name);
-                            } else {
-                                window.location.href = `vlc://${baseStreamUrl}`;
-                            }
-                        };
-                    }
-                }
-            }
+            const url = urlQueue[currentTryIndex];
+            console.warn(`الرابط لم يبدأ، تجربة الصيغة البديلة (${currentTryIndex + 1}/${urlQueue.length})`);
+            if (forLive || !window.electronAPI) { initSelectedPlayer(url); return; }
+            // الأفلام: نسأل عن الصيغة البديلة بطلب صغير قبل أن يفتحها المشغل (كان يفتح طلبين كاملين لكل صيغة)
+            fallbackTimer = -1;
+            mizoProbeFile(url).then((info) => onVodProbe(url, info, false));
         }, delayMs);
     }
 
@@ -3661,9 +4900,9 @@ function switchTab(tabId, element) {
 }
 
 function formatSubscriptionDate(raw) {
-    if (raw === undefined || raw === null || raw === '' || raw === '0' || raw === 0) {
-        return 'غير متوفر';
-    }
+    // الحقل الغائب = غير معروف، أما null أو 0 أو الفارغ من لوحة Xtream فاشتراك بلا تاريخ انتهاء (نفس أندرويد)
+    if (raw === undefined) return 'غير متوفر';
+    if (raw === null || raw === '' || raw === '0' || raw === 0) return 'غير محدود (دائم)';
     if (String(raw).toLowerCase() === 'unlimited' || String(raw).toLowerCase() === 'null') {
         return 'غير محدود (دائم)';
     }
@@ -3694,6 +4933,46 @@ function formatSubscriptionDate(raw) {
     return 'غير متوفر';
 }
 
+/** تاريخ انتهاء حساب محفوظ من آخر بيانات وصلت من السيرفر (كان يبقى تاريخ يوم الدخول حتى بعد التجديد). */
+function mzAccExp(acc) {
+    const info = acc && acc.userInfo;
+    if (info && info.exp_date !== undefined) return formatSubscriptionDate(info.exp_date);
+    return (acc && acc.expDateText) || 'غير متوفر';
+}
+
+/**
+ * يحفظ بيانات الاشتراك الجديدة للحساب المتصل الآن (الجلسة والحساب المحفوظ معاً).
+ * auth=0 يعني أن السيرفر رفض الدخول (منتهٍ أو موقوف): لا تُستبدل البيانات المحفوظة، وإلا ضاع
+ * اسم المستخدم وتاريخ الانتهاء وظهر الحساب «متصل».
+ */
+function mzSaveUserInfo(info) {
+    if (!info || typeof info !== 'object') return null;
+    if (info.auth !== undefined && Number(info.auth) !== 1) {
+        const old = Object.assign({}, state.userInfo);
+        const exp = Number(old.exp_date);
+        old.status = exp > 0 && exp * 1000 < Date.now() ? 'Expired' : 'Disabled';
+        return old;   // للعرض فقط
+    }
+    state.userInfo = info;
+    const text = JSON.stringify(info);
+    try {
+        sessionStorage.setItem('sp_user', text);
+        if (localStorage.getItem('sp_user')) localStorage.setItem('sp_user', text);
+    } catch (e) { }
+    try {
+        const accId = localStorage.getItem('sp_active_acc_id');
+        const acc = getSavedAccounts().find(a => a && a.id === accId);
+        if (acc) {
+            acc.userInfo = info;
+            acc.expDateText = mzAccExp(acc);
+            saveAccountToStorage(acc);
+            if (window.MizoSubs) window.MizoSubs.sync(acc);   // تجديد أو إيقاف: يُحدَّث في حساب العميل
+        }
+    } catch (e) { }
+    if (typeof updateActiveServerBanner === 'function') updateActiveServerBanner();
+    return info;
+}
+
 async function loadProfileData() {
     let user = state.userInfo;
     if (!user || Object.keys(user).length === 0) {
@@ -3716,21 +4995,10 @@ async function loadProfileData() {
         const apiUrl = `${host}/player_api.php?username=${encodeURIComponent(uName)}&password=${encodeURIComponent(pass)}`;
         try {
             const data = await proxyFetch(apiUrl, false);
-            if (data && data.user_info) {
-                state.userInfo = data.user_info;
-                sessionStorage.setItem('sp_user', JSON.stringify(data.user_info));
-                renderProfileFields(data.user_info);
-                // تاريخ الانتهاء تغيّر (تجديد أو إيقاف): يُحدَّث في حساب العميل
-                try {
-                    const accId = localStorage.getItem('sp_active_acc_id');
-                    const acc = (typeof getSavedAccounts === 'function' ? getSavedAccounts() : []).find(a => a.id === accId);
-                    if (acc && window.MizoSubs) {
-                        acc.userInfo = data.user_info;
-                        if (typeof saveAccountToStorage === 'function') saveAccountToStorage(acc);
-                        window.MizoSubs.sync(acc);
-                    }
-                } catch (e) { }
-            }
+            // بدّل العميل حسابه أو خرج أثناء الانتظار: ردّ الحساب القديم لا يُكتب فوق الجديد
+            if (state.username !== uName) return;
+            const info = mzSaveUserInfo(data && data.user_info);
+            if (info) renderProfileFields(info);
         } catch (err) {
             console.warn('Profile refresh error:', err);
         }
@@ -3775,7 +5043,7 @@ function renderProfileFields(user) {
             statusText = 'منتهي';
             typeText = 'حساب منتهي الصلاحية';
         } else if (sLower === 'banned' || sLower === 'disabled') {
-            statusText = 'معطل';
+            statusText = sLower === 'banned' ? 'محظور' : 'موقوف';
             typeText = 'حساب غير نشط';
         } else {
             statusText = user.status;
@@ -3785,7 +5053,7 @@ function renderProfileFields(user) {
 
     if (statusEl) {
         statusEl.innerText = statusText;
-        if (user.status && String(user.status).toLowerCase() === 'expired') {
+        if (user.status && ['expired', 'banned', 'disabled'].includes(String(user.status).toLowerCase())) {
             statusEl.style.background = 'rgba(217, 36, 36, 0.2)';
             statusEl.style.color = '#ff5252';
         } else {
@@ -3815,7 +5083,7 @@ function renderProfileFields(user) {
             (user.creation_date !== undefined && user.creation_date !== null) ? user.creation_date : user.start_date;
     const createdEl = document.getElementById('profileCreatedAt');
     if (createdEl && rawCreated !== undefined) {
-        createdEl.innerText = formatSubscriptionDate(rawCreated);
+        createdEl.innerText = Number(rawCreated) === 0 ? 'غير متوفر' : formatSubscriptionDate(rawCreated);
     }
 
     // Expire Date (تاريخ انتهاء الاشتراك)
@@ -3823,41 +5091,17 @@ function renderProfileFields(user) {
         (user.expiration_date !== undefined && user.expiration_date !== null) ? user.expiration_date :
             (user.expiry_date !== undefined && user.expiry_date !== null) ? user.expiry_date : user.expire_date;
     const expEl = document.getElementById('profileExpAt');
-    if (expEl && rawExp !== undefined) {
-        expEl.innerText = formatSubscriptionDate(rawExp);
+    if (expEl && (rawExp !== undefined || user.exp_date === null)) {
+        expEl.innerText = formatSubscriptionDate(rawExp === undefined ? null : rawExp);
     }
-
-    // Sync preferred player dropdown (Default to hlsjs for super fast live streams)
-    let prefPlayer = localStorage.getItem('sp_preferred_player');
-    if (!prefPlayer || prefPlayer === 'artplayer') {
-        prefPlayer = 'hlsjs';
-        localStorage.setItem('sp_preferred_player', 'hlsjs');
-    }
-    const sel = document.getElementById('playerEngineSelect');
-    if (sel) {
-        sel.value = prefPlayer;
-    }
-}
-
-function onPlayerEngineChange(val) {
-    localStorage.setItem('sp_preferred_player', val);
-    const names = {
-        'videojs': 'Video.js (ممتاز للبث والأفلام)',
-        'hlsjs': 'hls.js (مخصص للبث المباشر فقط)',
-        'mediaelement': 'MediaElement.js',
-        'flowplayer': 'Flow Player'
-    };
-    showToast(`تم اختيار: ${names[val] || val}`, 'success');
 }
 
 const fetchCache = {};
-// ==========================================
-// تعديل: تقليل مدة الكاش إلى 15 دقيقة فقط
-// ==========================================
+/** مدة صلاحية تفاصيل عمل أو قسم مفرد في الذاكرة (القوائم الكاملة محفوظة في mzGetList). */
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 function formatRelativeTimeArabic(ts) {
-    if (!ts || ts <= 0) return 'الآن';
+    if (!ts || ts <= 0) return 'لم يتم بعد'; // كانت «الآن» لباقة لم تُحمَّل قط
     const diff = Date.now() - ts;
     if (diff < 5000) return 'الآن';
     const seconds = Math.floor(diff / 1000);
@@ -3881,278 +5125,220 @@ function formatRelativeTimeArabic(ts) {
     return `قبل ${days} يوماً`;
 }
 
-// دالة تحديث حالة شاشات التحديث على الكروت (نمط مارفل)
-function setCardSyncState(type, syncState, timestamp = null) {
-    const key = type === 'live' ? 'Live' : (type === 'vod' ? 'Vod' : 'Series');
-    const overlay = document.getElementById('overlay' + key);
-    const statusBox = document.getElementById('statusBox' + key);
-    const btn = document.getElementById('btnRefresh' + key);
+/** الباقات الثلاث: ما يُطلب من السيرفر لكل واحدة، واسمها على بطاقتها. */
+const MZ_PACKS = {
+    live: { cats: 'get_live_categories', list: 'get_live_streams', name: 'البث المباشر', en: 'Live TV', key: 'Live' },
+    vod: { cats: 'get_vod_categories', list: 'get_vod_streams', name: 'الأفلام', en: 'Movies', key: 'Vod' },
+    series: { cats: 'get_series_categories', list: 'get_series', name: 'المسلسلات', en: 'Series', key: 'Series' }
+};
+/** قائمة أقدم من هذا تُفتح فوراً وتُجدَّد بهدوء في الخلفية. */
+const LIST_OLD_MS = 12 * 60 * 60 * 1000;
+/** بعد هذه المدة من التحديث نقول للعميل إن النسخة المحفوظة تُفتح الآن، بدل أن ينتظر سيرفراً بطيئاً. */
+const SLOW_REFRESH_MS = 8000;
+/** باقات تُحدَّث الآن (updating) أو تنتظر دورها (waiting). */
+const mzPackBusy = {};
+/** باقات فشل تحديثها: نصها يبقى حتى ينجح تحديث، وتُعاد بهدوء. كانت تُكتب «آخر تحديث: الآن» بعد الفشل. */
+const mzPackFailed = {};
+/** يتغير مع تبديل الحساب: تحديث بدأ للحساب السابق لا يكتب شيئاً على بطاقات الجديد. */
+let mzPackRun = 0;
+/** باقة بعد أخرى: طلبات واحدة لا تزاحم غيرها في بوابة السيرفر. */
+let mzPackChain = Promise.resolve();
+let mzQuietRetryAt = 0, mzSawOffline = false;
+const mzQuietTries = {};
 
-    if (syncState === 'updating') {
-        if (overlay) {
-            overlay.classList.remove('hidden', 'waiting');
-        }
-        if (btn) btn.classList.add('updating');
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="card-sync-indicator updating"><i class="fas fa-circle-notch fa-spin"></i> جاري التحديث...</span>`;
-        }
-    } else if (syncState === 'waiting') {
-        if (overlay) {
-            overlay.classList.remove('hidden');
-            overlay.classList.add('waiting');
-        }
-        if (btn) btn.classList.remove('updating');
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="card-sync-indicator waiting"><i class="far fa-clock"></i> في الانتظار...</span>`;
-        }
-    } else { // 'idle' or 'done'
-        if (overlay) {
-            overlay.classList.add('hidden');
-            overlay.classList.remove('waiting');
-        }
-        if (btn) btn.classList.remove('updating');
-        const ts = timestamp || parseInt(localStorage.getItem('sp_last_updated_' + type) || '0', 10);
-        if (statusBox) {
-            statusBox.innerHTML = `<span class="card-update-text">آخر تحديث: <span id="lastUpdated${key}">${formatRelativeTimeArabic(ts)}</span></span>`;
-        }
+function mzPackTime(type) {
+    try { return parseInt(localStorage.getItem(mizoAccKey('sp_last_updated_' + type)) || '0', 10) || 0; } catch (e) { return 0; }
+}
+
+/** حالة البطاقة: updating أو waiting، وغيرهما يعيدها إلى وقت آخر تحديث (أو إلى نص الفشل). */
+function setCardSyncState(type, syncState, note) {
+    const key = MZ_PACKS[type].key;
+    const overlay = document.getElementById('overlay' + key), box = document.getElementById('statusBox' + key);
+    const btn = document.getElementById('btnRefresh' + key);
+    const busy = syncState === 'updating' || syncState === 'waiting';
+    if (busy) mzPackBusy[type] = syncState; else delete mzPackBusy[type];
+    if (overlay) {
+        overlay.classList.toggle('hidden', !busy);
+        overlay.classList.toggle('waiting', syncState === 'waiting');
     }
+    if (btn) btn.classList.toggle('updating', syncState === 'updating');
+    if (!box) return;
+    const html = note ? `<span class="card-update-text mz-card-note">${note}</span>`
+        : syncState === 'updating' ? '<span class="card-sync-indicator updating"><i class="fas fa-circle-notch fa-spin"></i> جاري التحديث...</span>'
+            : syncState === 'waiting' ? '<span class="card-sync-indicator waiting"><i class="far fa-clock"></i> في الانتظار...</span>'
+                : mzPackFailed[type] ? `<span class="card-update-text mz-card-note">${mzPackFailed[type]}</span>`
+                    : `<span class="card-update-text">آخر تحديث: <span id="lastUpdated${key}">${formatRelativeTimeArabic(mzPackTime(type))}</span></span>`;
+    // النص نفسه لا يُكتب من جديد كل 15 ثانية (كانت الترجمة الإنجليزية تومض معه)
+    if (box.dataset.now === html) return;
+    box.dataset.now = html;
+    box.innerHTML = html;
 }
 
 function updateCardTimestamps() {
-    if (isSequentialSyncRunning) return;
-
-    ['live', 'vod', 'series'].forEach(type => {
-        const key = type === 'live' ? 'Live' : (type === 'vod' ? 'Vod' : 'Series');
-        const el = document.getElementById('lastUpdated' + key);
-        if (el) {
-            const ts = parseInt(localStorage.getItem('sp_last_updated_' + type) || '0', 10);
-            const label = formatRelativeTimeArabic(ts);
-            if (el.textContent !== label) el.textContent = label;
-        }
-    });
+    Object.keys(MZ_PACKS).forEach((type) => { if (!mzPackBusy[type]) setCardSyncState(type, 'idle'); });
 }
 
-// تحديث التوقيتات النسبية كل 15 ثانية تلقائياً
+// كل 15 ثانية: التوقيتات، والباقات التي فشل تحديثها
 function refreshVisibleTimestamps() {
-    if (!document.hidden && currentScreenId === 'dashboard-screen') updateCardTimestamps();
+    if (document.hidden || currentScreenId !== 'dashboard-screen') return;
+    updateCardTimestamps();
+    mzRetryFailedPacks();
 }
 setInterval(refreshVisibleTimestamps, 15000);
 document.addEventListener('visibilitychange', refreshVisibleTimestamps);
+window.addEventListener('offline', () => { mzSawOffline = true; });
+window.addEventListener('online', () => setTimeout(refreshVisibleTimestamps, 2500));
 
-let isSequentialSyncRunning = false;
-
-// 💡 نظام التحديث التلقائي المتسلسل الإجباري عند كل دخول للمشغل (بشكل منفرد ونمط مارفل تماماً)
 /** هل مرّت ساعتان على آخر تحديث لإحدى الباقات؟ (نفس قاعدة أندرويد: OPEN_REFRESH_AFTER_MS) */
 const PACKAGES_STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 function packagesStale() {
-    const types = ['live', 'vod', 'series'];
-    for (const t of types) {
-        const last = parseInt(localStorage.getItem('sp_last_updated_' + t) || '0', 10);
-        if (!last || Date.now() - last > PACKAGES_STALE_AFTER_MS) return true;
-    }
-    return false;
+    return Object.keys(MZ_PACKS).some((t) => Date.now() - mzPackTime(t) > PACKAGES_STALE_AFTER_MS);
 }
 
-async function runSequentialAutoSync() {
-    if (isSequentialSyncRunning) return;
+/** تنزيل باقة من السيرفر: الأقسام ثم القائمة. المحفوظ يبقى حتى يصل الجديد سليماً. يعيد عدد المحتويات. */
+async function mzPackDownload(type) {
+    const pack = MZ_PACKS[type], timeKey = mizoAccKey('sp_last_updated_' + type);
+    const cats = mzGetList(pack.cats, true);
+    // الأقسام صغيرة وتصل أولاً: إن رُفضت لا تُرسل القائمة الكبيرة، وإن تأخرت لا ننتظرها
+    await Promise.race([cats, new Promise((r) => setTimeout(r, 1500))]);
+    const list = mzGetList(pack.list, true);
+    list.catch(() => { });
+    await cats;
+    const count = (await list).length;
+    localStorage.setItem(timeKey, String(Date.now()));
+    return count;
+}
 
-    // التحديث الإجباري في كل فتح كان يُغرق لوحة السيرفر بستة طلبات ثقيلة فيُحظر الـIP.
-    // القاعدة الآن كأندرويد: إجباري عند دخول أو تبديل حساب فقط، أو إن تجاوز الكاش ساعتين.
-    let accountChanged = false;
-    try {
-        accountChanged = sessionStorage.getItem('sp_account_changed') === '1';
-        if (accountChanged) sessionStorage.removeItem('sp_account_changed');
-    } catch (e) { }
-    if (!accountChanged && !packagesStale()) {
-        if (typeof updateCardTimestamps === 'function') updateCardTimestamps();
-        return;
-    }
+/** السيرفر لا يرد، أو يرفض هذه الشبكة، أو معطل: بقية الباقات لا تُطلب الآن، فكل طلب مرفوض يطيل الحظر. */
+function mzServerDown(e) {
+    return !(e && e.badList) && (!(e && e.status) || mzRefusal(e.status) || e.status >= 500);
+}
 
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    if (!host || !state.username || !state.password) {
-        updateCardTimestamps();
-        return;
-    }
-
-    isSequentialSyncRunning = true;
-
-    // مسح الكاش لإجبار السيرفر على إرسال أحدث البيانات لحظياً
-    for (const key in fetchCache) {
-        delete fetchCache[key];
-    }
-
-    const categories = [
-        { type: 'live', action: 'get_live_categories', streams: 'get_live_streams', name: 'البث المباشر' },
-        { type: 'vod', action: 'get_vod_categories', streams: 'get_vod_streams', name: 'الأفلام' },
-        { type: 'series', action: 'get_series_categories', streams: 'get_series', name: 'المسلسلات' }
-    ];
-
-    // المرحلة الأولى: وضع الأولى في جاري التحديث، والأخريين في الانتظار (مطابق لصورة مارفل)
-    setCardSyncState('live', 'updating');
-    setCardSyncState('vod', 'waiting');
-    setCardSyncState('series', 'waiting');
-
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-
-    for (let i = 0; i < categories.length; i++) {
-        const cat = categories[i];
-
-        // ضع البطاقة الحالية في جاري التحديث
-        setCardSyncState(cat.type, 'updating');
-
-        // ضع البطاقات اللاحقة في وضع الانتظار
-        for (let j = i + 1; j < categories.length; j++) {
-            setCardSyncState(categories[j].type, 'waiting');
+/** تحديث باقة مع مؤشر على بطاقتها. batch مشترك بين باقات الفتح: سيرفر لا يرد على الأولى لا يُنتظر مرتين أخريين. */
+function mzRefreshPack(type, batch) {
+    if (mzPackBusy[type]) return;
+    const pack = MZ_PACKS[type], run = mzPackRun;
+    setCardSyncState(type, 'waiting');
+    mzPackChain = mzPackChain.then(async () => {
+        if (run !== mzPackRun) return;
+        const skipped = !!(batch && batch.down);
+        let count = -1;
+        if (!skipped) {
+            setCardSyncState(type, 'updating');
+            const slow = setTimeout(async () => {
+                if (await mzSavedList(pack.list) && run === mzPackRun && mzPackBusy[type] === 'updating') {
+                    setCardSyncState(type, 'updating', 'التحديث مستمر — اضغط لفتح النسخة المحفوظة');
+                }
+            }, SLOW_REFRESH_MS);
+            try {
+                count = await mzPackDownload(type);
+            } catch (e) {
+                console.warn('[Packs] ' + type, e && (e.status || e.message));
+                if (batch && mzServerDown(e)) batch.down = true;
+            }
+            clearTimeout(slow);
         }
-
-        try {
-            await dropStreamsCache(cat.type);
-            const url = `${host}/player_api.php?username=${user}&password=${pass}&action=${cat.action}`;
-            // الأقسام والقائمة معاً: طلبان متزامنان فقط، وهو سقف بوابة اللوحة نفسه (كالتحديث
-            // اليدوي)، والباقات الثلاث تبقى متسلسلة. كان الطلبان متتاليين فيتضاعف الانتظار.
-            await Promise.all([
-                proxyFetch(url, false),
-                (cat.streams && typeof getAllStreamsForType === 'function')
-                    ? getAllStreamsForType(cat.type, cat.streams).catch(() => { })
-                    : Promise.resolve()
-            ]);
-            const now = Date.now();
-            localStorage.setItem('sp_last_updated_' + cat.type, String(now));
-            setCardSyncState(cat.type, 'idle', now);
-        } catch (err) {
-            console.warn(`[AutoSync] Error updating ${cat.name}`, err);
-            const now = Date.now();
-            setCardSyncState(cat.type, 'idle', now);
+        const saved = count < 0 && await mzSavedList(pack.list);
+        if (run !== mzPackRun) return;
+        if (count >= 0) delete mzPackFailed[type];
+        else {
+            mzPackFailed[type] = saved ? 'تعذر التحديث - تُعرض آخر نسخة محفوظة' : 'تعذر التحديث - اضغط زر التحديث للمحاولة';
+            mzQuietRetryAt = Date.now();
+            if (navigator.onLine === false) mzSawOffline = true;
         }
-
-        // مهلة بصرية قصيرة بين البطاقات فقط، لا بعد الأخيرة (كانت 350ms بعد كل واحدة)
-        if (i < categories.length - 1) await new Promise(resolve => setTimeout(resolve, 120));
-    }
-
-    isSequentialSyncRunning = false;
-    updateCardTimestamps();
+        setCardSyncState(type, 'idle');
+        if (count >= 0) {
+            // عند الفتح تكفي البطاقة نفسها، والرسالة لمن ضغط زر التحديث. في الوسط ولمدة أطول: في الزاوية تغطيها أزرار البرنامج
+            if (!batch) {
+                showToast(count > 0 ? `تم تحديث باقة ${pack.name} بنجاح (${count.toLocaleString('en-US')} عنصر)`
+                    : `تم تحديث باقة ${pack.name} بنجاح`, 'success', { position: 'top', timer: 4500 });
+            }
+            // القسم مفتوح وفشل تحميله قبل قليل: يُعرض الآن وحده
+            if (catalogRetry && currentSortContext === type && ['live-screen', 'vod-screen'].includes(currentScreenId)) catalogRetry();
+        } else if (!skipped) {
+            // السبب الحقيقي مع الرسالة إن عُرف خلال ثوانٍ (رفض الشبكة، سيرفر متوقف، اشتراك منتهٍ)
+            const why = await Promise.race([mzExplain(), new Promise((r) => setTimeout(r, 6000))]);
+            if (run !== mzPackRun) return;
+            const title = why ? ': ' + mzWhyText(why, 'login')[1] : '';
+            showToast(mzL('تعذر تحديث باقة ' + pack.name + title, 'Could not update ' + pack.en + title), 'warning', { position: 'top', timer: why ? 7000 : 4500 });
+        }
+    }).catch((e) => console.warn('[Packs]', e));
 }
 
 /**
- * يُسقط كاش قائمة نوع واحد (من الذاكرة ومن القرص) حتى يُجلب من السيرفر فعلاً.
- * التحديث التلقائي كان يمسح كاش الأقسام وحده، فتُقرأ قوائم القنوات والأفلام من نسخة
- * القرص (صالحة 12 ساعة) وتُعلَّم البطاقة "آخر تحديث: الآن" والمحتوى الجديد لا يظهر.
+ * تحديث بلا مؤشر ولا رسائل: باقات أقدم من 12 ساعة (مرة كل 10 دقائق على الأكثر)، وباقات فشل تحديثها (again).
+ * لا يعمل بلا إنترنت، ولا بعد أن رفض السيرفر هذه الشبكة قبل قليل: التكرار يطيل الحظر.
  */
-async function dropStreamsCache(type) {
-    try {
-        const streamsAction = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
-        const streamsKey = `${mizoCacheUser()}_${streamsAction}`;
-        delete globalStreamsCache[streamsKey];
-        delete globalStreamsInFlight[streamsKey];
-        const db = await openPersistCacheDb();
-        if (db) {
-            await new Promise(function (resolve) {
-                const tx = db.transaction(PERSIST_CACHE_STORE, 'readwrite');
-                tx.objectStore(PERSIST_CACHE_STORE).delete(streamsKey);
-                tx.oncomplete = tx.onerror = tx.onabort = function () { resolve(); };
-            });
-        }
-    } catch (e) { }
+function mzQuietRefresh(types, again) {
+    if (navigator.onLine === false || !state.username || mzGuard.resting(mzHostNow())) return;
+    const run = mzPackRun, batch = {};
+    types.forEach((type) => {
+        const key = mizoCacheUser() + type;
+        if (mzPackBusy[type] || (!again && Date.now() - (mzQuietTries[key] || 0) < 10 * 60 * 1000)) return;
+        mzQuietTries[key] = Date.now();
+        mzPackChain = mzPackChain.then(async () => {
+            if (run !== mzPackRun || batch.down || mzPackBusy[type]) return;
+            try {
+                await mzPackDownload(type);
+                if (run === mzPackRun) delete mzPackFailed[type];
+            } catch (e) {
+                if (mzServerDown(e)) batch.down = true;
+            }
+            if (run === mzPackRun) updateCardTimestamps();
+        }).catch(() => { });
+    });
 }
 
-async function manualRefreshCategory(type, event) {
+/** بعد فشل التحديث (السيرفر توقف دقائق، أو انقطع الإنترنت): محاولة هادئة فور عودة الشبكة، ثم كل 3 دقائق. */
+function mzRetryFailedPacks() {
+    const types = Object.keys(mzPackFailed);
+    if (!types.length || Object.keys(mzPackBusy).length) return;
+    if (navigator.onLine === false) { mzSawOffline = true; return; }
+    if (!mzSawOffline && Date.now() - mzQuietRetryAt < 3 * 60 * 1000) return;
+    mzSawOffline = false;
+    mzQuietRetryAt = Date.now();
+    mzQuietRefresh(types, true);
+}
+
+/** حساب آخر: ما بدأ للحساب السابق يتوقف، وبطاقاته تُنسى. */
+function mzPacksReset() {
+    mzPackRun++;
+    mzPackChain = Promise.resolve();
+    panelCancelAll();
+    Object.keys(MZ_PACKS).forEach((t) => { delete mzPackBusy[t]; delete mzPackFailed[t]; });
+}
+
+/**
+ * عند ظهور الرئيسية. التحديث الكامل بعد دخول أو تبديل حساب، أو عند فتح المشغل إن مرّت ساعتان على آخر تحديث (نفس
+ * قاعدة أندرويد): كان الإجباري في كل فتح يُغرق السيرفر بستة طلبات ثقيلة فيُحظر عنوان الشبكة.
+ */
+function runSequentialAutoSync() {
+    const opening = !window.hasPlayerInitialSyncRun;
+    window.hasPlayerInitialSyncRun = true;
+    let changed = false;
+    try {
+        changed = sessionStorage.getItem('sp_account_changed') === '1';
+        if (changed) sessionStorage.removeItem('sp_account_changed');
+    } catch (e) { }
+    if (changed) mzPacksReset();
+    const types = Object.keys(MZ_PACKS);
+    if (!mzHostNow() || !state.username || !state.password || !(changed || (opening && packagesStale()))) {
+        updateCardTimestamps();
+        mzQuietRefresh(types.filter((t) => Date.now() - mzPackTime(t) > LIST_OLD_MS));
+        return;
+    }
+    const batch = {};
+    types.forEach((t) => mzRefreshPack(t, batch));
+}
+
+/** زر التحديث على البطاقة. */
+function manualRefreshCategory(type, event) {
     if (event) {
         event.preventDefault();
         event.stopPropagation();
     }
-
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    if (!host || !state.username || !state.password) return;
-
-    setCardSyncState(type, 'updating');
-
-    for (const key in fetchCache) {
-        delete fetchCache[key];
-    }
-
-    // إصلاح مهم: زر التحديث كان يمسح كاش الأقسام فقط ولا يمسح كاش قوائم القنوات/الأفلام/المسلسلات،
-    // فكانت الإضافات الجديدة على السيرفر لا تظهر للمستخدم حتى بعد الضغط على "تحديث".
-    await dropStreamsCache(type);
-
-    let action = 'get_live_categories';
-    let typeName = 'البث المباشر';
-    if (type === 'vod') { action = 'get_vod_categories'; typeName = 'الأفلام'; }
-    if (type === 'series') { action = 'get_series_categories'; typeName = 'المسلسلات'; }
-
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-
-    try {
-        const url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}`;
-
-        // تحديث فعلي كامل: نجلب الأقسام والقوائم معاً من السيرفر مباشرة (بدون كاش)،
-        // بدل الاكتفاء بمسح الذاكرة المؤقتة كما كان سابقاً
-        const streamsAction = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
-
-        const [, freshStreams] = await Promise.all([
-            proxyFetch(url, false),
-            getAllStreamsForType(type === 'live' ? 'live' : (type === 'vod' ? 'vod' : 'series'), streamsAction)
-        ]);
-
-        const now = Date.now();
-        localStorage.setItem('sp_last_updated_' + type, String(now));
-        setCardSyncState(type, 'idle', now);
-
-        // تحديث الواجهة المعروضة حالياً إن كانت تخص نفس النوع، حتى يرى المستخدم الجديد فوراً
-        try {
-            if (currentScreenId === 'live-screen' && type === 'live') {
-                loadCategories('get_live_categories', 'live');
-            } else if (currentScreenId === 'vod-screen' &&
-                ((type === 'vod' && state.activeTab === 'movies') || (type === 'series' && state.activeTab === 'series'))) {
-                loadCategories(type === 'vod' ? 'get_vod_categories' : 'get_series_categories', state.activeTab);
-            }
-        } catch (e) { }
-
-        // تحديث عدّاد عناصر الباقة على البطاقة إن كان متاحاً
-        try {
-            if (typeof updateCardItemsCount === 'function' && Array.isArray(freshStreams)) {
-                updateCardItemsCount(type, freshStreams.length);
-            }
-        } catch (e) { }
-
-        if (typeof showToast === 'function') {
-            const count = Array.isArray(freshStreams) ? freshStreams.length : 0;
-            // في الوسط ولمدة أطول (زي رسالة الأندرويد): في الزاوية كانت أزرار البرنامج تغطيها وتختفي بسرعة
-            showToast(count > 0
-                ? `تم تحديث باقة ${typeName} بنجاح (${count.toLocaleString('en-US')} عنصر)`
-                : `تم تحديث باقة ${typeName} بنجاح`, 'success', { position: 'top', timer: 4500 });
-        }
-    } catch (e) {
-        console.warn('Manual refresh failed', e);
-        const now = Date.now();
-        setCardSyncState(type, 'idle', now);
-        if (typeof showToast === 'function') {
-            showToast(`تعذر تحديث باقة ${typeName}`, 'warning', { position: 'top', timer: 4500 });
-        }
-    }
-}
-
-function forceRefreshData() {
-    for (const key in fetchCache) {
-        delete fetchCache[key];
-    }
-    for (const key in globalStreamsCache) {
-        delete globalStreamsCache[key];
-    }
-    for (const key in globalStreamsInFlight) {
-        delete globalStreamsInFlight[key];
-    }
-    // مسح الكاش الدائم أيضاً حتى يكون "تحديث كامل" فعلياً من السيرفر
-    clearPersistCache();
-    showToast('جاري التحديث...', 'info');
-    if (currentScreenId === 'vod-screen') {
-        loadCategories(state.activeTab === 'movies' ? 'get_vod_categories' : 'get_series_categories', state.activeTab);
-    } else if (currentScreenId === 'live-screen') {
-        loadCategories('get_live_categories', 'live');
-    } else {
-        loadProfileData();
-    }
+    if (!mzHostNow() || !state.username || !state.password) return;
+    mzRefreshPack(type);
 }
 
 /**
@@ -4170,6 +5356,8 @@ var PANEL_MIN_GAP_MS = 250;
 var panelActiveCount = 0;
 var panelLastStartedAt = 0;
 var panelWaitQueue = [];
+/** آخر لحظة وصل فيها شيء من السيرفر، لأي طلب. */
+var panelDataAt = 0;
 
 function panelGatePump() {
     if (!panelWaitQueue.length || panelActiveCount >= PANEL_MAX_CONCURRENT) return;
@@ -4184,25 +5372,67 @@ function panelGatePump() {
     run();
 }
 
-/** نفس fetch لكن عبر البوابة. يُستعمل لكل ما يذهب إلى لوحة السيرفر دون استثناء. */
-function panelFetch(url, options) {
+/** يشغّل طلباً واحداً للوحة داخل البوابة، ويحجز مكانه حتى يكتمل. */
+function panelRun(job) {
     return new Promise(function (resolve, reject) {
         panelWaitQueue.push(function () {
-            var done = function () {
-                panelActiveCount--;
-                panelGatePump();
-            };
-            fetch(url, options).then(function (res) {
-                done();
-                resolve(res);
-            }, function (err) {
-                done();
-                // تعذّر الوصول للسيرفر: ربما غيّر المدير هوسته للتو، فنجلب القائمة (مرة في الدقيقة)
-                try { mzRefreshServerHosts(60 * 1000); } catch (e) { }
-                reject(err);
-            });
+            const done = function () { panelActiveCount--; panelGatePump(); };
+            job().then(function (v) { done(); resolve(v); }, function (e) { done(); reject(e); });
         });
         panelGatePump();
+    });
+}
+
+/** ثوانٍ بلا أي بيانات جديدة قبل قطع الطلب. قائمة كبيرة على إنترنت بطيء تأخذ دقائق وهي سليمة. */
+const PANEL_IDLE_MS = 25000;
+
+/** طلبات الحساب السابق تتوقف عند تبديل الحساب، فلا تزاحم قوائم الجديد في البوابة. */
+let panelEra = 0;
+const panelOpen = new Set();
+function panelCancelAll() {
+    panelEra++;
+    panelOpen.forEach(function (c) { try { c.abort(); } catch (e) { } });
+    panelOpen.clear();
+}
+
+/**
+ * طلب للوحة السيرفر عبر البوابة، دون استثناء. الرد يُقرأ كاملاً داخل البوابة: كانت تُفرج عن المكان عند أول بايت،
+ * فتتداخل القوائم الكبيرة، وبلا أي مهلة: سيرفر يقبل الاتصال ولا يرد كان يترك الصفحة معلقة إلى الأبد.
+ */
+function panelFetch(url, options) {
+    const era = panelEra;
+    return panelRun(async function () {
+        if (era !== panelEra) throw new Error('cancelled');
+        const ctrl = new AbortController();
+        panelOpen.add(ctrl);
+        let timer = 0;
+        const wait = function () { clearTimeout(timer); timer = setTimeout(function () { ctrl.abort(); }, PANEL_IDLE_MS); };
+        const alive = function () { panelDataAt = Date.now(); wait(); };
+        wait();
+        try {
+            const res = await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
+            alive();
+            const parts = [], reader = res.body ? res.body.getReader() : null;
+            while (reader) {
+                const x = await reader.read();
+                if (x.done) break;
+                parts.push(x.value);
+                alive();
+            }
+            if (mzRefusal(res.status)) mzGuard.apiRefused(url);
+            else if (res.ok) mzGuard.apiOk(url);
+            return {
+                ok: res.ok, status: res.status,
+                json: function () { return new Response(new Blob(parts)).json(); }
+            };
+        } finally {
+            clearTimeout(timer);
+            panelOpen.delete(ctrl);
+        }
+    }).catch(function (err) {
+        // تعذّر الوصول للسيرفر: ربما غيّر المدير هوسته للتو، فنجلب القائمة (مرة في الدقيقة)
+        if (era === panelEra) try { mzRefreshServerHosts(60 * 1000); } catch (e) { }
+        throw err;
     });
 }
 
@@ -4224,8 +5454,8 @@ async function proxyFetch(apiUrl, useCache = true) {
 
     const fetchPromise = panelFetch(burstUrl, { cache: 'no-store' }).then(async res => {
         if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.message || `HTTP ${res.status}`);
+            const errData = (await res.json().catch(() => null)) || {};
+            throw Object.assign(new Error(errData.message || `HTTP ${res.status}`), { status: res.status });
         }
         const data = await res.json();
         if (data && data.error) {
@@ -4235,6 +5465,7 @@ async function proxyFetch(apiUrl, useCache = true) {
     });
 
     if (useCache) {
+        for (const k in fetchCache) if (Date.now() - fetchCache[k].time > CACHE_TTL_MS) delete fetchCache[k];
         fetchCache[apiUrl] = { promise: fetchPromise, time: Date.now() };
     }
 
@@ -4248,18 +5479,265 @@ async function proxyFetch(apiUrl, useCache = true) {
 }
 
 // ==========================================
-// 1. دالة تحميل الأقسام (مصححة)
+// 1. قوائم السيرفر وأقسامه: الذاكرة ثم القرص ثم السيرفر (نفس قواعد Xtream.fetchToCache في أندرويد)
 // ==========================================
+/**
+ * صاحب القوائم المحفوظة: الحساب (السيرفر + المستخدم)، لا اسم المستخدم وحده. كان مستخدمان بنفس الاسم
+ * في سيرفرين يريان قوائم بعض من الذاكرة.
+ */
+function mizoCacheUser() {
+    let acc = '';
+    try { acc = localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { }
+    return (acc || state.host || '') + '|' + (state.username || '');
+}
+/** قوائم الحساب المفتوح وأقسامه: { data, time }، وtime وقت وصولها من السيرفر لا وقت قراءتها من القرص. */
+const globalStreamsCache = {};
+const globalStreamsInFlight = {};
+
+// القوائم محفوظة على القرص (IndexedDB) لتبقى بعد إغلاق البرنامج: عشرات آلاف العناصر لا تُحمَّل في كل فتح
+const PERSIST_CACHE_DB = 'almezo_streams_cache';
+const PERSIST_CACHE_STORE = 'catalogs';
+/** لوحة تعيد بناء ذاكرتها ترد [] لحظات: لا نمحو بها قائمة سليمة، وتُقبل بعد ثلاثة أيام من الثبات. */
+const LIST_EMPTY_TRUST_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** اتصال واحد بقاعدة القرص (كان كل طلب يفتح اتصالاً ولا يغلقه). */
+let persistDb = null;
+function openPersistCacheDb() {
+    if (persistDb) return persistDb;
+    persistDb = new Promise((resolve) => {
+        const none = () => { persistDb = null; resolve(null); };
+        try {
+            if (!window.indexedDB) return resolve(null);
+            const req = indexedDB.open(PERSIST_CACHE_DB, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(PERSIST_CACHE_STORE)) db.createObjectStore(PERSIST_CACHE_STORE);
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                db.onversionchange = db.onclose = () => { persistDb = null; try { db.close(); } catch (e) { } };
+                resolve(db);
+            };
+            req.onerror = req.onblocked = none;
+        } catch (e) {
+            setTimeout(none, 0);
+        }
+    });
+    return persistDb;
+}
+
+/** عملية واحدة على القرص. أي تعذر (قرص ممتلئ أو قاعدة تالفة) يعيد null، والقوائم تعمل من الذاكرة والسيرفر. */
+async function mzListStore(mode, job) {
+    const db = await openPersistCacheDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+        try {
+            const tx = db.transaction(PERSIST_CACHE_STORE, mode);
+            const req = job(tx.objectStore(PERSIST_CACHE_STORE));
+            tx.oncomplete = () => resolve((req && req.result) || null);
+            tx.onerror = tx.onabort = () => resolve(null);
+        } catch (e) {
+            persistDb = null;
+            resolve(null);
+        }
+    });
+}
+
+const mzListReads = {};
+/** القائمة المحفوظة بأي عمر (الذاكرة ثم القرص)، أو null. بلا أي طلب للسيرفر. */
+async function mzSavedList(action, owner) {
+    const key = (owner || mizoCacheUser()) + '_' + action;
+    if (!globalStreamsCache[key]) {
+        if (!mzListReads[key]) mzListReads[key] = mzListStore('readonly', (s) => s.get(key));
+        const p = await mzListReads[key];
+        delete mzListReads[key];
+        // ربما وصلت من السيرفر قائمة أحدث أثناء القراءة
+        if (!globalStreamsCache[key] && p && Array.isArray(p.data) && p.data.length) globalStreamsCache[key] = { data: p.data, time: p.time || 0 };
+    }
+    return globalStreamsCache[key] || null;
+}
+
+/** رد القائمة سليم؟ بعض اللوحات ترد 200 برسالة خطأ أو برد فارغ لحظات، وكان ذلك يمحو كل القنوات أو الأفلام. */
+function mzCheckList(data, saved) {
+    const bad = (why) => Object.assign(new Error(why), { badList: true });
+    const had = !!(saved && saved.data.length);
+    if (Array.isArray(data)) {
+        if (!data.length && had && Date.now() - saved.time < LIST_EMPTY_TRUST_MS) throw bad('empty list');
+        return data;
+    }
+    // سيرفر بلا هذا النوع يرد {} أو null أو false: قسم فارغ لا خطأ
+    if (!had && (!data || (typeof data === 'object' && !Object.keys(data).length))) return [];
+    throw bad('bad list');
+}
+
+/**
+ * قائمة أو أقسام. المحفوظ يُفتح فوراً مهما كان عمره ولا ينتظر السيرفر، والجديد (force) يحل محله فقط إذا وصل
+ * كاملاً وسليماً: كان المحفوظ يُحذف أولاً، فإن تعذر السيرفر بقي العميل بلا قنوات ولا أفلام.
+ */
+async function mzGetList(action, force) {
+    const owner = mizoCacheUser(), key = owner + '_' + action;
+    const host = mzHostNow(), user = state.username, pass = state.password;
+    const saved = await mzSavedList(action, owner);
+    if (saved && !force) return saved.data;
+    if (!host || !user) throw new Error('no account');
+    if (!globalStreamsInFlight[key]) {
+        const url = `${host}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=${action}`;
+        globalStreamsInFlight[key] = proxyFetch(url, false).then((data) => {
+            const list = mzCheckList(data, saved), now = Date.now();
+            if (owner === mizoCacheUser()) {
+                // قوائم حساب آخر لا تبقى في الذاكرة
+                Object.keys(globalStreamsCache).forEach((k) => { if (k.indexOf(owner + '_') !== 0) delete globalStreamsCache[k]; });
+                globalStreamsCache[key] = { data: list, time: now };
+            }
+            mzListStore('readwrite', (s) => (list.length ? s.put({ data: list, time: now }, key) : s.delete(key)));
+            return list;
+        }).finally(() => { delete globalStreamsInFlight[key]; });
+    }
+    return globalStreamsInFlight[key];
+}
+
+function getAllStreamsForType(type, action) { return mzGetList(action, false); }
+
+async function getAllCategoriesForType(type) {
+    try { return await mzGetList((MZ_PACKS[type] || MZ_PACKS.series).cats, false); } catch (e) { return []; }
+}
+
+window.getAllStreamsForType = getAllStreamsForType;
+window.getAllCategoriesForType = getAllCategoriesForType;
+window.globalStreamsCache = globalStreamsCache;
+window.proxyFetch = proxyFetch;
+
+/** قوائم حسابات حُذفت من البرنامج، ومفاتيح النسخ القديمة، لا تبقى على القرص: كل قائمة قد تبلغ عشرات الميجابايت. */
+async function mzTidyLists() {
+    const keys = await mzListStore('readonly', (s) => s.getAllKeys());
+    if (!keys || !keys.length) return;
+    const own = new Set(getSavedAccounts().map((a) => a && a.id));
+    own.add(mizoCacheUser().split('|')[0]);
+    const old = keys.filter((k) => !own.has(String(k).split('|')[0]));
+    if (old.length) await mzListStore('readwrite', (s) => { old.forEach((k) => s.delete(k)); });
+}
+setTimeout(() => { mzTidyLists().catch(() => { }); }, 45000);
+
+// ==========================================
+// 2. لماذا لم تُحمَّل القائمة أو الصفحة؟ (نفس PlayDoctor.explain في أندرويد)
+// ==========================================
+let mzExplained = null;
+/** سؤال واحد عن الحساب، صالح دقيقة لكل الشاشات. يعيد null إن كان الحساب سليماً (تعثر عابر). */
+function mzExplain() {
+    const key = mizoCacheUser() + '|' + mzHostNow();
+    if (mzExplained && mzExplained.key === key && Date.now() - mzExplained.at < 60 * 1000) return mzExplained.answer;
+    const answer = (async () => {
+        if (navigator.onLine === false) return { why: 'offline', code: 0 };
+        await mzGuard.network();
+        const r = await mzAskAccount(mzHostNow(), state.username, state.password, state.userInfo);
+        if (r.info) mzSaveUserInfo(r.info);
+        if (['blocked', 'unreach', 'server'].includes(r.why)) await mzRefreshServerHosts(0); // ربما غيّر المدير عنوان السيرفر
+        return r.why === 'ok' || r.why === 'inuse' ? null : mzWithIsp(r);
+    })().catch(() => null);
+    mzExplained = { key, at: Date.now(), answer };
+    return answer;
+}
+window.addEventListener('online', () => { mzExplained = null; });
+
+/** ينادي done حين يعود الإنترنت فعلاً ما دام keep صحيحاً. السؤال صغير ولا يذهب إلى سيرفر الاشتراك. */
+function mzWhenOnline(keep, done) {
+    let timer = 0, busy = false, over = false;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(check, 1200); };
+    const stop = () => { over = true; clearTimeout(timer); window.removeEventListener('online', soon); };
+    async function check() {
+        if (busy || over) return;
+        if (!keep()) return stop();
+        busy = true;
+        const ok = await mzInternet();
+        busy = false;
+        if (over) return;
+        if (!keep()) return stop();
+        if (ok) { stop(); mzExplained = null; done(); return; }
+        timer = setTimeout(check, 10000);
+    }
+    window.addEventListener('online', soon);
+    timer = setTimeout(check, navigator.onLine === false ? 3000 : 10000);
+}
+
+/** أيقونة وعنوان وشرح لقائمة أو صفحة لم تُحمَّل: نص عام أولاً، ثم السبب الحقيقي حين يُعرف. */
+function mzLoadFailWords(r) {
+    if (!r) {
+        return ['fa-triangle-exclamation', mzL('تعذر تحميل المحتوى من السيرفر', 'Could not load this from the server'),
+            mzL('أعد المحاولة بعد قليل.', 'Try again in a little while.')];
+    }
+    const w = mzWhyText(r, 'login');
+    if (r.why === 'offline') {
+        w[2] = mzL('تحقق من الواي فاي أو كابل الإنترنت. يُعاد التحميل وحده فور عودة الإنترنت.',
+            'Check your Wi-Fi or network cable. It loads by itself when the internet is back.');
+    }
+    return w;
+}
+
+function mzLoadFailHtml(r) {
+    const [icon, title, text] = mzLoadFailWords(r);
+    return `<div class="mz-load-fail" role="alert"><i class="fas ${icon}"></i><b>${title}</b><p>${text}</p>` +
+        `<button type="button" class="mz-load-again"><i class="fas fa-rotate-right"></i> ${mzL('إعادة المحاولة', 'Try again')}</button></div>`;
+}
+
+/**
+ * يعرض التعذر في box ثم سببه، ويعيد التحميل وحده حين يعود الإنترنت أو يتغير عنوان السيرفر.
+ * mine() = ما زال هذا التعذر هو المعروض.
+ */
+function mzShowLoadFail(box, retry, mine, onWhy) {
+    const host = mzHostNow();
+    const draw = (r) => {
+        const focused = box.contains(document.activeElement);
+        box.innerHTML = mzLoadFailHtml(r);
+        const again = box.querySelector('.mz-load-again');
+        again.onclick = retry;
+        if (focused) again.focus();
+    };
+    draw(null);
+    mzExplain().then((r) => {
+        if (!mine()) return;
+        if (mzHostNow() !== host) { retry(); return; }
+        if (onWhy) onWhy(r);
+        if (r) draw(r);
+        if (r && r.why === 'offline') mzWhenOnline(mine, retry);
+    });
+}
+
+// ==========================================
+// 3. الأقسام
+// ==========================================
+/** أقسام العنصر بلا تكرار: category_id هو نفسه أول category_ids في أغلب اللوحات، وكان العنصر يُعدّ مرتين. */
+function mzCategoriesOf(s) {
+    const out = new Set();
+    if (s.category_id !== undefined && s.category_id !== null && s.category_id !== '') out.add(String(s.category_id));
+    if (Array.isArray(s.category_ids)) s.category_ids.forEach((id) => out.add(String(id)));
+    return out;
+}
+function mzInCategory(s, id) {
+    return !!s && (String(s.category_id) === id || (Array.isArray(s.category_ids) && s.category_ids.some((c) => String(c) === id)));
+}
+
 async function loadCategories(action, type) {
     if (type === 'movies') type = 'vod';
+    const pack = MZ_PACKS[type];
     const catalog = ++catalogRevision;
     const owner = mizoCacheUser();
+    const valid = () => catalog === catalogRevision && owner === mizoCacheUser();
     clearCatalogItems();
     const initial = streamRevision;
+    currentSortContext = type;
     showCatalogLoading(type);
+
+    const container = document.getElementById(type === 'live' ? 'liveCategories' : 'vodCategories');
+    container.innerHTML = '';
     const selections = new Map();
-    function bindCategory(el, id, name) {
-        function select(keepSearch) {
+    const addCategory = (id, name, count, special) => {
+        const el = document.createElement('div');
+        el.className = 'list-item' + (special ? ' special-category' : '');
+        el.innerHTML = `
+            <span class="cat-name">${mzEsc(name)}</span>
+            <span class="cat-count" data-cat-id="${mzEsc(id)}">${mzEsc(count)}</span>
+        `;
+        const select = (keepSearch) => {
             if (!valid()) return;
             if (id === 'moments') {
                 if (window.MizoMoments) window.MizoMoments.open();
@@ -4272,357 +5750,102 @@ async function loadCategories(action, type) {
                 const title = document.getElementById('liveItemsCategoryTitle');
                 if (title) title.innerText = name || 'القنوات';
             }
-            const action = type === 'live' ? 'get_live_streams' : type === 'vod' ? 'get_vod_streams' : 'get_series';
-            loadStreams(action, id, type, keepSearch);
-        }
+            loadStreams(pack.list, id, type, keepSearch);
+        };
         selections.set(el, select);
         el.onclick = () => select(false);
-    }
-    currentSortContext = type;
-    const valid = () => catalog === catalogRevision && owner === mizoCacheUser();
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-    const url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}`;
-
-    let container = '';
-    if (type === 'live') {
-        container = document.getElementById('liveCategories');
-    } else {
-        container = document.getElementById('vodCategories');
-    }
-    container.innerHTML = '';
-
-    const effectiveType = (type === 'movies') ? 'vod' : type;
-    const favsList = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_' + effectiveType)) || '[]');
-    const contList = JSON.parse(localStorage.getItem(mizoAccKey('sp_continue_' + effectiveType)) || '[]');
-    const favsCount = favsList.length;
-    const contCount = contList.length;
-
-    // استرجاع العدادات المحفوظة محلياً لضمان ظهور الأرقام فوراً وبدون أي تأخير
-    const countsCacheKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
-    let cachedCounts = {};
-    try {
-        cachedCounts = JSON.parse(localStorage.getItem(countsCacheKey) || '{}');
-    } catch (e) { }
-
-    let specialCats = [
-        { id: 'all', name: 'الكل', count: (cachedCounts['all'] !== undefined && cachedCounts['all'] !== '') ? cachedCounts['all'] : '' },
-        { id: 'favs', name: 'المفضلة', count: favsCount > 0 ? favsCount : (cachedCounts['favs'] !== undefined ? cachedCounts['favs'] : 0) },
-        { id: 'continue', name: 'متابعة المشاهدة', count: contCount > 0 ? contCount : (cachedCounts['continue'] !== undefined ? cachedCounts['continue'] : 0) },
-        { id: 'recent', name: 'المضافة حديثاً', count: cachedCounts['recent'] || 20 },
-        { id: 'moments', name: '⭐ لحظاتي', count: window.MizoMoments ? window.MizoMoments.count() : 0 }
-    ];
-
-    if (effectiveType === 'live') {
-        specialCats = specialCats.filter(c => c.id !== 'continue' && c.id !== 'recent' && c.id !== 'moments');
-    }
-
-    specialCats.forEach(cat => {
-        const el = document.createElement('div');
-        el.className = 'list-item special-category';
-        const displayVal = cat.count !== '' ? cat.count : '';
-        el.innerHTML = `
-            <span class="cat-name">${mzEsc(cat.name)}</span>
-            <span class="cat-count" data-cat-id="${mzEsc(cat.id)}">${displayVal}</span>
-        `;
-        bindCategory(el, cat.id, cat.name);
         container.appendChild(el);
-    });
+    };
 
+    // العدادات المحفوظة تظهر فوراً حتى تُحسب من القائمة نفسها
+    const countsCacheKey = 'sp_counts_' + owner + '_' + type;
+    const saved = (base) => { try { return JSON.parse(localStorage.getItem(base) || 'null'); } catch (e) { return null; } };
+    const cachedCounts = saved(countsCacheKey) || {};
+    const known = (id) => (cachedCounts[id] !== undefined && cachedCounts[id] !== null ? cachedCounts[id] : '');
+    const kept = (base) => (saved(mizoAccKey('sp_' + base + '_' + type)) || []).length;
+    addCategory('all', 'الكل', known('all'), true);
+    addCategory('favs', 'المفضلة', kept('favs'), true);
+    addCategory('continue', type === 'live' ? 'آخر القنوات المشاهدة' : 'متابعة المشاهدة', kept('continue'), true);
+    if (type !== 'live') {
+        addCategory('recent', 'المضافة حديثاً', known('recent'), true);
+        addCategory('moments', '⭐ لحظاتي', window.MizoMoments ? window.MizoMoments.count() : 0, true);
+    }
+
+    let categories = [], failed = false;
     try {
-        const categories = await proxyFetch(url);
+        categories = await mzGetList(pack.cats, false);
+    } catch (e) {
+        console.warn('[Lists] ' + pack.cats, e && (e.status || e.message));
+        failed = true;
+        // الأقسام لم تصل لكن القائمة نفسها محفوظة: «الكل» والمفضلة والمضافة حديثاً تعمل بدل صفحة فارغة
+        if (!await mzSavedList(pack.list, owner)) {
+            if (valid() && streamRevision === initial) showCatalogFailure(type, () => loadCategories(action, type));
+            return;
+        }
+    }
+    if (!valid()) return;
+
+    categories.forEach(cat => {
+        if (!cat || cat.category_id === undefined || cat.category_id === null) return;
+        const rawName = String(cat.category_name || '').trim();
+        // خانة «المضافة حديثاً» الخاصة ثابتة، فلا تتكرر من السيرفر
+        if (['LAST ADDED', 'المضافة حديثاً', 'المضاف حديثا'].includes(rawName.toUpperCase())) return;
+        addCategory(cat.category_id, rawName, known(cat.category_id), false);
+    });
+    if (failed) {
+        const again = document.createElement('div');
+        again.className = 'list-item mz-cats-again';
+        again.innerHTML = `<span class="cat-name"><i class="fas fa-rotate-right"></i> ${mzL('لم تصل بقية الأقسام، اضغط للمحاولة', 'Other categories did not load, press to retry')}</span>`;
+        again.onclick = () => loadCategories(action, type);
+        container.appendChild(again);
+    }
+
+    setTimeout(async () => {
         if (!valid()) return;
+        await fetchCategoryCounts(type, container, valid);
+        const list = globalStreamsCache[owner + '_' + pack.list];
+        if (valid() && list && Date.now() - list.time > LIST_OLD_MS) mzQuietRefresh([type]);
+    }, 1200);
 
-        categories.forEach(cat => {
-            const rawName = (cat.category_name || '').trim().toUpperCase();
-            if (rawName === 'LAST ADDED' || rawName === 'المضافة حديثاً' || rawName === 'المضاف حديثا') {
-                return; // تجنب تكرار خانة المضافة حديثاً لأنها أصبحت خانة خاصة أساسية ثابتة
-            }
-
-            const el = document.createElement('div');
-            el.className = 'list-item';
-            let apiCount = undefined;
-            const countKeys = ['count', 'stream_count', 'series_count', 'channel_count', 'num', 'total', 'total_items'];
-            for (let ci = 0; ci < countKeys.length; ci++) {
-                const val = cat[countKeys[ci]];
-                if (val !== undefined && val !== null) { apiCount = val; break; }
-            }
-            const displayCount = (apiCount !== undefined && apiCount !== null && apiCount !== '')
-                ? apiCount
-                : ((cachedCounts[cat.category_id] !== undefined && cachedCounts[cat.category_id] !== null) ? cachedCounts[cat.category_id] : '');
-
-            if (apiCount !== undefined && apiCount !== null && apiCount !== '') {
-                cachedCounts[cat.category_id] = apiCount;
-            }
-
-            el.innerHTML = `
-                <span class="cat-name">${mzEsc(cat.category_name)}</span>
-                <span class="cat-count" data-cat-id="${mzEsc(cat.category_id)}">${displayCount}</span>
-            `;
-            bindCategory(el, cat.category_id, cat.category_name);
-            container.appendChild(el);
-        });
-
-        try {
-            localStorage.setItem(countsCacheKey, JSON.stringify(cachedCounts));
-        } catch (e) { }
-
-        setTimeout(() => {
-            if (valid()) fetchCategoryCounts(type, container.id, catalog, owner);
-        }, 1200);
-
-        if (streamRevision !== initial) return;
-        const savedCatId = sessionStorage.getItem('sp_active_cat_' + type);
-        let defaultClicked = false;
-
-        // فتح الأفلام والمسلسلات يبدأ دائماً من "المضافة حديثاً" (القسم المحفوظ يُضبط إلى
-        // recent عند الضغط على البطاقة). كان recent مستثنى هنا فيُفتح أول قسم عادي بدلاً منه.
-        if (savedCatId) {
-            const savedCatEl = Array.from(container.querySelectorAll('.list-item')).find(el => {
-                const countSpan = el.querySelector('.cat-count');
-                return countSpan && countSpan.getAttribute('data-cat-id') === String(savedCatId);
-            });
-            if (savedCatEl) {
-                selections.get(savedCatEl)(!!searchTerm);
-                defaultClicked = true;
-            }
-        }
-
-        if (!defaultClicked) {
-            // فتح أول قسم فعلي مباشر يحتوي على محتويات سريعة التحميل
-            const firstReal = container.querySelector('.list-item:not(.special-category)') || container.querySelector('.list-item');
-            if (firstReal) {
-                selections.get(firstReal)(!!searchTerm);
-                defaultClicked = true;
-            }
-        }
-    } catch (e) {
-        if (!valid() || streamRevision !== initial) return;
-        showCatalogFailure(type, () => loadCategories(action, type));
-        console.error("Load Categories Error:", e);
-        container.innerHTML = '<div class="empty-state">فشل في تحميل الأقسام</div>';
-    }
+    if (streamRevision !== initial) return;
+    // الأفلام والمسلسلات تبدأ دائماً من «المضافة حديثاً» (switchTab)، والمباشر من آخر قسم فتحه العميل
+    const savedCatId = sessionStorage.getItem('sp_active_cat_' + type);
+    const rows = Array.from(selections.keys());
+    const start = (savedCatId && rows.find(el => el.querySelector('.cat-count').getAttribute('data-cat-id') === String(savedCatId)))
+        || rows.find(el => !el.classList.contains('special-category')) || rows[0];
+    selections.get(start)(!!searchTerm);
 }
 
-// ==========================================
-// 2. محرك كاش وتنسيق طلبات البث الموحد (Shared Streams Cache Engine)
-// ==========================================
-/**
- * صاحب القوائم المحفوظة: الحساب (السيرفر + المستخدم)، لا اسم المستخدم وحده. كان مستخدمان بنفس الاسم
- * في سيرفرين يريان قوائم بعض من الذاكرة.
- */
-function mizoCacheUser() {
-    let acc = '';
-    try { acc = localStorage.getItem('sp_active_acc_id') || ''; } catch (e) { }
-    return (acc || state.host || '') + '|' + (state.username || '');
-}
-const globalStreamsCache = {};
-const globalStreamsInFlight = {};
-
-// ==========================================
-// كاش دائم على القرص (IndexedDB) لقوائم القنوات والأفلام والمسلسلات
-// ------------------------------------------
-// المشكلة السابقة: الكاش كان في الذاكرة فقط ولمدة 10 دقائق، أي أن كل فتح جديد للتطبيق
-// (وكل 10 دقائق أثناء الاستخدام) كان يعيد تحميل كامل قوائم السيرفر من جديد
-// (عشرات آلاف العناصر = استهلاك بيانات كبير جداً وبطء واضح في الفتح).
-// الحل: تخزين القوائم على القرص داخل التطبيق لتبقى بعد إغلاقه، مع تحديثها دورياً
-// أو فور ضغط المستخدم على زر تحديث الباقة.
-// ==========================================
-const PERSIST_CACHE_DB = 'almezo_streams_cache';
-const PERSIST_CACHE_STORE = 'catalogs';
-const PERSIST_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 ساعة
-const MEMORY_CACHE_TTL_MS = 10 * 60 * 1000;       // 10 دقائق (الذاكرة السريعة)
-
-function openPersistCacheDb() {
-    return new Promise((resolve) => {
-        try {
-            if (!window.indexedDB) return resolve(null);
-            const req = indexedDB.open(PERSIST_CACHE_DB, 1);
-            req.onupgradeneeded = () => {
-                try {
-                    const db = req.result;
-                    if (!db.objectStoreNames.contains(PERSIST_CACHE_STORE)) {
-                        db.createObjectStore(PERSIST_CACHE_STORE);
-                    }
-                } catch (e) { }
-            };
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => resolve(null);
-        } catch (e) {
-            resolve(null);
-        }
-    });
-}
-
-async function readPersistCache(key) {
+/** عدد محتويات كل قسم من القائمة الكاملة، ويُحفظ ليظهر فوراً في الفتح التالي. */
+async function fetchCategoryCounts(type, container, valid) {
     try {
-        const db = await openPersistCacheDb();
-        if (!db) return null;
-        return await new Promise((resolve) => {
-            try {
-                const tx = db.transaction(PERSIST_CACHE_STORE, 'readonly');
-                const req = tx.objectStore(PERSIST_CACHE_STORE).get(key);
-                req.onsuccess = () => resolve(req.result || null);
-                req.onerror = () => resolve(null);
-            } catch (e) {
-                resolve(null);
-            }
-        });
-    } catch (e) {
-        return null;
-    }
-}
-
-async function writePersistCache(key, data) {
-    try {
-        const db = await openPersistCacheDb();
-        if (!db) return;
-        const tx = db.transaction(PERSIST_CACHE_STORE, 'readwrite');
-        tx.objectStore(PERSIST_CACHE_STORE).put({ data: data, time: Date.now() }, key);
-    } catch (e) { }
-}
-
-async function clearPersistCache() {
-    try {
-        const db = await openPersistCacheDb();
-        if (!db) return;
-        const tx = db.transaction(PERSIST_CACHE_STORE, 'readwrite');
-        tx.objectStore(PERSIST_CACHE_STORE).clear();
-    } catch (e) { }
-}
-window.clearPersistCache = clearPersistCache;
-
-async function getAllStreamsForType(type, action) {
-    const cacheKey = `${mizoCacheUser()}_${action}`;
-
-    // 1) الذاكرة السريعة (نفس الجلسة)
-    if (globalStreamsCache[cacheKey] && Array.isArray(globalStreamsCache[cacheKey].data)) {
-        if (Date.now() - globalStreamsCache[cacheKey].time < MEMORY_CACHE_TTL_MS) {
-            return globalStreamsCache[cacheKey].data;
-        }
-    }
-
-    if (globalStreamsInFlight[cacheKey]) {
-        return await globalStreamsInFlight[cacheKey];
-    }
-
-    // 2) الكاش الدائم على القرص (يبقى بعد إغلاق التطبيق = بلا استهلاك بيانات جديد)
-    try {
-        const persisted = await readPersistCache(cacheKey);
-        if (persisted && Array.isArray(persisted.data) && persisted.data.length > 0 &&
-            (Date.now() - persisted.time) < PERSIST_CACHE_TTL_MS) {
-            globalStreamsCache[cacheKey] = { data: persisted.data, time: Date.now() };
-            return persisted.data;
-        }
-    } catch (e) { }
-
-    // 3) التحميل من السيرفر (أول مرة أو بعد انتهاء صلاحية الكاش أو بعد تحديث يدوي)
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-    const url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}`;
-
-    globalStreamsInFlight[cacheKey] = proxyFetch(url).then(data => {
-        const list = Array.isArray(data) ? data : [];
-        globalStreamsCache[cacheKey] = { data: list, time: Date.now() };
-        if (list.length > 0) {
-            writePersistCache(cacheKey, list);
-        }
-        delete globalStreamsInFlight[cacheKey];
-        return list;
-    }).catch(err => {
-        delete globalStreamsInFlight[cacheKey];
-        throw err;
-    });
-
-    return await globalStreamsInFlight[cacheKey];
-}
-
-window.getAllStreamsForType = getAllStreamsForType;
-window.globalStreamsCache = globalStreamsCache;
-window.proxyFetch = proxyFetch;
-
-async function getAllCategoriesForType(type) {
-    let action = type === 'live' ? 'get_live_categories' : (type === 'vod' ? 'get_vod_categories' : 'get_series_categories');
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-    const url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}`;
-    return await proxyFetch(url).catch(() => []);
-}
-window.getAllCategoriesForType = getAllCategoriesForType;
-
-async function fetchCategoryCounts(type, containerId, catalog, owner) {
-    let action = type === 'live' ? 'get_live_streams' : (type === 'vod' ? 'get_vod_streams' : 'get_series');
-
-    try {
-        const streams = await getAllStreamsForType(type, action);
-        if (catalog !== catalogRevision || owner !== mizoCacheUser() || !Array.isArray(streams)) return;
-
-        const counts = {};
+        const owner = mizoCacheUser();
+        const streams = await mzGetList(MZ_PACKS[type].list, false);
+        if (!valid()) return;
+        const counts = {}, ids = new Set();
         streams.forEach(s => {
-            if (s.category_id) {
-                counts[s.category_id] = (counts[s.category_id] || 0) + 1;
-            }
-            if (s.category_ids && Array.isArray(s.category_ids)) {
-                s.category_ids.forEach(cid => {
-                    counts[cid] = (counts[cid] || 0) + 1;
-                });
-            }
+            if (!s) return;
+            ids.add(String(s.stream_id || s.series_id));
+            mzCategoriesOf(s).forEach(id => { counts[id] = (counts[id] || 0) + 1; });
         });
-
-        // حفظ كافة العدادات المحسوبة في التخزين المحلي لظهور فوري دائم
-        const effectiveType = (type === 'movies') ? 'vod' : type;
-        const favsList = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_' + effectiveType)) || '[]');
-        const contList = JSON.parse(localStorage.getItem(mizoAccKey('sp_continue_' + effectiveType)) || '[]');
-        const validFavs = streams.filter(s => favsList.includes(String(s.stream_id || s.series_id))).length;
-        const validCont = streams.filter(s => contList.includes(String(s.stream_id || s.series_id))).length;
-
-        counts['all'] = streams.length;
-        counts['recent'] = Math.min(streams.length, RECENT_ITEMS_LIMIT);
-        counts['favs'] = validFavs > 0 ? validFavs : (favsList.length > 0 ? favsList.length : 0);
-        counts['continue'] = validCont > 0 ? validCont : (contList.length > 0 ? contList.length : 0);
-
-        const allSpan = document.querySelector(`#${containerId} [data-cat-id="all"]`);
-        if (allSpan) allSpan.innerText = counts['all'];
-
-        const recentSpan = document.querySelector(`#${containerId} [data-cat-id="recent"]`);
-        if (recentSpan) recentSpan.innerText = counts['recent'];
-
-        const favSpan = document.querySelector(`#${containerId} [data-cat-id="favs"]`);
-        if (favSpan) favSpan.innerText = counts['favs'];
-
-        const contSpan = document.querySelector(`#${containerId} [data-cat-id="continue"]`);
-        if (contSpan) contSpan.innerText = counts['continue'];
-
-        for (const catId in counts) {
-            const span = document.querySelector(`#${containerId} [data-cat-id="${catId}"]`);
-            if (span) {
-                const catNameEl = span.previousElementSibling;
-                const text = catNameEl ? catNameEl.innerText.toLowerCase() : '';
-
-                if (text.includes('حديث') || text.includes('recent') || text.includes('added') || text.includes('جديد')) {
-                    span.innerText = Math.min(counts[catId], RECENT_ITEMS_LIMIT);
-                } else {
-                    span.innerText = counts[catId];
-                }
-            }
-        }
-
-        const countsCacheKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
-        try {
-            const existing = JSON.parse(localStorage.getItem(countsCacheKey) || '{}');
-            const merged = Object.assign(existing, counts);
-            localStorage.setItem(countsCacheKey, JSON.stringify(merged));
-        } catch (e) { }
+        // عمل حُذف من السيرفر لا يُحسب: كان العداد يقول 2 والقائمة فارغة
+        const kept = (base) => JSON.parse(localStorage.getItem(mizoAccKey(base + type)) || '[]').filter(id => ids.has(String(id))).length;
+        counts.all = streams.length;
+        counts.recent = Math.min(streams.length, RECENT_ITEMS_LIMIT);
+        counts.favs = kept('sp_favs_');
+        counts.continue = kept('sp_continue_');
+        container.querySelectorAll('.cat-count').forEach(span => {
+            const id = span.getAttribute('data-cat-id');
+            if (id && id !== 'moments') span.innerText = counts[id] || 0;
+        });
+        localStorage.setItem('sp_counts_' + owner + '_' + type, JSON.stringify(counts));
     } catch (e) {
-        console.error('Failed to fetch counts', e);
+        console.warn('[Counts]', e && (e.status || e.message));
     }
 }
 
 // ==========================================
-// 3. دالة تحميل المحتوى الفورية الذكية
+// 4. محتويات القسم
 // ==========================================
 function showCatalogLoading(type) {
     catalogPending = true;
@@ -4632,30 +5855,25 @@ function showCatalogLoading(type) {
     const grid = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
     if (!grid) return;
     const title = type === 'live' ? 'القنوات' : type === 'series' ? 'المسلسلات' : 'الأفلام';
-    grid.innerHTML = '<div role="status" style="grid-column:1/-1;text-align:center;padding:60px 0;color:white">' +
-        '<i class="fas fa-spinner fa-spin" style="font-size:45px;color:#e5b935"></i>' +
-        '<div style="font-size:22px;margin-top:15px">جاري تحميل ' + title + '...</div></div>';
+    grid.innerHTML = '<div class="mz-load-wait" role="status"><i class="fas fa-spinner fa-spin"></i>' +
+        '<div>جاري تحميل ' + title + '...</div></div>';
     getScrollTarget(type).scrollTop = 0;
 }
 
 function showCatalogFailure(type, retry) {
     catalogPending = false;
+    const again = catalogRetry === retry;   // عاد من البحث: السبب المعروف يُرسم كما كان
     catalogRetry = retry;
     if (searchTerm) return;
     disposeCatalog();
-    const container = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
-    if (!container) return;
-    const retryHtml = `
-        <div style="grid-column: 1 / -1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; min-height:300px; color:#fff; text-align:center; padding: 20px;">
-            <i class="fas fa-exclamation-triangle" style="font-size:50px; color:#ef4444; margin-bottom:16px;"></i>
-            <span style="font-size:22px; font-weight:bold; margin-bottom:14px;">تعذر تحميل المحتوى حالياً</span>
-            <button class="btn-primary" style="background:#22c55e; color:#fff; border:none; padding:12px 28px; border-radius:10px; font-weight:bold; cursor:pointer; font-size:16px;">
-                <i class="fas fa-redo-alt"></i> إعادة المحاولة
-            </button>
-        </div>
-    `;
-    container.innerHTML = retryHtml;
-    container.querySelector('button').onclick = retry;
+    const box = document.getElementById(type === 'live' ? 'liveChannels' : 'vodGrid');
+    if (!box) return;
+    if (again && retry.why) {
+        box.innerHTML = mzLoadFailHtml(retry.why);
+        box.querySelector('.mz-load-again').onclick = retry;
+        return;
+    }
+    mzShowLoadFail(box, retry, () => catalogRetry === retry && !searchTerm, (r) => { retry.why = r; });
 }
 
 function restoreCatalog(type) {
@@ -4665,6 +5883,21 @@ function restoreCatalog(type) {
     else renderItems(currentItemsArray, type);
 }
 
+/** وقت إضافة العنصر بالمللي ثانية. بلا تاريخ: رقمه (الأحدث رقمه أكبر)، بعد كل ما له تاريخ. */
+function mzAddedTime(item) {
+    if (!item) return 0;
+    const fallbackId = Number(item.stream_id || item.series_id || 0) || 0;
+    const val = typeof item.added === 'string' ? item.added.trim() : item.added || item.last_modified;
+    if (!val) return fallbackId;
+    const num = Number(val);
+    if (!isNaN(num)) return num < 100000000000 ? num * 1000 : num;
+    return Date.parse(String(val).replace(' ', 'T')) || Date.parse(val) || fallbackId;
+}
+/** الأحدث أولاً. الوقت يُحسب مرة لكل عنصر، لا مع كل مقارنة (قائمة بثلاثين ألف عنصر كانت تجمّد الصفحة). */
+function mzNewest(list) {
+    return list.map(item => [mzAddedTime(item), item]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+}
+
 async function loadStreams(action, categoryId, type, keepSearch = false) {
     mzCatalogCat = String(categoryId || '');
     if (!keepSearch) clearCatalogItems();
@@ -4672,111 +5905,69 @@ async function loadStreams(action, categoryId, type, keepSearch = false) {
     const owner = mizoCacheUser();
     const valid = () => request === streamRevision && owner === mizoCacheUser();
     currentSortContext = type;
-    const specialIds = ['all', 'favs', 'continue', 'recent'];
-    const cacheKey = `${mizoCacheUser()}_${action}`;
+    const id = String(categoryId);
+    const special = ['all', 'favs', 'continue', 'recent'].includes(id);
 
     showCatalogLoading(type);
 
     try {
-        let items = [];
-        // استخدام الكاش المشترك الفوري في حال كانت الباقة محملة أو جاري تحميلها أو لقسم خاص
-        if (specialIds.includes(categoryId) || (globalStreamsCache[cacheKey] && Array.isArray(globalStreamsCache[cacheKey].data)) || globalStreamsInFlight[cacheKey]) {
-            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000));
-            const allStreams = await Promise.race([getAllStreamsForType(type, action), timeoutPromise]);
-            if (!valid()) return;
-            if (specialIds.includes(categoryId)) {
-                items = [...allStreams];
-            } else {
-                items = allStreams.filter(s => String(s.category_id) === String(categoryId) || (Array.isArray(s.category_ids) && s.category_ids.map(String).includes(String(categoryId))));
-            }
+        let items;
+        const inCat = (all) => (special ? [...all] : all.filter(s => mzInCategory(s, id)));
+        const loading = globalStreamsInFlight[owner + '_' + action];
+        if (special || await mzSavedList(action, owner)) {
+            items = inCat(await mzGetList(action, false));
         } else {
-            const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-            const user = encodeURIComponent(state.username);
-            const pass = encodeURIComponent(state.password);
-            let url = `${host}/player_api.php?username=${user}&password=${pass}&action=${action}&category_id=${categoryId}`;
-            let itemsRaw = await proxyFetch(url);
+            // أول تحميل: القائمة الكاملة في الطريق وقد تأخذ دقائق على إنترنت بطيء، والقسم وحده يصل في ثوانٍ
+            const full = loading ? await Promise.race([loading, new Promise(r => setTimeout(r, 4000))]) : null;
             if (!valid()) return;
-            items = Array.isArray(itemsRaw) ? itemsRaw : [];
+            items = full ? inCat(full) : mzCheckList(await proxyFetch(`${mzHostNow()}/player_api.php?username=${encodeURIComponent(state.username)}` +
+                `&password=${encodeURIComponent(state.password)}&action=${action}&category_id=${encodeURIComponent(id)}`), null);
         }
-        if (!Array.isArray(items)) {
-            items = [];
-        }
+        if (!valid()) return;
 
-        const isRecentCategory = (name) => {
-            if (!name) return false;
-            const text = name.toLowerCase();
-            return text.includes('حديث') || text.includes('recent') || text.includes('added') || text.includes('جديد');
-        };
-
-        const activeCat = document.querySelector(`#${type === 'live' ? 'liveCategories' : 'vodCategories'} .list-item.active .cat-name`);
+        const list = type === 'live' ? 'liveCategories' : 'vodCategories';
+        const activeCat = document.querySelector(`#${list} .list-item.active .cat-name`);
         const catName = activeCat ? activeCat.innerText : '';
         if (type === 'live' && catName && !searchTerm) {
             const titleEl = document.getElementById('liveItemsCategoryTitle');
             if (titleEl) titleEl.innerText = catName;
         }
 
-        const effectiveType = (type === 'movies') ? 'vod' : type;
-
-        if (categoryId === 'favs') {
-            const favs = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_' + effectiveType)) || '[]');
-            items = items.filter(item => favs.includes(String(item.stream_id || item.series_id))).slice(0, 30);
-        } else if (categoryId === 'continue') {
-            const cont = JSON.parse(localStorage.getItem(mizoAccKey('sp_continue_' + effectiveType)) || '[]');
-            items = items.filter(item => cont.includes(String(item.stream_id || item.series_id)));
-            items.sort((a, b) => cont.indexOf(String(a.stream_id || a.series_id)) - cont.indexOf(String(b.stream_id || b.series_id)));
+        const idOf = (item) => String(item.stream_id || item.series_id);
+        const stored = (base) => JSON.parse(localStorage.getItem(mizoAccKey(base + type)) || '[]').map(String);
+        if (id === 'favs') {
+            const favs = stored('sp_favs_');
+            items = items.filter(item => favs.includes(idOf(item))).slice(0, 30);
+        } else if (id === 'continue') {
+            const cont = stored('sp_continue_');
+            items = items.filter(item => cont.includes(idOf(item)));
+            items.sort((a, b) => cont.indexOf(idOf(a)) - cont.indexOf(idOf(b)));
             items = items.slice(0, 30);
-        } else if (categoryId === 'recent' || isRecentCategory(catName)) {
-            items.sort((a, b) => {
-                const parseAddedTime = (item) => {
-                    if (!item) return 0;
-                    const val = item.added;
-                    const fallbackId = Number(item.stream_id || item.series_id || 0) || 0;
-                    if (!val) return fallbackId;
-                    if (typeof val === 'number') {
-                        return val < 100000000000 ? val * 1000 : val;
-                    }
-                    if (typeof val === 'string') {
-                        const trimmed = val.trim();
-                        if (!isNaN(trimmed)) {
-                            const num = Number(trimmed);
-                            return num < 100000000000 ? num * 1000 : num;
-                        }
-                        const parsedIso = Date.parse(trimmed.replace(' ', 'T'));
-                        if (!isNaN(parsedIso)) return parsedIso;
-                        const parsedDirect = Date.parse(trimmed);
-                        if (!isNaN(parsedDirect)) return parsedDirect;
-                    }
-                    return fallbackId;
-                };
-                return parseAddedTime(b) - parseAddedTime(a);
-            });
-            items = items.slice(0, RECENT_ITEMS_LIMIT);
+        } else if (id === 'recent') {
+            items = mzNewest(items).slice(0, RECENT_ITEMS_LIMIT);
+        } else if (/حديث|جديد|recent|added/i.test(catName)) {
+            // قسم من السيرفر للجديد: الأحدث أولاً، كاملاً (كان يُقطع إلى 50 ويضيع الباقي)
+            items = mzNewest(items);
         }
 
         originalItemsArray = items;
         currentItemsArray = [...items];
         currentSortContext = type;
 
-        const activeCatBadge = document.querySelector(`#${type === 'live' ? 'liveCategories' : 'vodCategories'} .list-item.active .cat-count`);
-        if (activeCatBadge) {
-            activeCatBadge.innerText = items.length;
-        }
-
-        // حفظ عداد هذا القسم فوراً في التخزين المحلي ليبقى ظاهراً دوماً
+        const badge = document.querySelector(`#${list} .list-item.active .cat-count`);
+        if (badge) badge.innerText = items.length;
         try {
-            const effectiveType = (type === 'movies') ? 'vod' : type;
-            const cKey = 'sp_counts_' + mizoCacheUser() + '_' + effectiveType;
-            const curCounts = JSON.parse(localStorage.getItem(cKey) || '{}');
-            curCounts[categoryId] = items.length;
-            if (categoryId === 'all') curCounts['all'] = items.length;
-            localStorage.setItem(cKey, JSON.stringify(curCounts));
+            const cKey = 'sp_counts_' + owner + '_' + type;
+            const counts = JSON.parse(localStorage.getItem(cKey) || '{}');
+            counts[id] = items.length;
+            localStorage.setItem(cKey, JSON.stringify(counts));
         } catch (e) { }
 
         catalogPending = false;
         if (!searchTerm) renderItems(currentItemsArray, type);
     } catch (e) {
         if (!valid()) return;
-        console.error("Load Streams Error:", e);
+        console.warn('[Lists] ' + action, e && (e.status || e.message));
         showCatalogFailure(type, () => loadStreams(action, categoryId, type));
     }
 }
@@ -4790,19 +5981,6 @@ let tsInstance = null;
 
 // Track the current stream info for refreshing
 let currentStreamInfo = null;
-
-function handleExternalPlayer(playerType, streamUrl, title) {
-    if (playerType === 'vlc') {
-        showToast('جاري فتح الرابط في VLC Player...', 'info');
-        window.location.href = `vlc://${streamUrl}`;
-    } else if (playerType === 'potplayer') {
-        showToast('جاري فتح الرابط في PotPlayer...', 'info');
-        window.location.href = `potplayer://${streamUrl}`;
-    } else if (playerType === 'mx') {
-        showToast('جاري فتح الرابط في MX Player...', 'info');
-        window.location.href = `intent:${streamUrl}#Intent;package=com.mxtech.videoplayer.ad;type=video/*;end`;
-    }
-}
 
 function openNativeFullscreen(el) {
     el = el || document.getElementById('fullscreenVideoModal') || document.documentElement;
@@ -4863,6 +6041,7 @@ function toggleLivePlayerFullscreen(forceState) {
     if (targetFs) {
         liveWrap.classList.add('live-fullscreen-mode');
         document.body.classList.add('in-live-fullscreen');
+        if (currentStreamInfo) showTvLiveOsd(currentStreamInfo.name, currentStreamInfo.icon);
         if (icon1) icon1.className = 'fas fa-compress';
         if (icon2) icon2.className = 'fas fa-compress';
         if (customFsBtn) {
@@ -4882,6 +6061,9 @@ function toggleLivePlayerFullscreen(forceState) {
     } else {
         liveWrap.classList.remove('live-fullscreen-mode');
         document.body.classList.remove('in-live-fullscreen');
+        const card = document.getElementById('tvLiveOsdBar');
+        if (card) card.classList.add('hidden');
+        if (currentlyFs) mzFocusBack();
         if (icon1) icon1.className = 'fas fa-expand';
         if (icon2) icon2.className = 'fas fa-expand';
         if (customFsBtn) {
@@ -4910,7 +6092,7 @@ document.addEventListener('fullscreenchange', () => {
     }
 });
 
-// اختصارات الكيبورد على الكمبيوتر (Escape للخروج من ملء الشاشة، و F للتبديل السريع)
+// Escape يخرج من ملء الشاشة (بقية اختصارات المشاهدة: onPlayerKey في محرك لوحة المفاتيح)
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         const liveWrap = document.getElementById('livePlayerWrapper');
@@ -4926,11 +6108,6 @@ document.addEventListener('keydown', (e) => {
             e.stopPropagation();
         }
         // خارج ملء الشاشة: يكمل Escape طريقه المعتاد (الرجوع للشاشة السابقة)
-    } else if ((e.key === 'f' || e.key === 'F') && !e.target.matches('input, textarea, select')) {
-        const liveWrap = document.getElementById('livePlayerWrapper');
-        if (liveWrap && currentStreamInfo && currentStreamInfo.type === 'live') {
-            toggleLivePlayerFullscreen();
-        }
     }
 });
 
@@ -5011,16 +6188,13 @@ function closeFullscreenPlayer(isFromPopState = false) {
     clearTimeout(closeBtnTimeout);
     clearTimeout(mizoPlayAdjacent.pending); // حلقة تالية مؤجلة لا تُفتح بعد إغلاق المشغل
     mizoPlayToken++; // ولا محاولة مؤجلة (رابط بديل/إعادة بعد انشغال) لتشغيل أُغلق
-    if (window.MizoDL) window.MizoDL.afterStream();
     if (window.vjsPlayer && currentStreamInfo && currentStreamInfo.type !== 'live') {
         try {
-            const cur = window.vjsPlayer.currentTime();
             const dur = window.vjsPlayer.duration();
-            if (dur > 0 && cur > 5 && (dur - cur) > 10) {
-                localStorage.setItem(mizoAccKey(`sp_progress_${currentStreamInfo.type}_${currentStreamInfo.id}`), cur);
-            }
+            if (dur > 0) mzSaveProgress(currentStreamInfo.type, currentStreamInfo.id, window.vjsPlayer.currentTime(), dur);
         } catch (e) { }
     }
+    if (window.MizoDL) window.MizoDL.afterStream();
     exitNativeFullscreen();
     mizoReleaseVideos();
     if (window.vjsPlayer) {
@@ -5061,6 +6235,11 @@ function closeFullscreenPlayer(isFromPopState = false) {
     const onFullscreenEntry = !!(history.state && history.state.modal === 'fullscreen');
     if (!isFromPopState && wasOpen && onFullscreenEntry) {
         history.back();
+    }
+    if (wasOpen) {
+        mzMediaKeys(null);
+        mzSeriesReturned();
+        mzFocusBack();
     }
 }
 
@@ -5131,6 +6310,7 @@ function closeLivePlayer(clearSaved = true) {
         window.hlsInstance = null;
     }
     currentStreamInfo = null;
+    mzMediaKeys(null);
     if (clearSaved) {
         sessionStorage.removeItem('sp_last_live_stream');
     }
@@ -5158,50 +6338,6 @@ function toggleCurrentLiveFavorite() {
     if (btnLiveFav) {
         btnLiveFav.classList.toggle('active', favsLive.includes(String(currentStreamInfo.id)));
     }
-}
-
-function refreshPlayer() {
-    if (currentStreamInfo) {
-        playStream(
-            currentStreamInfo.id,
-            currentStreamInfo.type,
-            currentStreamInfo.extension,
-            currentStreamInfo.name,
-            currentStreamInfo.icon
-        );
-    }
-}
-
-// ==========================================
-// نافذة إدخال كود السيرفر المخصصة للهواتف
-// ==========================================
-function openServerCodePrompt() {
-    Swal.fire({
-        title: 'أدخل كود السيرفر',
-        input: 'text',
-        inputPlaceholder: 'مثال: 123',
-        inputValue: document.getElementById('serverCode').value, // لو كاتب شي مسبقاً يظهر له
-        showCancelButton: true,
-        confirmButtonText: 'تأكيد',
-        cancelButtonText: 'إلغاء',
-        background: '#141820',
-        color: '#fff',
-        inputAttributes: {
-            inputmode: 'numeric',
-            pattern: '[0-9]*',
-            style: 'text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 2px;'
-        },
-        customClass: {
-            popup: 'almezo-swal-popup',
-            confirmButton: 'almezo-swal-btn',
-            input: 'input-field'
-        }
-    }).then((result) => {
-        if (result.isConfirmed) {
-            // نقل الرقم الذي كتبه المستخدم في النافذة إلى الصندوق الأساسي بالصفحة
-            document.getElementById('serverCode').value = result.value.trim();
-        }
-    });
 }
 
 // ==========================================
@@ -5319,15 +6455,25 @@ async function translateToArabic(text) {
     if (!src) return null;
     if (!mzNeedsArabic(src)) return src;
     if (mzTrCache.has(src)) return mzTrCache.get(src);
-    const post = (url) => fetch(url, {
+    // خادم لا يرد: التالي بعد 8 ثوانٍ (كانت القصة تبقى «جاري التحميل» بلا نهاية)
+    const json = async (url, opts) => {
+        const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+            const r = await fetch(url, Object.assign({ signal: ctrl.signal }, opts));
+            return r.ok ? await r.json() : null;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const post = (url) => json(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
         body: 'q=' + encodeURIComponent(src)
-    }).then(r => r.ok ? r.json() : null).then(mzParseTranslate);
+    }).then(mzParseTranslate);
     const tries = [
         () => post('https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=ar'),
-        () => src.length > 1800 ? null : fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(src))
-            .then(r => r.ok ? r.json() : null).then(d => (d && Array.isArray(d[0])) ? d[0].map(x => (x && x[0]) || '').join('') : null),
+        () => src.length > 1800 ? null : json('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(src))
+            .then(d => (d && Array.isArray(d[0])) ? d[0].map(x => (x && x[0]) || '').join('') : null),
         () => post('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=ar')
     ];
     for (const t of tries) {
@@ -5367,364 +6513,425 @@ function mzShowArabicPlot(elId, rawPlot, emptyText) {
 }
 
 // ==========================================
-// MOVIE DETAILS SCREEN (معدل بالنمط السينمائي)
+// صفحتا الفيلم والمسلسل (بالنمط السينمائي)
 // ==========================================
+/** رقم الصفحة المفتوحة: رد متأخر لعمل سابق لا يُكتب فوق عمل فُتح بعده. */
+let mzDetailsNo = 0;
+
+function mzSetText(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.innerText = text;
+}
+
+/** أول نص مفيد (اللوحات ترسل null كلمةً، وبعضها يرسل الأسماء مصفوفة). */
+function mzFirstText() {
+    for (const v of arguments) {
+        const s = (Array.isArray(v) ? v.join('، ') : String(v === null || v === undefined ? '' : v)).trim();
+        if (s && s.toLowerCase() !== 'null') return s;
+    }
+    return '';
+}
+
+/** تفاصيل عمل من السيرفر. تعثر عابر يُعاد وحده مرة (مثل أندرويد)، إلا الرفض الصريح: تكراره يطيل الحظر. */
+async function mzGetInfo(query, here) {
+    const url = `${mzHostNow()}/player_api.php?username=${encodeURIComponent(state.username)}&password=${encodeURIComponent(state.password)}&${query}`;
+    const ask = async () => {
+        const d = await proxyFetch(url);
+        // حساب مرفوض يرد ببيانات الحساب بدل تفاصيل العمل
+        if (d && typeof d === 'object' && (d.info || d.movie_data || d.episodes || !d.user_info)) return d;
+        delete fetchCache[url];
+        throw new Error('no details');
+    };
+    try {
+        return await ask();
+    } catch (e) {
+        if (mzRefusal(e.status)) throw e;
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!here()) throw e;
+        return ask();
+    }
+}
+
+/** صفحة عمل جديد: لا يبقى تحت عنوانه شيء من العمل السابق (قصته وممثلوه كانوا يبقون حتى يصل الرد، أو دائماً إن فشل). */
+function mzDetailsBlank(p, name, cover) {
+    const art = cover || 'photo/logo.ico';
+    mzSetText(p + 'Title', name);
+    const poster = document.getElementById(p + 'Poster');
+    poster.onerror = () => { poster.onerror = null; poster.src = 'photo/logo.ico'; };
+    poster.src = art;
+    const back = document.getElementById(p + 'Backdrop');
+    if (back) back.style.backgroundImage = `url('${mzCssUrl(art)}')`;
+    mzSetText(p + 'Genre', '\u00A0');
+    mzSetText(p + 'Rating', '...');
+    mzSetText(p + 'Director', 'جاري التحميل...');
+    mzSetText(p + 'Cast', 'جاري التحميل...');
+    mzPlotToken++;
+    const src = document.getElementById(p + 'PlotSrc');
+    if (src) src.remove();
+    mzSetText(p + 'Plot', 'جاري تحميل القصة...');
+    const trailer = document.getElementById(p === 'movie' ? 'btnPlayMovieTrailer' : 'btnPlaySeriesTrailer');
+    if (trailer) trailer.classList.add('hidden');
+}
+
+/** صورة خلفية العمل. من TMDB بعرض 1280: الأصلية تبلغ عدة ميجابايت بلا فرق يُرى خلف النص. */
+function mzBackdropOf(info) {
+    let b = info.backdrop_path;
+    if (typeof b === 'string' && b.trim().startsWith('[')) { try { b = JSON.parse(b); } catch (e) { } }
+    if (Array.isArray(b)) b = b.find((x) => x);
+    b = mzFirstText(b);
+    if (b.startsWith('/')) b = 'https://image.tmdb.org/t/p/w1280' + b;
+    if (/^https?:/i.test(b)) return b.replace(/\/t\/p\/(?:w\d+|original)\//, '/t/p/w1280/');
+    return mzFirstText(info.movie_image, info.cover_big, info.cover).replace(/\/t\/p\/(?:w\d+|original)\//, '/t/p/w780/');
+}
+
+/** ما يُعرض من التفاصيل في الصفحتين: الخلفية والإعلان والنوع والتقييم والمخرج والممثلون والقصة. */
+function mzDetailsFill(p, id, name, info) {
+    const series = p === 'series', type = series ? 'series' : 'vod';
+    const back = mzBackdropOf(info), backEl = document.getElementById(p + 'Backdrop');
+    if (back && backEl) backEl.style.backgroundImage = `url('${mzCssUrl(back)}')`;
+    const trailer = document.getElementById(series ? 'btnPlaySeriesTrailer' : 'btnPlayMovieTrailer');
+    if (trailer) {
+        trailer.classList.remove('hidden');
+        trailer.onclick = () => openTrailerModal(info.youtube_trailer || info.trailer, name);
+    }
+    const { genre, country } = translateGenreAndCountry(mzFirstText(info.genre), mzFirstText(info.country));
+    mzSetText(p + 'Genre', series ? genre || 'مسلسل' : [genre || 'فيلم', mzFirstText(info.duration), country].filter(Boolean).join(' | '));
+    let rating = mzItemRating({ rating: info.rating, rating_5based: info.rating_5based, stream_id: id }, type);
+    if (!(rating > 0)) { // كان يظهر في بطاقة العمل ويغيب عن صفحته
+        const listed = (originalItemsArray || []).find((it) => String((series ? it.series_id : it.stream_id) || '') === String(id));
+        if (listed) rating = mzItemRating(listed, type);
+    }
+    mzSetText(p + 'Rating', rating > 0 ? String(rating) : 'غير متوفر');
+    mzSetText(p + 'Director', mzFirstText(info.director, info.directors, info.directed_by) || 'غير معروف');
+    mzSetText(p + 'Cast', mzFirstText(info.cast, info.actors, info.starring) || 'غير معروف');
+    const plot = mzFirstText(info.plot, info.description, info.overview, info.story);
+    mzShowArabicPlot(p + 'Plot', plot, 'لا توجد قصة متاحة.');
+    mzEnrichDetails(p, id, name, Object.assign({}, info, { plot: plot }), p + 'Plot', p + 'Rating');
+    // التقييم والسنة للبطاقات والترتيب بعد الرجوع للقائمة
+    mzMetaSave(type, id, rating, mzFirstText(info.releaseDate, info.releasedate, info.release_date, info.year));
+}
+
+/** لم تصل التفاصيل: لا يبقى «جاري التحميل...»، والقصة والتقييم من TMDB بالاسم إن وُجدا. */
+function mzDetailsMissing(p, id, name) {
+    mzSetText(p + 'Genre', p === 'series' ? 'مسلسل' : 'فيلم');
+    mzSetText(p + 'Rating', 'غير متوفر');
+    mzSetText(p + 'Director', 'غير معروف');
+    mzSetText(p + 'Cast', 'غير معروف');
+    mzSetText(p + 'Plot', p === 'series' ? 'تعذر تحميل تفاصيل المسلسل الآن.' : 'تعذر تحميل تفاصيل الفيلم الآن، ويمكنك مشاهدته مباشرة.');
+    mzEnrichDetails(p, id, name, {}, p + 'Plot', p + 'Rating');
+}
+
+/** زر القلب في صفحة العمل. */
+function mzDetailsFav(btnId, id, type) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    const paint = () => btn.classList.toggle('active', JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_' + type)) || '[]').includes(String(id)));
+    paint();
+    btn.onclick = () => { toggleFavorite(id, type); paint(); };
+}
+
 async function showMovieDetails(movieId, name, cover, ext) {
+    const no = ++mzDetailsNo, here = () => no === mzDetailsNo;
     sessionStorage.setItem('sp_current_screen', 'movie-details-screen');
     sessionStorage.setItem('sp_last_movie', JSON.stringify({ movieId, name, cover, ext }));
     showScreen('movie-details-screen');
     scrollToTopDetails();
+    mzDetailsBlank('movie', name, cover);
+    mzDetailsFav('btnMovieFav', movieId, 'vod');
 
-    // تعيين المعلومات الأساسية فوراً
-    document.getElementById('movieTitle').innerText = name;
-    document.getElementById('moviePoster').src = cover || 'photo/logo.ico';
-    const backdropEl = document.getElementById('movieBackdrop');
-    if (backdropEl) {
-        backdropEl.style.backgroundImage = `url('${mzCssUrl(cover || 'photo/logo.ico')}')`;
-    }
+    // قسم الأفلام المقترحة فوراً من نفس التصنيف
+    const listed = (originalItemsArray || []).find(item => String(item.stream_id || '') === String(movieId));
+    const catId = listed ? listed.category_id : null;
+    renderPopularShelf('vod', movieId, catId);
 
-    // عرض قسم الأفلام المقترحة فوراً من نفس التصنيف
-    let currentVodItem = (originalItemsArray || []).find(item => String(item.stream_id || '') === String(movieId));
-    renderPopularShelf('vod', movieId, currentVodItem ? currentVodItem.category_id : null);
-
-    // إخفاء زر الإعلان مؤقتاً لحين جلبه
-    const movieTrailerBtn = document.getElementById('btnPlayMovieTrailer');
-    if (movieTrailerBtn) movieTrailerBtn.classList.add('hidden');
-
-    // Set favorite button state
-    const favsVod = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_vod')) || '[]');
-    const btnFav = document.getElementById('btnMovieFav');
-    if (btnFav) {
-        btnFav.classList.toggle('active', favsVod.includes(String(movieId)));
-        btnFav.onclick = () => {
-            toggleFavorite(movieId, 'vod');
-            const updated = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_vod')) || '[]');
-            btnFav.classList.toggle('active', updated.includes(String(movieId)));
-        };
-    }
-
-    // زر شاهد الآن
-    document.getElementById('btnWatchMovie').onclick = () => {
-        playStream(movieId, 'vod', ext, name, cover);
+    const watch = () => {
+        document.getElementById('btnWatchMovie').onclick = () => playStream(movieId, 'vod', ext, name, cover);
+        if (window.MizoDL) window.MizoDL.attachMovie(movieId, ext, name, cover);
     };
-    if (window.MizoDL) window.MizoDL.attachMovie(movieId, ext, name, cover);
+    watch();
 
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-
-    // Fetch Movie Info
-    const infoUrl = `${host}/player_api.php?username=${user}&password=${pass}&action=get_vod_info&vod_id=${movieId}`;
-
-    try {
-        const data = await proxyFetch(infoUrl);
-        window.currentMediaDetails = { movieId, name, cover, ext, info: data.info || {}, movie_data: data.movie_data || {} };
-        const info = data.info || {};
-        if (data.movie_data && data.movie_data.container_extension) {
-            ext = data.movie_data.container_extension;
-            document.getElementById('btnWatchMovie').onclick = () => {
-                playStream(movieId, 'vod', ext, name, cover);
-            };
-            if (window.MizoDL) window.MizoDL.attachMovie(movieId, ext, name, cover);
+    const load = async () => {
+        let data;
+        try {
+            data = await mzGetInfo('action=get_vod_info&vod_id=' + encodeURIComponent(movieId), here);
+        } catch (e) {
+            console.warn('[Details]', e && (e.status || e.message));
+            if (!here()) return;
+            mzDetailsMissing('movie', movieId, name);
+            const host = mzHostNow(), r = await mzExplain();
+            if (!here()) return;
+            if (mzHostNow() !== host) { load(); return; }
+            // قصة وصلت من TMDB أهم من الرسالة
+            const plot = document.getElementById('moviePlot');
+            if (r && plot && mzPlotFromMeta !== mzPlotToken) { const w = mzLoadFailWords(r); plot.innerHTML = `<b>${w[1]}</b><br>${w[2]}`; }
+            if (r && r.why === 'offline') mzWhenOnline(here, load);
+            return;
         }
-
-        // 1. استخراج الباك دروب عالي الدقة (Backdrop Path أو Movie Image أو Cover Big)
-        let backdropUrl = null;
-        let bPath = info.backdrop_path;
-        if (typeof bPath === 'string') {
-            bPath = bPath.trim();
-            if (bPath.startsWith('[') && bPath.endsWith(']')) {
-                try {
-                    bPath = JSON.parse(bPath);
-                } catch (e) { }
-            }
+        if (!here()) return;
+        const info = data.info || {}, file = data.movie_data || {};
+        window.currentMediaDetails = { movieId, name, cover, ext, info, movie_data: file };
+        if (file.container_extension && file.container_extension !== ext) {
+            ext = file.container_extension;
+            watch();
         }
-        if (Array.isArray(bPath) && bPath.length > 0) {
-            backdropUrl = bPath[0];
-        } else if (typeof bPath === 'string' && bPath.startsWith('http')) {
-            backdropUrl = bPath;
-        }
-        if (!backdropUrl && info.movie_image) {
-            backdropUrl = info.movie_image;
-        }
-        if (!backdropUrl && info.cover_big) {
-            backdropUrl = info.cover_big;
-        }
-
-        // ترقية دقة صورة TMDB إلى original لتكون فائقة الوضوح وبدون أي تشويش
-        if (backdropUrl && typeof backdropUrl === 'string') {
-            backdropUrl = backdropUrl.replace(/\/t\/p\/w\d+\//, '/t/p/original/');
-            if (backdropEl) {
-                backdropEl.style.backgroundImage = `url('${mzCssUrl(backdropUrl)}')`;
-            }
-        }
-
-        // 2. إعداد زر الإعلان الترويجي (Play trailer)
-        const trailerBtn = document.getElementById('btnPlayMovieTrailer');
-        if (trailerBtn) {
-            const trailerKey = info.youtube_trailer || info.trailer;
-            trailerBtn.classList.remove('hidden');
-            trailerBtn.onclick = () => openTrailerModal(trailerKey, name);
-        }
-
-        const rawGenre = info.genre || 'Movie';
-        const duration = info.duration ? info.duration : '';
-        const rawCountry = info.country ? info.country : '';
-
-        const { genre: arGenre, country: arCountry } = translateGenreAndCountry(rawGenre, rawCountry);
-
-        let metaParts = [];
-        if (arGenre) metaParts.push(arGenre);
-        if (duration) metaParts.push(duration);
-        if (arCountry) metaParts.push(arCountry);
-
-        document.getElementById('movieGenre').innerText = metaParts.join(' | ');
-        document.getElementById('movieRating').innerText = info.rating || 'N/A';
-        document.getElementById('movieDirector').innerText = info.director || 'غير معروف';
-        document.getElementById('movieCast').innerText = info.cast || info.actors || 'غير معروف';
-
-        // Translate Movie Plot to Arabic
-        mzShowArabicPlot('moviePlot', info.plot || info.description, 'لا توجد قصة متاحة.');
-        mzEnrichDetails('movie', movieId, name, info, 'moviePlot', 'movieRating');
-        // التقييم والسنة للبطاقات والترتيب بعد الرجوع للقائمة
-        mzMetaSave('vod', movieId, info.rating || (Number(info.rating_5based) > 0 ? Number(info.rating_5based) * 2 : 0),
-            info.releasedate || info.release_date || info.releaseDate || info.year);
-
-        // تحديث قسم الاقتراحات بدقة وفق تصنيف الفيلم ونوعه المستخرج من السيرفر
-        renderPopularShelf('vod', movieId, (data.movie_data && data.movie_data.category_id) || (currentVodItem ? currentVodItem.category_id : null), info.genre || '');
-    } catch (e) {
-        console.error(e);
-    }
+        mzDetailsFill('movie', movieId, name, info);
+        renderPopularShelf('vod', movieId, file.category_id || catId, mzFirstText(info.genre));
+    };
+    return load();
 }
 
-// ==========================================
-// SERIES DETAILS SCREEN (معدل بالنمط السينمائي)
-// ==========================================
+// ------------------------------------------------------------------ المسلسل: المواسم والحلقات
+
+/** المسلسل المفتوح: { id, name, cover, seasons (الموسم → حلقاته), season, from, tabs, ranges, grid } */
+let mzSeries = null;
+/** موسم طويل: خمسون حلقة في كل مرة بأزرار «من 1 إلى 50» (نفس أندرويد). */
+const EP_RANGE_FROM = 75, EP_RANGE = 50;
+
+/** الحلقات حسب الموسم. أغلب اللوحات ترسلها {"1":[…]}، وبعضها مصفوفة أو كائناً داخل كائن (نفس seasonsOf في أندرويد). */
+function mzSeasonsOf(data) {
+    const out = new Map(), eps = data && data.episodes;
+    const listOf = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []).filter((e) => e && typeof e === 'object');
+    const add = (key, items) => {
+        if (!items.length) return;
+        const had = out.get(key);
+        if (had) items.forEach((e) => had.push(e)); else out.set(key, items);
+    };
+    const seasonOf = (ep, none) => (ep && ep.season !== undefined && ep.season !== null && ep.season !== '' ? String(ep.season) : none);
+    if (Array.isArray(eps)) {
+        eps.forEach((x, i) => {
+            if (Array.isArray(x)) { const l = listOf(x); add(seasonOf(l[0], String(i)), l); }
+            else if (x && typeof x === 'object') add(seasonOf(x, '1'), [x]);
+        });
+    } else if (eps && typeof eps === 'object') {
+        Object.keys(eps).forEach((k) => add(k, listOf(eps[k])));
+    }
+    const num = (k) => (/^\d+$/.test(k) ? Number(k) : 1e9);
+    return new Map([...out].sort((a, b) => num(a[0]) - num(b[0]) || a[0].localeCompare(b[0])));
+}
+
+function mzEpisodeId(ep) { return ep.id || ep.stream_id || ep.episode_id || ''; }
+
+/** رقم الحلقة كما يظهر على بطاقتها: العنوان دائماً «الحلقة X» (نفس cleanEpisodeTitle في أندرويد). */
+function mzEpisodeNo(ep, fallback) {
+    const t = String(ep.title || '');
+    const m = /(?:s\d+[.\s_-]*)?e(\d+)/i.exec(t) || /\d+x(\d+)/i.exec(t) || /(?:الحلقة|حلقة)\s*(\d+)/.exec(t);
+    const n = parseInt(m ? m[1] : String(ep.episode_num || '').replace(/\D/g, ''), 10);
+    return n > 0 ? n : fallback;
+}
+window.mzEpisodeNo = mzEpisodeNo;
+
+/** { season, index } التي يكمل منها العميل، أو null إن لم يشاهد شيئاً أو أنهى المسلسل (نفس resumePoint في أندرويد). */
+function mzResumePoint(s) {
+    const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    let last = read(mizoAccKey('sp_series_at_' + s.id));
+    if (!last) {
+        const old = read('sp_series_last_ep_' + s.id);   // ما حفظته النسخ السابقة
+        if (old && old.epId) last = { ep: String(old.epId) };
+    }
+    if (!last) return null;
+    const keys = [...s.seasons.keys()];
+    // الموسم المحفوظ أولاً ثم غيره (قد يغيّر السيرفر ترقيم المواسم)
+    for (const key of keys.filter((k) => k === last.season).concat(keys.filter((k) => k !== last.season))) {
+        const n = s.seasons.get(key).findIndex((e) => String(mzEpisodeId(e)) === last.ep);
+        if (n < 0) continue;
+        if (!last.done) return { season: key, index: n };
+        // «انتهت» آخر حلقة في القائمة، وقد تكون القائمة ما نزّله العميل فقط: التالية من الموسم نفسه إن وُجدت
+        if (n + 1 < s.seasons.get(key).length) return { season: key, index: n + 1 };
+        const next = keys[keys.indexOf(key) + 1];
+        return next === undefined ? null : { season: next, index: 0 };
+    }
+    return null;
+}
+
+/** آخر حلقة وصل إليها العميل في المسلسل، وبعد نهايتها التي تليها (نفس noteEpisode في أندرويد). */
+function mzNoteEpisode(id, finished) {
+    const s = window.mizoSeries;
+    const i = s ? s.items.findIndex((e) => String(e.id) === String(id)) : -1;
+    if (i < 0) return;
+    const last = i >= s.items.length - 1;
+    const mark = JSON.stringify({ ep: String(s.items[finished && !last ? i + 1 : i].id), season: s.season, done: !!(finished && last) });
+    const key = mizoAccKey('sp_series_at_' + s.id);
+    try { if (localStorage.getItem(key) !== mark) localStorage.setItem(key, mark); } catch (e) { }
+}
+
+/** الحساب صاحب الملف المنزّل الذي يعمل الآن، إن لم يكن الحساب المفتوح (رقمه هنا لمحتوى آخر). */
+function mzForeignFile(type, id) {
+    return type !== 'live' && window.MizoDL && window.MizoDL.ownerOf ? window.MizoDL.ownerOf(type, id) : '';
+}
+function mzProgressKey(type, id) {
+    const base = `sp_progress_${type}_${id}`, owner = mzForeignFile(type, id);
+    return owner ? base + '@' + owner : mizoAccKey(base);
+}
+
+/**
+ * موضع المشاهدة. آخر دقيقة تعني أن العمل انتهى (نفس قاعدة أندرويد): يبدأ من أوله في المرة القادمة، والمسلسل
+ * ينتقل إلى الحلقة التالية.
+ */
+function mzSaveProgress(type, id, at, dur) {
+    if (type === 'live' || !(at > 10)) return;
+    const over = dur > 0 && isFinite(dur) && dur - at <= 60;
+    try {
+        const key = mzProgressKey(type, id);
+        if (over) localStorage.removeItem(key); else localStorage.setItem(key, at);
+    } catch (e) { }
+    if (type === 'series') mzNoteEpisode(id, over);
+}
+
+function mzEpisodeSecs(ep) {
+    const info = ep.info || {}, n = Number(info.duration_secs);
+    if (n > 0) return n;
+    const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(String(info.duration || '').trim());
+    return m ? m[1] * 3600 + m[2] * 60 + Number(m[3]) : 0;
+}
+
+/** يشغّل حلقة ومعها بقية حلقات الموسم، لأزرار السابقة والتالية. */
+function mzPlayEpisode(s, season, index) {
+    const list = s.seasons.get(season) || [], id = list[index] && mzEpisodeId(list[index]);
+    if (!id) { showToast('بيانات الحلقة غير صالحة', 'error'); return; }
+    recordContinueWatching(s.id, 'series');
+    const items = list.map((e, i) => ({
+        id: mzEpisodeId(e), ext: e.container_extension || 'mp4', title: s.name + ' - الحلقة ' + mzEpisodeNo(e, i + 1),
+        cover: (e.info && e.info.movie_image) || s.cover
+    })).filter((e) => e.id);
+    const at = items.findIndex((e) => String(e.id) === String(id));
+    window.mizoSeries = { id: String(s.id), season, items };
+    mizoSetQueue('series', items, at);
+    playStream(id, 'series', items[at].ext, items[at].title, items[at].cover);
+}
+
+function mzDrawSeason(s, season) {
+    s.season = season;
+    s.tabs.querySelectorAll('.season-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.season === season));
+    const list = s.seasons.get(season) || [], long = list.length > EP_RANGE_FROM;
+    s.ranges.innerHTML = '';
+    s.ranges.classList.toggle('hidden', !long);
+    for (let from = 0; long && from < list.length; from += EP_RANGE) {
+        const end = Math.min(list.length, from + EP_RANGE), b = document.createElement('button');
+        const a = mzEpisodeNo(list[from], from + 1), z = mzEpisodeNo(list[end - 1], end);
+        b.type = 'button';
+        b.className = 'season-tab-btn mz-ep-range';
+        b.dataset.from = from;
+        b.textContent = mzL('من ' + a + ' إلى ' + z, a + ' – ' + z);
+        b.onclick = () => mzDrawEpisodes(s, from);
+        s.ranges.appendChild(b);
+    }
+    const at = mzResumePoint(s), start = long && at && at.season === season ? Math.floor(at.index / EP_RANGE) * EP_RANGE : 0;
+    mzDrawEpisodes(s, start);
+}
+
+function mzDrawEpisodes(s, from) {
+    s.from = from;
+    const list = s.seasons.get(s.season) || [];
+    const end = list.length > EP_RANGE_FROM ? Math.min(list.length, from + EP_RANGE) : list.length;
+    s.ranges.querySelectorAll('.mz-ep-range').forEach((b) => b.classList.toggle('active', Number(b.dataset.from) === from));
+    s.grid.innerHTML = '';
+    const season = s.season;
+    for (let i = from; i < end; i++) {
+        const ep = list[i], info = ep.info || {}, no = mzEpisodeNo(ep, i + 1), title = 'الحلقة ' + no;
+        const secs = mzEpisodeSecs(ep), seen = parseFloat(localStorage.getItem(mizoAccKey('sp_progress_series_' + mzEpisodeId(ep))) || '0');
+        const card = document.createElement('div');
+        card.className = 'episode-card';
+        card.innerHTML = `
+            <div class="episode-thumb-box">
+                <img src="${mzEsc(info.movie_image || s.cover || 'photo/logo.ico')}" class="episode-thumb-img" loading="lazy" data-fallback="${mzEsc(s.cover || 'photo/logo.ico')}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${title}">
+                <div class="episode-play-overlay">
+                    <div class="episode-play-icon"><i class="fas fa-play"></i></div>
+                </div>
+                <span class="episode-badge">${no}</span>
+                ${secs > 0 && seen > 0 ? `<span class="mz-ep-seen"><i style="width:${Math.max(3, Math.min(100, Math.round(seen / secs * 100)))}%"></i></span>` : ''}
+            </div>
+            <div class="episode-info-box">
+                <div class="episode-card-title" title="${title}">${title}</div>
+                ${info.duration ? `<div class="episode-card-duration"><i class="far fa-clock"></i> ${mzEsc(info.duration)}</div>` : ''}
+            </div>
+        `;
+        card.onclick = () => mzPlayEpisode(s, season, i);
+        s.grid.appendChild(card);
+    }
+    if (window.MizoDL) window.MizoDL.attachSeason(s.id, s.name, season, list, s.cover, s.grid, s.tabs, from);
+}
+
+/** زر «متابعة: الموسم 1 · الحلقة 5». */
+function mzPaintResume(s) {
+    const btn = document.getElementById('btnSeriesResume');
+    if (!btn) return;
+    const at = s ? mzResumePoint(s) : null, ep = at && s.seasons.get(at.season)[at.index];
+    btn.classList.toggle('hidden', !ep);
+    if (!ep) return;
+    const no = mzEpisodeNo(ep, at.index + 1);
+    btn.querySelector('span').textContent = mzL('متابعة: الموسم ' + at.season + ' · الحلقة ' + no, 'Continue: Season ' + at.season + ' · Episode ' + no);
+    btn.onclick = () => {
+        if (at.season !== s.season) mzDrawSeason(s, at.season);
+        mzPlayEpisode(s, at.season, at.index);
+    };
+}
+
+/** بعد الرجوع من المشغل: زر المتابعة وأشرطة ما شوهد من كل حلقة. */
+function mzSeriesReturned() {
+    const s = mzSeries;
+    if (!s || !s.seasons || currentScreenId !== 'series-details-screen') return;
+    mzPaintResume(s);
+    mzDrawEpisodes(s, s.from);
+}
+
 async function showSeriesDetails(seriesId, name, cover) {
+    const no = ++mzDetailsNo, here = () => no === mzDetailsNo;
     sessionStorage.setItem('sp_current_screen', 'series-details-screen');
     sessionStorage.setItem('sp_last_series', JSON.stringify({ seriesId, name, cover }));
     showScreen('series-details-screen');
     scrollToTopDetails();
-    recordContinueWatching(seriesId, 'series');
+    mzDetailsBlank('series', name, cover);
+    mzSetText('seriesTitleBottom', name);
+    mzDetailsFav('btnSeriesFav', seriesId, 'series');
+    mzSeries = null;
+    mzPaintResume(null);
 
-    // تعيين المعلومات الأساسية فوراً
-    document.getElementById('seriesTitle').innerText = name;
-    document.getElementById('seriesTitleBottom').innerText = name;
-    document.getElementById('seriesPoster').src = cover || 'photo/logo.ico';
-    const backdropEl = document.getElementById('seriesBackdrop');
-    if (backdropEl) {
-        backdropEl.style.backgroundImage = `url('${mzCssUrl(cover || 'photo/logo.ico')}')`;
-    }
-
-    // عرض قسم المسلسلات المقترحة فوراً من نفس التصنيف
-    let currentSeriesItem = (originalItemsArray || []).find(item => String(item.series_id || '') === String(seriesId));
-    renderPopularShelf('series', seriesId, currentSeriesItem ? currentSeriesItem.category_id : null);
-
-    // إخفاء زر الإعلان مؤقتاً لحين جلبه
-    const seriesTrailerBtn = document.getElementById('btnPlaySeriesTrailer');
-    if (seriesTrailerBtn) seriesTrailerBtn.classList.add('hidden');
-
-    // Set favorite button state
-    const favsSeries = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_series')) || '[]');
-    const btnSeriesFav = document.getElementById('btnSeriesFav');
-    if (btnSeriesFav) {
-        btnSeriesFav.classList.toggle('active', favsSeries.includes(String(seriesId)));
-        btnSeriesFav.onclick = () => {
-            toggleFavorite(seriesId, 'series');
-            const updated = JSON.parse(localStorage.getItem(mizoAccKey('sp_favs_series')) || '[]');
-            btnSeriesFav.classList.toggle('active', updated.includes(String(seriesId)));
-        };
-    }
-
-    const host = localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
-    const user = encodeURIComponent(state.username);
-    const pass = encodeURIComponent(state.password);
-
-    // 1. Fetch Series Info
-    const infoUrl = `${host}/player_api.php?username=${user}&password=${pass}&action=get_series_info&series_id=${seriesId}`;
+    // قسم المسلسلات المقترحة فوراً من نفس التصنيف
+    const listed = (originalItemsArray || []).find(item => String(item.series_id || '') === String(seriesId));
+    const catId = listed ? listed.category_id : null;
+    renderPopularShelf('series', seriesId, catId);
 
     const container = document.getElementById('seasonsContainer');
-    container.innerHTML = '<div class="empty-state" style="margin-top: 50px;">جاري تحميل الحلقات...</div>';
-
-    try {
-        const data = await proxyFetch(infoUrl);
-        const info = data.info || {};
-
-        // تحديث قسم الاقتراحات بدقة وفق تصنيف ونوع المسلسل المستخرج من السيرفر
-        renderPopularShelf('series', seriesId, info.category_id || (currentSeriesItem ? currentSeriesItem.category_id : null), info.genre || '');
-
-        // 1. استخراج الباك دروب عالي الدقة للمسلسلات وترقية جودته
-        let backdropUrl = null;
-        let bPath = info.backdrop_path;
-        if (typeof bPath === 'string') {
-            bPath = bPath.trim();
-            if (bPath.startsWith('[') && bPath.endsWith(']')) {
-                try {
-                    bPath = JSON.parse(bPath);
-                } catch (e) { }
-            }
-        }
-        if (Array.isArray(bPath) && bPath.length > 0) {
-            backdropUrl = bPath[0];
-        } else if (typeof bPath === 'string' && bPath.startsWith('http')) {
-            backdropUrl = bPath;
-        }
-        if (!backdropUrl && info.cover_big) {
-            backdropUrl = info.cover_big;
-        } else if (!backdropUrl && info.cover) {
-            backdropUrl = info.cover;
-        }
-
-        if (backdropUrl && typeof backdropUrl === 'string') {
-            backdropUrl = backdropUrl.replace(/\/t\/p\/w\d+\//, '/t/p/original/');
-            if (backdropEl) {
-                backdropEl.style.backgroundImage = `url('${mzCssUrl(backdropUrl)}')`;
-            }
-        }
-
-        // 2. إعداد زر الإعلان الترويجي
-        const trailerBtn = document.getElementById('btnPlaySeriesTrailer');
-        if (trailerBtn) {
-            const trailerKey = info.youtube_trailer || info.trailer;
-            trailerBtn.classList.remove('hidden');
-            trailerBtn.onclick = () => openTrailerModal(trailerKey, name);
-        }
-
-        const rawGenre = info.genre || 'Series';
-        const { genre: arGenre } = translateGenreAndCountry(rawGenre, '');
-
-        document.getElementById('seriesGenre').innerText = arGenre || 'مسلسل';
-        document.getElementById('seriesRating').innerText = info.rating || 'N/A';
-        document.getElementById('seriesDirector').innerText = info.director || 'غير معروف';
-        document.getElementById('seriesCast').innerText = info.cast || 'غير معروف';
-
-        // Translate Series Plot to Arabic
-        mzShowArabicPlot('seriesPlot', info.plot || info.description, 'لا توجد قصة متاحة.');
-        mzEnrichDetails('series', seriesId, name, info, 'seriesPlot', 'seriesRating');
-        mzMetaSave('series', seriesId, info.rating || (Number(info.rating_5based) > 0 ? Number(info.rating_5based) * 2 : 0),
-            info.releaseDate || info.release_date || info.releasedate || info.year);
-
-        // 2. Render Episodes grouped by Season with Tabs
-        container.innerHTML = '';
-        const episodesBySeason = data.episodes || {};
-        const seasonKeys = Object.keys(episodesBySeason);
-
-        if (seasonKeys.length === 0) {
-            container.innerHTML = '<div class="empty-state">لا توجد حلقات متاحة لهذا المسلسل</div>';
+    const load = async () => {
+        container.innerHTML = '<div class="empty-state" style="margin-top: 50px;">جاري تحميل الحلقات...</div>';
+        let data;
+        try {
+            data = await mzGetInfo('action=get_series_info&series_id=' + encodeURIComponent(seriesId), here);
+        } catch (e) {
+            console.warn('[Details]', e && (e.status || e.message));
+            if (!here()) return;
+            mzDetailsMissing('series', seriesId, name);
+            mzShowLoadFail(container, load, () => here() && !!container.querySelector('.mz-load-fail'));
             return;
         }
+        if (!here()) return;
+        const info = data.info || {};
+        mzDetailsFill('series', seriesId, name, info);
+        renderPopularShelf('series', seriesId, info.category_id || catId, mzFirstText(info.genre));
 
-        const tabsWrapper = document.createElement('div');
-        tabsWrapper.className = 'seasons-tabs-wrapper';
-
-        const epGrid = document.createElement('div');
-        epGrid.className = 'episodes-grid';
-
-        container.appendChild(tabsWrapper);
-        container.appendChild(epGrid);
-
-        function renderSeasonEpisodes(seasonNum) {
-            // Update active tab button
-            tabsWrapper.querySelectorAll('.season-tab-btn').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.season === String(seasonNum));
-            });
-
-            epGrid.innerHTML = '';
-            const seasonData = episodesBySeason[seasonNum] || [];
-
-            if (seasonData.length === 0) {
-                epGrid.innerHTML = '<div class="empty-state" style="grid-column: 1/-1;">لا توجد حلقات في هذا الموسم</div>';
-                return;
-            }
-
-            seasonData.forEach((ep, epIndex) => {
-                const epCard = document.createElement('div');
-                epCard.className = 'episode-card';
-
-                let epCover = (ep.info && ep.info.movie_image) ? ep.info.movie_image : cover;
-                let epNum = ep.episode_num || '';
-                let epTitle = ep.title || (epNum ? `الحلقة ${epNum}` : 'حلقة');
-
-                // Clean up title if technical format e.g. "The Clan.S01.E04"
-                if (epTitle.match(/S\d+[\.\s]?E\d+/i)) {
-                    const cleanNum = epTitle.match(/E(\d+)/i);
-                    if (cleanNum && cleanNum[1]) {
-                        epTitle = `الحلقة ${parseInt(cleanNum[1])}`;
-                    }
-                }
-
-                epCard.innerHTML = `
-                    <div class="episode-thumb-box">
-                        <img src="${mzEsc(epCover)}" class="episode-thumb-img" data-fallback="${mzEsc(cover || 'photo/logo.ico')}" onerror="this.onerror=null;this.src=this.dataset.fallback" alt="${mzEsc(epTitle)}">
-                        <div class="episode-play-overlay">
-                            <div class="episode-play-icon"><i class="fas fa-play"></i></div>
-                        </div>
-                        ${epNum ? `<span class="episode-badge">${mzEsc(epNum)}</span>` : ''}
-                    </div>
-                    <div class="episode-info-box">
-                        <div class="episode-card-title" title="${mzEsc(epTitle)}">${mzEsc(epTitle)}</div>
-                        ${ep.info && ep.info.duration ? `<div class="episode-card-duration"><i class="far fa-clock"></i> ${mzEsc(ep.info.duration)}</div>` : ''}
-                    </div>
-                `;
-
-                let epId = ep.id || ep.stream_id || ep.episode_id;
-
-                // عند الضغط على الحلقة (الاعتماد على playStream مباشرة لفحص الـ MKV ومنع الفل سكرين الخاطئ)
-                epCard.onclick = () => {
-                    if (!epId) {
-                        showToast('بيانات الحلقة غير صالحة', 'error');
-                        return;
-                    }
-                    recordContinueWatching(seriesId, 'series');
-                    try {
-                        localStorage.setItem('sp_series_last_ep_' + seriesId, JSON.stringify({
-                            epId,
-                            epTitle,
-                            epNum,
-                            time: Date.now()
-                        }));
-                    } catch (e) { }
-                    // قائمة تشغيل الحلقات: كل حلقات الموسم المعروض، لأزرار السابق والتالي
-                    try {
-                        const qItems = seasonData.map((e, i) => {
-                            let t = e.title || (e.episode_num ? ('الحلقة ' + e.episode_num) : ('حلقة ' + (i + 1)));
-                            const m = String(t).match(/E(\d+)/i);
-                            if (m && m[1] && /S\d+[\.\s]?E\d+/i.test(t)) t = 'الحلقة ' + parseInt(m[1]);
-                            return {
-                                id: e.id || e.stream_id || e.episode_id,
-                                ext: e.container_extension || 'mp4',
-                                title: name + ' - ' + t,
-                                cover: (e.info && e.info.movie_image) ? e.info.movie_image : cover
-                            };
-                        }).filter(e => e.id);
-                        const qi = qItems.findIndex(e => String(e.id) === String(epId));
-                        mizoSetQueue('series', qItems, qi);
-                    } catch (e) { }
-                    playStream(epId, 'series', ep.container_extension || 'mp4', `${name} - ${epTitle}`, epCover);
-                };
-
-                epGrid.appendChild(epCard);
-            });
-            if (window.MizoDL) window.MizoDL.attachSeason(name, seasonNum, seasonData, cover, epGrid, tabsWrapper);
+        const seasons = mzSeasonsOf(data);
+        container.innerHTML = '';
+        if (!seasons.size) {
+            container.innerHTML = '<div class="empty-state">لا توجد حلقات لهذا المسلسل في السيرفر حتى الآن</div>';
+            return;
         }
-
-        // Create Season Tabs
-        seasonKeys.forEach((seasonNum, index) => {
-            const tabBtn = document.createElement('button');
-            tabBtn.className = `season-tab-btn ${index === 0 ? 'active' : ''}`;
-            tabBtn.dataset.season = seasonNum;
-            const epCount = (episodesBySeason[seasonNum] || []).length;
-            tabBtn.innerHTML = `<i class="fas fa-layer-group"></i> موسم ${seasonNum} <span class="season-count-pill">${epCount}</span>`;
-            tabBtn.onclick = () => renderSeasonEpisodes(seasonNum);
-            tabsWrapper.appendChild(tabBtn);
+        const box = (cls) => { const d = document.createElement('div'); d.className = cls; container.appendChild(d); return d; };
+        const s = mzSeries = { id: seriesId, name, cover, seasons, tabs: box('seasons-tabs-wrapper'), ranges: box('seasons-tabs-wrapper mz-ep-ranges hidden'), grid: box('episodes-grid') };
+        const keys = [...seasons.keys()];
+        keys.forEach((key) => {
+            const tab = document.createElement('button');
+            tab.className = 'season-tab-btn';
+            tab.dataset.season = key;
+            tab.innerHTML = `<i class="fas fa-layer-group"></i> موسم ${mzEsc(key)} <span class="season-count-pill">${seasons.get(key).length}</span>`;
+            tab.onclick = () => mzDrawSeason(s, key);
+            s.tabs.appendChild(tab);
         });
-
-        // Render first season by default
-        renderSeasonEpisodes(seasonKeys[0]);
-    } catch (e) {
-        console.error(e);
-        container.innerHTML = '<div class="empty-state">فشل تحميل بيانات المسلسل</div>';
-    }
+        // الموسم الذي وصل إليه العميل، وإلا أول موسم فعلي (الموسم 0 حلقات خاصة)
+        const at = mzResumePoint(s);
+        mzDrawSeason(s, at ? at.season : keys[0] === '0' && keys.length > 1 ? keys[1] : keys[0]);
+        mzPaintResume(s);
+    };
+    return load();
 }
 
 // ==========================================
@@ -5733,10 +6940,8 @@ async function showSeriesDetails(seriesId, name, cover) {
 function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
     const containerId = type === 'vod' ? 'popularMoviesGrid' : 'popularSeriesGrid';
     const sectionId = type === 'vod' ? 'moviePopularSection' : 'seriesPopularSection';
-    const titleId = type === 'vod' ? 'moviePopularTitle' : 'seriesPopularTitle';
     const container = document.getElementById(containerId);
     const section = document.getElementById(sectionId);
-    const titleEl = document.getElementById(titleId);
     if (!container || !section) return;
 
     let sourceItems = (originalItemsArray && originalItemsArray.length > 0) ? originalItemsArray : (currentItemsArray || []);
@@ -5795,15 +7000,6 @@ function renderPopularShelf(type, currentId, targetCategoryId, genreText) {
     if (sortedCandidates.length === 0) {
         section.style.display = 'none';
         return;
-    }
-
-    // تحديث عنوان شريط الاقتراحات ليعكس التصنيف المطابق
-    if (titleEl) {
-        if (categoryMatches.length > 0 && typeof currentCategoryName !== 'undefined' && currentCategoryName && currentCategoryName !== 'الكل') {
-            titleEl.innerHTML = `<i class="fas fa-film" style="color:var(--accent-red); margin-left:8px;"></i> أعمال أخرى في قسم "${mzEsc(currentCategoryName)}"`;
-        } else {
-            titleEl.innerHTML = `<i class="fas fa-film" style="color:var(--accent-red); margin-left:8px;"></i> ${type === 'vod' ? 'أفلام' : 'مسلسلات'} مقترحة من نفس التصنيف`;
-        }
     }
 
     section.style.display = 'flex';
@@ -6285,7 +7481,13 @@ function mizoChannelLogo(name) {
     var q = mizoNormalizeChannel(name);
     if (q.length < 3) return '';
     if (mizoLogoIndex[q]) return mizoLogoIndex[q];
-    // أطول مفتاح يبدأ به الاسم: "bein sports 1 premium" -> "bein sports 1"
+    // أطول مفتاح يبدأ به الاسم: "bein sports 1 premium" -> "bein sports 1". نحذف الكلمة الأخيرة ثم التي قبلها (كان
+    // يُجرَّب أقرب مفتاح أبجدياً وحده، فيضيع الشعار حين يقع بينهما مفتاح آخر). نفس ChannelLogos.logoFor
+    for (var s = q, cut = s.lastIndexOf(' '); cut >= 5; cut = s.lastIndexOf(' ')) {
+        s = s.slice(0, cut);
+        if (s.indexOf(' ') < 0) break; // كلمة واحدة («movies»، «sport») أعمّ من أن تدل على قناة
+        if (mizoLogoIndex[s]) return mizoLogoIndex[s];
+    }
     var keys = mizoLogoIndexKeys;
     if (!keys) return '';
     var lo = 0, hi = keys.length - 1, best = -1;
@@ -6295,7 +7497,8 @@ function mizoChannelLogo(name) {
     }
     if (best >= 0) {
         var k = keys[best];
-        if (k.length >= 5 && q.indexOf(k) === 0) return mizoLogoIndex[k];
+        // «bein sports 1» لا تطابق «bein sports 10»
+        if (k.length >= 5 && q.indexOf(k) === 0 && (q.length === k.length || q.charAt(k.length) === ' ')) return mizoLogoIndex[k];
     }
     return '';
 }
@@ -6633,7 +7836,8 @@ function mzEnrichCards(items, type) {
     }
     if (!want.length) return;
     mzContentMeta(want).then(meta => {
-        if (!meta) return;
+        // لم يصل رد (انقطع الإنترنت لحظة): كانت هذه الأعمال تبقى بلا تقييم حتى إغلاق البرنامج
+        if (!meta) { want.forEach(w => mzMetaAsked.delete(type + w.id)); return; }
         let changed = false;
         Object.keys(meta).forEach(id => { const m = meta[id]; if (m.r > 0 || m.y > 0) { mzMetaSave(type, id, m.r, m.y); changed = true; } });
         // نرسم البطاقات الظاهرة من جديد حتى يظهر التقييم والسنة (نفس القائمة ونفس مكان التمرير)
@@ -6718,7 +7922,7 @@ function buildCatalogCards(view, start, end, imageObserver) {
             el.dataset.streamId = String(item.stream_id);
             el.setAttribute('tabindex', '0');
 
-            const isCurrentlyPlaying = currentStreamInfo && String(currentStreamInfo.id) === String(item.stream_id);
+            const isCurrentlyPlaying = currentStreamInfo && currentStreamInfo.type === 'live' && String(currentStreamInfo.id) === String(item.stream_id);
             const isSavedMatch = !currentStreamInfo && savedLiveObj && String(savedLiveObj.id) === String(item.stream_id);
 
             // لا شعار من السيرفر: نكمله من الفهرس المدمج باسم القناة
@@ -6765,6 +7969,13 @@ function buildCatalogCards(view, start, end, imageObserver) {
             el.onclick = () => {
                 container.querySelectorAll('.vod-card.active, .live-card.active, .list-item.active').forEach(i => i.classList.remove('active'));
                 el.classList.add('active');
+                // القناة المفتوحة نفسها: الضغطة الثانية تكبّرها بدل أن تغلقها وتفتحها من جديد
+                const wrap = document.getElementById('livePlayerWrapper');
+                if (currentStreamInfo && currentStreamInfo.type === 'live' && String(currentStreamInfo.id) === String(item.stream_id) &&
+                    window.vjsPlayer && wrap && wrap.classList.contains('is-playing') && !wrap.querySelector('.mz-play-fail')) {
+                    toggleLivePlayerFullscreen(true);
+                    return;
+                }
                 playStream(item.stream_id, 'live', 'm3u8', item.name, item.stream_icon);
             };
             view.nodes.set(start + index, el);
@@ -7138,6 +8349,7 @@ function initLivePlayerGestures() {
     }
 
     function updateLiveVolume(delta) {
+        if (window.vjsPlayer && !window.vjsPlayer.muted()) livePlayerVolume = window.vjsPlayer.volume(); // قد يتغيّر من الأزرار أو لوحة المفاتيح
         livePlayerVolume = Math.max(0.0, Math.min(1.0, livePlayerVolume + delta));
         const video = wrapper.querySelector('video');
         if (video) {
@@ -7261,8 +8473,8 @@ function initLivePlayerGestures() {
  * ونافذة تسجيل الخروج أثناء اختفائها (قبل حذفها بلحظات) ليست مفتوحة أيضاً.
  */
 function isBlockingModalOpen() {
-    if (document.querySelector('.mz-dlg-overlay')) return true;
-    if (document.getElementById('mzFeedbackModal')) return true;
+    if (document.querySelector('.mz-dlg-overlay, .mz-vpn-overlay')) return true;
+    if (document.getElementById('mzFeedbackModal') || document.getElementById('mzMomentsModal')) return true;
     const candidates = document.querySelectorAll(
         '#almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)'
     );
@@ -7274,9 +8486,36 @@ function isBlockingModalOpen() {
     return false;
 }
 
+/**
+ * إعادة التركيز إلى مكانه بعد إغلاق نافذة. ليس في لحظة الإغلاق نفسها: الصفحة تكون ما زالت معزولة (inert)
+ * فيضيع التركيز، وتبدأ لوحة المفاتيح من أول الشاشة.
+ */
+function mzRefocus(el) {
+    if (!el || !window.__mizoKeyboardNav) return;
+    setTimeout(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && now.getClientRects().length && !now.closest('[inert]')) return;
+        if (!el.isConnected || !el.getClientRects().length || el.closest('[inert]')) return;
+        if (window.mzTvFocus) window.mzTvFocus(el);
+    }, 40);
+}
+window.mzRefocus = mzRefocus;
+
+// كل ما يُفتح فوق الشاشة: الأسهم تبقى داخله، والتركيز يعود إلى مكانه بعد إغلاقه
+const MZ_WINDOWS = '.mz-dlg-overlay, .mz-vpn-overlay, .mdl-overlay.open, .header-dropdown:not(.hidden), #mzFeedbackModal, #mzMomentsModal, #mzMatchesModal, #mzTour, dialog, #almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)';
+let mzPlace = null, mzModalWasOpen = false; // آخر عنصر كان عليه التركيز في الشاشة نفسها، لا في نافذة فوقها
+document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!el || !el.closest || el === document.body) return;
+    if (mzModalWasOpen && isBlockingModalOpen()) return; // العلامة وحدها لا تكفي: النافذة قد تعيد التركيز بنفسها لحظة إغلاقها
+    if (!el.closest(MZ_WINDOWS)) mzPlace = { el, screen: currentScreenId };
+});
+
 function syncModalInertState() {
     try {
         const isModalOpen = isBlockingModalOpen();
+        if (mzModalWasOpen && !isModalOpen && mzPlace && mzPlace.screen === currentScreenId) mzRefocus(mzPlace.el);
+        mzModalWasOpen = isModalOpen;
         document.querySelectorAll('.app-screen-container').forEach(s => {
             if (isModalOpen) {
                 s.inert = true;
@@ -7388,11 +8627,13 @@ function initTvNavigationEngine() {
     function getVisibleFocusables() {
         // فحص النوافذ المنبثقة النشطة لحصر التركيز داخلها ومنع تسرب الأسهم لخلفية الشاشة
         // نافذة التنبيه/التأكيد أولاً: قد تُفتح فوق نافذة أخرى (تأكيد حذف فوق قوائم التشغيل)
-        const overlays = document.querySelectorAll('.mz-dlg-overlay, #mzFeedbackModal, #almezoAiModal:not(.hidden), #speedTestModal:not(.hidden), #fullscreenVideoModal:not(.hidden), #playlistsModal:not(.hidden), #deviceModeModal:not(.hidden), #trailerModal:not(.hidden), #sortModal:not(.hidden), .custom-logout-modal, .swal2-container, .modal:not(.hidden)');
+        const overlays = document.querySelectorAll(MZ_WINDOWS);
+        // القناة بملء الشاشة: القوائم خلف الصورة، فلا ينتقل التركيز إليها
+        const liveFull = document.body.classList.contains('in-live-fullscreen') && document.getElementById('livePlayerWrapper');
         const activeModal = Array.from(overlays).reverse().find(el => !(el.classList.contains('swal2-container') && el.querySelector('.swal2-toast')) &&
             !el.closest('.hidden,[hidden],[inert]') &&
             el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-        let container = activeModal;
+        let container = activeModal || liveFull;
         let includeNav = false;
 
         if (!container) {
@@ -7425,6 +8666,7 @@ function initTvNavigationEngine() {
             if (el.inert || el.closest('[inert]')) return false;
             if (el.classList.contains('hidden')) return false;
             if (el.closest('.hidden')) return false;
+            if (el.classList.contains('vjs-slider')) return false; // التقديم والصوت بالأسهم مباشرة (onPlayerKey)
             const style = window.getComputedStyle(el);
             if (style.display === 'none' || style.visibility === 'hidden' || (style.opacity === '0' && !el.classList.contains('dash-card'))) return false;
             const r = el.getBoundingClientRect();
@@ -7487,6 +8729,19 @@ function initTvNavigationEngine() {
 
     // لشاشات تعيد رسم البطاقات (حذف من «متابعة المشاهدة»): تنقل إطار الريموت لبطاقة جديدة
     window.mzTvFocus = setFocus;
+
+    // قائمة «خيارات» الصغيرة فوق القنوات والأفلام: يغلقها الرجوع أو نقرة خارجها، وكانت تبقى مفتوحة
+    window.mzCloseMenu = function () {
+        const menu = document.querySelector('.header-dropdown:not(.hidden)');
+        if (!menu) return false;
+        menu.classList.add('hidden');
+        if (window.__mizoKeyboardNav && menu.previousElementSibling) setFocus(menu.previousElementSibling);
+        return true;
+    };
+    document.addEventListener('click', (e) => {
+        const menu = document.querySelector('.header-dropdown:not(.hidden)');
+        if (menu && !menu.contains(e.target) && !(menu.previousElementSibling && menu.previousElementSibling.contains(e.target))) menu.classList.add('hidden');
+    }, true);
 
     function clearTvFocus() {
         if (currentFocusedEl) {
@@ -7569,6 +8824,106 @@ function initTvNavigationEngine() {
         return bestCandidate;
     }
 
+    // ---------------------------------------------------------------- لوحة المفاتيح أثناء المشاهدة
+
+    /** نافذة أو لوحة فوق المشغل لها مفاتيحها: اختصارات المشاهدة تسكت حتى تُغلق. */
+    const PLAYER_COVERS = '.mz-dlg-overlay, #mzFeedbackModal, #almezoAiModal, #speedTestModal, #playlistsModal, #deviceModeModal, ' +
+        '#trailerModal, #sortModal, .custom-logout-modal, .custom-confirm-overlay, .custom-alert-overlay, .swal2-container, dialog[open], ' +
+        '.mz-notif-panel.open, #mzTour, #mzDisplaySupport, #almezo-inapp-update-overlay, .mz-play-fail, .mz-info, #mzNextOverlay, .mzmo-ask, #mzMomentsModal';
+    function playerCovered() {
+        return Array.from(document.querySelectorAll(PLAYER_COVERS)).some((el) =>
+            !(el.classList.contains('swal2-container') && el.querySelector('.swal2-toast')) &&
+            !el.closest('.hidden, [hidden]') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    }
+    /** film = فيلم أو حلقة، full = قناة بملء الشاشة، small = قناة بجانب القائمة، '' = لا مشاهدة. */
+    function playerMode() {
+        const p = window.vjsPlayer;
+        if (!p || !p.el() || !currentStreamInfo) return '';
+        const film = document.getElementById('fullscreenVideoModal');
+        if (film && !film.classList.contains('hidden')) return 'film';
+        const live = document.getElementById('livePlayerWrapper');
+        if (!live || !live.classList.contains('is-playing') || currentScreenId !== 'live-screen') return '';
+        return live.classList.contains('live-fullscreen-mode') ? 'full' : 'small';
+    }
+
+    let heldKeys = 0, lastHeldAt = 0;
+    /**
+     * المسافة وK تشغيل وإيقاف، M كتم، F ملء الشاشة، والأسهم في الفيلم تقديم وصوت. Enter يُظهر الأزرار فتنتقل
+     * الأسهم بينها. بأرقام المفاتيح لا بحروفها، فتعمل واللغة عربية. يسبق video.js لأن أزراره تبتلع المفاتيح:
+     * كان من يضغط زر الكتم بالماوس ثم المسافة يلغي الكتم بدل أن يوقف الفيلم.
+     */
+    function onPlayerKey(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+        const mode = playerMode();
+        if (!mode || playerCovered()) return;
+        const el = document.activeElement;
+        if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
+        const p = window.vjsPlayer, root = p.el(), live = currentStreamInfo.type === 'live', key = e.key || '';
+        const take = () => { e.preventDefault(); e.stopPropagation(); };
+
+        if (live && key >= '0' && key <= '9' && key.length === 1) { take(); if (!e.repeat) handleTvNumericKey(key); return; }
+        if (live && (key === 'ChannelUp' || key === 'PageUp' || key === 'ChannelDown' || key === 'PageDown')) {
+            take();
+            playAdjacentLiveChannel(/Up$/.test(key) ? -1 : 1);
+            return;
+        }
+        if (live && (key === 'Info' || key === 'Menu' || key === 'Guide')) {
+            take();
+            showTvLiveOsd(currentStreamInfo.name, currentStreamInfo.icon);
+            return;
+        }
+        if (key === ' ' || e.code === 'KeyK') {
+            // بجانب القائمة: المسافة على زر خارج المشغل تضغطه هو
+            if (key === ' ' && mode === 'small' && el && !root.contains(el) && el.matches('button, a[href], [role="button"]')) return;
+            take();
+            if (!e.repeat) mzTogglePlay();
+            return;
+        }
+        if (e.code === 'KeyM') { take(); if (!e.repeat) mzToggleMute(); return; }
+        if (e.code === 'KeyF') { take(); if (!e.repeat && mode !== 'film') toggleLivePlayerFullscreen(); return; }
+
+        const dir = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' }[key] ||
+            { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[e.keyCode];
+        const ok = key === 'Enter' || key === 'Select' || e.keyCode === 13 || (e.keyCode === 23 && key.length !== 1);
+        if (!dir && !ok) return;
+        // زر داخل المشغل عليه إطار لوحة المفاتيح والأزرار ظاهرة
+        const real = el && el !== root && el.tagName !== 'VIDEO' && root.contains(el) && el.matches(FOCUSABLE_SELECTOR) ? el : null;
+        const at = window.__mizoKeyboardNav && !root.classList.contains('vjs-user-inactive')
+            ? real || (currentFocusedEl && currentFocusedEl.isConnected && root.contains(currentFocusedEl) ? currentFocusedEl : null) : null;
+        if (at) {
+            take();
+            mzHoldBar(p);
+            if (ok) { if (!e.repeat) at.click(); return; }
+            if (currentFocusedEl !== at) setFocus(at);
+            const next = findNextElement(dir);
+            if (next) setFocus(next);
+            else if (dir === 'down' && mode !== 'small') { // أسفل الأزرار: تختفي وتعود الأسهم للتقديم والصوت
+                clearTvFocus();
+                at.blur();
+                clearInterval(mzBarTimer);
+                p.userActive(false);
+            }
+            return;
+        }
+        if (mode === 'small') return; // الأسهم وEnter للقائمة بجانب المشغل
+        take();
+        if (dir) {
+            const now = Date.now();
+            if (!e.repeat) heldKeys = 0;
+            else if (now - lastHeldAt < 110) return; // الضغط المستمر يرسل 30 ضغطة في الثانية
+            else heldKeys++;
+            lastHeldAt = now;
+            if (dir === 'up' || dir === 'down') { mzVolumeBy(dir === 'up' ? 0.05 : -0.05); return; }
+            if (!live) { mzSeekBy(dir === 'right', heldKeys); return; }
+        }
+        if (e.repeat) return;
+        markKeyboardNav();
+        mzHoldBar(p);
+        if (live) showTvLiveOsd(currentStreamInfo.name, currentStreamInfo.icon);
+        setFocus(root.querySelector('.vjs-play-control'));
+    }
+    window.addEventListener('keydown', onPlayerKey, true);
+
     // تنظيم سرعة أسهم الريموت: عند الضغط المستمر يرسل الريموت ~30 ضغطة في الثانية، وكل ضغطة
     // تفحص كل عناصر الشاشة (قد تكون آلاف البطاقات). على الأجهزة الضعيفة تتراكم هذه الأعمال
     // فيتأخر التركيز ثم يقفز فجأة. نسمح بحركة واحدة كل فترة قصيرة جداً لا يلاحظها المستخدم.
@@ -7632,35 +8987,6 @@ function initTvNavigationEngine() {
                 }
                 return;
             }
-        }
-
-        const liveWrapperEl = document.getElementById('livePlayerWrapper');
-        const isLivePlaying = !!(liveWrapperEl && liveWrapperEl.classList.contains('is-playing'));
-
-        // TV Remote Numeric Tuning (0-9) when watching live
-        if (!isInput && isLivePlaying && e.key >= '0' && e.key <= '9') {
-            e.preventDefault();
-            handleTvNumericKey(e.key);
-            return;
-        }
-
-        // TV Remote Channel Up / Down
-        if (!isInput && isLivePlaying && (e.key === 'ChannelUp' || e.key === 'PageUp')) {
-            e.preventDefault();
-            playAdjacentLiveChannel(-1);
-            return;
-        }
-        if (!isInput && isLivePlaying && (e.key === 'ChannelDown' || e.key === 'PageDown')) {
-            e.preventDefault();
-            playAdjacentLiveChannel(1);
-            return;
-        }
-
-        // TV Remote Info / Menu key on Live
-        if (!isInput && isLivePlaying && (e.key === 'Info' || e.key === 'Menu' || e.key === 'Guide')) {
-            e.preventDefault();
-            if (currentStreamInfo) showTvLiveOsd(currentStreamInfo.name, currentStreamInfo.icon);
-            return;
         }
 
         // Tab ينقل التركيز الفعلي بس؛ نلحق المحرك بيه قبل الأسهم وOK، وإلا OK يضغط العنصر القديم
@@ -7814,8 +9140,6 @@ function initTvNavigationEngine() {
                 }
                 e.preventDefault();
                 currentFocusedEl.click();
-            } else if (isLivePlaying) {
-                if (currentStreamInfo) showTvLiveOsd(currentStreamInfo.name, currentStreamInfo.icon);
             }
         } else if (e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 27 || (!isInput && (e.key === 'Backspace' || e.keyCode === 8))) {
             const fullModal = document.getElementById('fullscreenVideoModal');
@@ -7840,6 +9164,11 @@ function initTvNavigationEngine() {
             if (trailerModal && !trailerModal.classList.contains('hidden')) {
                 e.preventDefault();
                 if (typeof closeTrailerModal === 'function') closeTrailerModal();
+                return;
+            }
+            if (document.body.classList.contains('in-live-fullscreen')) { // القناة تصغر أولاً، والرجوع التالي يغادر الشاشة
+                e.preventDefault();
+                toggleLivePlayerFullscreen(false);
                 return;
             }
             const activeScreen = (typeof currentScreenId !== 'undefined') ? currentScreenId : sessionStorage.getItem('sp_current_screen');
@@ -7872,25 +9201,10 @@ function initTvNavigationEngine() {
     });
 }
 
-function initVodScrollHandler() {
-    const vodCol = document.querySelector('#vod-screen .col-player');
-    if (vodCol) {
-        vodCol.addEventListener('wheel', (e) => {
-            if (e.deltaY) {
-                vodCol.scrollTop += e.deltaY;
-            }
-        }, { passive: true });
-    }
-}
-
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-        initTvNavigationEngine();
-        initVodScrollHandler();
-    });
+    document.addEventListener('DOMContentLoaded', initTvNavigationEngine);
 } else {
     initTvNavigationEngine();
-    initVodScrollHandler();
 }
 
 // =============================================
@@ -8024,10 +9338,12 @@ window.MizoSubs = (function () {
                 if (!stage) return;
                 var key = acc.id + '_' + stage.key + '_' + exp;
                 if (seen[key]) return;
+                // تنبيه واحد في المرة حتى لا تتراكم على الشاشة؛ والباقي يظهر عند الفتح التالي
+                // (كان يُسجَّل كأنه ظهر فلا يصل صاحبَه أبداً)
+                if (shown) return;
                 markStage(key);
                 var name = acc.serverName || 'الميزو';
-                // تنبيه واحد في المرة حتى لا تتراكم على الشاشة
-                if (shown === 0) notify(mzEn() ? stage.enTitle : stage.title, mzEn() ? stage.enBody(name) : stage.body(name));
+                notify(mzEn() ? stage.enTitle : stage.title, mzEn() ? stage.enBody(name) : stage.body(name));
                 shown++;
             });
         } catch (e) { }
@@ -8063,15 +9379,10 @@ function mzArMinutes(sec) {
         if (m >= 60) { const h = Math.floor(m / 60), mm = m % 60; return h + ' h' + (mm < 5 ? '' : ' ' + mm + ' min'); }
         return m + ' min';
     }
-    if (m === 1) return 'دقيقة';
-    if (m === 2) return 'دقيقتين';
-    if (m <= 10) return m + ' دقائق';
-    if (m >= 60) {
-        const h = Math.floor(m / 60), mm = m % 60;
-        const hs = h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعات';
-        return mm < 5 ? hs : hs + ' و' + mm + ' دقيقة';
-    }
-    return m + ' دقيقة';
+    const mins = (n) => mzArCount(n, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
+    if (m < 60) return mins(m);
+    const h = Math.floor(m / 60), mm = m % 60, hs = mzArCount(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+    return mm < 5 ? hs : hs + ' و' + mins(mm);
 }
 /** مدة قصيرة بالعربي: «40 ثانية»، «دقيقة و20 ثانية»، «3 دقائق». */
 function mzArDuration(sec) {
@@ -8082,11 +9393,12 @@ function mzArDuration(sec) {
         if (es >= 60) { em++; es = 0; }
         return em + ' min' + (es ? ' ' + es + ' s' : '');
     }
-    if (sec < 60) return (sec < 10 ? sec : Math.floor((sec + 4) / 5) * 5) + ' ثانية';
+    const secs = (n) => mzArCount(n, 'ثانية', 'ثانيتين', 'ثوانٍ', 'ثانية');
+    if (sec < 60) return secs(sec < 10 ? sec : Math.floor((sec + 4) / 5) * 5);
     let m = Math.floor(sec / 60), s = Math.floor((sec % 60 + 5) / 10) * 10;
     if (s >= 60) { m++; s = 0; }
-    const ms = m === 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m <= 10 ? m + ' دقائق' : m + ' دقيقة';
-    return s === 0 ? ms : ms + ' و' + s + ' ثانية';
+    const ms = mzArCount(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
+    return s === 0 ? ms : ms + ' و' + secs(s);
 }
 /** نسبة النت للمحتوى لأقرب 5% (نفس الرقم في كل رسالة، وما يرقصش كل ثانية). */
 function mzPct5(r) {
@@ -8612,7 +9924,7 @@ window.MizoStreamStats = (function () {
         cur = {
             kind: k, title: t, srv: srv.code, srvName: srv.name, openAt: Date.now(), lastTick: 0,
             play: 0, stalls: 0, stallMs: 0, startMs: 0, first: false, lowArr: 0, arrSec: 0,
-            reconn: 0, weakSec: 0, tsSec: 0, failed: false, busy: false
+            reconn: 0, weakSec: 0, tsSec: 0, failed: false, busy: false, why: '', code: 0, isp: ''
         };
     }
     /** كل نص ثانية من عدّاد حالة الاتصال */
@@ -8641,10 +9953,19 @@ window.MizoStreamStats = (function () {
         cur.stallMs += ms;
     }
     function reconnect() { if (cur) cur.reconn++; }
-    function failed(busy) {
+    /** why: format وfile وmissing وbusy وserver وnet وstopped (نفس StreamStats.failed في أندرويد). */
+    function failed(why) {
         if (!cur) return;
         if (!cur.first) cur.failed = true;
-        if (busy) cur.busy = true;
+        if (why === 'busy') cur.busy = true;
+        if (!cur.why) cur.why = why === 'format' ? 'device' : String(why || '');
+    }
+    /** السبب الحقيقي بعد الفحص (mzDiagnose)، مع رمز السيرفر وشركة الإنترنت إن كانت المشكلة من الشبكة. */
+    function reason(r) {
+        if (!cur || !cur.why || !r || !r.why) return;
+        cur.why = r.why;
+        cur.code = r.code || 0;
+        cur.isp = r.isp || '';
     }
 
     /** نهاية المشاهدة الحالية: تدخل القائمة، وflushNow يبعت القائمة الآن */
@@ -8662,7 +9983,8 @@ window.MizoStreamStats = (function () {
                         kind: c.kind, mode: c.weakSec >= c.play / 2 && c.weakSec > 0 ? 'weak' : 'normal', title: c.title,
                         play: play, stalls: c.stalls, stallMs: Math.round(c.stallMs), startMs: c.startMs,
                         failed: c.failed, busy: c.busy, lowArr: Math.round(c.lowArr), arrSec: Math.round(c.arrSec),
-                        reconn: c.reconn, weakSec: Math.round(c.weakSec), ts: c.tsSec >= c.play / 2 && c.tsSec > 0
+                        reconn: c.reconn, weakSec: Math.round(c.weakSec), ts: c.tsSec >= c.play / 2 && c.tsSec > 0,
+                        why: c.why || (c.failed ? 'stuck' : ''), code: c.code, isp: c.isp
                     }
                 });
                 writeQ(q);
@@ -8682,7 +10004,7 @@ window.MizoStreamStats = (function () {
         sending = true;
         lastSendAt = Date.now();
         let ver = '';
-        try { ver = window.MZ_APP_VERSION || (typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : ''); } catch (e) { }
+        try { ver = (window.electronAPI && window.electronAPI.appVersion) || window.MZ_APP_VERSION || (typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : ''); } catch (e) { }
         const done = (drop) => {
             sending = false;
             if (!drop) return;
@@ -8707,7 +10029,7 @@ window.MizoStreamStats = (function () {
     window.addEventListener('pagehide', () => { try { end(false); } catch (e) { } });
     setTimeout(flush, 30000);
 
-    return { content, tick, firstFrame, stall, reconnect, failed, end, flush };
+    return { content, tick, firstFrame, stall, reconnect, failed, reason, end, flush };
 })();
 
 // =========================================================================
@@ -8812,6 +10134,8 @@ window.MizoWatchMode = (function () {
     let weakNow = false, weakSince = 0, lastTroubleAt = 0, autoRevertDone = false;
     // السيرفر ما قبلش البث المتواصل لهذا الحساب في الجلسة هذي: الوضع الضعيف يكمل بـ m3u8
     let tsRefused = false, reopenTimer = null;
+    // رُفض .ts في قناة لم تعمل بـ m3u8 بعد: إن فشلت هي أيضاً فالعيب في القناة، ويبقى الوضع الضعيف على صيغته للبقية
+    let tsTrial = false;
     try { localStorage.removeItem(KEY); } catch (e) { } // كان يتحفظ في النسخ القديمة
 
     function isWeak() {
@@ -8823,20 +10147,26 @@ window.MizoWatchMode = (function () {
         if (weakNow) { release(); setSlow(false); }
         raRelease();
         pendingChip = null;
-        weakNow = false; weakSince = 0; autoRevertDone = false; tsRefused = false;
+        weakNow = false; weakSince = 0; autoRevertDone = false; tsRefused = tsTrial = false;
         if (reopenTimer) { clearTimeout(reopenTimer); reopenTimer = null; }
         paintButton();
     }
 
     /** نفتحوا المباشر في الوضع الضعيف بالبث المتواصل (.ts)؟ */
     function useTs() {
-        return weakNow && !tsRefused && typeof mizoTsSupported === 'function' && mizoTsSupported();
+        return weakNow && !tsRefused && typeof mizoTsSupported === 'function' && mizoTsSupported() && mzLiveOnly() !== 'm3u8';
     }
 
     function markTsRefused() {
         if (!weakNow || tsRefused) return;
-        tsRefused = true;
+        tsRefused = tsTrial = true;
         console.warn('[WatchMode] لم يقبل السيرفر صيغة .ts، فيستمر الوضع الضعيف بصيغة m3u8');
+    }
+
+    /** نتيجة القناة التي رُفض فيها .ts: عملت بـ m3u8 (ok) فالصيغة هي المرفوضة، أو لم تعمل فالعيب فيها هي. */
+    function tsVerdict(ok) {
+        if (tsTrial && !ok) tsRefused = false;
+        tsTrial = false;
     }
 
     /** القناة الحالية تحتاج رابط ثاني (m3u8 ↔ ts): نسكّروا الحالي ونستنوا قبل ما نفتحوا الجديد. */
@@ -9403,8 +10733,8 @@ window.MizoWatchMode = (function () {
 
     return {
         isWeak: isWeak, setWeak: setWeak, endSession: endSession, hlsOverrides: hlsOverrides, attach: attach, detach: detach,
-        installButton: installButton, useTs: useTs, markTsRefused: markTsRefused,
-        vodSrc: vodSrc, raStop: () => { if (raUsedUrl) raRelease(); }, raMbps: raMbps, raNeedMbps: raNeedMbps, raAheadSec: raAheadSec,
+        installButton: installButton, useTs: useTs, markTsRefused: markTsRefused, tsVerdict: tsVerdict,
+        vodSrc: vodSrc, raProxied: raProxied, releaseHold: release, raStop: () => { if (raUsedUrl) raRelease(); }, raMbps: raMbps, raNeedMbps: raNeedMbps, raAheadSec: raAheadSec,
         // للتشخيص من أدوات المطور بس (بلا أي بيانات شخصية)
         debugState: () => ({ ra: raStats, plan: st && st.plan, holding: !!(st && st.holding) })
     };
@@ -10093,22 +11423,17 @@ async function mzUpdateExpiryBar() {
     // بطلب واحد كل 30 دقيقة قبل إظهار الشريط، ويُحدَّث المحفوظ
     if (state.username && (mzExpiryCheckedUser !== state.username || Date.now() - mzExpiryCheckedAt > 30 * 60 * 1000)) {
         bar.style.display = 'none';
-        mzExpiryCheckedUser = state.username;
+        const askedUser = state.username;
+        mzExpiryCheckedUser = askedUser;
         mzExpiryCheckedAt = Date.now();
         try {
             const host = (state.hostUrls && state.hostUrls[0]) || localStorage.getItem('sp_host') || sessionStorage.getItem('sp_host');
             const pass = state.password || sessionStorage.getItem('sp_pass') || localStorage.getItem('sp_pass');
-            if (!host || !pass) { mzExpiryCheckedAt = 0; return; }
+            if (!host || !pass || mzGuard.resting(host)) { mzExpiryCheckedAt = 0; return; }
             const data = await proxyFetch(`${host}/player_api.php?username=${encodeURIComponent(state.username)}&password=${encodeURIComponent(pass)}`, false);
+            if (state.username !== askedUser) return;   // تبدّل الحساب أثناء الانتظار
             if (!data || !data.user_info) { mzExpiryCheckedAt = 0; return; }
-            state.userInfo = data.user_info;
-            try { sessionStorage.setItem('sp_user', JSON.stringify(data.user_info)); } catch (e) { }
-            try {
-                const accId = localStorage.getItem('sp_active_acc_id');
-                const accs = JSON.parse(localStorage.getItem('sp_accounts') || '[]');
-                const acc = accs.find(x => x && x.id === accId);
-                if (acc) { acc.userInfo = data.user_info; localStorage.setItem('sp_accounts', JSON.stringify(accs)); }
-            } catch (e) { }
+            mzSaveUserInfo(data.user_info);
         } catch (e) {
             mzExpiryCheckedAt = 0; // بلا اتصال: لا يظهر شريط غير مؤكد، ويُعاد التأكد لاحقاً
             return;
@@ -10121,19 +11446,14 @@ async function mzUpdateExpiryBar() {
     const msLeft = expSec * 1000 - Date.now();
     const days = Math.ceil(msLeft / 86400000);
     if (days > 7) { bar.style.display = 'none'; return; }
-    let srvName = '';
-    try { srvName = (JSON.parse(localStorage.getItem('sp_server_info') || sessionStorage.getItem('sp_server_info') || '{}')).name || ''; } catch (e) { }
-    srvName = srvName || 'IPTV';
+    const srvName = mzServerName();
+    // نفس جمل شريط أندرويد (Ui.arCount)
     const text = msLeft <= 0 ? `انتهى اشتراكك في ${srvName}`
-        : (days <= 1 ? `اشتراكك في ${srvName} ينتهي خلال يوم` : `اشتراكك في ${srvName} ينتهي بعد ${days} ${days <= 10 ? 'أيام' : 'يوماً'}`);
+        : (days <= 1 ? `اشتراكك في ${srvName} ينتهي خلال يوم`
+            : `اشتراكك في ${srvName} ينتهي بعد ${mzArCount(days, 'يوم', 'يومين', 'أيام', 'يوماً')}`);
     document.getElementById('mzExpiryText').textContent = text;
     const btn = document.getElementById('mzExpiryRenew');
-    btn.onclick = () => {
-        const msg = `مرحباً، أريد تجديد اشتراكي في ${srvName} — اسم المستخدم: ${state.username}`;
-        const url = 'https://wa.me/218945772649?text=' + encodeURIComponent(msg);
-        if (window.AlMeZ0App && typeof window.AlMeZ0App.openExternal === 'function') window.AlMeZ0App.openExternal(url);
-        else window.open(url, '_blank');
-    };
+    btn.onclick = () => mzOpenWhatsApp(mzRenewMessage(srvName, state.username, msLeft <= 0));
     bar.style.display = 'flex';   // مخفي أصلاً من splayer.css (#mzExpiryBar)
 }
 
@@ -10162,19 +11482,30 @@ async function mzUpdateExpiryBar() {
 })();
 
 
-// زر "آخر قناة" (البث المباشر): يظهر بعد أول تبديل ويحمل اسم القناة التي سيعود إليها
-function mzUpdateLastChannelBtn() {
-    const b = document.getElementById('btnLastChannel');
-    if (!b) return;
+// زر «آخر قناة» في شريط أزرار القناة: يظهر بعد أول تبديل، واسم القناة التي سيعود إليها في تلميحه
+function mzLastChannelNow() {
     const last = window.mzLastChannel;
-    if (!last) { b.style.display = 'none'; return; }
-    b.style.display = 'inline-flex';   // مخفي أصلاً من splayer.css (#btnLastChannel)
-    b.title = 'آخر قناة: ' + (last.name || '');
-    const t = b.querySelector('span');
-    if (t) t.textContent = last.name || 'آخر قناة';
+    return last && last.acc === mizoAccKey('') ? last : null;
+}
+function mzUpdateLastChannelBtn() {
+    const bar = document.querySelector('.video-js .vjs-control-bar');
+    if (!bar) return;
+    const last = mzLastChannelNow(), old = bar.querySelector('.mz-last-btn');
+    if (old) old.remove();
+    if (!last || !currentStreamInfo || currentStreamInfo.type !== 'live') return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'vjs-control mz-last-btn';
+    b.style.order = 9; // بعد «القناة التالية»
+    b.innerHTML = '<i class="fas fa-history"></i><span class="mizo-queue-text"></span>';
+    b.querySelector('span').textContent = mzL('آخر قناة', 'Last channel');
+    b.title = mzL('آخر قناة: ', 'Last channel: ') + (last.name || '');
+    b.setAttribute('aria-label', b.title);
+    b.onclick = mzSwitchToLastChannel;
+    bar.appendChild(b);
 }
 function mzSwitchToLastChannel() {
-    const last = window.mzLastChannel;
+    const last = mzLastChannelNow();
     if (!last) { if (typeof showToast === 'function') showToast('لا توجد قناة سابقة بعد', 'info'); return; }
     playStream(last.id, 'live', last.extension, last.name, last.icon);
 }
@@ -10201,11 +11532,11 @@ function mzOnEpisodeEnded() {
     o.className = 'mz-next-overlay';
     o.innerHTML = '<div class="mz-next-title">الحلقة التالية</div>' +
         '<div class="mz-next-name"></div>' +
-        '<div class="mz-next-actions"><button type="button" class="mz-next-play">تشغيل الآن (<b>10</b>)</button>' +
+        '<div class="mz-next-actions"><button type="button" class="mz-next-play">تشغيل الآن (<b>8</b>)</button>' +
         '<button type="button" class="mz-next-cancel">إلغاء</button></div>';
     o.querySelector('.mz-next-name').textContent = next.title || '';
     host.appendChild(o);
-    let left = 10;
+    let left = 8; // مثل أندرويد
     const go = () => { mzCancelNextCountdown(); mizoPlayAdjacent(1); };
     o.querySelector('.mz-next-play').onclick = go;
     o.querySelector('.mz-next-cancel').onclick = mzCancelNextCountdown;
@@ -10247,7 +11578,8 @@ function mzInstallSleepButton() {
 function mzPaintSleepButton() {
     document.querySelectorAll('.mz-sleep-btn').forEach((b) => {
         const left = mzSleepAt ? Math.max(1, Math.ceil((mzSleepAt - Date.now()) / 60000)) : 0;
-        b.title = mzSleepAt ? `مؤقت النوم: يتبقى ${left} دقيقة` : 'مؤقت النوم';
+        b.title = mzSleepAt ? mzL('مؤقت النوم: يتبقى ' + mzArCount(left, 'دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'), 'Sleep timer: ' + left + ' min left')
+            : mzL('مؤقت النوم', 'Sleep timer');
         b.classList.toggle('active', !!mzSleepAt);
         const t = b.querySelector('.mz-sleep-left');
         if (t) t.textContent = mzSleepAt ? ` ${left}د` : '';
@@ -10315,7 +11647,7 @@ window.MizoMoments = (function () {
     /** يحفظ اللحظة الحالية. يرجع اللحظة المحفوظة أو null. */
     function add(info, posSec, note) {
         if (!info || !info.id || (info.type !== 'vod' && info.type !== 'series')) return null;
-        const det = info.mediaDetails || window.currentMediaDetails || null;
+        const det = info.mediaDetails || null;
         const detInfo = (det && det.info) || {};
         const m = {
             id: 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
@@ -10344,6 +11676,8 @@ window.MizoMoments = (function () {
         if (!m || typeof playStream !== 'function') return;
         try { localStorage.setItem(mizoAccKey('sp_progress_' + m.type + '_' + m.sid), String(Math.max(0, (m.pos || 0) - 2))); } catch (e) { }
         window._mzMomentStart = Date.now();
+        const q = window.mizoQueue, at = q && q.kind === 'series' ? q.items.findIndex((e) => String(e.id) === String(m.sid)) : -1;
+        if (at >= 0) q.index = at; else window.mizoQueue = null;
         close(true);
         playStream(m.sid, m.type, m.ext || 'mp4', m.title, m.cover || '');
     }
@@ -10502,7 +11836,7 @@ window.MizoFeedback = (function () {
             subAr: 'قناة أو فيلم أو حلقة لا تعمل', subEn: "A channel, movie or episode won't work",
             ctype: { ar: 'ما نوعه؟', en: 'What is it?', opts: [['live', 'قناة مباشرة', 'Live channel'], ['movie', 'فيلم', 'Movie'], ['series', 'مسلسل', 'Series']] },
             name: { ar: 'الاسم', en: 'Name', phAr: 'اسم القناة أو الفيلم أو المسلسل', phEn: 'Channel, movie or series name' },
-            issues: { ar: 'ما المشكلة؟', en: "What's wrong?", opts: [['لا تفتح', "Won't open"], ['تقطيع مستمر', 'Keeps buffering'], ['جودة ضعيفة', 'Poor quality'], ['الصوت متأخر عن الصورة', 'Audio out of sync'], ['بدون صوت', 'No sound'], ['ترجمة خاطئة', 'Wrong subtitles'], ['حلقة ناقصة أو خطأ', 'Missing or wrong episode']] },
+            issues: { ar: 'ما المشكلة؟', en: "What's wrong?", opts: [['لا تفتح', "Won't open"], ['السيرفر يرفض شبكتي', 'The server refuses my network'], ['تقطيع مستمر', 'Keeps buffering'], ['جودة ضعيفة', 'Poor quality'], ['الصوت متأخر عن الصورة', 'Audio out of sync'], ['بدون صوت', 'No sound'], ['ترجمة خاطئة', 'Wrong subtitles'], ['حلقة ناقصة أو خطأ', 'Missing or wrong episode']] },
             when: true, diag: true, server: true,
             phAr: 'أي تفاصيل إضافية… مثال: المشكلة تحدث في المساء فقط',
             phEn: 'Any extra details… e.g. it only happens in the evening'
@@ -10660,8 +11994,7 @@ window.MizoFeedback = (function () {
     function mineDate(ms) {
         if (!ms) return '';
         try {
-            return new Date(ms).toLocaleDateString(en() ? 'en-GB' : 'ar-LY', { day: 'numeric', month: 'numeric', year: 'numeric' }) + ' ' +
-                new Date(ms).toLocaleTimeString(en() ? 'en-GB' : 'ar-LY', { hour: '2-digit', minute: '2-digit' });
+            return new Date(ms).toLocaleDateString(en() ? 'en-GB' : 'ar-LY', { day: 'numeric', month: 'numeric', year: 'numeric' }) + ' ' + mzClock12(ms);
         } catch (e) { return ''; }
     }
 
@@ -10841,6 +12174,7 @@ window.MizoFeedback = (function () {
             const now = m.querySelector('.mzfb-chips[data-group="when"] .mzfb-chip');
             if (now && prefill.contentName) now.classList.add('on');
             const tx = m.querySelector('#mzfbText');
+            if (tx && prefill.note && !tx.value) tx.value = String(prefill.note).slice(0, 200);
             if (tx) setTimeout(() => { try { tx.focus(); } catch (e) { } }, 60);
         }
     }
@@ -10898,20 +12232,23 @@ window.MizoFeedback = (function () {
         const meaningful = payload.text.length >= 3 || payload.issues.length || payload.rating || payload.contentName || payload.liked.length || payload.disliked.length;
         if (!meaningful) { if (textEl) textEl.focus(); return fail(t('اختر خياراً أو اكتب رسالتك أولاً', 'Pick an option or write your message first')); }
         if (typeof functions === 'undefined' || !functions) return fail(t('تعذّر الاتصال، تحقق من الإنترنت', 'Connection failed, check your internet'));
-        st.sending = true;
+        const mine = st; // أُغلقت النافذة وفُتحت من جديد أثناء الإرسال: الرد يخص هذه، لا الجديدة
+        mine.sending = true;
         if (btn) { btn.disabled = true; btn.innerHTML = '<span>' + esc(t('جاري الإرسال…', 'Sending…')) + '</span>'; }
         try {
             const res = await functions.httpsCallable('submitFeedback')(payload);
             const r = (res && res.data) || {};
             delete drafts[c.key];
-            st.sent = true;
+            mine.sent = true;
+            if (st !== mine) { showToast(t('وصلت رسالتك، شكراً لك', 'Your message was sent, thank you'), 'success'); return; }
             paint(renderDone(!!r.canReply), '.mzfb-send');
         } catch (e) {
+            if (st !== mine) { showToast(t('تعذّر إرسال رسالتك، تحقق من الإنترنت وحاول مجدداً', "Your message couldn't be sent, check your internet and try again"), 'error'); return; }
             const msg = (e && e.code && /resource-exhausted|invalid-argument/.test(e.code) && e.message) ? e.message : t('تعذّر الإرسال، تحقق من الإنترنت وحاول مجدداً', "Couldn't send, check your internet and try again");
             fail(msg);
             if (btn) { btn.disabled = false; btn.innerHTML = '<span>' + esc(t('إرسال', 'Send')) + '</span>' + t('', ' ➤'); }
         } finally {
-            st.sending = false;
+            mine.sending = false;
         }
     }
 
@@ -10923,7 +12260,7 @@ window.MizoFeedback = (function () {
         if (!b || !m.contains(b)) return;
         const act = b.getAttribute('data-act');
         if (act === 'close') return close();
-        if (act === 'back') { saveDraft(); st.cat = null; st.mine = false; return paint(renderPick()); }
+        if (act === 'back') { saveDraft(); st.cat = null; st.mine = false; st.direct = false; return paint(renderPick()); }
         if (act === 'mine') return showMine();
         if (act === 'send') return send(b);
         if (b.hasAttribute('data-cat')) return showForm(b.getAttribute('data-cat'));
@@ -10943,7 +12280,7 @@ window.MizoFeedback = (function () {
         if (e.key === 'Escape' || e.keyCode === 27 || e.keyCode === 10009 || e.key === 'GoBack' || e.key === 'BrowserBack') {
             e.preventDefault();
             e.stopPropagation();
-            if (st && (st.cat || st.mine)) { saveDraft(); st.cat = null; st.mine = false; paint(renderPick()); } else close();
+            if (st && !st.direct && (st.cat || st.mine)) { saveDraft(); st.cat = null; st.mine = false; paint(renderPick()); } else close();
         }
     }
 
@@ -10958,7 +12295,8 @@ window.MizoFeedback = (function () {
         m.addEventListener('click', onClick);
         m.addEventListener('input', (e) => { if (e.target && e.target.id === 'mzfbText') updateCount(m); });
         document.addEventListener('keydown', onKey, true);
-        if (prefill && prefill.category) showForm(prefill.category, prefill);
+        st.direct = !!(prefill && prefill.category); // فُتحت على بلاغ جاهز من المشغل: الرجوع يعود إليه، لا إلى قائمة الأنواع
+        if (st.direct) showForm(prefill.category, prefill);
         else paint(renderPick());
         if (typeof syncModalInertState === 'function') syncModalInertState();
         markButtonSeen();
@@ -11007,7 +12345,7 @@ window.MizoFeedback = (function () {
     else initButton();
 
     /** يفتح «طلباتي» مباشرة (مثلاً من إشعار رد الإدارة). */
-    function openMine() { open(); showMine(); }
+    function openMine() { open(); st.direct = true; showMine(); }
 
     return { open, openMine, close, isOpen: () => !!document.getElementById(MODAL_ID) };
 })();

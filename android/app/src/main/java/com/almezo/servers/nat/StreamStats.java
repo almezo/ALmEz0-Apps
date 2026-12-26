@@ -40,7 +40,8 @@ public final class StreamStats {
         int playSec, stalls, lowArr, arrSec, weakSec, reconn;
         long stallMs;
         boolean ts, failed, busy, weakAny;
-        String vc = "", ac = "", why = "";
+        String vc = "", ac = "", why = "", isp = "";
+        int code;
         boolean noPic, noSound;
     }
 
@@ -106,8 +107,8 @@ public final class StreamStats {
 
     /**
      * التشغيل فشل نهائياً (رسالة الخطأ طلعت للمشترك).
-     * why: device (الجهاز ما يفكّش الصيغة)، file (الملف خربان)، missing (مش موجود)، busy (اللوحة رفضت:
-     * مشغول/منتهي)، server، net.
+     * why: device (الجهاز ما يفكّش الصيغة)، file (الملف خربان)، missing (مش موجود)، busy (اللوحة رفضت)،
+     * server، net. ثم يدقّقه الفحص في reason.
      */
     public static void failed(String why) {
         Session s = cur;
@@ -115,6 +116,18 @@ public final class StreamStats {
         if (s.firstFrameAt == 0) s.failed = true;
         if ("busy".equals(why)) s.busy = true;
         if (s.why.isEmpty()) s.why = why == null ? "" : why;
+    }
+
+    /**
+     * السبب بعد الفحص (PlayDoctor) بدل التخمين الأول. الحظر وتعذر الوصول معهما اسم شركة الإنترنت، فيعرف المدير
+     * أي شبكة يحجبها أي سيرفر ويطلب من صاحبه فتحها.
+     */
+    public static void reason(String why, int code, String isp) {
+        Session s = cur;
+        if (s == null || why == null || why.isEmpty() || s.why.isEmpty()) return;
+        s.why = why;
+        s.code = code;
+        s.isp = isp == null ? "" : isp;
     }
 
     /** الملف واصل والوقت يمشي (أو التحميل ما يوقفش) بلا ولا صورة (الجهاز ما يفكّش الفيديو): فشل حتى لو الصوت شغال. */
@@ -171,6 +184,8 @@ public final class StreamStats {
                     if (!s.vc.isEmpty()) o.put("vc", s.vc);
                     if (!s.ac.isEmpty()) o.put("ac", s.ac);
                     if (!s.why.isEmpty()) o.put("why", s.why);
+                    if (s.code > 0) o.put("code", s.code);
+                    if (!s.isp.isEmpty()) o.put("isp", s.isp);
                     if (s.noPic) o.put("noPic", true);
                     if (s.noSound) o.put("noSound", true);
                     // السيرفر وقت المشاهدة (لو المشترك بدّل الحساب قبل الإرسال ما تنحسبش على السيرفر الجديد)

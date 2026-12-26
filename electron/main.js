@@ -106,21 +106,48 @@ if (!gotTheLock) {
                 // معرّف الجهاز لملف التمهيد (process.argv)، ومنه إلى الصفحة عبر electronAPI.deviceId
                 additionalArguments: MACHINE_DEVICE_ID ? [DEVICE_ID_ARG + MACHINE_DEVICE_ID] : [],
                 sandbox: false,
+                // مسارات الصوت داخل الفيلم (عربي/أصلي): بلا هذا لا يعرف المشغل إلا المسار الأول
+                enableBlinkFeatures: 'AudioVideoTracks',
                 webSecurity: false,
                 allowRunningInsecureContent: true
             }
         });
 
-        // Allow microphone permissions for AI voice assistant
+        // الميكروفون للمساعد الصوتي، والكتابة في الحافظة لأزرار النسخ. ما عداهما مرفوض (ومنه القراءة من الحافظة)
+        const ALLOWED = ['media', 'microphone', 'audio-capture', 'clipboard-sanitized-write'];
         mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
-            if (permission === 'media' || permission === 'microphone' || permission === 'audio-capture') {
-                return callback(true);
-            }
-            callback(false);
+            callback(ALLOWED.includes(permission));
         });
-        mainWindow.webContents.session.setPermissionCheckHandler((webContents, permission) => {
-            if (permission === 'media' || permission === 'microphone' || permission === 'audio-capture') return true;
-            return false;
+        mainWindow.webContents.session.setPermissionCheckHandler((webContents, permission) => ALLOWED.includes(permission));
+
+        /*
+         * توقف محرك الصفحة وحده (ذاكرة ممتلئة أو عطل في كرت الشاشة): كانت النافذة تبقى سوداء حتى يعيد العميل
+         * تشغيل البرنامج بنفسه. تُفتح الصفحة من جديد، وإن تكرر ثلاث مرات في دقيقتين يُسأل العميل.
+         */
+        const gone = [];
+        mainWindow.webContents.on('render-process-gone', (event, details) => {
+            if (!details || details.reason === 'clean-exit') return;
+            const now = Date.now();
+            while (gone.length && now - gone[0] > 120000) gone.shift();
+            gone.push(now);
+            console.warn('render-process-gone', details.reason, details.exitCode);
+            setTimeout(() => {
+                if (!mainWindow || mainWindow.isDestroyed()) return;
+                if (gone.length <= 3) { mainWindow.webContents.reload(); return; }
+                gone.length = 0;
+                const answer = require('electron').dialog.showMessageBoxSync(mainWindow, {
+                    type: 'warning',
+                    title: localizedAppName,
+                    message: 'توقف البرنامج عن العمل عدة مرات متتالية',
+                    detail: 'أعد تشغيل البرنامج. إن تكرر ذلك فأغلق البرامج الأخرى المفتوحة أو أعد تشغيل الكمبيوتر.',
+                    buttons: ['إعادة تشغيل البرنامج', 'إغلاق'],
+                    defaultId: 0,
+                    cancelId: 1,
+                    noLink: true
+                });
+                if (answer === 0) app.relaunch();
+                app.quit();
+            }, 400);
         });
 
         // Hide default top menu for clean native look
@@ -137,8 +164,8 @@ if (!gotTheLock) {
             }
         });
 
-        // Load the local index.html file
-        mainWindow.loadFile(path.join(__dirname, '../index.html'));
+        // صفحة البداية: مشغل الميزو أو متجر الميزو
+        mainWindow.loadFile(path.join(__dirname, 'start.html'));
 
         // Handle window title update if needed
         mainWindow.on('page-title-updated', (e) => {
@@ -242,11 +269,15 @@ if (!gotTheLock) {
         });
     }
 
+    // نسخة مؤمَّنة من ذاكرة الصفحة: الدخول والحسابات لا تضيع مع انقطاع الكهرباء (electron/site-keep.js)
+    require('./site-keep').init();
+    // VPN الميزو لسيرفر الاشتراك وحده (electron/vpn.js): قبل أي طلب آخر، فقد كان يعمل عند الإغلاق
+    require('./vpn').init(ipcMain, () => mainWindow);
     // تنزيل الأفلام والحلقات للمشاهدة بدون إنترنت (electron/downloads.js)
     require('./downloads').init(ipcMain, () => mainWindow);
     require('./player-extras').init(ipcMain, app, () => mainWindow);
     // وضع الإنترنت الضعيف للأفلام والحلقات: تنزيل مسبق على القرص باتصال واحد (electron/readahead.js)
-    require('./readahead').init(ipcMain, app);
+    require('./readahead').init(ipcMain, app, () => mainWindow);
 
     // IPC listener for toggling fullscreen on Windows (removes top titlebar and covers taskbar)
     ipcMain.on('set-fullscreen', (event, enabled) => {
@@ -393,6 +424,7 @@ if (!gotTheLock) {
         return 'file:///' + encodeURI(String(p).replace(/\\/g, '/'));
     }
 
+    const shownNotifs = new Set(); // بلا مرجع يُحذف الإشعار من الذاكرة، فلا يفعل الضغط عليه شيئاً
     ipcMain.on('show-notification', async (event, data) => {
         try {
             const { Notification: ElectronNotification } = require('electron');
@@ -421,7 +453,10 @@ if (!gotTheLock) {
             }
             const n = new ElectronNotification(opts);
             // الضغط: يُظهر البرنامج، ويفتح رابط الإشعار إن وُجد (واتساب، صفحة عرض...)، ويُحسب ضغطة
+            shownNotifs.add(n);
+            if (shownNotifs.size > 20) shownNotifs.delete(shownNotifs.values().next().value);
             n.on('click', () => {
+                shownNotifs.delete(n);
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     if (mainWindow.isMinimized()) mainWindow.restore();
                     mainWindow.show();
@@ -451,7 +486,7 @@ if (!gotTheLock) {
     let updateState = 'idle'; // idle | running | paused | done
     // انقطاع لحظي: نكمّلوا وحدنا من حيث وقف قبل ما نطلّعوا «انقطع التنزيل» (21/12/2026)
     const AUTO_RESUME_MS = [2000, 4000, 8000, 15000, 30000];
-    let autoTries = 0;
+    let autoTries = 0, autoFrom = 0; // العدّاد يرجع لأوله كلما وصل ميجابايتان جديدان: نت ينقطع كل دقائق يكمل وحده
     let autoTimer = null;
 
     function sendUpdate(channel, data) {
@@ -589,6 +624,9 @@ if (!gotTheLock) {
         const noSpace = !!(err && (err.code === 'ENOSPC' || /ENOSPC|no space/i.test(String(err.message || ''))));
         // انقطاع في النت: نكمّلوا وحدنا من حيث وقف (حتى 5 مرات) قبل ما نوريوا الخطأ
         if (!noSpace && updateState === 'running' && autoTries < AUTO_RESUME_MS.length && message !== 'save failed') {
+            const at = partSize();
+            if (at - autoFrom >= 2 * 1024 * 1024) autoTries = 0;
+            autoFrom = at;
             const wait = AUTO_RESUME_MS[autoTries++];
             const gen = updateGen;
             clearTimeout(autoTimer);
@@ -668,6 +706,7 @@ if (!gotTheLock) {
         clearTimeout(autoTimer);
         autoTimer = null;
         autoTries = 0;
+        autoFrom = 0;
         updateUrl = url || updateUrl;
         if (!updateUrl) return;
         const gen = ++updateGen;

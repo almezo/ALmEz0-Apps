@@ -89,7 +89,7 @@ public class ProfileActivity extends BaseActivity {
     private final Runnable refreshLoop = new Runnable() {
         @Override
         public void run() {
-            fetchAccountInfo();
+            if (!PanelGuard.resting(acc.host)) fetchAccountInfo();
             ui.postDelayed(this, REFRESH_MS);
         }
     };
@@ -98,7 +98,15 @@ public class ProfileActivity extends BaseActivity {
         Xtream.IO.execute(() -> {
             try {
                 JSONObject fresh = new Xtream(this, acc).accountInfo().optJSONObject("user_info");
-                if (fresh != null) {
+                // auth=0: السيرفر لم يتعرف على الحساب، ورده ليس بيانات اشتراك. كان يُحفظ فوق السليم وتظهر الحالة «متصل»
+                if (fresh != null && fresh.optInt("auth", 1) == 0) {
+                    ui.post(() -> {
+                        if (isFinishing() || tvStatus == null) return;
+                        tvStatus.setText("غير معروف للسيرفر");
+                        tvStatus.setTextColor(0xFFE50914);
+                        if (tvType != null) { tvType.setText("حساب غير نشط"); tvType.setTextColor(0xFFE50914); }
+                    });
+                } else if (fresh != null) {
                     // التاريخ المحفوظ يُحدَّث (تجديد أو إيقاف): يعتمد عليه شريط قرب الانتهاء وصفحة مستخدمي المشغل
                     new Store(ProfileActivity.this).updateUserInfo(acc.id, fresh.toString());
                     ui.post(() -> { if (!isFinishing()) render(fresh); });
@@ -124,17 +132,21 @@ public class ProfileActivity extends BaseActivity {
         String username = u.optString("username", acc.username);
         if (tvUsername != null) tvUsername.setText(username != null && !username.isEmpty() ? username : "--");
 
-        String status = u.optString("status", "Active");
+        // نفس كلمات renderProfileFields في splayer.js. حساب منتهٍ كان يظهر «Expired» وتحته «حساب نشط ✓»
+        String status = u.optString("status", "Active").trim();
+        if (status.isEmpty() || "null".equals(status)) status = "Active";
         boolean isActive = "Active".equalsIgnoreCase(status);
+        boolean isExpired = "Expired".equalsIgnoreCase(status);
         if (tvStatus != null) {
-            tvStatus.setText(isActive ? "متصل" : status);
+            tvStatus.setText(isActive ? "متصل" : isExpired ? "منتهي" : "Banned".equalsIgnoreCase(status) ? "محظور"
+                    : "Disabled".equalsIgnoreCase(status) ? "موقوف" : status);
             tvStatus.setTextColor(isActive ? 0xFF22C55E : 0xFFE50914);
         }
 
         boolean isTrial = "1".equals(u.optString("is_trial", "0"));
         if (tvType != null) {
-            tvType.setText(isTrial ? "حساب تجريبي" : "حساب نشط ✓");
-            tvType.setTextColor(isTrial ? 0xFFF59E0B : 0xFF22C55E);
+            tvType.setText(isExpired ? "حساب منتهي الصلاحية" : !isActive ? "حساب غير نشط" : isTrial ? "حساب تجريبي" : "حساب نشط ✓");
+            tvType.setTextColor(!isActive ? 0xFFE50914 : isTrial ? 0xFFF59E0B : 0xFF22C55E);
         }
 
         if (tvMaxConn != null) tvMaxConn.setText(u.optString("max_connections", "1"));
@@ -153,7 +165,9 @@ public class ProfileActivity extends BaseActivity {
             tvActiveConn.setText(String.valueOf(activeVal));
         }
 
-        if (tvCreatedAt != null) tvCreatedAt.setText(formatDate(u.optString("created_at", "")));
+        // بلا تاريخ إنشاء: كان يظهر «غير محدود (دائم)» كأنه تاريخ انتهاء
+        String created = u.optString("created_at", "").trim();
+        if (tvCreatedAt != null) tvCreatedAt.setText(created.isEmpty() || "null".equals(created) || "0".equals(created) ? "غير متوفر" : formatDate(created));
         if (tvExpAt != null) tvExpAt.setText(formatDate(u.optString("exp_date", "")));
     }
 

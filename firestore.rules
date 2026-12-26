@@ -470,6 +470,10 @@ service cloud.firestore {
     match /admin_private/{docId} {
       allow read, write: if false;
     }
+    // خوادم VPN للمشغل: فيها المفاتيح السرية، فلا يقرؤها أحد من المتصفح (functions/vpn.js وحده)
+    match /vpn_servers/{docId} {
+      allow read, write: if false;
+    }
     // جدول المباريات (زر ⚽ في المشغل): قراءة عامة، والكتابة من السيرفر فقط
     match /sports/{docId} {
       allow read: if true;

@@ -1,6 +1,6 @@
 {
     "name": "almezo-servers",
-    "version": "2.3.7",
+    "version": "2.3.8",
     "description": "سيرفرات الميزو - AlMeZ0 Servers Multi-Platform App",
     "main": "electron/main.js",
     "scripts": {
@@ -40,6 +40,7 @@
             "screen-adapter.js",
             "site-performance.js",
             "keyboard-fit.js",
+            "mz-keep.js",
             "app-bridge.js",
             "ai-config.js",
             "ai-assistant.js",
@@ -78,6 +79,7 @@
             "downloads-ui.js",
             "matches.js",
             "player-tour.js",
+            "player-vpn.js",
             "staff.html",
             "staff.js",
             "style.css",

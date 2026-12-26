@@ -99,6 +99,9 @@ final class ConnectionHealth implements TransferListener {
     @Override
     public void onTransferInitializing(DataSource source, DataSpec dataSpec, boolean isNetwork) { }
 
+    /** وصل شيء من السيرفر خلال الثانية الأخيرة. */
+    boolean gotBytes() { return lastTickBytes > 0; }
+
     /** من onIsLoadingChanged: نجمعوا وقت التحميل الفعلي بالملّي ثانية. */
     void onLoading(boolean loading) {
         long now = SystemClock.elapsedRealtime();

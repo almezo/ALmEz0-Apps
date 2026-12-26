@@ -126,6 +126,10 @@ public class AuthActivity extends BaseActivity {
         if (btnDevice instanceof ImageButton) ((ImageButton) btnDevice).setImageResource(R.drawable.mz_palette);
         if (btnDevice != null) btnDevice.setOnClickListener(v -> ThemeGallery.open(this));
 
+        View btnVpn = findViewById(R.id.auth_btn_vpn);
+        applyFocusScale(btnVpn, 1.08f);
+        vpnUnbind = VpnDialog.bind(this, btnVpn, findViewById(R.id.auth_vpn_icon), 0xFFCBD5E1);
+
         if (sCall != null) sCall.setOnClickListener(v -> openUrl("tel:0945772649"));
         if (sFb != null) sFb.setOnClickListener(v -> openUrl("https://facebook.com/ALMEZ0SERVERS"));
         if (sWa != null) sWa.setOnClickListener(v -> openUrl("https://wa.me/218945772649"));
@@ -141,7 +145,7 @@ public class AuthActivity extends BaseActivity {
         showCodeStep();
     }
 
-    /** الرجوع: من خطوة الدخول إلى خطوة الكود، ومن خطوة الكود ضغطتان للخروج من البرنامج (لا الموقع). */
+    /** الرجوع: من خطوة الدخول إلى خطوة الكود، ومن خطوة الكود إلى شاشة البداية (المشغل أو المتجر). */
     @Override
     public void onBackPressed() {
         if (stepLogin != null && stepLogin.getVisibility() == View.VISIBLE) {
@@ -152,7 +156,7 @@ public class AuthActivity extends BaseActivity {
             finish();
             return;
         }
-        exitOnDoubleBack();
+        backToStart();
     }
 
     private void openUrl(String url) {
@@ -183,8 +187,8 @@ public class AuthActivity extends BaseActivity {
     private void showCodeStep() {
         stepLogin.setVisibility(View.GONE);
         stepCode.setVisibility(View.VISIBLE);
-        // خطوة الكود هي الشاشة الأولى: زر الهوم يفتح الموقع للتصفح (زر الرجوع في الجهاز يبقى ضغطتين
-        // للخروج). عند إضافة حساب من لوحة المشغل يبقى سهم الرجوع إليها.
+        // خطوة الكود هي أولى شاشات المشغل: زر المتجر يفتح الموقع للتصفح. عند إضافة حساب من لوحة المشغل
+        // يبقى سهم الرجوع إليها.
         if (addingAccount) setBackButton(R.drawable.fa_arrow_right, "الرجوع للمشغل");
         else setBackButton(R.drawable.fa_cart_shopping, "المتجر");
         logo.setImageResource(R.drawable.almezo_logo);
@@ -211,6 +215,7 @@ public class AuthActivity extends BaseActivity {
         if (s == null) { toast("كود السيرفر غير صحيح، يرجى التأكد من الكود والمحاولة مجدداً."); return; }
         server = s;
         store.putString("last_server_code", c);
+        KeyboardLift.hide(this);
         showLoginStep();
     }
 
@@ -220,26 +225,40 @@ public class AuthActivity extends BaseActivity {
         if (u.isEmpty() || p.isEmpty()) { toast("يرجى إدخال اسم المستخدم وكلمة المرور"); return; }
         if (server == null) { showCodeStep(); return; }
 
+        KeyboardLift.hide(this);
         setBusy(true);
-        final Servers.Server s = server;
+        final String typed = server.code;
         Xtream.IO.execute(() -> {
+            Servers.Server srv = server;
             JSONObject info = null;
-            String error = null;
-            try {
-                info = Xtream.authenticate(s.host, u, p);
-            } catch (Exception e) {
-                error = "تعذر الاتصال بالسيرفر، تأكد من الاتصال أو البيانات";
+            PlayDoctor.Result why = null;
+            for (int i = 0; i < 2; i++) {
+                why = null;
+                try {
+                    info = Xtream.authenticate(srv.host, u, p);
+                } catch (Exception e) {
+                    why = PlayDoctor.askLogin(this, store, srv.host, u, p);
+                    info = why.info;
+                }
+                if (why == null || info != null || Work.online(this) == false) break;
+                // ربما غيّر المدير عنوان هذا السيرفر قبل قليل: نحاول بالجديد قبل أي رسالة
+                String old = srv.host;
+                Servers.refreshNow(this);
+                Servers.Server now = Servers.find(typed);
+                if (now == null || now.host.equals(old)) break;
+                srv = now;
             }
+            final Servers.Server s = srv;
             final JSONObject finalInfo = info;
-            final String finalError = error;
+            final PlayDoctor.Result failed = why;
             ui.post(() -> {
                 if (isFinishing()) return;
                 setBusy(false);
-                if (finalError != null) { toast(finalError); return; }
+                if (finalInfo == null && failed != null && !PlayDoctor.WRONG.equals(failed.why)) { showWhy(failed); return; }
                 if (finalInfo == null) { toast("بيانات الدخول غير صحيحة، يرجى التحقق من اسم المستخدم وكلمة المرور"); return; }
 
                 Models.Account acc = new Models.Account();
-                acc.id = "acc_" + s.code + "_" + u.toLowerCase();
+                acc.id = "acc_" + s.code + "_" + u.toLowerCase(java.util.Locale.ROOT);
                 acc.serverCode = s.code;
                 acc.host = s.host;
                 acc.username = u;
@@ -252,6 +271,48 @@ public class AuthActivity extends BaseActivity {
                 IntroActivity.showServer(this, s.code);
             });
         });
+    }
+
+    // ---------------------------------------------------------------- لماذا تعذر الدخول؟
+
+    private FailPanel failPanel;
+    private Runnable vpnUnbind;
+
+    @Override
+    protected void onDestroy() {
+        if (vpnUnbind != null) vpnUnbind.run();
+        super.onDestroy();
+    }
+
+    /** السبب الحقيقي (لا إنترنت، أو السيرفر محجوب عن هذه الشبكة، أو متوقف) بدل «تأكد من الاتصال أو البيانات». */
+    private void showWhy(PlayDoctor.Result r) {
+        if (failPanel == null) {
+            failPanel = new FailPanel(this, (android.view.ViewGroup) findViewById(android.R.id.content), null, new FailPanel.Host() {
+                @Override public void retry() { closeWhy(); handleLogin(); }
+                @Override public void next() { }
+                @Override public void report(String issue, String note) { }
+                @Override public void contact(boolean renew) { openUrl("https://wa.me/218945772649"); }
+                @Override public void close() { closeWhy(); }
+            });
+        }
+        failPanel.show(r, server == null ? "" : server.name, FailPanel.LOGIN, false, "");
+        failPanel.focus();
+    }
+
+    private void closeWhy() {
+        failPanel.hide();
+        findViewById(R.id.auth_btn_login).requestFocus();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (failPanel != null && failPanel.visible()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && failPanel.key(event.getKeyCode())) return true;
+            int k = event.getKeyCode();
+            // رفع الزر نفسه لا يصل إلى الحقول خلف اللوحة
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || Fx.directionOf(k) != 0) return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private void setBusy(boolean busy) {

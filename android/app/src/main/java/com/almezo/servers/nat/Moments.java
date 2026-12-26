@@ -335,7 +335,7 @@ public final class Moments {
                 cover.setBackground(rounded(a, 8, 0x0FFFFFFF, 0, 0));
                 cover.setClipToOutline(true);
                 if (m.poster != null && !m.poster.isEmpty()) {
-                    try { com.bumptech.glide.Glide.with(a).load(m.poster).into(cover); } catch (Throwable ignored) { }
+                    try { Ui.loadImage(cover, m.poster, Ui.logoPlaceholder()); } catch (Throwable ignored) { }
                 } else {
                     cover.setImageResource(R.drawable.fa_star);
                     cover.setColorFilter(C_GOLD);
@@ -345,7 +345,8 @@ public final class Moments {
                 LinearLayout info = new LinearLayout(a);
                 info.setOrientation(LinearLayout.VERTICAL);
                 info.setPadding(dp(a, 12), 0, dp(a, 8), 0);
-                TextView t = text(a, m.title.isEmpty() ? (en ? "Untitled" : "بدون اسم") : m.title, 15, C_TEXT, true);
+                TextView t = text(a, m.title.isEmpty() ? (en ? "Untitled" : "بدون اسم") : Lang.title(a, m.title), 15, C_TEXT, true);
+                Lang.keep(t, true);
                 t.setMaxLines(1);
                 t.setEllipsize(TextUtils.TruncateAt.END);
                 info.addView(t);

@@ -105,6 +105,12 @@ public final class ContentLink {
         try { return fromJson(new JSONObject(raw)); } catch (Exception e) { return null; }
     }
 
+    /** وقت الضغطة المنتظرة (0 = لا شيء): شاشة البداية والمتجر يفتحان المشغل لأجلها. */
+    public static long pendingAt(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return p.contains("link") ? p.getLong("at", 0) : 0;
+    }
+
     public static boolean hasPending(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains("link");
     }
@@ -129,7 +135,10 @@ public final class ContentLink {
             Models.Item hit = null;
             try {
                 // القائمة نفسها التي يتصفحها العميل (من الذاكرة أو ملف الكاش غالباً): طلب واحد على الأكثر
-                hit = find(new Xtream(app, acc).streams(l.type, false), l);
+                Xtream api = new Xtream(app, acc);
+                hit = find(api.streams(l.type, false), l);
+                // إشعار «جديد الميزو» عن عمل أُضيف بعد آخر تحديث للقائمة: تُجدَّد مرة ثم يُبحث فيها من جديد
+                if (hit == null && api.savedOlderThan(l.type, 2L * 60 * 60 * 1000)) hit = find(api.streams(l.type, true), l);
             } catch (Throwable t) {
                 android.util.Log.w("ContentLink", "lookup failed", t);
             }
@@ -143,6 +152,7 @@ public final class ContentLink {
                 i.putExtra("id", it.id);
                 i.putExtra("name", it.safeName());
                 i.putExtra("cover", it.icon);
+                i.putExtra("rating", it.rating);
                 if (Models.VOD.equals(l.type)) i.putExtra("ext", it.extension);
                 try { a.startActivity(i); } catch (Throwable ignored) { }
             });

@@ -269,7 +269,6 @@ function openUp(start, target, hop) {
     const sGen = sessionGen;
     let u;
     try { u = new URL(target || url); } catch (e) { failHard(e, 0); return; }
-    const lib = u.protocol === 'https:' ? https : http;
     if (!uaChecked) {
         // نفس هوية المشغل نفسه (كروميوم) عند السيرفر، بعد ما يجهز البرنامج
         uaChecked = true;
@@ -277,7 +276,7 @@ function openUp(start, target, hop) {
     }
     const headers = { 'User-Agent': userAgent, 'Accept': '*/*', 'Accept-Encoding': 'identity', 'Range': 'bytes=' + start + '-' };
     const t0 = Date.now();
-    const req = lib.get(u, { headers, timeout: 30000, agent: false }, (res) => {
+    const req = require('./vpn').get(u, { headers, timeout: 30000, agent: false }, (res) => {
         if (gen !== upGen || sGen !== sessionGen) { try { res.destroy(); } catch (e) { } return; }
         const code = res.statusCode;
         if (code >= 300 && code < 400 && res.headers.location && (hop || 0) < 5) {
@@ -305,7 +304,6 @@ function openUp(start, target, hop) {
         }
         if (res.headers['content-type'] && !/text|html|json/i.test(res.headers['content-type'])) contentType = res.headers['content-type'];
         opening = false;
-        busyTry = 0;
         up = { req, res, pos: start, skip, gen };
         lastDataAt = Date.now();
         log('open at ' + start + ' code=' + code + ' in ' + (Date.now() - t0) + 'ms total=' + total);
@@ -334,6 +332,7 @@ function onData(gen, buf) {
         buf = buf.subarray(up.skip);
         up.skip = 0;
     }
+    busyTry = 0; // عدّاد المحاولات يرجع لأوله بعد وصول بيانات فعلاً، لا بمجرد فتح الاتصال (نفس أندرويد)
     if (up.pos === readerPos) {
         try { writeData(up.pos, buf); }
         catch (e) { failHard(e, 0); return; }
@@ -345,6 +344,9 @@ function onData(gen, buf) {
 }
 function onEnd(gen) {
     if (!up || up.gen !== gen) return;
+    // السيرفر أنهى الرد قبل آخر الملف: يُعامل كانقطاع (مهلة ثم إعادة فتح)، وكان يُعاد الفتح فوراً بلا توقف
+    // فتمتلئ اللوحة بالطلبات (نفس أندرويد)
+    if (total >= 0 ? up.pos < total : up.pos === 0) { onUpError(gen, new Error('early end at ' + up.pos)); return; }
     if (total < 0) total = up.pos;
     closeUp();
     notifyAll();
@@ -508,8 +510,13 @@ function start() {
     });
 }
 
-function init(ipcMain, app) {
+function init(ipcMain, app, getWindow) {
     const ready = start();
+    // أُعيد تحميل الصفحة أثناء المشاهدة: الصفحة التي تطلب الإغلاق ذهبت، فيبقى الاتصال بالسيرفر مفتوحاً
+    app.on('web-contents-created', (e, wc) => wc.on('did-navigate', () => {
+        const w = getWindow && getWindow();
+        if (url && w && !w.isDestroyed() && w.webContents === wc) release();
+    }));
     ipcMain.handle('readahead', async (event, op, arg) => {
         if (op === 'info') { await ready; return port ? { base: 'http://127.0.0.1:' + port + '/' + token + '/v?u=' } : null; }
         if (op === 'duration') { const d = Number(arg); if (d > 0 && isFinite(d)) durationSec = d; return true; }

@@ -78,6 +78,10 @@ public final class NotificationsDialog {
                 .edit().putLong("at", System.currentTimeMillis()).apply();
     }
 
+    public static long pendingAt(android.content.Context c) {
+        return c.getApplicationContext().getSharedPreferences(PENDING_PREFS, android.content.Context.MODE_PRIVATE).getLong("at", 0);
+    }
+
     static boolean takePendingOpen(android.content.Context c) {
         android.content.SharedPreferences p = c.getApplicationContext()
                 .getSharedPreferences(PENDING_PREFS, android.content.Context.MODE_PRIVATE);
@@ -120,7 +124,7 @@ public final class NotificationsDialog {
     public static void unreadCount(Activity a, CountCallback cb) {
         final Store store = new Store(a);
         final Handler ui = new Handler(Looper.getMainLooper());
-        Xtream.IO.execute(() -> {
+        Work.NET.execute(() -> {
             int n = 0;
             try {
                 long seen = seenNow(a, store, uidNow(a))[0];
@@ -188,7 +192,7 @@ public final class NotificationsDialog {
 
         final Store store = new Store(a);
         final Handler ui = new Handler(Looper.getMainLooper());
-        Xtream.IO.execute(() -> {
+        Work.NET.execute(() -> {
             final String uid = uidNow(a);
             final List<JSONObject> all = fetchAll(a);
             // جلب ناقص (العامة أو الشخصية ما وصلتش): ما نقدموش وقت الحساب
@@ -213,7 +217,7 @@ public final class NotificationsDialog {
                 scroll.setVisibility(View.VISIBLE);
                 store.putString(localKey(uid), String.valueOf(Math.max(seen, newest)));
                 final long up = newestCloud;
-                if (!uid.isEmpty() && !partial && up > Math.max(0, sn[1])) Xtream.IO.execute(() -> BroadcastNotifier.saveSeenAt(a, up));
+                if (!uid.isEmpty() && !partial && up > Math.max(0, sn[1])) Work.NET.execute(() -> BroadcastNotifier.saveSeenAt(a, up));
                 if (onSeen != null) onSeen.run();
             });
         });
@@ -415,11 +419,9 @@ public final class NotificationsDialog {
             return (m / 1440) + " d ago";
         }
         if (m < 1) return "الآن";
-        if (m < 60) return "منذ " + m + " دقيقة";
-        long h = m / 60;
-        if (m < 1440) return h == 1 ? "منذ ساعة" : (h == 2 ? "منذ ساعتين" : "منذ " + h + (h <= 10 ? " ساعات" : " ساعة"));
-        long d = m / 1440;
-        return d == 1 ? "منذ يوم" : (d == 2 ? "منذ يومين" : "منذ " + d + (d <= 10 ? " أيام" : " يوماً"));
+        if (m < 60) return "منذ " + Ui.arCount(m, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
+        if (m < 1440) return "منذ " + Ui.arCount(m / 60, "ساعة", "ساعتين", "ساعات", "ساعة");
+        return "منذ " + Ui.arCount(m / 1440, "يوم", "يومين", "أيام", "يوماً");
     }
 
     private static long parseLong(String s) {
